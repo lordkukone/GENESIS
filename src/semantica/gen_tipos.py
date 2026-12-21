@@ -191,6 +191,16 @@ def comprueba_sentencia(s, amb, tipo_ret):
         # el bloque gpu tiene su propio backend que lo valida (gen_cuda.py):
         # aqui los buffers (a, b, c) son simbolicos del kernel, no variables del lenguaje
         return False
+    if k == 'assert':
+        t = comprueba_expr(s.attrs['cond'], amb)
+        if t != 'bool':
+            raise ErrorTipos('assert necesita bool, das ' + t)
+        return False
+    if k == 'panic':
+        t = comprueba_expr(s.attrs['msg'], amb)
+        if t != 'str':
+            raise ErrorTipos('panic necesita str, das ' + t)
+        return True
     if k == 'match':
         comprueba_expr(s.attrs['valor'], amb)
         for patron, cuerpo in s.attrs['brazos']:

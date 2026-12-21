@@ -33,7 +33,7 @@ TIPO_C = {'i32': 'int32_t', 'void': 'void', 'str': 'const char*', 'bool': 'bool'
 
 
 def c_de_ir(ir_texto):
-    lineas_c = ['#include <stdint.h>', '#include <stdbool.h>', '#include <stdio.h>', '']
+    lineas_c = ['#include <stdint.h>', '#include <stdbool.h>', '#include <stdio.h>', '#include <stdlib.h>', '']
     declaradas = set()
     flotantes = set()
     tipos_slot = {}
@@ -176,6 +176,16 @@ def c_de_ir(ir_texto):
         m = re.match(r'(%t\d+) = lee', s)
         if m:
             lineas_c.append('    int32_t %s = getchar();' % m.group(1).replace('%', ''))
+            continue
+        m = re.match(r'assert (.+)', s)
+        if m:
+            v = m.group(1).replace('%t', 't').replace('%', '')
+            lineas_c.append('    if (!(%s)) { printf("ASSERT FALLIDO\\n"); exit(1); }' % v)
+            continue
+        m = re.match(r'panic (.+)', s)
+        if m:
+            v = m.group(1).replace('%t', 't').replace('%', '')
+            lineas_c.append('    printf("PANIC: %%s\\n", %s); exit(1);' % v)
             continue
         m = re.match(r'println (.+)', s)
         if m:

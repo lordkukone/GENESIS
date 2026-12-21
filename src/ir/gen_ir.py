@@ -132,6 +132,12 @@ class Baja:
                 self.baja_bloque(s.attrs['no'])
             self.emite('jump ' + l_fin)
             self.lineas.append(l_fin + ':')
+        elif k == 'assert':
+            c = self.baja_expr(s.attrs['cond'])
+            self.emite('assert %s' % c)
+        elif k == 'panic':
+            v = self.baja_expr(s.attrs['msg'])
+            self.emite('panic %s' % v)
         elif k == 'match':
             t = self.baja_expr(s.attrs['valor'])
             l_fin = self.etiqueta()

@@ -1,0 +1,8 @@
+// esperado: 0
+module t;
+fn main() -> i32 {
+    let x = 5;
+    assert x == 5;
+    assert x > 4;
+    return 0;
+}

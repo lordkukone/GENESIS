@@ -219,6 +219,18 @@ class Parser:
             self.come('..')
             fin = self.expr()
             return Nodo('for', var=v, ini=ini, fin=fin, cuerpo=self.bloque())
+        if self.es('assert'):
+            self.come('assert')
+            c = self.expr()
+            self.come(';')
+            return Nodo('assert', cond=c)
+        if self.es('panic'):
+            self.come('panic')
+            self.come('(')
+            msg = self.expr()
+            self.come(')')
+            self.come(';')
+            return Nodo('panic', msg=msg)
         if self.es('match'):
             self.come('match')
             valor = self.expr()
