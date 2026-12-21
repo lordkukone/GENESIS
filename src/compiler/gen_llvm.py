@@ -26,6 +26,12 @@ def llvm_de_ir(ir_texto):
     out = ['; generado por GENESIS', 'declare i32 @printf(ptr, ...)']
     cadenas = []
     contador = [0]
+    ret_actual = 'i32'
+    firmas = {}       # nombre -> tipo llvm de retorno
+    for linea in ir_texto.splitlines():
+        mf = re.match(r'\s*fn (\w+)\(.*?\) -> (\w+) \{', linea)
+        if mf:
+            firmas[mf.group(1)] = TIPO.get(mf.group(2), 'i32')
     structs = {}      # nombre -> [campos en orden]
     slots = {}        # nombre -> tipo llvm (i32, %Punto, [N x i32])
     en_fn = False
@@ -37,6 +43,7 @@ def llvm_de_ir(ir_texto):
         m = re.match(r'fn (\w+)\((.*?)\) -> (\w+) \{', s)
         if m:
             nombre_fn, params, ret = m.group(1), m.group(2), m.group(3)
+            ret_actual = TIPO.get(ret, 'i32')
             params_fn = set()
             plist = []
             if params.strip():
@@ -170,6 +177,8 @@ def llvm_de_ir(ir_texto):
                 v = '%' + v
             if m.group(2) == '!':
                 out.append('  %s = xor i1 %s, true' % (m.group(1), v))
+            elif m.group(2) == '~':
+                out.append('  %s = xor i32 %s, -1' % (m.group(1), v))
             else:
                 out.append('  %s = sub i32 0, %s' % (m.group(1), v))
             continue
@@ -178,7 +187,8 @@ def llvm_de_ir(ir_texto):
             args = [x.strip() for x in m.group(3).split(',') if x.strip()]
             args = [x if x.startswith('%') or x.isdigit() else '%' + x for x in args]
             args = ['i32 ' + x for x in args]
-            out.append('  %s = call i32 @%s(%s)' % (m.group(1), m.group(2), ', '.join(args)))
+            tipo_ret = firmas.get(m.group(2), 'i32')
+            out.append('  %s = call %s @%s(%s)' % (m.group(1), tipo_ret, m.group(2), ', '.join(args)))
             continue
         m = re.match(r'println (.+)', s)
         if m:
@@ -209,7 +219,10 @@ def llvm_de_ir(ir_texto):
             else:
                 if not (v.startswith('%') or v.lstrip('-').isdigit()):
                     v = '%' + v
-                out.append('  ret i32 %s' % v)
+                if ret_actual == 'i1':
+                    out.append('  ret i1 %s' % v)
+                else:
+                    out.append('  ret i32 %s' % v)
             continue
         out.append('  ; no bajado: ' + s)
     # nada que insertar: los bloques de continuacion ya se emiten al vuelo
