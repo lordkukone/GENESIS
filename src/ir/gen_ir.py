@@ -238,6 +238,31 @@ class Baja:
             self.emite('%s = global %%%s' % (t, nombre))
             return t
         if k == 'binop':
+            if n.attrs['op'] in ('&&', '||'):
+                a = self.baja_expr(n.attrs['izq'])
+                self.t += 1
+                slot = '__sc%d' % self.t
+                self.slots.append(slot)
+                self.emite('slot i32 %%%s' % slot)
+                self.emite('store %%%s, 0' % slot)
+                l_fin = self.etiqueta()
+                if n.attrs['op'] == '&&':
+                    self.emite('brfalse %s, %s' % (a, l_fin))
+                    b = self.baja_expr(n.attrs['der'])
+                    self.emite('store %%%s, %s' % (slot, b))
+                else:
+                    l_eval = self.etiqueta()
+                    self.emite('brfalse %s, %s' % (a, l_eval))
+                    self.emite('store %%%s, 1' % slot)
+                    self.emite('jump ' + l_fin)
+                    self.lineas.append(l_eval + ':')
+                    b = self.baja_expr(n.attrs['der'])
+                    self.emite('store %%%s, %s' % (slot, b))
+                self.lineas.append(l_fin + ':')
+                t = self.temp()
+                self.emite('%s = load %%%s' % (t, slot))
+                self.bools.add(t)
+                return t
             a = self.baja_expr(n.attrs['izq'])
             b = self.baja_expr(n.attrs['der'])
             t = self.temp()
