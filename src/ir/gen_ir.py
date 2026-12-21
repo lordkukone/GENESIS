@@ -243,7 +243,7 @@ class Baja:
                 self.t += 1
                 slot = '__sc%d' % self.t
                 self.slots.append(slot)
-                self.emite('slot i32 %%%s' % slot)
+                self.emite('slot bool %%%s' % slot)
                 self.emite('store %%%s, 0' % slot)
                 l_fin = self.etiqueta()
                 if n.attrs['op'] == '&&':

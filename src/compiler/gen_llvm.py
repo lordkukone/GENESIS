@@ -159,7 +159,7 @@ def llvm_de_ir(ir_texto):
         m = re.match(r'store %(\w+), (.+)', s)
         if m:
             v = m.group(2).replace('%t', '%t').replace('%p_', '%p_')
-            if not v.startswith('%'):
+            if not (v.startswith('%') or v.lstrip('-').isdigit()):
                 v = '%' + v
             tipo_val = slots.get(m.group(1), 'i32')
             out.append('  store %s %s, ptr %%%s' % (tipo_val, v, m.group(1)))

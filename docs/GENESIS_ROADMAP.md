@@ -49,3 +49,11 @@ Orden decidido con Kuki para hacer GENESIS "el mejor":
 4. Superoptimizacion (Souper/STOKE) . secuencia optima de instrucciones
 5. Polyhedral (Polly) .............. optimizar bucles anidados
 6. IA verificada (autopilot) ....... la IA propone, el compilador verifica
+
+## P1 - conclusion sobre SSA manual (21/12/2026)
+Comprobado: gcc y LLVM aplican mem2reg (SSA) solos sobre la IR basada en slots.
+Implementar SSA con phi a mano en GENESIS no mejora el binario de forma medible
+(ya empata con C). El valor real de P1 se ha conseguido en la parte TIPADA de la IR:
+opcodes de float (fadd/fcmp...), tipos de slot (i32/f32/bool/str/struct/array)
+y seguimiento de tipos en los backends C y LLVM.
+Siguiente paso de P1: paridad completa de la suite LLVM con la de C.
