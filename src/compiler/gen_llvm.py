@@ -148,7 +148,7 @@ def llvm_de_ir(ir_texto):
                 out.append('  %s = add i32 0, %s' % (m.group(1), val))
             continue
         m = re.match(r'(%t\d+) = (\S+) (.+)', s)
-        if m and (m.group(2) in BIN or m.group(2) in CMP or m.group(2) in LLVM_OP):
+        if m and (m.group(2) in BIN or m.group(2) in CMP or m.group(2) in LLVM_OP or m.group(2) in ('&&', '||')):
             destino, op, args = m.group(1), m.group(2), m.group(3)
             a, b = [x.strip() for x in args.split(',')]
             a = a if a.startswith('%') or a.isdigit() else '%' + a
@@ -207,7 +207,9 @@ def llvm_de_ir(ir_texto):
             if v == 'void':
                 out.append('  ret void')
             else:
-                out.append('  ret i32 %s' % (v if v.startswith('%') else '%' + v))
+                if not (v.startswith('%') or v.lstrip('-').isdigit()):
+                    v = '%' + v
+                out.append('  ret i32 %s' % v)
             continue
         out.append('  ; no bajado: ' + s)
     # nada que insertar: los bloques de continuacion ya se emiten al vuelo
