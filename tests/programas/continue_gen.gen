@@ -1,0 +1,12 @@
+// esperado: 5
+module t;
+fn main() -> i32 {
+    mut n = 0;
+    for i in 0..10 {
+        if i % 2 == 0 {
+            continue;
+        }
+        n += 1;
+    }
+    return n;
+}

@@ -219,6 +219,14 @@ class Parser:
             self.come('..')
             fin = self.expr()
             return Nodo('for', var=v, ini=ini, fin=fin, cuerpo=self.bloque())
+        if self.es('break'):
+            self.come('break')
+            self.come(';')
+            return Nodo('break')
+        if self.es('continue'):
+            self.come('continue')
+            self.come(';')
+            return Nodo('continue')
         if self.es('return'):
             self.come('return')
             v = None if self.es(';') else self.expr()

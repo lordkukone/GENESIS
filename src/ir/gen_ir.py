@@ -30,6 +30,7 @@ class Baja:
         self.etiquetas = 0
         self.slots = []
         self.floats = set()   # temporales de tipo f32
+        self.pila_bucles = []  # (etiqueta_break, etiqueta_continue)
 
     def temp(self):
         self.t += 1
@@ -125,15 +126,23 @@ class Baja:
                 self.baja_bloque(s.attrs['no'])
             self.emite('jump ' + l_fin)
             self.lineas.append(l_fin + ':')
+        elif k == 'break':
+            if self.pila_bucles:
+                self.emite('jump ' + self.pila_bucles[-1][0])
+        elif k == 'continue':
+            if self.pila_bucles:
+                self.emite('jump ' + self.pila_bucles[-1][1])
         elif k == 'while':
             l_ini = self.etiqueta()
             l_fin = self.etiqueta()
+            self.pila_bucles.append((l_fin, l_ini))
             self.lineas.append(l_ini + ':')
             cond = self.baja_expr(s.attrs['cond'])
             self.emite('brfalse %s, %s' % (cond, l_fin))
             self.baja_bloque(s.attrs['cuerpo'])
             self.emite('jump ' + l_ini)
             self.lineas.append(l_fin + ':')
+            self.pila_bucles.pop()
         elif k == 'for':
             var = s.attrs['var']
             ini = self.baja_expr(s.attrs['ini'])
@@ -143,6 +152,8 @@ class Baja:
             self.emite('store %%%s, %s' % (var, ini))
             l_ini = self.etiqueta()
             l_fin = self.etiqueta()
+            l_inc = self.etiqueta()
+            self.pila_bucles.append((l_fin, l_inc))
             self.lineas.append(l_ini + ':')
             actual = self.temp()
             self.emite('%s = load %%%s' % (actual, var))
@@ -150,11 +161,13 @@ class Baja:
             self.emite('%s = lt %s, %s' % (cond, actual, fin))
             self.emite('brfalse %s, %s' % (cond, l_fin))
             self.baja_bloque(s.attrs['cuerpo'])
+            self.lineas.append(l_inc + ':')
             sig = self.temp()
             self.emite('%s = add %s, 1' % (sig, actual))
             self.emite('store %%%s, %s' % (var, sig))
             self.emite('jump ' + l_ini)
             self.lineas.append(l_fin + ':')
+            self.pila_bucles.pop()
         elif k == 'return':
             if s.attrs['valor'] is not None:
                 v = self.baja_expr(s.attrs['valor'])
