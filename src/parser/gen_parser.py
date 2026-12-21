@@ -126,6 +126,15 @@ class Parser:
             self.come('.')
             receptor = nombre
             nombre = self.come(tipo='ID')[1]
+        genericos = []
+        if self.es('<'):
+            self.come('<')
+            while True:
+                genericos.append(self.come(tipo='ID')[1])
+                if not self.es(','):
+                    break
+                self.come(',')
+            self.come('>')
         self.come('(')
         params = []
         if not self.es(')'):
@@ -151,7 +160,7 @@ class Parser:
             cuerpo = self.expr()
         else:
             cuerpo = self.bloque()
-        return Nodo('fn', nombre=nombre, receptor=receptor, params=params, ret=ret, cuerpo=cuerpo)
+        return Nodo('fn', nombre=nombre, receptor=receptor, genericos=genericos, params=params, ret=ret, cuerpo=cuerpo)
 
     def tipo(self):
         nombre = self.come(tipo='ID')[1]

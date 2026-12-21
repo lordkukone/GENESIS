@@ -37,6 +37,7 @@ def c_de_ir(ir_texto):
     declaradas = set()
     flotantes = set()
     tipos_slot = {}
+    nombres_struct = set()
     en_fn = False
     for linea in ir_texto.splitlines():
         s = linea.strip()
@@ -49,7 +50,7 @@ def c_de_ir(ir_texto):
             if params.strip():
                 for p in params.split(','):
                     pn, pt = [x.strip() for x in p.split(':')]
-                    plist.append('%s %s' % (TIPO_C.get(pt, pt), pn))
+                    plist.append('%s %s' % (TIPO_C.get(pt, pt if pt in nombres_struct else 'int32_t'), pn))
             declaradas.add(nombre)
             lineas_c.append('%s %s(%s) {' % (TIPO_C.get(ret, 'int32_t'), nombre, ', '.join(plist) or 'void'))
             en_fn = True
@@ -116,6 +117,7 @@ def c_de_ir(ir_texto):
         m = re.match(r'struct (\w+) \{ (.*) \}$', s)
         if m:
             nombre, campos = m.group(1), m.group(2)
+            nombres_struct.add(nombre)
             lineas_c.append('typedef struct {')
             for campo in campos.split(','):
                 cn, ct = [x.strip() for x in campo.split(':')]
@@ -135,11 +137,11 @@ def c_de_ir(ir_texto):
         m = re.match(r'slot (\w+) %(\w+)', s)
         if m:
             tipo, nombre = m.group(1), m.group(2)
-            tipos_slot[nombre] = TIPO_C.get(tipo, tipo)
+            tipos_slot[nombre] = TIPO_C.get(tipo, tipo if tipo in nombres_struct else 'int32_t')
             if tipo in TIPO_C:
                 lineas_c.append('    %s %s = 0;' % (TIPO_C[tipo], nombre))
             else:
-                lineas_c.append('    %s %s = {0};' % (tipo, nombre))
+                lineas_c.append('    %s %s = {0};' % (tipo if tipo in nombres_struct else 'int32_t', nombre))
             continue
         m = re.match(r'store %(\w+), (.+)', s)
         if m:

@@ -1,0 +1,6 @@
+// esperado: 7
+module t;
+fn id<T>(x: T) -> T = x
+fn main() -> i32 {
+    return id(7);
+}

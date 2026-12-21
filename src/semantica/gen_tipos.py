@@ -97,10 +97,18 @@ def comprueba_expr(n, amb):
         args = n.attrs['args']
         if len(args) != len(params):
             raise ErrorTipos('%s espera %d argumentos, le das %d' % (nombre, len(params), len(args)))
+        enlaces = {}
         for i, a in enumerate(args):
             ta = comprueba_expr(a, amb)
-            if ta != params[i]:
-                raise ErrorTipos('%s arg %d: esperaba %s, das %s' % (nombre, i + 1, params[i], ta))
+            esperado = params[i]
+            if esperado.startswith('$'):
+                if esperado in enlaces and enlaces[esperado] != ta:
+                    raise ErrorTipos('%s: el generico %s no cuadra (%s vs %s)' % (nombre, esperado, enlaces[esperado], ta))
+                enlaces[esperado] = ta
+            elif ta != esperado:
+                raise ErrorTipos('%s arg %d: esperaba %s, das %s' % (nombre, i + 1, esperado, ta))
+        if ret and ret.startswith('$'):
+            return enlaces.get(ret, 'i32')
         return ret or 'void'
     if k == 'structlit':
         tipo = n.attrs['tipo'].attrs['nombre']
@@ -240,11 +248,16 @@ def analiza(ast):
     for d in ast.attrs['decls']:
         if d.kind == 'struct':
             ESTRUCTURAS[d.attrs['nombre']] = {c: t for c, t in d.attrs['campos']}
-    # 1) recoger firmas
+    # 1) recoger firmas (genericos -> marcadores $T0, $T1...)
     for d in ast.attrs['decls']:
         if d.kind == 'fn':
-            params = [p.attrs['tipo'] for p in d.attrs['params']]
-            FUNCIONES[d.attrs['nombre']] = (d.attrs['ret'], params)
+            gen = d.attrs.get('genericos') or []
+            mapa = {g: '$T%d' % i for i, g in enumerate(gen)}
+            params = [mapa.get(p.attrs['tipo'], p.attrs['tipo']) for p in d.attrs['params']]
+            ret = d.attrs['ret']
+            if ret in mapa:
+                ret = mapa[ret]
+            FUNCIONES[d.attrs['nombre']] = (ret, params)
     # 2) comprobar cada funcion
     for d in ast.attrs['decls']:
         if d.kind != 'fn':
