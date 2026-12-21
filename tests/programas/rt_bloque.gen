@@ -1,0 +1,10 @@
+// esperado: 0
+module t;
+fn main() -> i32 {
+    rt {
+        for i in 0..1024 {
+            c[i] = a[i] + b[i];
+        }
+    }
+    return 0;
+}

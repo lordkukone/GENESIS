@@ -223,11 +223,14 @@ class Parser:
             v = None if self.es(';') else self.expr()
             self.come(';')
             return Nodo('return', valor=v)
-        if self.es('gpu'):
-            self.come('gpu')
-            self.come('(')
-            unidad = self.come(tipo='ID')[1]
-            self.come(')')
+        if self.es('gpu') or self.es('rt'):
+            clase = self.come()[1]
+            if clase == 'gpu':
+                self.come('(')
+                unidad = self.come(tipo='ID')[1]
+                self.come(')')
+            else:
+                unidad = 'rt'
             return Nodo('gpu', unidad=unidad, cuerpo=self.bloque())
         e = self.expr()
         if self.es('=') or self.es('+=') or self.es('-=') or self.es('*=') or self.es('/=') or self.es('%='):
