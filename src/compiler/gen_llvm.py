@@ -170,7 +170,7 @@ def llvm_de_ir(ir_texto):
             else:
                 out.append('  %s = %s i32 %s, %s' % (destino, LLVM_OP[op], a, b))
             continue
-        m = re.match(r'(%t\d+) = (!|-)(.+)', s)
+        m = re.match(r'(%t\d+) = (!|-|~)(.+)', s)
         if m:
             v = m.group(3)
             if not v.startswith('%'):
