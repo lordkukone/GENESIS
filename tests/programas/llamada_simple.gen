@@ -1,0 +1,8 @@
+// esperado: 42
+module t;
+fn respuesta() -> i32 {
+    return 42;
+}
+fn main() -> i32 {
+    return respuesta();
+}

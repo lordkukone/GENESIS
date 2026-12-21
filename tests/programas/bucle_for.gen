@@ -1,0 +1,9 @@
+// esperado: 45
+module t;
+fn main() -> i32 {
+    mut total = 0;
+    for i in 0..10 {
+        total += i;
+    }
+    return total;
+}

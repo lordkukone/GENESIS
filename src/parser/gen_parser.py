@@ -1,0 +1,376 @@
+# -*- coding: utf-8 -*-
+"""GENESIS - lexer, parser y AST del subconjunto inicial (v0.1).
+Sin dependencias: solo Python estandar.
+Uso:  python gen_parser.py archivo.gen   -> imprime el AST en JSON
+"""
+import json
+import re
+import sys
+
+# ------------------------------------------------------------------- LEXER
+TOKENS = [
+    ('NUM', r'\d+'),
+    ('STRING', r'"[^"\n]*"'),
+    ('ID', r'[A-Za-z_][A-Za-z0-9_]*'),
+    ('COMMENT', r'//[^\n]*'),
+    ('OP', r'==|!=|<=|>=|->|\.\.|\+=|-=|&&|\|\||[+\-*/=<>(){},:;\[\].@]'),
+    ('WS', r'[ \t\r\n]+'),
+]
+
+
+def lex(texto):
+    texto = texto.lstrip('\ufeff')  # tolera el BOM de editores de Windows
+    pieza = '|'.join('(?P<%s>%s)' % (n, p) for n, p in TOKENS)
+    salida = []
+    pos = 0
+    linea = 1
+    for m in re.finditer(pieza, texto):
+        if m.start() != pos:
+            raise SyntaxError('caracter inesperado en la linea %d: %r' % (linea, texto[pos:m.start()]))
+        tipo = m.lastgroup
+        valor = m.group()
+        pos = m.end()
+        if tipo == 'WS':
+            linea += valor.count('\n')
+            continue
+        if tipo == 'COMMENT':
+            continue
+        salida.append((tipo, valor, linea))
+    salida.append(('EOF', '', linea))
+    return salida
+
+
+# ------------------------------------------------------------------- AST
+class Nodo:
+    def __init__(self, kind, **attrs):
+        self.kind = kind
+        self.attrs = attrs
+
+    def to_dict(self):
+        d = {'kind': self.kind}
+        for k, v in self.attrs.items():
+            if isinstance(v, Nodo):
+                d[k] = v.to_dict()
+            elif isinstance(v, list):
+                d[k] = [x.to_dict() if isinstance(x, Nodo) else x for x in v]
+            else:
+                d[k] = v
+        return d
+
+
+# ------------------------------------------------------------------- PARSER
+class Parser:
+    def __init__(self, tokens):
+        self.t = tokens
+        self.i = 0
+
+    def mira(self, k=0):
+        return self.t[self.i + k]
+
+    def come(self, valor=None, tipo=None):
+        tok = self.t[self.i]
+        if valor is not None and tok[1] != valor:
+            raise SyntaxError('esperaba %r en la linea %d, vi %r' % (valor, tok[2], tok[1]))
+        if tipo is not None and tok[0] != tipo:
+            raise SyntaxError('esperaba %s en la linea %d, vi %r' % (tipo, tok[2], tok[1]))
+        self.i += 1
+        return tok
+
+    def es(self, valor):
+        return self.t[self.i][1] == valor
+
+    # programa := (modulo | fn)*
+    def programa(self):
+        decls = []
+        while self.mira()[0] != 'EOF':
+            if self.es('module'):
+                self.come('module')
+                nombre = self.come(tipo='ID')[1]
+                self.come(';')
+                decls.append(Nodo('module', nombre=nombre))
+            elif self.es('fn'):
+                decls.append(self.fn())
+            elif self.es('struct'):
+                self.come('struct')
+                nombre = self.come(tipo='ID')[1]
+                self.come('{')
+                campos = []
+                while not self.es('}'):
+                    cn = self.come(tipo='ID')[1]
+                    self.come(':')
+                    ct = self.tipo()
+                    campos.append((cn, ct))
+                    if self.es(','):
+                        self.come(',')
+                self.come('}')
+                decls.append(Nodo('struct', nombre=nombre, campos=campos))
+            else:
+                raise SyntaxError('se esperaba module o fn en la linea %d, vi %r' % (self.mira()[2], self.mira()[1]))
+        return Nodo('programa', decls=decls)
+
+    # fn := 'fn' ID '(' params? ')' ('->' tipo)? ('=' expr | bloque)
+    def fn(self):
+        self.come('fn')
+        nombre = self.come(tipo='ID')[1]
+        self.come('(')
+        params = []
+        if not self.es(')'):
+            while True:
+                pn = self.come(tipo='ID')[1]
+                self.come(':')
+                pt = self.tipo()
+                params.append(Nodo('param', nombre=pn, tipo=pt))
+                if not self.es(','):
+                    break
+                self.come(',')
+        self.come(')')
+        ret = None
+        if self.es('->'):
+            self.come('->')
+            ret = self.tipo()
+        if self.es('='):
+            self.come('=')
+            cuerpo = self.expr()
+        else:
+            cuerpo = self.bloque()
+        return Nodo('fn', nombre=nombre, params=params, ret=ret, cuerpo=cuerpo)
+
+    def tipo(self):
+        nombre = self.come(tipo='ID')[1]
+        # genericos simples: tensor<f16>[1024, 1024]
+        if self.es('<'):
+            self.come('<')
+            args = [self.tipo()]
+            while self.es(','):
+                self.come(',')
+                args.append(self.tipo())
+            self.come('>')
+            return {'base': nombre, 'generico': args}
+        return nombre
+
+    # bloque := '{' (sentencia)* '}'
+    def _if_encadenado(self):
+        self.come('if')
+        cond = self.expr()
+        si = self.bloque()
+        no = None
+        if self.es('else'):
+            self.come('else')
+            if self.es('if'):
+                no = Nodo('bloque', sentencias=[self._if_encadenado()])
+            else:
+                no = self.bloque()
+        return Nodo('if', cond=cond, si=si, no=no)
+
+    def bloque(self):
+        self.come('{')
+        sents = []
+        while not self.es('}'):
+            sents.append(self.sentencia())
+        self.come('}')
+        return Nodo('bloque', sentencias=sents)
+
+    def sentencia(self):
+        if self.es('let') or self.es('mut'):
+            mut = False
+            if self.es('mut'):
+                self.come('mut')
+                mut = True
+            else:
+                self.come('let')
+            nombre = self.come(tipo='ID')[1]
+            if self.es(':'):
+                self.come(':')
+                self.tipo()
+            self.come('=')
+            v = self.expr()
+            self.come(';')
+            return Nodo('let', nombre=nombre, mutable=mut, valor=v)
+        if self.es('if'):
+            self.come('if')
+            cond = self.expr()
+            si = self.bloque()
+            no = None
+            if self.es('else'):
+                self.come('else')
+                if self.es('if'):
+                    no = Nodo('bloque', sentencias=[self._if_encadenado()])
+                else:
+                    no = self.bloque()
+            return Nodo('if', cond=cond, si=si, no=no)
+        if self.es('while'):
+            self.come('while')
+            cond = self.expr()
+            return Nodo('while', cond=cond, cuerpo=self.bloque())
+        if self.es('for'):
+            self.come('for')
+            v = self.come(tipo='ID')[1]
+            self.come('in')
+            ini = self.expr()
+            self.come('..')
+            fin = self.expr()
+            return Nodo('for', var=v, ini=ini, fin=fin, cuerpo=self.bloque())
+        if self.es('return'):
+            self.come('return')
+            v = None if self.es(';') else self.expr()
+            self.come(';')
+            return Nodo('return', valor=v)
+        if self.es('gpu'):
+            self.come('gpu')
+            self.come('(')
+            unidad = self.come(tipo='ID')[1]
+            self.come(')')
+            return Nodo('gpu', unidad=unidad, cuerpo=self.bloque())
+        e = self.expr()
+        if self.es('=') or self.es('+=') or self.es('-='):
+            op = self.come()[1]
+            v = self.expr()
+            self.come(';')
+            return Nodo('assign', target=e, op=op, valor=v)
+        self.come(';')
+        return Nodo('exprstmt', expr=e)
+
+    # expresiones con precedencia
+    def expr(self):
+        return self.o_logico()
+
+    def o_logico(self):
+        n = self.y_logico()
+        while self.es('||'):
+            self.come('||')
+            n = Nodo('binop', op='||', izq=n, der=self.y_logico())
+        return n
+
+    def y_logico(self):
+        n = self.comparacion()
+        while self.es('&&'):
+            self.come('&&')
+            n = Nodo('binop', op='&&', izq=n, der=self.comparacion())
+        return n
+
+    def comparacion(self):
+        n = self.suma()
+        while self.mira()[1] in ('==', '!=', '<', '>', '<=', '>='):
+            op = self.come()[1]
+            n = Nodo('binop', op=op, izq=n, der=self.suma())
+        return n
+
+    def suma(self):
+        n = self.producto()
+        while self.mira()[1] in ('+', '-'):
+            op = self.come()[1]
+            n = Nodo('binop', op=op, izq=n, der=self.producto())
+        return n
+
+    def producto(self):
+        n = self.unario()
+        while self.mira()[1] in ('*', '/', '@'):
+            op = self.come()[1]
+            n = Nodo('binop', op=op, izq=n, der=self.unario())
+        return n
+
+    def unario(self):
+        if self.mira()[1] in ('-', '!'):
+            op = self.come()[1]
+            return Nodo('unop', op=op, valor=self.unario())
+        return self.llamada()
+
+    def llamada(self):
+        n = self.primario()
+        while True:
+            if self.es('('):
+                self.come('(')
+                args = []
+                if not self.es(')'):
+                    args.append(self.expr())
+                    while self.es(','):
+                        self.come(',')
+                        args.append(self.expr())
+                self.come(')')
+                n = Nodo('llamada', fn=n, args=args)
+            elif self.es('.'):
+                self.come('.')
+                campo = self.come(tipo='ID')[1]
+                n = Nodo('campo', base=n, nombre=campo)
+            elif self.es('['):
+                self.come('[')
+                indice = self.expr()
+                self.come(']')
+                n = Nodo('index', base=n, indice=indice)
+            elif self.es('{'):
+                # literal de struct: Nombre { campo: valor, ... }
+                if self.mira(1)[0] == 'ID' and self.mira(2)[1] == ':':
+                    self.come('{')
+                    campos = []
+                    while not self.es('}'):
+                        cn = self.come(tipo='ID')[1]
+                        self.come(':')
+                        campos.append((cn, self.expr()))
+                        if self.es(','):
+                            self.come(',')
+                    self.come('}')
+                    n = Nodo('structlit', tipo=n, campos=campos)
+                else:
+                    break
+            else:
+                break
+        return n
+
+    def primario(self):
+        tok = self.t[self.i]
+        if tok[0] == 'NUM':
+            self.come()
+            return Nodo('num', valor=int(tok[1]))
+        if tok[0] == 'STRING':
+            self.come()
+            return Nodo('str', valor=tok[1][1:-1])
+        if tok[0] == 'ID':
+            self.come()
+            return Nodo('id', nombre=tok[1])
+        if tok[1] == '[':
+            self.come('[')
+            items = [self.expr()]
+            while self.es(','):
+                self.come(',')
+                items.append(self.expr())
+            self.come(']')
+            return Nodo('arraylit', items=items)
+        if tok[1] == '(':
+            self.come('(')
+            e = self.expr()
+            self.come(')')
+            return e
+        raise SyntaxError('expresion inesperada en la linea %d: %r' % (tok[2], tok[1]))
+
+
+def parsear(texto):
+    return Parser(lex(texto)).programa()
+
+
+PROGRAMA_EJEMPLO = '''
+module demo;
+fn suma(a: i32, b: i32) -> i32 = a + b
+fn main() {
+    mut total = 0;
+    for i in 0..10 {
+        total += suma(i, 2);
+    }
+    if total > 20 {
+        println("grande");
+    } else {
+        println("pequeno");
+    }
+    return total;
+}
+'''
+
+
+if __name__ == '__main__':
+    if len(sys.argv) > 1:
+        with open(sys.argv[1], encoding='utf-8') as f:
+            texto = f.read()
+    else:
+        texto = PROGRAMA_EJEMPLO
+        print('(sin archivo: uso el programa de ejemplo)', file=sys.stderr)
+    ast = parsear(texto)
+    print(json.dumps(ast.to_dict(), ensure_ascii=False, indent=2))

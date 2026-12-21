@@ -1,0 +1,6 @@
+// esperado: 7
+module t;
+fn suma(a: i32, b: i32) -> i32 = a + b
+fn main() -> i32 {
+    return suma(3, 4);
+}

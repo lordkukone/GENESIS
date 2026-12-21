@@ -1,0 +1,6 @@
+// esperado: 0
+module t;
+fn main() -> i32 {
+    println("prueba de cadena");
+    return 0;
+}

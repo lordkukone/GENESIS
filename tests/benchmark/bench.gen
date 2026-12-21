@@ -1,0 +1,9 @@
+// esperado: -1
+module t;
+fn main() -> i32 {
+    mut total = 0;
+    for i in 0..50000000 {
+        total += i;
+    }
+    return total;
+}

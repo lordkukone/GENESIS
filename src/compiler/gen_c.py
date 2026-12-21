@@ -1,0 +1,198 @@
+# -*- coding: utf-8 -*-
+"""GENESIS - generador de codigo C desde la IR (FASE 5, prototipo).
+Cadena completa: texto GENESIS -> AST -> tipos -> IR -> C -> gcc -> ejecutable.
+
+Uso:
+   python gen_c.py [archivo.gen]         imprime el C generado
+   python gen_c.py archivo.gen --run     compila con gcc y lo ejecuta
+"""
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ir'))
+from gen_parser import parsear  # noqa: E402
+from gen_tipos import analiza  # noqa: E402
+from gen_ir import a_ir  # noqa: E402
+from gen_opt import optimiza  # noqa: E402
+
+OPS = {
+    'add': '+', '+': '+', 'sub': '-', '-': '-', 'mul': '*', '*': '*', 'div': '/', '/': '/',
+    'lt': '<', '<': '<', 'gt': '>', '>': '>', 'le': '<=', '<=': '<=', 'ge': '>=', '>=': '>=',
+    'eq': '==', '==': '==', 'ne': '!=', '!=': '!=',
+    '&&': '&&', '||': '||',
+}
+
+TIPO_C = {'i32': 'int32_t', 'void': 'void', 'str': 'const char*', 'bool': 'bool'}
+
+
+def c_de_ir(ir_texto):
+    lineas_c = ['#include <stdint.h>', '#include <stdbool.h>', '#include <stdio.h>', '']
+    declaradas = set()
+    en_fn = False
+    for linea in ir_texto.splitlines():
+        s = linea.strip()
+        if not s:
+            continue
+        m = re.match(r'fn (\w+)\((.*?)\) -> (\w+) \{', s)
+        if m:
+            nombre, params, ret = m.group(1), m.group(2), m.group(3)
+            plist = []
+            if params.strip():
+                for p in params.split(','):
+                    pn, pt = [x.strip() for x in p.split(':')]
+                    plist.append('%s %s' % (TIPO_C.get(pt, 'int32_t'), pn))
+            declaradas.add(nombre)
+            lineas_c.append('%s %s(%s) {' % (TIPO_C.get(ret, 'int32_t'), nombre, ', '.join(plist) or 'void'))
+            en_fn = True
+            continue
+        if s == '}':
+            if en_fn:
+                lineas_c.append('}')
+                lineas_c.append('')
+            en_fn = False
+            continue
+        if s.endswith(':') and s.startswith('.'):
+            lineas_c.append(s[:-1].lstrip('.') + ':;')
+            continue
+        m = re.match(r'(%t\d+) = alias (.+)', s)
+        if m:
+            v = m.group(2).replace('%t', 't').replace('%', '')
+            lineas_c.append('    int32_t %s = %s;' % (m.group(1).replace('%', ''), v))
+            continue
+        m = re.match(r'slot array (\w+)\[(\d+)\] %(\w+)', s)
+        if m:
+            lineas_c.append('    %s %s[%s] = {0};' % (TIPO_C.get(m.group(1), 'int32_t'), m.group(3), m.group(2)))
+            continue
+        m = re.match(r'setindex %(\w+), (\d+), (.+)', s)
+        if m:
+            v = m.group(3).replace('%t', 't').replace('%', '')
+            lineas_c.append('    %s[%s] = %s;' % (m.group(1), m.group(2), v))
+            continue
+        m = re.match(r'(%t\d+) = getindex %(\w+), (.+)', s)
+        if m:
+            idx = m.group(3).replace('%t', 't').replace('%', '')
+            lineas_c.append('    int32_t %s = %s[%s];' % (m.group(1).replace('%', ''), m.group(2), idx))
+            continue
+        m = re.match(r'struct (\w+) \{ (.*) \}$', s)
+        if m:
+            nombre, campos = m.group(1), m.group(2)
+            lineas_c.append('typedef struct {')
+            for campo in campos.split(','):
+                cn, ct = [x.strip() for x in campo.split(':')]
+                lineas_c.append('    %s %s;' % (TIPO_C.get(ct, 'int32_t'), cn))
+            lineas_c.append('} %s;' % nombre)
+            lineas_c.append('')
+            continue
+        m = re.match(r'setfield %(\w+), (\w+), (.+)', s)
+        if m:
+            v = m.group(3).replace('%t', 't').replace('%', '')
+            lineas_c.append('    %s.%s = %s;' % (m.group(1), m.group(2), v))
+            continue
+        m = re.match(r'(%t\d+) = getfield %(\w+), (\w+)', s)
+        if m:
+            lineas_c.append('    int32_t %s = %s.%s;' % (m.group(1).replace('%', ''), m.group(2), m.group(3)))
+            continue
+        m = re.match(r'slot (\w+) %(\w+)', s)
+        if m:
+            tipo, nombre = m.group(1), m.group(2)
+            if tipo in TIPO_C:
+                lineas_c.append('    %s %s = 0;' % (TIPO_C[tipo], nombre))
+            else:
+                lineas_c.append('    %s %s = {0};' % (tipo, nombre))
+            continue
+        m = re.match(r'store %(\w+), (.+)', s)
+        if m:
+            linea = '    %s = %s;' % (m.group(1), m.group(2))
+            lineas_c.append(linea.replace('%t', 't').replace('%p_', 'p_').replace('%', ''))
+            continue
+        m = re.match(r'(%t\d+) = load %(\w+)', s)
+        if m:
+            lineas_c.append('    int32_t %s = %s;' % (m.group(1).replace('%', ''), m.group(2)))
+            continue
+        m = re.match(r'(%t\d+) = const (".*"|\d+)$', s)
+        if m:
+            val = m.group(2)
+            tipo = 'const char*' if val.startswith('"') else 'int32_t'
+            lineas_c.append('    %s %s = %s;' % (tipo, m.group(1).replace('%', ''), val))
+            continue
+        m = re.match(r'(%t\d+) = (\S+) (.+)$', s)
+        if m and m.group(2) in OPS:
+            destino, op, args = m.group(1).replace('%', ''), OPS[m.group(2)], m.group(3)
+            args = args.replace('%t', 't').replace('%', '')
+            lineas_c.append('    int32_t %s = %s %s;' % (destino, args.rsplit(',', 1)[0] if ',' in args else args.split()[0], op) if False else
+                            '    int32_t %s = %s;' % (destino, args.replace(', ', ' %s ' % op)))
+            continue
+        m = re.match(r'(%t\d+) = call (\w+)\((.*)\)', s)
+        if m:
+            lineas_c.append('    int32_t %s = %s(%s);' % (m.group(1).replace('%', ''), m.group(2),
+                                                         m.group(3).replace('%t', 't').replace('%', '')))
+            continue
+        m = re.match(r'(%t\d+) = lee', s)
+        if m:
+            lineas_c.append('    int32_t %s = getchar();' % m.group(1).replace('%', ''))
+            continue
+        m = re.match(r'println (.+)', s)
+        if m:
+            v = m.group(1).replace('%t', 't').replace('%', '')
+            lineas_c.append('    printf("%%s\\n", %s);' % v)
+            continue
+        m = re.match(r'brfalse (.+), (\.L\d+)', s)
+        if m:
+            lineas_c.append('    if (!(%s)) goto %s;' % (m.group(1).replace('%t', 't').replace('%', ''), m.group(2).lstrip('.')))
+            continue
+        m = re.match(r'jump (\.L\d+)', s)
+        if m:
+            lineas_c.append('    goto %s;' % m.group(1).lstrip('.'))
+            continue
+        m = re.match(r'ret (.+)', s)
+        if m:
+            v = m.group(1).replace('%t', 't').replace('%', '')
+            lineas_c.append('    return %s;' % v if v != 'void' else '    return;')
+            continue
+        lineas_c.append('    /* no bajado: %s */' % s)
+    return '\n'.join(lineas_c)
+
+
+PROGRAMA = '''
+module demo;
+fn suma(a: i32, b: i32) -> i32 = a + b
+fn main() -> i32 {
+    mut total = 0;
+    for i in 0..10 {
+        total += suma(i, 2);
+    }
+    return total;
+}
+'''
+
+if __name__ == '__main__':
+    if len(sys.argv) > 1 and not sys.argv[1].startswith('--'):
+        texto = open(sys.argv[1], encoding='utf-8').read()
+    else:
+        texto = PROGRAMA
+    ast = parsear(texto)
+    analiza(ast)
+    ir = optimiza(a_ir(ast))
+    c = c_de_ir(ir)
+    print(c)
+    if '--run' in sys.argv:
+        d = tempfile.mkdtemp(prefix='genesis_')
+        src = os.path.join(d, 'prog.c')
+        exe = os.path.join(d, 'prog.exe')
+        open(src, 'w', encoding='utf-8').write(c)
+        gcc = r'C:\msys64\mingw64\bin\gcc.exe'
+        env = dict(os.environ)
+        env['PATH'] = r'C:\msys64\mingw64\bin;' + env.get('PATH', '')
+        r = subprocess.run([gcc, src, '-O3', '-march=native', '-o', exe], capture_output=True, text=True, env=env)
+        if r.returncode != 0:
+            print('GCC FALLO:', r.stderr[:800])
+            raise SystemExit(1)
+        r = subprocess.run([exe], capture_output=True, text=True)
+        print()
+        print('EJECUTADO -> codigo de salida: %d   (salida: %r)' % (r.returncode, r.stdout[:200]))
+

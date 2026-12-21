@@ -1,0 +1,10 @@
+// esperado: 12
+module t;
+fn doble(x: i32) -> i32 = x * 2
+fn main() -> i32 {
+    mut acc = 0;
+    for i in 1..4 {
+        acc += doble(i);
+    }
+    return acc;
+}

@@ -1,0 +1,9 @@
+// esperado: 0
+module demo;
+fn main() -> i32 {
+    gpu(tensor) {
+        c = a @ b;
+    }
+    return 0;
+}
+

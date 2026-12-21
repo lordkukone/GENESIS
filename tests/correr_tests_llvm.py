@@ -1,0 +1,83 @@
+# -*- coding: utf-8 -*-
+"""GENESIS - bateria de tests por la via LLVM (clang).
+Mismos programas que correr_tests.py, pero compilados con gen_llvm + clang.
+Uso: python correr_tests_llvm.py
+"""
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+RAIZ = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.join(RAIZ, '..', 'src')
+sys.path.insert(0, os.path.join(SRC, 'parser'))
+sys.path.insert(0, os.path.join(SRC, 'semantica'))
+sys.path.insert(0, os.path.join(SRC, 'ir'))
+sys.path.insert(0, os.path.join(SRC, 'compiler'))
+from gen_parser import parsear  # noqa: E402
+from gen_tipos import ErrorTipos, analiza  # noqa: E402
+from gen_ir import a_ir  # noqa: E402
+from gen_llvm import llvm_de_ir  # noqa: E402
+
+CLANG = r'C:\Program Files\LLVM\bin\clang.exe'
+CARPETA = os.path.join(RAIZ, 'programas')
+
+
+def esperado(texto):
+    m = re.search(r'//\s*esperado:\s*(-?\d+)', texto)
+    if m:
+        return ('valor', int(m.group(1)))
+    m = re.search(r'//\s*error:\s*(\w+)', texto)
+    if m:
+        return ('error', m.group(1))
+    return (None, None)
+
+
+def corre_uno(ruta):
+    texto = open(ruta, encoding='utf-8').read()
+    tipo, valor = esperado(texto)
+    if tipo == 'error':
+        try:
+            analiza(parsear(texto))
+            return 'FALLO', 'debia fallar y no fallo'
+        except ErrorTipos as e:
+            return 'OK', 'fallo correcto: ' + str(e)[:60]
+    try:
+        ast = parsear(texto)
+        analiza(ast)
+        ll = llvm_de_ir(a_ir(ast))
+    except Exception as e:
+        return 'NO-SOPORTADO', str(e)[:80]
+    d = tempfile.mkdtemp(prefix='genesis_llvm_')
+    src = os.path.join(d, 'p.ll')
+    exe = os.path.join(d, 'p.exe')
+    open(src, 'w', encoding='utf-8').write(ll)
+    env = dict(os.environ)
+    env['PATH'] = r'C:\Program Files\LLVM\bin;' + env.get('PATH', '')
+    r = subprocess.run([CLANG, src, '-o', exe], capture_output=True, text=True, env=env)
+    if r.returncode != 0:
+        motivo = (r.stderr or '').splitlines()
+        motivo = [l for l in motivo if 'error' in l]
+        return 'NO-SOPORTADO', (motivo[0] if motivo else 'clang fallo')[:90]
+    r = subprocess.run([exe], capture_output=True, text=True)
+    if r.returncode != valor:
+        return 'FALLO', 'devolvio %s, esperaba %d' % (r.returncode, valor)
+    return 'OK', 'devuelve %d' % r.returncode
+
+
+def main():
+    cuenta = {'OK': 0, 'FALLO': 0, 'NO-SOPORTADO': 0}
+    for n in sorted(os.listdir(CARPETA)):
+        if not n.endswith('.gen'):
+            continue
+        estado, detalle = corre_uno(os.path.join(CARPETA, n))
+        cuenta[estado] += 1
+        print('%-13s %-26s %s' % (estado, n, detalle))
+    print()
+    print('LLVM: %d OK · %d FALLO · %d no soportados' % (cuenta['OK'], cuenta['FALLO'], cuenta['NO-SOPORTADO']))
+    return 1 if cuenta['FALLO'] else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

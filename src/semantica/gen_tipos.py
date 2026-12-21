@@ -1,0 +1,272 @@
+# -*- coding: utf-8 -*-
+"""GENESIS - analisis semantico y de tipos del subconjunto v0.1.
+Usa el AST del parser (gen_parser.py) y comprueba:
+  - nombres declarados antes de usarse
+  - tipos de variables, operaciones, llamadas y returns
+  - condiciones booleanas
+Sin dependencias. Uso: python gen_tipos.py archivo.gen
+"""
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
+from gen_parser import parsear  # noqa: E402
+
+
+class ErrorTipos(Exception):
+    pass
+
+
+class Ambito:
+    def __init__(self, padre=None):
+        self.padre = padre
+        self.vars = {}
+
+    def declara(self, nombre, tipo):
+        if nombre in self.vars:
+            raise ErrorTipos('ya declarado: %s' % nombre)
+        self.vars[nombre] = tipo
+
+    def busca(self, nombre):
+        a = self
+        while a:
+            if nombre in a.vars:
+                return a.vars[nombre]
+            a = a.padre
+        raise ErrorTipos('no declarado: %s' % nombre)
+
+
+FUNCIONES = {}
+ESTRUCTURAS = {}
+
+
+def tipo_de_numero():
+    return 'i32'
+
+
+def comprueba_expr(n, amb):
+    k = n.kind
+    if k == 'num':
+        return tipo_de_numero()
+    if k == 'str':
+        return 'str'
+    if k == 'id':
+        return amb.busca(n.attrs['nombre'])
+    if k == 'binop':
+        ti = comprueba_expr(n.attrs['izq'], amb)
+        td = comprueba_expr(n.attrs['der'], amb)
+        op = n.attrs['op']
+        if op in ('+', '-', '*', '/'):
+            if ti != 'i32' or td != 'i32':
+                raise ErrorTipos('operacion %s entre %s y %s' % (op, ti, td))
+            return 'i32'
+        if op in ('&&', '||'):
+            if ti != 'bool' or td != 'bool':
+                raise ErrorTipos('operacion %s entre %s y %s (necesita bool)' % (op, ti, td))
+            return 'bool'
+        if op in ('==', '!=', '<', '>', '<=', '>='):
+            if ti != td:
+                raise ErrorTipos('compara %s con %s' % (ti, td))
+            return 'bool'
+        raise ErrorTipos('operador desconocido ' + op)
+    if k == 'unop':
+        t = comprueba_expr(n.attrs['valor'], amb)
+        if n.attrs['op'] == '-' and t != 'i32':
+            raise ErrorTipos('negacion de ' + t)
+        if n.attrs['op'] == '!' and t != 'bool':
+            raise ErrorTipos('! de ' + t)
+        return t
+    if k == 'llamada':
+        fn = n.attrs['fn']
+        if fn.kind != 'id':
+            raise ErrorTipos('solo se llaman funciones por nombre')
+        nombre = fn.attrs['nombre']
+        if nombre not in FUNCIONES:
+            raise ErrorTipos('funcion no declarada: ' + nombre)
+        ret, params = FUNCIONES[nombre]
+        args = n.attrs['args']
+        if len(args) != len(params):
+            raise ErrorTipos('%s espera %d argumentos, le das %d' % (nombre, len(params), len(args)))
+        for i, a in enumerate(args):
+            ta = comprueba_expr(a, amb)
+            if ta != params[i]:
+                raise ErrorTipos('%s arg %d: esperaba %s, das %s' % (nombre, i + 1, params[i], ta))
+        return ret or 'void'
+    if k == 'structlit':
+        tipo = n.attrs['tipo'].attrs['nombre']
+        if tipo not in ESTRUCTURAS:
+            raise ErrorTipos('struct desconocido: ' + tipo)
+        definidos = ESTRUCTURAS[tipo]
+        for cn, ce in n.attrs['campos']:
+            if cn not in definidos:
+                raise ErrorTipos('%s no tiene el campo %s' % (tipo, cn))
+            tc = comprueba_expr(ce, amb)
+            if tc != definidos[cn]:
+                raise ErrorTipos('%s.%s es %s, das %s' % (tipo, cn, definidos[cn], tc))
+        for cn in definidos:
+            if cn not in [c for c, _ in n.attrs['campos']]:
+                raise ErrorTipos('falta el campo %s en %s' % (cn, tipo))
+        return tipo
+    if k == 'arraylit':
+        if not n.attrs['items']:
+            raise ErrorTipos('array vacio')
+        t0 = comprueba_expr(n.attrs['items'][0], amb)
+        for it in n.attrs['items'][1:]:
+            if comprueba_expr(it, amb) != t0:
+                raise ErrorTipos('array con elementos de distinto tipo')
+        return {'array': t0, 'n': len(n.attrs['items'])}
+    if k == 'index':
+        tb = comprueba_expr(n.attrs['base'], amb)
+        ti = comprueba_expr(n.attrs['indice'], amb)
+        if ti != 'i32':
+            raise ErrorTipos('el indice debe ser i32')
+        if not isinstance(tb, dict) or 'array' not in tb:
+            raise ErrorTipos('indexar algo que no es array: %s' % (tb,))
+        return tb['array']
+    if k == 'campo':
+        tb = comprueba_expr(n.attrs['base'], amb)
+        if tb not in ESTRUCTURAS:
+            raise ErrorTipos('acceso a campo de algo que no es struct: ' + tb)
+        if n.attrs['nombre'] not in ESTRUCTURAS[tb]:
+            raise ErrorTipos('%s no tiene el campo %s' % (tb, n.attrs['nombre']))
+        return ESTRUCTURAS[tb][n.attrs['nombre']]
+    if k == 'campo':
+        raise ErrorTipos('acceso a campo no soportado aun')
+    raise ErrorTipos('nodo desconocido: ' + k)
+
+
+def comprueba_bloque(b, amb, tipo_ret):
+    amb = Ambito(amb)
+    termina = False
+    for s in b.attrs['sentencias']:
+        termina = comprueba_sentencia(s, amb, tipo_ret)
+    return termina
+
+
+def comprueba_sentencia(s, amb, tipo_ret):
+    k = s.kind
+    if k == 'let':
+        t = comprueba_expr(s.attrs['valor'], amb)
+        amb.declara(s.attrs['nombre'], t)
+        return False
+    if k == 'assign':
+        t = amb.busca(s.attrs['target'].attrs['nombre'])
+        v = comprueba_expr(s.attrs['valor'], amb)
+        if t != v:
+            raise ErrorTipos('asigno %s a %s' % (v, t))
+        return False
+    if k == 'exprstmt':
+        comprueba_expr(s.attrs['expr'], amb)
+        return False
+    if k == 'if':
+        c = comprueba_expr(s.attrs['cond'], amb)
+        if c != 'bool':
+            raise ErrorTipos('la condicion del if es ' + c)
+        a = comprueba_bloque(s.attrs['si'], amb, tipo_ret)
+        b = False
+        if s.attrs['no']:
+            b = comprueba_bloque(s.attrs['no'], amb, tipo_ret)
+        return a and b
+    if k == 'while':
+        c = comprueba_expr(s.attrs['cond'], amb)
+        if c != 'bool':
+            raise ErrorTipos('la condicion del while es ' + c)
+        comprueba_bloque(s.attrs['cuerpo'], amb, tipo_ret)
+        return False
+    if k == 'for':
+        ti = comprueba_expr(s.attrs['ini'], amb)
+        tf = comprueba_expr(s.attrs['fin'], amb)
+        if ti != 'i32' or tf != 'i32':
+            raise ErrorTipos('el for necesita i32')
+        amb2 = Ambito(amb)
+        amb2.declara(s.attrs['var'], 'i32')
+        comprueba_bloque(s.attrs['cuerpo'], amb2, tipo_ret)
+        return False
+    if k == 'gpu':
+        # el bloque gpu tiene su propio backend que lo valida (gen_cuda.py):
+        # aqui los buffers (a, b, c) son simbolicos del kernel, no variables del lenguaje
+        return False
+    if k == 'return':
+        if s.attrs['valor'] is not None:
+            t = comprueba_expr(s.attrs['valor'], amb)
+            if tipo_ret and t != tipo_ret:
+                raise ErrorTipos('return %s en funcion %s' % (t, tipo_ret))
+        return True
+    raise ErrorTipos('sentencia desconocida: ' + k)
+
+
+def analiza(ast):
+    # 0) funciones nativas y structs
+    FUNCIONES['println'] = ('void', ['str'])
+    FUNCIONES['lee'] = ('i32', [])
+    for d in ast.attrs['decls']:
+        if d.kind == 'struct':
+            ESTRUCTURAS[d.attrs['nombre']] = {c: t for c, t in d.attrs['campos']}
+    # 1) recoger firmas
+    for d in ast.attrs['decls']:
+        if d.kind == 'fn':
+            params = [p.attrs['tipo'] for p in d.attrs['params']]
+            FUNCIONES[d.attrs['nombre']] = (d.attrs['ret'], params)
+    # 2) comprobar cada funcion
+    for d in ast.attrs['decls']:
+        if d.kind != 'fn':
+            continue
+        amb = Ambito()
+        for p in d.attrs['params']:
+            amb.declara(p.attrs['nombre'], p.attrs['tipo'])
+        ret = d.attrs['ret']
+        cuerpo = d.attrs['cuerpo']
+        termina = (comprueba_bloque(cuerpo, amb, ret) if cuerpo.kind == 'bloque'
+                   else comprueba_expr(cuerpo, amb) == ret or ret is None)
+        if ret and not termina and cuerpo.kind == 'bloque':
+            print('AVISO: %s declara -> %s pero puede no retornar' % (d.attrs['nombre'], ret))
+    return FUNCIONES
+
+
+PROGRAMA_OK = '''
+module demo;
+fn suma(a: i32, b: i32) -> i32 = a + b
+fn main() -> i32 {
+    mut total = 0;
+    for i in 0..10 {
+        total += suma(i, 2);
+    }
+    return total;
+}
+'''
+
+PROGRAMA_MAL = '''
+module demo;
+fn main() -> i32 {
+    let x = 1;
+    let s = "hola" + 2;
+    return s;
+}
+'''
+
+if __name__ == '__main__':
+    if len(sys.argv) > 1:
+        texto = open(sys.argv[1], encoding='utf-8').read()
+        bonito = True
+    else:
+        texto = PROGRAMA_OK
+        bonito = False
+    ast = parsear(texto)
+    try:
+        firmas = analiza(ast)
+        print('TIPOS OK')
+        for nombre, (ret, params) in firmas.items():
+            print('  fn %s(%s) -> %s' % (nombre, ', '.join(params), ret or 'void'))
+    except ErrorTipos as e:
+        print('ERROR DE TIPOS:', e)
+        raise SystemExit(1)
+    if not bonito:
+        print()
+        print('--- ahora el programa MALO (debe fallar) ---')
+        try:
+            analiza(parsear(PROGRAMA_MAL))
+            print('NO FALLO: eso seria un bug')
+            raise SystemExit(2)
+        except ErrorTipos as e:
+            print('ERROR DE TIPOS (correcto):', e)

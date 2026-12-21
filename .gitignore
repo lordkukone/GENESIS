@@ -1,0 +1,10 @@
+*.exe
+*.obj
+*.o
+*.ll
+*.bc
+build/
+temp/
+__pycache__/
+*.pyc
+.cache/

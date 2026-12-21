@@ -1,0 +1,259 @@
+# -*- coding: utf-8 -*-
+"""GENESIS IR v0.1 - representacion intermedia en forma de codigo de tres direcciones.
+Baja el AST (ya tipado) a una IR lineal con etiquetas y saltos, lista para LLVM.
+
+Formato:
+    fn nombre(args) -> ret {
+    .L0:                     etiquetas
+    %t1 = add %t2, %t3        temporales infinitos
+    slot i32 %x              variables como slots en memoria
+    store %x, %t1            / %t1 = load %x
+    brfalse %cond, .L1
+    jump .L0
+    ret %t1
+    }
+Sin dependencias. Uso: python gen_ir.py [archivo.gen]
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
+from gen_parser import parsear  # noqa: E402
+from gen_tipos import analiza  # noqa: E402
+
+
+class Baja:
+    def __init__(self):
+        self.lineas = []
+        self.t = 0
+        self.etiquetas = 0
+        self.slots = []
+
+    def temp(self):
+        self.t += 1
+        return '%t' + str(self.t)
+
+    def etiqueta(self):
+        self.etiquetas += 1
+        return '.L%d' % self.etiquetas
+
+    def emite(self, s):
+        self.lineas.append('    ' + s)
+
+    def baja_fn(self, fn):
+        ret = fn.attrs['ret'] or 'void'
+        params = ', '.join('%s: %s' % (p.attrs['nombre'], p.attrs['tipo']) for p in fn.attrs['params'])
+        self.lineas.append('fn %s(%s) -> %s {' % (fn.attrs['nombre'], params, ret))
+        for p in fn.attrs['params']:
+            self.slots.append(p.attrs['nombre'])
+            self.emite('slot %s %%p_%s' % (p.attrs['tipo'], p.attrs['nombre']))
+            self.emite('store %%p_%s, %%%s' % (p.attrs['nombre'], p.attrs['nombre']))
+        cuerpo = fn.attrs['cuerpo']
+        if cuerpo.kind == 'bloque':
+            self.baja_bloque(cuerpo)
+        else:
+            v = self.baja_expr(cuerpo)
+            self.emite('ret %s' % v)
+        if ret != 'void' and (not self.lineas or not self.lineas[-1].strip().startswith('ret')):
+            self.emite('ret 0')
+        self.lineas.append('}')
+        self.lineas.append('')
+
+    def busca_slot(self, nombre):
+        return nombre in self.slots
+
+    def baja_bloque(self, b):
+        for s in b.attrs['sentencias']:
+            self.baja_sentencia(s)
+
+    def baja_sentencia(self, s):
+        k = s.kind
+        if k == 'let':
+            valor = s.attrs['valor']
+            nombre = s.attrs['nombre']
+            if valor.kind == 'structlit':
+                tipo = valor.attrs['tipo'].attrs['nombre']
+                self.slots.append(nombre)
+                self.emite('slot %s %%%s' % (tipo, nombre))
+                for cn, ce in valor.attrs['campos']:
+                    v = self.baja_expr(ce)
+                    self.emite('setfield %%%s, %s, %s' % (nombre, cn, v))
+                return
+            if valor.kind == 'arraylit':
+                items = valor.attrs['items']
+                self.slots.append(nombre)
+                self.emite('slot array i32[%d] %%%s' % (len(items), nombre))
+                for i, it in enumerate(items):
+                    v = self.baja_expr(it)
+                    self.emite('setindex %%%s, %d, %s' % (nombre, i, v))
+                return
+            v = self.baja_expr(valor)
+            self.slots.append(nombre)
+            self.emite('slot i32 %%%s' % nombre)
+            self.emite('store %%%s, %s' % (nombre, v))
+        elif k == 'assign':
+            v = self.baja_expr(s.attrs['valor'])
+            destino = s.attrs['target'].attrs['nombre']
+            if s.attrs['op'] == '+=':
+                actual = self.baja_expr(s.attrs['target'])
+                suma = self.temp()
+                self.emite('%s = add %s, %s' % (suma, actual, v))
+                v = suma
+            elif s.attrs['op'] == '-=':
+                actual = self.baja_expr(s.attrs['target'])
+                resta = self.temp()
+                self.emite('%s = sub %s, %s' % (resta, actual, v))
+                v = resta
+            self.emite('store %%%s, %s' % (destino, v))
+        elif k == 'exprstmt':
+            self.baja_expr(s.attrs['expr'])
+        elif k == 'if':
+            cond = self.baja_expr(s.attrs['cond'])
+            l_si = self.etiqueta()
+            l_no = self.etiqueta()
+            l_fin = self.etiqueta()
+            self.emite('brfalse %s, %s' % (cond, l_no))
+            self.lineas.append(l_si + ':')
+            self.baja_bloque(s.attrs['si'])
+            self.emite('jump ' + l_fin)
+            self.lineas.append(l_no + ':')
+            if s.attrs['no']:
+                self.baja_bloque(s.attrs['no'])
+            self.emite('jump ' + l_fin)
+            self.lineas.append(l_fin + ':')
+        elif k == 'while':
+            l_ini = self.etiqueta()
+            l_fin = self.etiqueta()
+            self.lineas.append(l_ini + ':')
+            cond = self.baja_expr(s.attrs['cond'])
+            self.emite('brfalse %s, %s' % (cond, l_fin))
+            self.baja_bloque(s.attrs['cuerpo'])
+            self.emite('jump ' + l_ini)
+            self.lineas.append(l_fin + ':')
+        elif k == 'for':
+            var = s.attrs['var']
+            ini = self.baja_expr(s.attrs['ini'])
+            fin = self.baja_expr(s.attrs['fin'])
+            self.slots.append(var)
+            self.emite('slot i32 %%%s' % var)
+            self.emite('store %%%s, %s' % (var, ini))
+            l_ini = self.etiqueta()
+            l_fin = self.etiqueta()
+            self.lineas.append(l_ini + ':')
+            actual = self.temp()
+            self.emite('%s = load %%%s' % (actual, var))
+            cond = self.temp()
+            self.emite('%s = lt %s, %s' % (cond, actual, fin))
+            self.emite('brfalse %s, %s' % (cond, l_fin))
+            self.baja_bloque(s.attrs['cuerpo'])
+            sig = self.temp()
+            self.emite('%s = add %s, 1' % (sig, actual))
+            self.emite('store %%%s, %s' % (var, sig))
+            self.emite('jump ' + l_ini)
+            self.lineas.append(l_fin + ':')
+        elif k == 'return':
+            if s.attrs['valor'] is not None:
+                v = self.baja_expr(s.attrs['valor'])
+                self.emite('ret %s' % v)
+            else:
+                self.emite('ret void')
+        else:
+            self.emite('# (no bajado: %s)' % k)
+
+    def baja_expr(self, n):
+        k = n.kind
+        if k == 'num':
+            t = self.temp()
+            self.emite('%s = const %d' % (t, n.attrs['valor']))
+            return t
+        if k == 'str':
+            t = self.temp()
+            self.emite('%s = const "%s"' % (t, n.attrs['valor']))
+            return t
+        if k == 'id':
+            nombre = n.attrs['nombre']
+            if self.busca_slot(nombre):
+                t = self.temp()
+                self.emite('%s = load %%%s' % (t, nombre))
+                return t
+            t = self.temp()
+            self.emite('%s = global %%%s' % (t, nombre))
+            return t
+        if k == 'binop':
+            a = self.baja_expr(n.attrs['izq'])
+            b = self.baja_expr(n.attrs['der'])
+            t = self.temp()
+            self.emite('%s = %s %s, %s' % (t, n.attrs['op'], a, b))
+            return t
+        if k == 'unop':
+            v = self.baja_expr(n.attrs['valor'])
+            t = self.temp()
+            self.emite('%s = %s%s' % (t, n.attrs['op'], v))
+            return t
+        if k == 'arraylit':
+            return 'undef'
+        if k == 'index':
+            base = n.attrs['base']
+            idx = self.baja_expr(n.attrs['indice'])
+            if base.kind != 'id':
+                return 'undef'
+            t = self.temp()
+            self.emite('%s = getindex %%%s, %s' % (t, base.attrs['nombre'], idx))
+            return t
+        if k == 'campo':
+            base = n.attrs['base']
+            if base.kind != 'id':
+                return 'undef'
+            t = self.temp()
+            self.emite('%s = getfield %%%s, %s' % (t, base.attrs['nombre'], n.attrs['nombre']))
+            return t
+        if k == 'structlit':
+            return 'undef'
+        if k == 'llamada':
+            args = [self.baja_expr(a) for a in n.attrs['args']]
+            nombre = n.attrs['fn'].attrs['nombre']
+            if nombre == 'println':
+                self.emite('println %s' % (args[0] if args else '""'))
+                return ''
+            if nombre == 'lee':
+                t = self.temp()
+                self.emite('%s = lee' % t)
+                return t
+            t = self.temp()
+            self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(args)))
+            return t
+        return 'undef'
+
+
+def a_ir(ast):
+    b = Baja()
+    for d in ast.attrs['decls']:
+        if d.kind == 'struct':
+            b.lineas.append('struct %s { %s }' % (d.attrs['nombre'], ', '.join('%s: %s' % (c, t) for c, t in d.attrs['campos'])))
+            b.lineas.append('')
+        if d.kind == 'fn':
+            b.baja_fn(d)
+    return '\n'.join(b.lineas)
+
+
+PROGRAMA = '''
+module demo;
+fn suma(a: i32, b: i32) -> i32 = a + b
+fn main() -> i32 {
+    mut total = 0;
+    for i in 0..10 {
+        total += suma(i, 2);
+    }
+    if total > 20 {
+        total = 0;
+    }
+    return total;
+}
+'''
+
+if __name__ == '__main__':
+    texto = open(sys.argv[1], encoding='utf-8').read() if len(sys.argv) > 1 else PROGRAMA
+    ast = parsear(texto)
+    analiza(ast)
+    print(a_ir(ast))

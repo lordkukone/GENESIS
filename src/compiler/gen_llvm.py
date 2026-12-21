@@ -1,0 +1,238 @@
+# -*- coding: utf-8 -*-
+"""GENESIS - backend LLVM: baja la IR de GENESIS a LLVM IR textual (.ll).
+Cuando clang este instalado: clang prog.ll -o prog.exe
+
+Uso: python gen_llvm.py [archivo.gen]
+"""
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ir'))
+from gen_parser import parsear  # noqa: E402
+from gen_tipos import analiza  # noqa: E402
+from gen_ir import a_ir  # noqa: E402
+
+TIPO = {'i32': 'i32', 'void': 'void', 'bool': 'i1', 'str': 'ptr'}
+
+BIN = {'+': 'add', '-': 'sub', '*': 'mul', '/': 'sdiv'}
+CMP = {'<': 'icmp slt', '>': 'icmp sgt', '==': 'icmp eq', '!=': 'icmp ne', '<=': 'icmp sle', '>=': 'icmp sge'}
+LLVM_OP = {'add': 'add', 'lt': 'icmp slt', 'gt': 'icmp sgt', 'le': 'icmp sle', 'ge': 'icmp sge', 'eq': 'icmp eq', 'ne': 'icmp ne'}
+
+
+def llvm_de_ir(ir_texto):
+    out = ['; generado por GENESIS', 'declare i32 @printf(ptr, ...)']
+    cadenas = []
+    contador = [0]
+    structs = {}      # nombre -> [campos en orden]
+    slots = {}        # nombre -> tipo llvm (i32, %Punto, [N x i32])
+    en_fn = False
+    nombre_fn = None
+    for linea in ir_texto.splitlines():
+        s = linea.strip()
+        if not s:
+            continue
+        m = re.match(r'fn (\w+)\((.*?)\) -> (\w+) \{', s)
+        if m:
+            nombre_fn, params, ret = m.group(1), m.group(2), m.group(3)
+            params_fn = set()
+            plist = []
+            if params.strip():
+                for p in params.split(','):
+                    pn, pt = [x.strip() for x in p.split(':')]
+                    params_fn.add(pn)
+                    plist.append('%s %%%s' % (TIPO.get(pt, 'i32'), pn))
+            out.append('define %s @%s(%s) {' % (TIPO.get(ret, 'i32'), nombre_fn, ', '.join(plist) or ''))
+            out.append('entry:')
+            en_fn = True
+            continue
+        if s == '}':
+            if en_fn:
+                out.append('}')
+                out.append('')
+            en_fn = False
+            continue
+        if s.endswith(':') and s.startswith('.'):
+            etiqueta = s[1:-1]
+            if out and not re.match(r'\s+(br|ret)\b', out[-1]):
+                out.append('  br label %%%s' % etiqueta)
+            out.append(etiqueta + ':')
+            continue
+        m = re.match(r'struct (\w+) \{ (.*) \}$', s)
+        if m:
+            nombre, campos = m.group(1), m.group(2)
+            lista = [x.split(':')[0].strip() for x in campos.split(',')]
+            structs[nombre] = lista
+            out.append('%%%s = type { %s }' % (nombre, ', '.join('i32' for _ in lista)))
+            continue
+        m = re.match(r'slot array (\w+)\[(\d+)\] %(\w+)', s)
+        if m:
+            tipo = '[%s x %s]' % (m.group(2), TIPO.get(m.group(1), 'i32'))
+            slots[m.group(3)] = tipo
+            out.append('  %%%s = alloca %s' % (m.group(3), tipo))
+            continue
+        m = re.match(r'setindex %(\w+), (\d+), (.+)', s)
+        if m:
+            base, idx, v = m.group(1), m.group(2), m.group(3)
+            if not v.startswith('%'):
+                v = '%' + v
+            tipo = slots.get(base, '[1 x i32]')
+            contador[0] += 1
+            gep = 'g%d' % contador[0]
+            out.append('  %%%s = getelementptr %s, ptr %%%s, i32 0, i32 %s' % (gep, tipo, base, idx))
+            out.append('  store i32 %s, ptr %%%s' % (v, gep))
+            continue
+        m = re.match(r'(%t\d+) = getindex %(\w+), (.+)', s)
+        if m:
+            destino, base, idx = m.group(1), m.group(2), m.group(3)
+            idx = idx if idx.startswith('%') or idx.isdigit() else '%' + idx
+            tipo = slots.get(base, '[1 x i32]')
+            contador[0] += 1
+            gep = 'g%d' % contador[0]
+            out.append('  %%%s = getelementptr %s, ptr %%%s, i32 0, i32 %s' % (gep, tipo, base, idx))
+            out.append('  %s = load i32, ptr %%%s' % (destino, gep))
+            continue
+        m = re.match(r'setfield %(\w+), (\w+), (.+)', s)
+        if m:
+            base, campo, v = m.group(1), m.group(2), m.group(3)
+            if not v.startswith('%'):
+                v = '%' + v
+            tipo = slots.get(base, '%desconocido').lstrip('%')
+            idx = structs.get(tipo, []).index(campo) if campo in structs.get(tipo, []) else 0
+            contador[0] += 1
+            gep = 'g%d' % contador[0]
+            out.append('  %%%s = getelementptr %%%s, ptr %%%s, i32 0, i32 %d' % (gep, tipo, base, idx))
+            out.append('  store i32 %s, ptr %%%s' % (v, gep))
+            continue
+        m = re.match(r'(%t\d+) = getfield %(\w+), (\w+)', s)
+        if m:
+            destino, base, campo = m.group(1), m.group(2), m.group(3)
+            tipo = slots.get(base, '%desconocido').lstrip('%')
+            idx = structs.get(tipo, []).index(campo) if campo in structs.get(tipo, []) else 0
+            contador[0] += 1
+            gep = 'g%d' % contador[0]
+            out.append('  %%%s = getelementptr %%%s, ptr %%%s, i32 0, i32 %d' % (gep, tipo, base, idx))
+            out.append('  %s = load i32, ptr %%%s' % (destino, gep))
+            continue
+        m = re.match(r'slot (\w+) %(\w+)', s)
+        if m:
+            tipo_ir, nombre = m.group(1), m.group(2)
+            tipo = '%' + tipo_ir if tipo_ir not in TIPO else TIPO[tipo_ir]
+            slots[nombre] = tipo
+            out.append('  %%%s = alloca %s' % (nombre, tipo))
+            continue
+        m = re.match(r'store %(\w+), (.+)', s)
+        if m:
+            v = m.group(2).replace('%t', '%t').replace('%p_', '%p_')
+            if not v.startswith('%'):
+                v = '%' + v
+            out.append('  store i32 %s, ptr %%%s' % (v, m.group(1)))
+            continue
+        m = re.match(r'(%t\d+) = load %(\w+)', s)
+        if m:
+            nombre = m.group(2)
+            ref = '%%p_%s' % nombre if nombre in params_fn else '%%%s' % nombre
+            out.append('  %s = load i32, ptr %s' % (m.group(1), ref))
+            continue
+        m = re.match(r'(%t\d+) = const (".*"|\d+)', s)
+        if m:
+            val = m.group(2)
+            if val.startswith('"'):
+                txt = val[1:-1] + '\x00'
+                idx = len(cadenas)
+                cadenas.append('@.str%d = private constant [%d x i8] c"%s"' % (idx, len(txt.encode('utf-8')), ''.join('\\%02X' % b for b in txt.encode('utf-8'))))
+                out.append('  %s = getelementptr [%d x i8], ptr @.str%d, i64 0, i64 0' % (m.group(1), len(txt.encode('utf-8')), idx))
+            else:
+                out.append('  %s = add i32 0, %s' % (m.group(1), val))
+            continue
+        m = re.match(r'(%t\d+) = (\S+) (.+)', s)
+        if m and (m.group(2) in BIN or m.group(2) in CMP or m.group(2) in LLVM_OP):
+            destino, op, args = m.group(1), m.group(2), m.group(3)
+            a, b = [x.strip() for x in args.split(',')]
+            a = a if a.startswith('%') or a.isdigit() else '%' + a
+            b = b if b.startswith('%') or b.isdigit() else '%' + b
+            if op in BIN:
+                out.append('  %s = %s i32 %s, %s' % (destino, BIN[op], a, b))
+            elif op in CMP or op in LLVM_OP:
+                instr = CMP.get(op) or LLVM_OP[op]
+                out.append('  %s = %s i32 %s, %s' % (destino, instr, a, b))
+            elif op in ('&&', '||'):
+                out.append('  %s = %s i1 %s, %s' % (destino, 'and' if op == '&&' else 'or', a, b))
+            else:
+                out.append('  %s = %s i32 %s, %s' % (destino, LLVM_OP[op], a, b))
+            continue
+        m = re.match(r'(%t\d+) = (!|-)(.+)', s)
+        if m:
+            v = m.group(3)
+            if not v.startswith('%'):
+                v = '%' + v
+            if m.group(2) == '!':
+                out.append('  %s = xor i1 %s, true' % (m.group(1), v))
+            else:
+                out.append('  %s = sub i32 0, %s' % (m.group(1), v))
+            continue
+        m = re.match(r'(%t\d+) = call (\w+)\((.*)\)', s)
+        if m:
+            args = [x.strip() for x in m.group(3).split(',') if x.strip()]
+            args = [x if x.startswith('%') or x.isdigit() else '%' + x for x in args]
+            args = ['i32 ' + x for x in args]
+            out.append('  %s = call i32 @%s(%s)' % (m.group(1), m.group(2), ', '.join(args)))
+            continue
+        m = re.match(r'println (.+)', s)
+        if m:
+            v = m.group(1).strip()
+            if not v.startswith('%'):
+                v = '%' + v
+            out.append('  call i32 (ptr, ...) @printf(ptr @.fmt, ptr %s)' % v)
+            continue
+        m = re.match(r'brfalse (.+), (\.L\d+)', s)
+        if m:
+            cond = m.group(1)
+            if not cond.startswith('%'):
+                cond = '%' + cond
+            contador[0] += 1
+            nombre = 'B%d' % contador[0]
+            out.append('  br i1 %s, label %%%s, label %%%s' % (cond, nombre, m.group(2)[1:]))
+            out.append(nombre + ':')
+            continue
+        m = re.match(r'jump (\.L\d+)', s)
+        if m:
+            out.append('  br label %%%s' % m.group(1)[1:])
+            continue
+        m = re.match(r'ret (.+)', s)
+        if m:
+            v = m.group(1)
+            if v == 'void':
+                out.append('  ret void')
+            else:
+                out.append('  ret i32 %s' % (v if v.startswith('%') else '%' + v))
+            continue
+        out.append('  ; no bajado: ' + s)
+    # nada que insertar: los bloques de continuacion ya se emiten al vuelo
+    resultado = out
+    cabecera = ['@.fmt = private constant [4 x i8] c"%s\\0A\\00"' % '%s']
+    return '\n'.join(cabecera + cadenas + [''] + resultado)
+
+
+PROGRAMA = '''
+module demo;
+fn suma(a: i32, b: i32) -> i32 = a + b
+fn main() -> i32 {
+    mut total = 0;
+    for i in 0..10 {
+        total += suma(i, 2);
+    }
+    if total > 20 {
+        total = 0;
+    }
+    return total;
+}
+'''
+
+if __name__ == '__main__':
+    texto = open(sys.argv[1], encoding='utf-8').read() if len(sys.argv) > 1 else PROGRAMA
+    ast = parsear(texto)
+    analiza(ast)
+    print(llvm_de_ir(a_ir(ast)))

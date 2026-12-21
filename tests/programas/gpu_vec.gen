@@ -1,0 +1,11 @@
+// esperado: 0
+module demo;
+fn main() -> i32 {
+    gpu(cuda) {
+        for i in 0..16777216 {
+            c[i] = a[i] + b[i];
+        }
+    }
+    return 0;
+}
+

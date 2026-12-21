@@ -1,0 +1,6 @@
+// esperado: 9
+module t;
+fn main() -> i32 {
+    let v = [2, 3, 4];
+    return v[0] + v[1] + v[2];
+}

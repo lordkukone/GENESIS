@@ -1,0 +1,7 @@
+// esperado: 0
+module t;
+fn main() -> i32 {
+    println("hola desde GENESIS");
+    println("compilado con gcc");
+    return 0;
+}
