@@ -9,6 +9,7 @@ import sys
 
 # ------------------------------------------------------------------- LEXER
 TOKENS = [
+    ('FLOAT', r'\d+\.\d+'),
     ('NUM', r'\d+'),
     ('STRING', r'"[^"\n]*"'),
     ('ID', r'[A-Za-z_][A-Za-z0-9_]*'),
@@ -360,6 +361,9 @@ class Parser:
         if tok[0] == 'NUM':
             self.come()
             return Nodo('num', valor=int(tok[1]))
+        if tok[0] == 'FLOAT':
+            self.come()
+            return Nodo('float', valor=float(tok[1]))
         if tok[0] == 'STRING':
             self.come()
             return Nodo('str', valor=tok[1][1:-1])

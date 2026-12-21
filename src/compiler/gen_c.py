@@ -29,12 +29,14 @@ OPS = {
     'srem': '%', 'shl': '<<', 'ashr': '>>', 'and': '&', 'or': '|', 'xor': '^',
 }
 
-TIPO_C = {'i32': 'int32_t', 'void': 'void', 'str': 'const char*', 'bool': 'bool'}
+TIPO_C = {'i32': 'int32_t', 'void': 'void', 'str': 'const char*', 'bool': 'bool', 'f32': 'float'}
 
 
 def c_de_ir(ir_texto):
     lineas_c = ['#include <stdint.h>', '#include <stdbool.h>', '#include <stdio.h>', '']
     declaradas = set()
+    flotantes = set()
+    tipos_slot = {}
     en_fn = False
     for linea in ir_texto.splitlines():
         s = linea.strip()
@@ -61,6 +63,28 @@ def c_de_ir(ir_texto):
         if s.endswith(':') and s.startswith('.'):
             lineas_c.append(s[:-1].lstrip('.') + ':;')
             continue
+        m = re.match(r'(%t\d+) = fconst (.+)', s)
+        if m:
+            nombre = m.group(1).replace('%', '')
+            flotantes.add(nombre)
+            lineas_c.append('    float %s = %sf;' % (nombre, m.group(2)))
+            continue
+        m = re.match(r'(%t\d+) = f(add|sub|mul|div) (.+), (.+)', s)
+        if m:
+            op = {'add': '+', 'sub': '-', 'mul': '*', 'div': '/'}[m.group(2)]
+            a = m.group(3).replace('%t', 't').replace('%', '')
+            b = m.group(4).replace('%t', 't').replace('%', '')
+            nombre = m.group(1).replace('%', '')
+            flotantes.add(nombre)
+            lineas_c.append('    float %s = %s %s %s;' % (nombre, a, op, b))
+            continue
+        m = re.match(r'(%t\d+) = fcmp_(\w+) (.+), (.+)', s)
+        if m:
+            op = {'lt': '<', 'gt': '>', 'eq': '==', 'ne': '!=', 'le': '<=', 'ge': '>='}.get(m.group(2), '==')
+            a = m.group(3).replace('%t', 't').replace('%', '')
+            b = m.group(4).replace('%t', 't').replace('%', '')
+            lineas_c.append('    bool %s = %s %s %s;' % (m.group(1).replace('%', ''), a, op, b))
+            continue
         m = re.match(r'(%t\d+) = (~)(.+)', s)
         if m:
             v = m.group(3).replace('%t', 't').replace('%', '')
@@ -69,7 +93,11 @@ def c_de_ir(ir_texto):
         m = re.match(r'(%t\d+) = alias (.+)', s)
         if m:
             v = m.group(2).replace('%t', 't').replace('%', '')
-            lineas_c.append('    int32_t %s = %s;' % (m.group(1).replace('%', ''), v))
+            tipo = 'float' if v in flotantes else 'int32_t'
+            nombre = m.group(1).replace('%', '')
+            if tipo == 'float':
+                flotantes.add(nombre)
+            lineas_c.append('    %s %s = %s;' % (tipo, nombre, v))
             continue
         m = re.match(r'slot array (\w+)\[(\d+)\] %(\w+)', s)
         if m:
@@ -107,6 +135,7 @@ def c_de_ir(ir_texto):
         m = re.match(r'slot (\w+) %(\w+)', s)
         if m:
             tipo, nombre = m.group(1), m.group(2)
+            tipos_slot[nombre] = TIPO_C.get(tipo, tipo)
             if tipo in TIPO_C:
                 lineas_c.append('    %s %s = 0;' % (TIPO_C[tipo], nombre))
             else:
@@ -119,7 +148,12 @@ def c_de_ir(ir_texto):
             continue
         m = re.match(r'(%t\d+) = load %(\w+)', s)
         if m:
-            lineas_c.append('    int32_t %s = %s;' % (m.group(1).replace('%', ''), m.group(2)))
+            nombre = m.group(2)
+            tipo = tipos_slot.get(nombre, 'int32_t')
+            destino = m.group(1).replace('%', '')
+            if tipo == 'float':
+                flotantes.add(destino)
+            lineas_c.append('    %s %s = %s;' % (tipo, destino, nombre))
             continue
         m = re.match(r'(%t\d+) = const (".*"|\d+)$', s)
         if m:

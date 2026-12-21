@@ -29,6 +29,7 @@ class Baja:
         self.t = 0
         self.etiquetas = 0
         self.slots = []
+        self.floats = set()   # temporales de tipo f32
 
     def temp(self):
         self.t += 1
@@ -90,7 +91,8 @@ class Baja:
                 return
             v = self.baja_expr(valor)
             self.slots.append(nombre)
-            self.emite('slot i32 %%%s' % nombre)
+            tipo_slot = 'f32' if v in self.floats else 'i32'
+            self.emite('slot %s %%%s' % (tipo_slot, nombre))
             self.emite('store %%%s, %s' % (nombre, v))
         elif k == 'assign':
             v = self.baja_expr(s.attrs['valor'])
@@ -164,6 +166,11 @@ class Baja:
 
     def baja_expr(self, n):
         k = n.kind
+        if k == 'float':
+            t = self.temp()
+            self.emite('%s = fconst %s' % (t, n.attrs['valor']))
+            self.floats.add(t)
+            return t
         if k == 'num':
             t = self.temp()
             self.emite('%s = const %d' % (t, n.attrs['valor']))
@@ -185,7 +192,17 @@ class Baja:
             a = self.baja_expr(n.attrs['izq'])
             b = self.baja_expr(n.attrs['der'])
             t = self.temp()
-            self.emite('%s = %s %s, %s' % (t, n.attrs['op'], a, b))
+            es_float = a in self.floats or b in self.floats
+            op = n.attrs['op']
+            if es_float:
+                self.floats.add(t)
+                if op in ('+', '-', '*', '/'):
+                    self.emite('%s = f%s %s, %s' % (t, {'+': 'add', '-': 'sub', '*': 'mul', '/': 'div'}[op], a, b))
+                else:
+                    self.emite('%s = fcmp_%s %s, %s' % (t, {'<': 'lt', '>': 'gt', '==': 'eq', '!=': 'ne', '<=': 'le', '>=': 'ge'}.get(op, 'eq'), a, b))
+                    self.floats.discard(t)  # el resultado de comparar es bool
+            else:
+                self.emite('%s = %s %s, %s' % (t, op, a, b))
             return t
         if k == 'unop':
             v = self.baja_expr(n.attrs['valor'])

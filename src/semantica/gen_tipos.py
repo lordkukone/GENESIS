@@ -47,6 +47,8 @@ def tipo_de_numero():
 
 def comprueba_expr(n, amb):
     k = n.kind
+    if k == 'float':
+        return 'f32'
     if k == 'num':
         return tipo_de_numero()
     if k == 'str':
@@ -58,6 +60,8 @@ def comprueba_expr(n, amb):
         td = comprueba_expr(n.attrs['der'], amb)
         op = n.attrs['op']
         if op in ('+', '-', '*', '/', '%', '<<', '>>', '&', '|', '^'):
+            if ti == 'f32' and td == 'f32' and op in ('+', '-', '*', '/'):
+                return 'f32'
             if ti != 'i32' or td != 'i32':
                 raise ErrorTipos('operacion %s entre %s y %s' % (op, ti, td))
             return 'i32'
