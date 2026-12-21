@@ -23,7 +23,7 @@ LLVM_OP = {'add': 'add', 'lt': 'icmp slt', 'gt': 'icmp sgt', 'le': 'icmp sle', '
 
 
 def llvm_de_ir(ir_texto):
-    out = ['; generado por GENESIS', 'declare i32 @printf(ptr, ...)']
+    out = ['; generado por GENESIS', 'declare i32 @printf(ptr, ...)', 'declare void @abort()']
     cadenas = []
     contador = [0]
     ret_actual = 'i32'
@@ -204,6 +204,26 @@ def llvm_de_ir(ir_texto):
         if m:
             op = {'lt': 'olt', 'gt': 'ogt', 'eq': 'oeq', 'ne': 'one', 'le': 'ole', 'ge': 'oge'}.get(m.group(2), 'oeq')
             out.append('  %s = fcmp %s float %s, %s' % (m.group(1), op, m.group(3), m.group(4)))
+            continue
+        m = re.match(r'assert (.+)', s)
+        if m:
+            v = m.group(1)
+            if not v.startswith('%'):
+                v = '%' + v
+            contador[0] += 1
+            ok = 'OK%d' % contador[0]
+            fallo = 'FALLO%d' % contador[0]
+            out.append('  %%c%s = icmp ne i32 %s, 0' % (ok, v))
+            out.append('  br i1 %%c%s, label %%%s, label %%%s' % (ok, ok, fallo))
+            out.append(fallo + ':')
+            out.append('  call void @abort()')
+            out.append('  unreachable')
+            out.append(ok + ':')
+            continue
+        m = re.match(r'panic (.+)', s)
+        if m:
+            out.append('  call void @abort()')
+            out.append('  unreachable')
             continue
         m = re.match(r'println (.+)', s)
         if m:
