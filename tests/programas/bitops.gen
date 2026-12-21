@@ -1,0 +1,16 @@
+// esperado: 57
+module t;
+fn main() -> i32 {
+    let a = 17 % 5;
+    let b = 8 << 2;
+    let c = 64 >> 3;
+    let d = 6 & 3;
+    let e = 6 | 3;
+    let f = 6 ^ 3;
+    let g = ~0;
+    mut h = 10;
+    h *= 3;
+    h /= 5;
+    h %= 4;
+    return a + b + c + d + e + f + g + h;
+}

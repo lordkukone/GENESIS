@@ -13,7 +13,7 @@ TOKENS = [
     ('STRING', r'"[^"\n]*"'),
     ('ID', r'[A-Za-z_][A-Za-z0-9_]*'),
     ('COMMENT', r'//[^\n]*'),
-    ('OP', r'==|!=|<=|>=|->|\.\.|\+=|-=|&&|\|\||::|[+\-*/=<>(){},:;\[\].@]'),
+    ('OP', r'==|!=|<=|>=|->|\.\.|\+=|-=|\*=|\/=|%=|<<|>>|&&|\|\||::|[+\-*/=<>(){},:;\[\].@&|^~%]'),
     ('WS', r'[ \t\r\n]+'),
 ]
 
@@ -230,7 +230,7 @@ class Parser:
             self.come(')')
             return Nodo('gpu', unidad=unidad, cuerpo=self.bloque())
         e = self.expr()
-        if self.es('=') or self.es('+=') or self.es('-='):
+        if self.es('=') or self.es('+=') or self.es('-=') or self.es('*=') or self.es('/=') or self.es('%='):
             op = self.come()[1]
             v = self.expr()
             self.come(';')
@@ -250,10 +250,31 @@ class Parser:
         return n
 
     def y_logico(self):
-        n = self.comparacion()
+        n = self.o_bits()
         while self.es('&&'):
             self.come('&&')
-            n = Nodo('binop', op='&&', izq=n, der=self.comparacion())
+            n = Nodo('binop', op='&&', izq=n, der=self.o_bits())
+        return n
+
+    def o_bits(self):
+        n = self.xor_bits()
+        while self.es('|'):
+            self.come('|')
+            n = Nodo('binop', op='|', izq=n, der=self.xor_bits())
+        return n
+
+    def xor_bits(self):
+        n = self.y_bits()
+        while self.es('^'):
+            self.come('^')
+            n = Nodo('binop', op='^', izq=n, der=self.y_bits())
+        return n
+
+    def y_bits(self):
+        n = self.comparacion()
+        while self.es('&'):
+            self.come('&')
+            n = Nodo('binop', op='&', izq=n, der=self.comparacion())
         return n
 
     def comparacion(self):
@@ -264,21 +285,28 @@ class Parser:
         return n
 
     def suma(self):
-        n = self.producto()
+        n = self.desplazamiento()
         while self.mira()[1] in ('+', '-'):
+            op = self.come()[1]
+            n = Nodo('binop', op=op, izq=n, der=self.desplazamiento())
+        return n
+
+    def desplazamiento(self):
+        n = self.producto()
+        while self.mira()[1] in ('<<', '>>'):
             op = self.come()[1]
             n = Nodo('binop', op=op, izq=n, der=self.producto())
         return n
 
     def producto(self):
         n = self.unario()
-        while self.mira()[1] in ('*', '/', '@'):
+        while self.mira()[1] in ('*', '/', '@', '%'):
             op = self.come()[1]
             n = Nodo('binop', op=op, izq=n, der=self.unario())
         return n
 
     def unario(self):
-        if self.mira()[1] in ('-', '!'):
+        if self.mira()[1] in ('-', '!', '~'):
             op = self.come()[1]
             return Nodo('unop', op=op, valor=self.unario())
         return self.llamada()

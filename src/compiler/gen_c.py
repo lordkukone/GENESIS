@@ -25,6 +25,8 @@ OPS = {
     'lt': '<', '<': '<', 'gt': '>', '>': '>', 'le': '<=', '<=': '<=', 'ge': '>=', '>=': '>=',
     'eq': '==', '==': '==', 'ne': '!=', '!=': '!=',
     '&&': '&&', '||': '||',
+    '%': '%', '<<': '<<', '>>': '>>', '&': '&', '|': '|', '^': '^', '~': '~',
+    'srem': '%', 'shl': '<<', 'ashr': '>>', 'and': '&', 'or': '|', 'xor': '^',
 }
 
 TIPO_C = {'i32': 'int32_t', 'void': 'void', 'str': 'const char*', 'bool': 'bool'}
@@ -58,6 +60,11 @@ def c_de_ir(ir_texto):
             continue
         if s.endswith(':') and s.startswith('.'):
             lineas_c.append(s[:-1].lstrip('.') + ':;')
+            continue
+        m = re.match(r'(%t\d+) = (~)(.+)', s)
+        if m:
+            v = m.group(3).replace('%t', 't').replace('%', '')
+            lineas_c.append('    int32_t %s = ~%s;' % (m.group(1).replace('%', ''), v))
             continue
         m = re.match(r'(%t\d+) = alias (.+)', s)
         if m:

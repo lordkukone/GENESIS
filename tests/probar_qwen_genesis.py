@@ -7,8 +7,10 @@ import sys
 import urllib.request
 
 sys.path.insert(0, r'G:\GENESIS\src\parser')
+sys.path.insert(0, r'G:\GENESIS\src\semantica')
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 from gen_parser import parsear  # noqa: E402
+from gen_tipos import analiza, ErrorTipos  # noqa: E402
 
 SPEC = open(r'H:\Xoxete\memory\PROMPT_ENSENAR_GENESIS_A_QWEN.md', encoding='utf-8').read()
 

@@ -57,7 +57,7 @@ def comprueba_expr(n, amb):
         ti = comprueba_expr(n.attrs['izq'], amb)
         td = comprueba_expr(n.attrs['der'], amb)
         op = n.attrs['op']
-        if op in ('+', '-', '*', '/'):
+        if op in ('+', '-', '*', '/', '%', '<<', '>>', '&', '|', '^'):
             if ti != 'i32' or td != 'i32':
                 raise ErrorTipos('operacion %s entre %s y %s' % (op, ti, td))
             return 'i32'

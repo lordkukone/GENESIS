@@ -100,11 +100,12 @@ class Baja:
                 suma = self.temp()
                 self.emite('%s = add %s, %s' % (suma, actual, v))
                 v = suma
-            elif s.attrs['op'] == '-=':
+            elif s.attrs['op'] in ('*=', '/=', '%=', '-='):
                 actual = self.baja_expr(s.attrs['target'])
-                resta = self.temp()
-                self.emite('%s = sub %s, %s' % (resta, actual, v))
-                v = resta
+                op = {'*=': 'mul', '/=': 'div', '%=': 'srem', '-=': 'sub'}[s.attrs['op']]
+                nuevo = self.temp()
+                self.emite('%s = %s %s, %s' % (nuevo, op, actual, v))
+                v = nuevo
             self.emite('store %%%s, %s' % (destino, v))
         elif k == 'exprstmt':
             self.baja_expr(s.attrs['expr'])

@@ -17,7 +17,7 @@ from gen_ir import a_ir  # noqa: E402
 
 TIPO = {'i32': 'i32', 'void': 'void', 'bool': 'i1', 'str': 'ptr'}
 
-BIN = {'+': 'add', 'add': 'add', '-': 'sub', 'sub': 'sub', '*': 'mul', 'mul': 'mul', '/': 'sdiv', 'div': 'sdiv'}
+BIN = {'+': 'add', 'add': 'add', '-': 'sub', 'sub': 'sub', '*': 'mul', 'mul': 'mul', '/': 'sdiv', 'div': 'sdiv', '%': 'srem', '<<': 'shl', '>>': 'ashr', '&': 'and', '|': 'or', '^': 'xor'}
 CMP = {'<': 'icmp slt', '>': 'icmp sgt', '==': 'icmp eq', '!=': 'icmp ne', '<=': 'icmp sle', '>=': 'icmp sge'}
 LLVM_OP = {'add': 'add', 'lt': 'icmp slt', 'gt': 'icmp sgt', 'le': 'icmp sle', 'ge': 'icmp sge', 'eq': 'icmp eq', 'ne': 'icmp ne'}
 
