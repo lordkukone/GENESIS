@@ -1,0 +1,7 @@
+// esperado: 3
+module t;
+fn main() -> i32 {
+    let x = 0 - 7;
+    let y = 10;
+    return x + y;
+}

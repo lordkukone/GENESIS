@@ -13,7 +13,7 @@ TOKENS = [
     ('STRING', r'"[^"\n]*"'),
     ('ID', r'[A-Za-z_][A-Za-z0-9_]*'),
     ('COMMENT', r'//[^\n]*'),
-    ('OP', r'==|!=|<=|>=|->|\.\.|\+=|-=|&&|\|\||[+\-*/=<>(){},:;\[\].@]'),
+    ('OP', r'==|!=|<=|>=|->|\.\.|\+=|-=|&&|\|\||::|[+\-*/=<>(){},:;\[\].@]'),
     ('WS', r'[ \t\r\n]+'),
 ]
 
@@ -88,6 +88,14 @@ class Parser:
                 nombre = self.come(tipo='ID')[1]
                 self.come(';')
                 decls.append(Nodo('module', nombre=nombre))
+            elif self.es('use'):
+                self.come('use')
+                partes = [self.come(tipo='ID')[1]]
+                while self.es('::') or self.es('.'):
+                    self.come()
+                    partes.append(self.come(tipo='ID')[1])
+                self.come(';')
+                decls.append(Nodo('use', ruta='::'.join(partes)))
             elif self.es('fn'):
                 decls.append(self.fn())
             elif self.es('struct'):

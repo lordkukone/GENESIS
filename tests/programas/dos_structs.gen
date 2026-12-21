@@ -1,0 +1,11 @@
+// esperado: 5
+module t;
+struct Par {
+    a: i32,
+    b: i32
+}
+fn main() -> i32 {
+    let p = Par { a: 2, b: 4 };
+    let q = Par { a: 10, b: 1 };
+    return p.a + p.b - q.b + q.a - 10;
+}

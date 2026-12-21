@@ -1,0 +1,14 @@
+// esperado: 6
+module t;
+fn main() -> i32 {
+    let v = [5, 1, 7, 2];
+    mut i = 0;
+    mut s = 0;
+    while i < 4 {
+        if v[i] > 3 {
+            s += v[i];
+        }
+        i += 1;
+    }
+    return s - 6;
+}

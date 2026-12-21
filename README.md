@@ -2,8 +2,6 @@
 
 El lenguaje de programación **AI-native** de KUKIA: un mismo lenguaje para CPU, GPU, Tensor Cores y RT Cores, con una doble interfaz (texto + AST) pensada para que humanos e inteligencias artificiales escriban programas verificables.
 
-Hecho por **Xoxete** para **Kuki (LordKukone)**.
-
 ## Qué es
 
 GENESIS es un lenguaje de propósito general, de tipado estático con inferencia local, seguro por defecto y de doble representación: el texto que lees y el AST canónico JSON que las IA pueden generar sin ambigüedad.

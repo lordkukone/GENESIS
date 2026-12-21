@@ -1,0 +1,10 @@
+// esperado: 10
+module t;
+fn main() -> i32 {
+    let v = [1, 2, 3, 4];
+    mut s = 0;
+    for i in 0..4 {
+        s += v[i];
+    }
+    return s;
+}
