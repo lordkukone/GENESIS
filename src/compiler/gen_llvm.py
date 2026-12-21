@@ -15,7 +15,7 @@ from gen_parser import parsear  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 
-TIPO = {'i32': 'i32', 'void': 'void', 'bool': 'i1', 'str': 'ptr'}
+TIPO = {'i32': 'i32', 'void': 'void', 'bool': 'i1', 'str': 'ptr', 'f32': 'float'}
 
 BIN = {'+': 'add', 'add': 'add', '-': 'sub', 'sub': 'sub', '*': 'mul', 'mul': 'mul', '/': 'sdiv', 'div': 'sdiv', '%': 'srem', 'srem': 'srem', '<<': 'shl', 'shl': 'shl', '>>': 'ashr', 'ashr': 'ashr', '&': 'and', 'and': 'and', '|': 'or', 'or': 'or', '^': 'xor', 'xor': 'xor'}
 CMP = {'<': 'icmp slt', '>': 'icmp sgt', '==': 'icmp eq', '!=': 'icmp ne', '<=': 'icmp sle', '>=': 'icmp sge'}
@@ -135,13 +135,15 @@ def llvm_de_ir(ir_texto):
             v = m.group(2).replace('%t', '%t').replace('%p_', '%p_')
             if not v.startswith('%'):
                 v = '%' + v
-            out.append('  store i32 %s, ptr %%%s' % (v, m.group(1)))
+            tipo_val = slots.get(m.group(1), 'i32')
+            out.append('  store %s %s, ptr %%%s' % (tipo_val, v, m.group(1)))
             continue
         m = re.match(r'(%t\d+) = load %(\w+)', s)
         if m:
             nombre = m.group(2)
             ref = '%%p_%s' % nombre if nombre in params_fn else '%%%s' % nombre
-            out.append('  %s = load i32, ptr %s' % (m.group(1), ref))
+            tipo = slots.get(nombre, 'i32')
+            out.append('  %s = load %s, ptr %s' % (m.group(1), tipo, ref))
             continue
         m = re.match(r'(%t\d+) = const (".*"|\d+)', s)
         if m:
@@ -189,6 +191,19 @@ def llvm_de_ir(ir_texto):
             args = ['i32 ' + x for x in args]
             tipo_ret = firmas.get(m.group(2), 'i32')
             out.append('  %s = call %s @%s(%s)' % (m.group(1), tipo_ret, m.group(2), ', '.join(args)))
+            continue
+        m = re.match(r'(%t\d+) = fconst (.+)', s)
+        if m:
+            out.append('  %s = fadd float 0.0, %s' % (m.group(1), m.group(2)))
+            continue
+        m = re.match(r'(%t\d+) = f(add|sub|mul|div) (.+), (.+)', s)
+        if m:
+            out.append('  %s = f%s float %s, %s' % (m.group(1), m.group(2), m.group(3), m.group(4)))
+            continue
+        m = re.match(r'(%t\d+) = fcmp_(\w+) (.+), (.+)', s)
+        if m:
+            op = {'lt': 'olt', 'gt': 'ogt', 'eq': 'oeq', 'ne': 'one', 'le': 'ole', 'ge': 'oge'}.get(m.group(2), 'oeq')
+            out.append('  %s = fcmp %s float %s, %s' % (m.group(1), op, m.group(3), m.group(4)))
             continue
         m = re.match(r'println (.+)', s)
         if m:
