@@ -27,31 +27,52 @@ def llvm_de_ir(ir_texto):
     cadenas = []
     contador = [0]
     ret_actual = 'i32'
-    firmas = {}       # nombre -> tipo llvm de retorno
-    for linea in ir_texto.splitlines():
-        mf = re.match(r'\s*fn (\w+)\(.*?\) -> (\w+) \{', linea)
-        if mf:
-            firmas[mf.group(1)] = TIPO.get(mf.group(2), 'i32')
     structs = {}      # nombre -> [campos en orden]
+    for linea in ir_texto.splitlines():
+        ms = re.match(r'\s*struct (\w+) \{ (.*) \}$', linea.strip())
+        if ms:
+            structs[ms.group(1)] = [x.split(':')[0].strip() for x in ms.group(2).split(',')]
+
+    def tipo_llvm(t):
+        if t in TIPO:
+            return TIPO[t]
+        return '%' + t if t in structs else 'i32'
+
+    firmas = {}       # nombre -> tipo llvm de retorno
+    firmas_args = {}  # nombre -> [tipos llvm de parametros]
+    for linea in ir_texto.splitlines():
+        mf = re.match(r'\s*fn (\w+)\((.*?)\) -> ([^\s{]+) \{', linea)
+        if mf:
+            firmas[mf.group(1)] = tipo_llvm(mf.group(3))
+            args = []
+            if mf.group(2).strip():
+                for p in mf.group(2).split(','):
+                    pn, pt = [x.strip() for x in p.split(':')]
+                    args.append(tipo_llvm(pt))
+            firmas_args[mf.group(1)] = args
     slots = {}        # nombre -> tipo llvm (i32, %Punto, [N x i32])
+    params_tipo = {}  # nombre -> tipo llvm del parametro
     en_fn = False
     nombre_fn = None
     for linea in ir_texto.splitlines():
         s = linea.strip()
         if not s:
             continue
-        m = re.match(r'fn (\w+)\((.*?)\) -> (\w+) \{', s)
+        m = re.match(r'fn (\w+)\((.*?)\) -> ([^\s{]+) \{', s)
         if m:
             nombre_fn, params, ret = m.group(1), m.group(2), m.group(3)
-            ret_actual = TIPO.get(ret, 'i32')
+            ret_actual = tipo_llvm(ret)
+            slots.clear()
+            params_tipo.clear()
             params_fn = set()
             plist = []
             if params.strip():
                 for p in params.split(','):
                     pn, pt = [x.strip() for x in p.split(':')]
                     params_fn.add(pn)
-                    plist.append('%s %%%s' % (TIPO.get(pt, 'i32'), pn))
-            out.append('define %s @%s(%s) {' % (TIPO.get(ret, 'i32'), nombre_fn, ', '.join(plist) or ''))
+                    params_tipo[pn] = tipo_llvm(pt)
+                    plist.append('%s %%%s' % (tipo_llvm(pt), pn))
+            out.append('define %s @%s(%s) {' % (tipo_llvm(ret), nombre_fn, ', '.join(plist) or ''))
             out.append('entry:')
             en_fn = True
             continue
@@ -116,17 +137,22 @@ def llvm_de_ir(ir_texto):
         m = re.match(r'(%t\d+) = getfield %(\w+), (\w+)', s)
         if m:
             destino, base, campo = m.group(1), m.group(2), m.group(3)
-            tipo = slots.get(base, '%desconocido').lstrip('%')
+            tipo_base = slots.get(base) or params_tipo.get(base) or '%desconocido'
+            tipo = tipo_base.lstrip('%')
             idx = structs.get(tipo, []).index(campo) if campo in structs.get(tipo, []) else 0
+            if tipo_base.startswith('%') and base in params_fn and ('p_' + base) not in slots:
+                out.append('  %s = extractvalue %s %%%s, %d' % (destino, tipo_base, base, idx))
+                continue
+            ptr = ('%p_' + base) if (base in params_fn and ('p_' + base) in slots) else ('%' + base)
             contador[0] += 1
             gep = 'g%d' % contador[0]
-            out.append('  %%%s = getelementptr %%%s, ptr %%%s, i32 0, i32 %d' % (gep, tipo, base, idx))
+            out.append('  %%%s = getelementptr %s, ptr %s, i32 0, i32 %d' % (gep, tipo_base, ptr, idx))
             out.append('  %s = load i32, ptr %%%s' % (destino, gep))
             continue
         m = re.match(r'slot (\w+) %(\w+)', s)
         if m:
             tipo_ir, nombre = m.group(1), m.group(2)
-            tipo = '%' + tipo_ir if tipo_ir not in TIPO else TIPO[tipo_ir]
+            tipo = tipo_llvm(tipo_ir)
             slots[nombre] = tipo
             out.append('  %%%s = alloca %s' % (nombre, tipo))
             continue
@@ -144,6 +170,10 @@ def llvm_de_ir(ir_texto):
             ref = '%%p_%s' % nombre if nombre in params_fn else '%%%s' % nombre
             tipo = slots.get(nombre, 'i32')
             out.append('  %s = load %s, ptr %s' % (m.group(1), tipo, ref))
+            continue
+        m = re.match(r'(%t\d+) = boolconst ([01])', s)
+        if m:
+            out.append('  %s = add i1 0, %s' % (m.group(1), m.group(2)))
             continue
         m = re.match(r'(%t\d+) = const (".*"|\d+)', s)
         if m:
@@ -188,9 +218,13 @@ def llvm_de_ir(ir_texto):
         if m:
             args = [x.strip() for x in m.group(3).split(',') if x.strip()]
             args = [x if x.startswith('%') or x.isdigit() else '%' + x for x in args]
-            args = ['i32 ' + x for x in args]
+            tipos_args = firmas_args.get(m.group(2), [])
+            args = ['%s %s' % (tipos_args[i] if i < len(tipos_args) else 'i32', x) for i, x in enumerate(args)]
             tipo_ret = firmas.get(m.group(2), 'i32')
-            out.append('  %s = call %s @%s(%s)' % (m.group(1), tipo_ret, m.group(2), ', '.join(args)))
+            if tipo_ret == 'void':
+                out.append('  call void @%s(%s)' % (m.group(2), ', '.join(args)))
+            else:
+                out.append('  %s = call %s @%s(%s)' % (m.group(1), tipo_ret, m.group(2), ', '.join(args)))
             continue
         m = re.match(r'(%t\d+) = fconst (.+)', s)
         if m:
@@ -213,8 +247,7 @@ def llvm_de_ir(ir_texto):
             contador[0] += 1
             ok = 'OK%d' % contador[0]
             fallo = 'FALLO%d' % contador[0]
-            out.append('  %%c%s = icmp ne i32 %s, 0' % (ok, v))
-            out.append('  br i1 %%c%s, label %%%s, label %%%s' % (ok, ok, fallo))
+            out.append('  br i1 %s, label %%%s, label %%%s' % (v, ok, fallo))
             out.append(fallo + ':')
             out.append('  call void @abort()')
             out.append('  unreachable')
@@ -254,8 +287,8 @@ def llvm_de_ir(ir_texto):
             else:
                 if not (v.startswith('%') or v.lstrip('-').isdigit()):
                     v = '%' + v
-                if ret_actual == 'i1':
-                    out.append('  ret i1 %s' % v)
+                if ret_actual in ('i1', 'float', 'ptr'):
+                    out.append('  ret %s %s' % (ret_actual, v))
                 else:
                     out.append('  ret i32 %s' % v)
             continue

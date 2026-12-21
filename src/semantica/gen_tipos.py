@@ -22,17 +22,28 @@ class Ambito:
     def __init__(self, padre=None):
         self.padre = padre
         self.vars = {}
+        self.mutables = set()
 
-    def declara(self, nombre, tipo):
+    def declara(self, nombre, tipo, mutable=False):
         if nombre in self.vars:
             raise ErrorTipos('ya declarado: %s' % nombre)
         self.vars[nombre] = tipo
+        if mutable:
+            self.mutables.add(nombre)
 
     def busca(self, nombre):
         a = self
         while a:
             if nombre in a.vars:
                 return a.vars[nombre]
+            a = a.padre
+        raise ErrorTipos('no declarado: %s' % nombre)
+
+    def es_mutable(self, nombre):
+        a = self
+        while a:
+            if nombre in a.vars:
+                return nombre in a.mutables
             a = a.padre
         raise ErrorTipos('no declarado: %s' % nombre)
 
@@ -49,6 +60,8 @@ def comprueba_expr(n, amb):
     k = n.kind
     if k == 'float':
         return 'f32'
+    if k == 'bool':
+        return 'bool'
     if k == 'num':
         return tipo_de_numero()
     if k == 'str':
@@ -76,7 +89,7 @@ def comprueba_expr(n, amb):
         raise ErrorTipos('operador desconocido ' + op)
     if k == 'unop':
         t = comprueba_expr(n.attrs['valor'], amb)
-        if n.attrs['op'] == '-' and t != 'i32':
+        if n.attrs['op'] == '-' and t not in ('i32', 'f32'):
             raise ErrorTipos('negacion de ' + t)
         if n.attrs['op'] == '!' and t != 'bool':
             raise ErrorTipos('! de ' + t)
@@ -171,10 +184,19 @@ def comprueba_sentencia(s, amb, tipo_ret):
     k = s.kind
     if k == 'let':
         t = comprueba_expr(s.attrs['valor'], amb)
-        amb.declara(s.attrs['nombre'], t)
+        anot = s.attrs.get('tipo')
+        if anot is not None and anot != t:
+            raise ErrorTipos('let %s: anotado %s, recibe %s' % (s.attrs['nombre'], anot, t))
+        amb.declara(s.attrs['nombre'], t, s.attrs.get('mutable', False))
         return False
     if k == 'assign':
-        t = amb.busca(s.attrs['target'].attrs['nombre'])
+        target = s.attrs['target']
+        if target.kind != 'id':
+            raise ErrorTipos('solo se puede asignar a variables')
+        nombre = target.attrs['nombre']
+        t = amb.busca(nombre)
+        if not amb.es_mutable(nombre):
+            raise ErrorTipos('variable inmutable: %s (usa mut)' % nombre)
         v = comprueba_expr(s.attrs['valor'], amb)
         if t != v:
             raise ErrorTipos('asigno %s a %s' % (v, t))
@@ -242,15 +264,27 @@ def comprueba_sentencia(s, amb, tipo_ret):
 
 
 def analiza(ast):
-    # 0) funciones nativas y structs
+    # 0) estado limpio en cada compilacion + funciones nativas y structs
+    FUNCIONES.clear()
+    ESTRUCTURAS.clear()
     FUNCIONES['println'] = ('void', ['str'])
     FUNCIONES['lee'] = ('i32', [])
     for d in ast.attrs['decls']:
         if d.kind == 'struct':
             ESTRUCTURAS[d.attrs['nombre']] = {c: t for c, t in d.attrs['campos']}
+        if d.kind == 'impl':
+            for m in d.attrs['metodos']:
+                for p in m.attrs['params']:
+                    if p.attrs['nombre'] == 'self' and not p.attrs['tipo']:
+                        p.attrs['tipo'] = d.attrs['tipo']
     # 1) recoger firmas (genericos -> marcadores $T0, $T1...)
+    firmas = []
     for d in ast.attrs['decls']:
         if d.kind == 'fn':
+            firmas.append(d)
+        elif d.kind == 'impl':
+            firmas.extend(d.attrs['metodos'])
+    for d in firmas:
             gen = d.attrs.get('genericos') or []
             mapa = {g: '$T%d' % i for i, g in enumerate(gen)}
             params = [mapa.get(p.attrs['tipo'], p.attrs['tipo']) for p in d.attrs['params']]
@@ -259,9 +293,13 @@ def analiza(ast):
                 ret = mapa[ret]
             FUNCIONES[d.attrs['nombre']] = (ret, params)
     # 2) comprobar cada funcion
+    todas = []
     for d in ast.attrs['decls']:
-        if d.kind != 'fn':
-            continue
+        if d.kind == 'fn':
+            todas.append(d)
+        elif d.kind == 'impl':
+            todas.extend(d.attrs['metodos'])
+    for d in todas:
         amb = Ambito()
         for p in d.attrs['params']:
             amb.declara(p.attrs['nombre'], p.attrs['tipo'])

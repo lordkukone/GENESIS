@@ -2,6 +2,9 @@
 """GENESIS - bateria de tests por la via LLVM (clang).
 Mismos programas que correr_tests.py, pero compilados con gen_llvm + clang.
 Uso: python correr_tests_llvm.py
+
+Modo estricto: un fallo de generacion, de clang o de resultado cuenta como FALLO.
+Solo NotImplementedError se cuenta como NO-SOPORTADO, y tambien hace fallar la bateria.
 """
 import os
 import re
@@ -43,12 +46,16 @@ def corre_uno(ruta):
             return 'FALLO', 'debia fallar y no fallo'
         except ErrorTipos as e:
             return 'OK', 'fallo correcto: ' + str(e)[:60]
+        except Exception as e:
+            return 'FALLO', 'excepcion inesperada: ' + str(e)[:60]
     try:
         ast = parsear(texto)
         analiza(ast)
         ll = llvm_de_ir(a_ir(ast))
-    except Exception as e:
+    except NotImplementedError as e:
         return 'NO-SOPORTADO', str(e)[:80]
+    except Exception as e:
+        return 'FALLO', 'generacion: ' + type(e).__name__ + ': ' + str(e)[:80]
     d = tempfile.mkdtemp(prefix='genesis_llvm_')
     src = os.path.join(d, 'p.ll')
     exe = os.path.join(d, 'p.exe')
@@ -59,7 +66,7 @@ def corre_uno(ruta):
     if r.returncode != 0:
         motivo = (r.stderr or '').splitlines()
         motivo = [l for l in motivo if 'error' in l]
-        return 'NO-SOPORTADO', (motivo[0] if motivo else 'clang fallo')[:90]
+        return 'FALLO', 'clang: ' + (motivo[0] if motivo else (r.stderr or 'fallo')[:90])
     r = subprocess.run([exe], capture_output=True, text=True)
     if r.returncode != valor:
         return 'FALLO', 'devolvio %s, esperaba %d' % (r.returncode, valor)
@@ -76,7 +83,7 @@ def main():
         print('%-13s %-26s %s' % (estado, n, detalle))
     print()
     print('LLVM: %d OK · %d FALLO · %d no soportados' % (cuenta['OK'], cuenta['FALLO'], cuenta['NO-SOPORTADO']))
-    return 1 if cuenta['FALLO'] else 0
+    return 1 if (cuenta['FALLO'] or cuenta['NO-SOPORTADO']) else 0
 
 
 if __name__ == '__main__':

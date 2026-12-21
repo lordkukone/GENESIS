@@ -86,10 +86,14 @@ def c_de_ir(ir_texto):
             b = m.group(4).replace('%t', 't').replace('%', '')
             lineas_c.append('    bool %s = %s %s %s;' % (m.group(1).replace('%', ''), a, op, b))
             continue
-        m = re.match(r'(%t\d+) = (~)(.+)', s)
+        m = re.match(r'(%t\d+) = boolconst ([01])', s)
+        if m:
+            lineas_c.append('    bool %s = %s;' % (m.group(1).replace('%', ''), 'true' if m.group(2) == '1' else 'false'))
+            continue
+        m = re.match(r'(%t\d+) = (!|-|~)(%\w+)', s)
         if m:
             v = m.group(3).replace('%t', 't').replace('%', '')
-            lineas_c.append('    int32_t %s = ~%s;' % (m.group(1).replace('%', ''), v))
+            lineas_c.append('    int32_t %s = %s%s;' % (m.group(1).replace('%', ''), m.group(2), v))
             continue
         m = re.match(r'(%t\d+) = alias (.+)', s)
         if m:

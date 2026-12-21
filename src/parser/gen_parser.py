@@ -14,7 +14,7 @@ TOKENS = [
     ('STRING', r'"[^"\n]*"'),
     ('ID', r'[A-Za-z_][A-Za-z0-9_]*'),
     ('COMMENT', r'//[^\n]*'),
-    ('OP', r'==|!=|<=|>=|=>|->|\.\.|\+=|-=|\*=|\/=|%=|<<|>>|&&|\|\||::|[+\-*/=<>(){},:;\[\].@&|^~%]'),
+    ('OP', r'==|!=|<=|>=|=>|->|\.\.|\+=|-=|\*=|\/=|%=|<<|>>|&&|\|\||::|[+\-*/=<>(){},:;\[\].@&|^~%!]'),
     ('WS', r'[ \t\r\n]+'),
 ]
 
@@ -99,6 +99,26 @@ class Parser:
                 decls.append(Nodo('use', ruta='::'.join(partes)))
             elif self.es('fn'):
                 decls.append(self.fn())
+            elif self.es('trait'):
+                self.come('trait')
+                nombre = self.come(tipo='ID')[1]
+                self.come('{')
+                metodos = []
+                while not self.es('}'):
+                    metodos.append(self.fn())
+                self.come('}')
+                decls.append(Nodo('trait', nombre=nombre, metodos=metodos))
+            elif self.es('impl'):
+                self.come('impl')
+                rasgo = self.come(tipo='ID')[1]
+                self.come('for')
+                tipo = self.come(tipo='ID')[1]
+                self.come('{')
+                metodos = []
+                while not self.es('}'):
+                    metodos.append(self.fn())
+                self.come('}')
+                decls.append(Nodo('impl', rasgo=rasgo, tipo=tipo, metodos=metodos))
             elif self.es('struct'):
                 self.come('struct')
                 nombre = self.come(tipo='ID')[1]
@@ -155,6 +175,9 @@ class Parser:
         if self.es('->'):
             self.come('->')
             ret = self.tipo()
+        if self.es(';'):
+            self.come(';')
+            return Nodo('fn', nombre=nombre, receptor=receptor, genericos=genericos, params=params, ret=ret, cuerpo=None)
         if self.es('='):
             self.come('=')
             cuerpo = self.expr()
@@ -206,13 +229,14 @@ class Parser:
             else:
                 self.come('let')
             nombre = self.come(tipo='ID')[1]
+            anotacion = None
             if self.es(':'):
                 self.come(':')
-                self.tipo()
+                anotacion = self.tipo()
             self.come('=')
             v = self.expr()
             self.come(';')
-            return Nodo('let', nombre=nombre, mutable=mut, valor=v)
+            return Nodo('let', nombre=nombre, mutable=mut, tipo=anotacion, valor=v)
         if self.es('if'):
             self.come('if')
             cond = self.expr()
@@ -440,6 +464,10 @@ class Parser:
             return Nodo('str', valor=tok[1][1:-1])
         if tok[0] == 'ID':
             self.come()
+            if tok[1] == 'true':
+                return Nodo('bool', valor=1)
+            if tok[1] == 'false':
+                return Nodo('bool', valor=0)
             return Nodo('id', nombre=tok[1])
         if tok[1] == '[':
             self.come('[')

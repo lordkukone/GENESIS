@@ -38,8 +38,8 @@ gpu(tensor) { c = a @ b; }                            // Tensor Cores (wmma)
 
 | Área | Resultado |
 |---|---|
-| Backend C (gcc) | 17/17 tests |
-| Backend LLVM (clang) | 17/17 tests |
+| Backend C (gcc) | 37/37 tests |
+| Backend LLVM (clang) | 37/37 tests (estricto: 0 no soportados) |
 | Compilación | ~15.700 líneas/s |
 | Bucle 50M (-O3 -march=native) | 9 ms (Rust: 8 ms) |
 | Tensor Cores (wmma 1024²) | 11.282 GFLOPS (7,3× sobre CUDA clásico) |

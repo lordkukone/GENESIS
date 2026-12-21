@@ -30,6 +30,7 @@ class Baja:
         self.etiquetas = 0
         self.slots = []
         self.floats = set()   # temporales de tipo f32
+        self.bools = set()    # temporales de tipo bool
         self.pila_bucles = []  # (etiqueta_break, etiqueta_continue)
 
     def temp(self):
@@ -98,7 +99,7 @@ class Baja:
                 return
             v = self.baja_expr(valor)
             self.slots.append(nombre)
-            tipo_slot = 'f32' if v in self.floats else 'i32'
+            tipo_slot = 'f32' if v in self.floats else ('bool' if v in self.bools else 'i32')
             self.emite('slot %s %%%s' % (tipo_slot, nombre))
             self.emite('store %%%s, %s' % (nombre, v))
         elif k == 'assign':
@@ -216,6 +217,11 @@ class Baja:
             t = self.temp()
             self.emite('%s = const %d' % (t, n.attrs['valor']))
             return t
+        if k == 'bool':
+            t = self.temp()
+            self.emite('%s = boolconst %d' % (t, n.attrs['valor']))
+            self.bools.add(t)
+            return t
         if k == 'str':
             t = self.temp()
             self.emite('%s = const "%s"' % (t, n.attrs['valor']))
@@ -242,13 +248,18 @@ class Baja:
                 else:
                     self.emite('%s = fcmp_%s %s, %s' % (t, {'<': 'lt', '>': 'gt', '==': 'eq', '!=': 'ne', '<=': 'le', '>=': 'ge'}.get(op, 'eq'), a, b))
                     self.floats.discard(t)  # el resultado de comparar es bool
+                    self.bools.add(t)
             else:
                 self.emite('%s = %s %s, %s' % (t, op, a, b))
+                if op in ('==', '!=', '<', '>', '<=', '>=', '&&', '||'):
+                    self.bools.add(t)
             return t
         if k == 'unop':
             v = self.baja_expr(n.attrs['valor'])
             t = self.temp()
             self.emite('%s = %s%s' % (t, n.attrs['op'], v))
+            if n.attrs['op'] == '!':
+                self.bools.add(t)
             return t
         if k == 'arraylit':
             return 'undef'
@@ -300,6 +311,9 @@ def a_ir(ast):
             b.lineas.append('')
         if d.kind == 'fn':
             b.baja_fn(d)
+        elif d.kind == 'impl':
+            for m in d.attrs['metodos']:
+                b.baja_fn(m)
     return '\n'.join(b.lineas)
 
 
