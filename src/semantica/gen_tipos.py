@@ -83,6 +83,11 @@ def comprueba_expr(n, amb):
         return t
     if k == 'llamada':
         fn = n.attrs['fn']
+        if fn.kind == 'campo':
+            ret = comprueba_expr(fn, amb)
+            for a in n.attrs['args']:
+                comprueba_expr(a, amb)
+            return ret
         if fn.kind != 'id':
             raise ErrorTipos('solo se llaman funciones por nombre')
         nombre = fn.attrs['nombre']
@@ -130,11 +135,17 @@ def comprueba_expr(n, amb):
         return tb['array']
     if k == 'campo':
         tb = comprueba_expr(n.attrs['base'], amb)
+        nombre = n.attrs['nombre']
+        if nombre in FUNCIONES:
+            ret, params = FUNCIONES[nombre]
+            if params and tb != params[0]:
+                raise ErrorTipos('%s.%s: el receptor es %s, das %s' % (tb, nombre, params[0], tb))
+            return ret or 'void'
         if tb not in ESTRUCTURAS:
             raise ErrorTipos('acceso a campo de algo que no es struct: ' + tb)
-        if n.attrs['nombre'] not in ESTRUCTURAS[tb]:
-            raise ErrorTipos('%s no tiene el campo %s' % (tb, n.attrs['nombre']))
-        return ESTRUCTURAS[tb][n.attrs['nombre']]
+        if nombre not in ESTRUCTURAS[tb]:
+            raise ErrorTipos('%s no tiene el campo %s' % (tb, nombre))
+        return ESTRUCTURAS[tb][nombre]
     if k == 'campo':
         raise ErrorTipos('acceso a campo no soportado aun')
     raise ErrorTipos('nodo desconocido: ' + k)

@@ -117,18 +117,27 @@ class Parser:
                 raise SyntaxError('se esperaba module o fn en la linea %d, vi %r' % (self.mira()[2], self.mira()[1]))
         return Nodo('programa', decls=decls)
 
-    # fn := 'fn' ID '(' params? ')' ('->' tipo)? ('=' expr | bloque)
+    # fn := 'fn' ID ('.' ID)? '(' params? ')' ('->' tipo)? ('=' expr | bloque)
     def fn(self):
         self.come('fn')
         nombre = self.come(tipo='ID')[1]
+        receptor = None
+        if self.es('.'):
+            self.come('.')
+            receptor = nombre
+            nombre = self.come(tipo='ID')[1]
         self.come('(')
         params = []
         if not self.es(')'):
             while True:
-                pn = self.come(tipo='ID')[1]
-                self.come(':')
-                pt = self.tipo()
-                params.append(Nodo('param', nombre=pn, tipo=pt))
+                if self.mira()[0] == 'ID' and self.mira()[1] == 'self' and self.mira(1)[1] in (',', ')'):
+                    self.come()
+                    params.append(Nodo('param', nombre='self', tipo=receptor))
+                else:
+                    pn = self.come(tipo='ID')[1]
+                    self.come(':')
+                    pt = self.tipo()
+                    params.append(Nodo('param', nombre=pn, tipo=pt))
                 if not self.es(','):
                     break
                 self.come(',')
@@ -142,7 +151,7 @@ class Parser:
             cuerpo = self.expr()
         else:
             cuerpo = self.bloque()
-        return Nodo('fn', nombre=nombre, params=params, ret=ret, cuerpo=cuerpo)
+        return Nodo('fn', nombre=nombre, receptor=receptor, params=params, ret=ret, cuerpo=cuerpo)
 
     def tipo(self):
         nombre = self.come(tipo='ID')[1]

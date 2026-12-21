@@ -49,7 +49,7 @@ def c_de_ir(ir_texto):
             if params.strip():
                 for p in params.split(','):
                     pn, pt = [x.strip() for x in p.split(':')]
-                    plist.append('%s %s' % (TIPO_C.get(pt, 'int32_t'), pn))
+                    plist.append('%s %s' % (TIPO_C.get(pt, pt), pn))
             declaradas.add(nombre)
             lineas_c.append('%s %s(%s) {' % (TIPO_C.get(ret, 'int32_t'), nombre, ', '.join(plist) or 'void'))
             en_fn = True

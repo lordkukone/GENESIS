@@ -270,6 +270,13 @@ class Baja:
         if k == 'structlit':
             return 'undef'
         if k == 'llamada':
+            if n.attrs['fn'].kind == 'campo':
+                base = n.attrs['base'] if 'base' in n.attrs else n.attrs['fn'].attrs['base']
+                nombre = n.attrs['fn'].attrs['nombre']
+                args = [self.baja_expr(base)] + [self.baja_expr(a) for a in n.attrs['args']]
+                t = self.temp()
+                self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(args)))
+                return t
             args = [self.baja_expr(a) for a in n.attrs['args']]
             nombre = n.attrs['fn'].attrs['nombre']
             if nombre == 'println':
