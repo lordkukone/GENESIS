@@ -110,9 +110,14 @@ class Parser:
                 decls.append(Nodo('trait', nombre=nombre, metodos=metodos))
             elif self.es('impl'):
                 self.come('impl')
-                rasgo = self.come(tipo='ID')[1]
-                self.come('for')
-                tipo = self.come(tipo='ID')[1]
+                primero = self.come(tipo='ID')[1]
+                rasgo = None
+                if self.es('for'):
+                    self.come('for')
+                    tipo = self.come(tipo='ID')[1]
+                    rasgo = primero
+                else:
+                    tipo = primero
                 self.come('{')
                 metodos = []
                 while not self.es('}'):

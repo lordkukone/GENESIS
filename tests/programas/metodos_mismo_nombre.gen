@@ -1,0 +1,23 @@
+// esperado: 19
+module t;
+struct A {
+    v: i32
+}
+struct B {
+    v: i32
+}
+impl A {
+    fn vale(self) -> i32 {
+        return self.v * 10;
+    }
+}
+impl B {
+    fn vale(self) -> i32 {
+        return self.v + 3;
+    }
+}
+fn main() -> i32 {
+    let a = A { v: 2 };
+    let b = B { v: 2 };
+    return a.vale() - b.vale() + 4;
+}

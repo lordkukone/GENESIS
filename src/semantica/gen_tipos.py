@@ -164,6 +164,11 @@ def comprueba_expr(n, amb):
     if k == 'campo':
         tb = comprueba_expr(n.attrs['base'], amb)
         nombre = n.attrs['nombre']
+        if (tb + '_' + nombre) in FUNCIONES:
+            # metodo del struct: se renombra el AST para que la IR lo llame sin ambiguedad
+            n.attrs['nombre'] = tb + '_' + nombre
+            ret, params = FUNCIONES[tb + '_' + nombre]
+            return ret or 'void'
         if nombre in FUNCIONES:
             ret, params = FUNCIONES[nombre]
             if params and tb != params[0]:
@@ -299,6 +304,15 @@ def analiza(ast):
             if ret in mapa:
                 ret = mapa[ret]
             FUNCIONES[d.attrs['nombre']] = (ret, params)
+    for d in ast.attrs['decls']:
+        if d.kind == 'impl':
+            for m in d.attrs['metodos']:
+                viejo = m.attrs['nombre']
+                firma = FUNCIONES.get(viejo)
+                if firma:
+                    nuevo = d.attrs['tipo'] + '_' + viejo
+                    FUNCIONES[nuevo] = firma
+                    m.attrs['nombre'] = nuevo
     # 2) comprobar cada funcion
     todas = []
     for d in ast.attrs['decls']:
