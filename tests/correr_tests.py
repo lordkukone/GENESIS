@@ -60,6 +60,8 @@ def corre_uno(ruta):
     r = subprocess.run([exe], capture_output=True, text=True)
     if r.returncode != valor:
         return False, 'devolvio %s, esperaba %d' % (r.returncode, valor)
+    if '// gpu:' in texto:
+        return True, 'devuelve %d (SOLO CPU: el kernel GPU lo prueba genesis_build.py)' % r.returncode
     return True, 'devuelve %d' % r.returncode
 
 

@@ -1,4 +1,5 @@
 // esperado: 0
+// gpu: este test solo Cpu en el backend C - el kernel CUDA real lo compila genesis_build.py
 module demo;
 fn main() -> i32 {
     gpu(cuda) {
