@@ -106,6 +106,13 @@ def comprueba_expr(n, amb):
         nombre = fn.attrs['nombre']
         if nombre not in FUNCIONES:
             raise ErrorTipos('funcion no declarada: ' + nombre)
+        if nombre == 'println':
+            args = n.attrs['args']
+            if not args or comprueba_expr(args[0], amb) != 'str':
+                raise ErrorTipos('println necesita un str primero')
+            for a in args[1:]:
+                comprueba_expr(a, amb)
+            return 'void'
         ret, params = FUNCIONES[nombre]
         args = n.attrs['args']
         if len(args) != len(params):

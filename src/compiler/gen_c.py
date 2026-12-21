@@ -36,6 +36,7 @@ def c_de_ir(ir_texto):
     lineas_c = ['#include <stdint.h>', '#include <stdbool.h>', '#include <stdio.h>', '#include <stdlib.h>', '']
     declaradas = set()
     flotantes = set()
+    cadenas_c = set()
     tipos_slot = {}
     nombres_struct = set()
     en_fn = False
@@ -98,10 +99,15 @@ def c_de_ir(ir_texto):
         m = re.match(r'(%t\d+) = alias (.+)', s)
         if m:
             v = m.group(2).replace('%t', 't').replace('%', '')
-            tipo = 'float' if v in flotantes else 'int32_t'
-            nombre = m.group(1).replace('%', '')
-            if tipo == 'float':
+            if v in flotantes:
+                tipo = 'float'
                 flotantes.add(nombre)
+            elif v in cadenas_c:
+                tipo = 'const char*'
+                cadenas_c.add(nombre)
+            else:
+                tipo = 'int32_t'
+            nombre = m.group(1).replace('%', '')
             lineas_c.append('    %s %s = %s;' % (tipo, nombre, v))
             continue
         m = re.match(r'slot array (\w+)\[(\d+)\] %(\w+)', s)
@@ -165,7 +171,10 @@ def c_de_ir(ir_texto):
         if m:
             val = m.group(2)
             tipo = 'const char*' if val.startswith('"') else 'int32_t'
-            lineas_c.append('    %s %s = %s;' % (tipo, m.group(1).replace('%', ''), val))
+            nombre = m.group(1).replace('%', '')
+            if val.startswith('"'):
+                cadenas_c.add(nombre)
+            lineas_c.append('    %s %s = %s;' % (tipo, nombre, val))
             continue
         m = re.match(r'(%t\d+) = (\S+) (.+)$', s)
         if m and m.group(2) in OPS:
@@ -192,6 +201,11 @@ def c_de_ir(ir_texto):
         if m:
             v = m.group(1).replace('%t', 't').replace('%', '')
             lineas_c.append('    printf("PANIC: %%s\\n", %s); exit(1);' % v)
+            continue
+        m = re.match(r'printf (.+)', s)
+        if m:
+            args = m.group(1).replace('%t', 't').replace('%', '')
+            lineas_c.append('    printf(%s);' % args)
             continue
         m = re.match(r'println (.+)', s)
         if m:

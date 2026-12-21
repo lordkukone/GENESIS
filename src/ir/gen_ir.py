@@ -32,6 +32,7 @@ class Baja:
         self.floats = set()   # temporales de tipo f32
         self.bools = set()    # temporales de tipo bool
         self.pila_bucles = []  # (etiqueta_break, etiqueta_continue)
+        self.cadenas = set()   # temporales de tipo str
 
     def temp(self):
         self.t += 1
@@ -99,7 +100,7 @@ class Baja:
                 return
             v = self.baja_expr(valor)
             self.slots.append(nombre)
-            tipo_slot = 'f32' if v in self.floats else ('bool' if v in self.bools else 'i32')
+            tipo_slot = 'f32' if v in self.floats else ('bool' if v in self.bools else ('str' if v in self.cadenas else 'i32'))
             self.emite('slot %s %%%s' % (tipo_slot, nombre))
             self.emite('store %%%s, %s' % (nombre, v))
         elif k == 'assign':
@@ -225,6 +226,7 @@ class Baja:
         if k == 'str':
             t = self.temp()
             self.emite('%s = const "%s"' % (t, n.attrs['valor']))
+            self.cadenas.add(t)
             return t
         if k == 'id':
             nombre = n.attrs['nombre']
@@ -291,6 +293,16 @@ class Baja:
             args = [self.baja_expr(a) for a in n.attrs['args']]
             nombre = n.attrs['fn'].attrs['nombre']
             if nombre == 'println':
+                if len(args) > 1:
+                    # formato: {} -> %d en el literal y printf con argumentos
+                    primero = n.attrs['args'][0]
+                    if primero.kind == 'str':
+                        primero.attrs['valor'] = primero.attrs['valor'].replace('{}', '%d')
+                        fmt = self.baja_expr(primero)
+                    else:
+                        fmt = args[0]
+                    self.emite('printf %s' % ', '.join([fmt] + args[1:]))
+                    return ''
                 self.emite('println %s' % (args[0] if args else '""'))
                 return ''
             if nombre == 'lee':

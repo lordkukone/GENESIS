@@ -1,0 +1,8 @@
+// esperado: 0
+module t;
+fn main() -> i32 {
+    let a = 7;
+    let b = "hola";
+    println("numero {} y texto {}", a, b);
+    return 0;
+}
