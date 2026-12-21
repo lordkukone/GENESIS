@@ -65,6 +65,12 @@ class Baja:
     def busca_slot(self, nombre):
         return nombre in self.slots
 
+    def baja_cuerpo(self, cuerpo):
+        if cuerpo.kind == 'bloque':
+            self.baja_bloque(cuerpo)
+        else:
+            self.baja_sentencia(cuerpo)
+
     def baja_bloque(self, b):
         for s in b.attrs['sentencias']:
             self.baja_sentencia(s)
@@ -125,6 +131,22 @@ class Baja:
             if s.attrs['no']:
                 self.baja_bloque(s.attrs['no'])
             self.emite('jump ' + l_fin)
+            self.lineas.append(l_fin + ':')
+        elif k == 'match':
+            t = self.baja_expr(s.attrs['valor'])
+            l_fin = self.etiqueta()
+            for patron, cuerpo in s.attrs['brazos']:
+                if patron == '_':
+                    self.baja_cuerpo(cuerpo)
+                    self.emite('jump ' + l_fin)
+                    break
+                c = self.temp()
+                self.emite('%s = eq %s, %d' % (c, t, patron))
+                l_sig = self.etiqueta()
+                self.emite('brfalse %s, %s' % (c, l_sig))
+                self.baja_cuerpo(cuerpo)
+                self.emite('jump ' + l_fin)
+                self.lineas.append(l_sig + ':')
             self.lineas.append(l_fin + ':')
         elif k == 'break':
             if self.pila_bucles:

@@ -191,6 +191,14 @@ def comprueba_sentencia(s, amb, tipo_ret):
         # el bloque gpu tiene su propio backend que lo valida (gen_cuda.py):
         # aqui los buffers (a, b, c) son simbolicos del kernel, no variables del lenguaje
         return False
+    if k == 'match':
+        comprueba_expr(s.attrs['valor'], amb)
+        for patron, cuerpo in s.attrs['brazos']:
+            if cuerpo.kind == 'bloque':
+                comprueba_bloque(cuerpo, amb, tipo_ret)
+            else:
+                comprueba_sentencia(cuerpo, amb, tipo_ret)
+        return False
     if k == 'break' or k == 'continue':
         if not amb.busca('__en_bucle__') if False else True:
             pass

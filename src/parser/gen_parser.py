@@ -14,7 +14,7 @@ TOKENS = [
     ('STRING', r'"[^"\n]*"'),
     ('ID', r'[A-Za-z_][A-Za-z0-9_]*'),
     ('COMMENT', r'//[^\n]*'),
-    ('OP', r'==|!=|<=|>=|->|\.\.|\+=|-=|\*=|\/=|%=|<<|>>|&&|\|\||::|[+\-*/=<>(){},:;\[\].@&|^~%]'),
+    ('OP', r'==|!=|<=|>=|=>|->|\.\.|\+=|-=|\*=|\/=|%=|<<|>>|&&|\|\||::|[+\-*/=<>(){},:;\[\].@&|^~%]'),
     ('WS', r'[ \t\r\n]+'),
 ]
 
@@ -219,6 +219,39 @@ class Parser:
             self.come('..')
             fin = self.expr()
             return Nodo('for', var=v, ini=ini, fin=fin, cuerpo=self.bloque())
+        if self.es('match'):
+            self.come('match')
+            valor = self.expr()
+            self.come('{')
+            brazos = []
+            while not self.es('}'):
+                tok = self.mira()
+                if tok[0] == 'NUM':
+                    self.come()
+                    patron = int(tok[1])
+                elif tok[0] == 'ID':
+                    self.come()
+                    patron = tok[1]
+                else:
+                    raise SyntaxError('patron inesperado en la linea %d: %r' % (tok[2], tok[1]))
+                self.come('=>')
+                if self.es('{'):
+                    cuerpo = self.bloque()
+                elif self.es('return'):
+                    self.come('return')
+                    v = self.expr()
+                    if self.es(';') or self.es(','):
+                        self.come()
+                    cuerpo = Nodo('return', valor=v)
+                elif self.es('break') or self.es('continue'):
+                    cuerpo = self.sentencia()
+                else:
+                    cuerpo = Nodo('exprstmt', expr=self.expr())
+                brazos.append((patron, cuerpo))
+                if self.es(','):
+                    self.come(',')
+            self.come('}')
+            return Nodo('match', valor=valor, brazos=brazos)
         if self.es('break'):
             self.come('break')
             self.come(';')
