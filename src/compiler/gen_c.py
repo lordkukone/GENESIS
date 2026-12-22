@@ -79,10 +79,7 @@ def c_de_ir(ir_texto):
         return '%s (*%s)(%s)' % (ret_c, nombre, ', '.join(params_c) or 'void')
 
     def firma_local(nombre):
-        sig = firmas_fn.get((fn_actual, nombre))
-        if sig is None and nombre.startswith('p_'):
-            sig = firmas_fn.get((fn_actual, nombre[2:]))
-        return sig
+        return firmas_fn.get((fn_actual, nombre))
 
     en_fn = False
     fn_actual = None

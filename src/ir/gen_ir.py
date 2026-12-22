@@ -36,13 +36,6 @@ class Baja:
         self.cadenas = set()   # temporales de tipo str
         self.fns = set()       # temporales de tipo fn
         self.fn_slots = set()  # slots de tipo fn
-        self.fn_sig_actual = {}  # nombre local/parametro -> firma real de fn
-
-    def firma_fn(self, nombre):
-        if nombre in FUNCIONES:
-            ret, params = FUNCIONES[nombre]
-            return ('fn', ret or 'void', tuple(params))
-        return self.fn_sig_actual.get(nombre)
 
     def emite_firma_fn(self, nombre, sig):
         if sig is None:
@@ -75,15 +68,16 @@ class Baja:
         ret = fn.attrs['ret'] or 'void'
         params = ', '.join('%s: %s' % (p.attrs['nombre'], p.attrs['tipo']) for p in fn.attrs['params'])
         self.lineas.append('fn %s(%s) -> %s {' % (fn.attrs['nombre'], params, ret))
-        self.fn_sig_actual.clear()
         for p in fn.attrs['params']:
             self.slots.append(p.attrs['nombre'])
             self.emite('slot %s %%p_%s' % (p.attrs['tipo'], p.attrs['nombre']))
             self.emite('store %%p_%s, %%%s' % (p.attrs['nombre'], p.attrs['nombre']))
-            if p.attrs['tipo'] == 'fn' and p.attrs.get('firma_fn') is not None:
-                sig = p.attrs['firma_fn']
-                self.fn_sig_actual[p.attrs['nombre']] = sig
-                self.emite_firma_fn(p.attrs['nombre'], sig)
+            if p.attrs['tipo'] == 'fn':
+                self.fn_slots.add(p.attrs['nombre'])
+                if p.attrs.get('firma_fn') is not None:
+                    sig = p.attrs['firma_fn']
+                    self.emite_firma_fn(p.attrs['nombre'], sig)
+                    self.emite_firma_fn('p_' + p.attrs['nombre'], sig)
         cuerpo = fn.attrs['cuerpo']
         if cuerpo.kind == 'bloque':
             self.baja_bloque(cuerpo)
@@ -134,16 +128,12 @@ class Baja:
             if v in self.fns:
                 tipo_slot = 'fn'
                 self.fn_slots.add(nombre)
-                if valor.kind == 'id':
-                    sig = self.firma_fn(valor.attrs['nombre'])
-                    if sig is not None:
-                        self.fn_sig_actual[nombre] = sig
             else:
                 tipo_slot = 'f32' if v in self.floats else ('bool' if v in self.bools else ('str' if v in self.cadenas else 'i32'))
             self.emite('slot %s %%%s' % (tipo_slot, nombre))
             self.emite('store %%%s, %s' % (nombre, v))
             if tipo_slot == 'fn':
-                self.emite_firma_fn(nombre, self.fn_sig_actual.get(nombre))
+                self.emite_firma_fn(nombre, s.attrs.get('firma_fn'))
         elif k == 'assign':
             v = self.baja_expr(s.attrs['valor'])
             destino = s.attrs['target'].attrs['nombre']
@@ -274,7 +264,7 @@ class Baja:
             if self.busca_slot(nombre):
                 t = self.temp()
                 self.emite('%s = load %%%s' % (t, nombre))
-                if nombre in self.fn_slots or nombre in self.fn_sig_actual:
+                if nombre in self.fn_slots:
                     self.fns.add(t)
                 return t
             t = self.temp()
@@ -358,8 +348,9 @@ class Baja:
                 args = [self.baja_expr(base)] + [self.baja_expr(a) for a in n.attrs['args']]
                 t = self.temp()
                 self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(args)))
-                if nombre in FUNCIONES and FUNCIONES[nombre][0]:
-                    self.marca_resultado(t, FUNCIONES[nombre][0])
+                ret_t = n.attrs['tipo_ret']
+                if ret_t:
+                    self.marca_resultado(t, ret_t)
                 return t
             args = [self.baja_expr(a) for a in n.attrs['args']]
             nombre = n.attrs['fn'].attrs['nombre']
@@ -391,13 +382,7 @@ class Baja:
                 return t
             t = self.temp()
             self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(args)))
-            ret_t = None
-            if nombre in FUNCIONES:
-                ret_t = FUNCIONES[nombre][0]
-            else:
-                sig = self.fn_sig_actual.get(nombre)
-                if sig is not None:
-                    ret_t = sig[1]
+            ret_t = n.attrs['tipo_ret']
             if ret_t:
                 self.marca_resultado(t, ret_t)
             return t

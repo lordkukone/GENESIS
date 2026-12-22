@@ -203,6 +203,7 @@ def comprueba_expr(n, amb):
             ret = comprueba_expr(fn, amb)
             for a in n.attrs['args']:
                 comprueba_expr(a, amb)
+            n.attrs['tipo_ret'] = ret or 'void'
             return ret
         if fn.kind != 'id':
             raise ErrorTipos('solo se llaman funciones por nombre')
@@ -227,7 +228,9 @@ def comprueba_expr(n, amb):
                             raise ErrorTipos('%s arg %d: esperaba fn, das %s' % (nombre, i + 1, _nombre_tipo(ta)))
                     elif ta != esperado:
                         raise ErrorTipos('%s arg %d: esperaba %s, das %s' % (nombre, i + 1, esperado, _nombre_tipo(ta)))
-                return ret_fn or 'void'
+                ret_final = ret_fn or 'void'
+                n.attrs['tipo_ret'] = ret_final
+                return ret_final
             raise ErrorTipos('funcion no declarada: ' + nombre)
         if nombre == 'println':
             args = n.attrs['args']
@@ -235,6 +238,7 @@ def comprueba_expr(n, amb):
                 raise ErrorTipos('println necesita un str primero')
             for a in args[1:]:
                 comprueba_expr(a, amb)
+            n.attrs['tipo_ret'] = 'void'
             return 'void'
         ret, params = FUNCIONES[nombre]
         args = n.attrs['args']
@@ -256,8 +260,11 @@ def comprueba_expr(n, amb):
             elif ta != esperado:
                 raise ErrorTipos('%s arg %d: esperaba %s, das %s' % (nombre, i + 1, esperado, _nombre_tipo(ta)))
         if ret and ret.startswith('$'):
-            return enlaces.get(ret, 'i32')
-        return ret or 'void'
+            ret_final = enlaces.get(ret, 'i32')
+        else:
+            ret_final = ret or 'void'
+        n.attrs['tipo_ret'] = ret_final
+        return ret_final
     if k == 'structlit':
         tipo = n.attrs['tipo'].attrs['nombre']
         if tipo not in ESTRUCTURAS:
@@ -327,6 +334,8 @@ def comprueba_sentencia(s, amb, tipo_ret):
         anot = s.attrs.get('tipo')
         if anot is not None and not _compatible(anot, t):
             raise ErrorTipos('let %s: anotado %s, recibe %s' % (s.attrs['nombre'], anot, _nombre_tipo(t)))
+        if isinstance(t, tuple) and len(t) == 3 and t[0] == 'fn':
+            s.attrs['firma_fn'] = t
         amb.declara(s.attrs['nombre'], t, s.attrs.get('mutable', False))
         return False
     if k == 'assign':
