@@ -1,10 +1,19 @@
 # GENESIS
 
-El lenguaje de programación **AI-native** de KUKIA: un mismo lenguaje para CPU, GPU, Tensor Cores y RT Cores, con una doble interfaz (texto + AST) pensada para que humanos e inteligencias artificiales escriban programas verificables.
+Prototipo de lenguaje de programación de KUKIA. Tiene doble interfaz (texto + AST JSON) y un compilador escrito en Python, sin dependencias externas, con backends para C y LLVM IR.
 
-## Qué es
+GENESIS está en desarrollo. Solo se documenta como hecho lo que se ha ejecutado y medido en este estado. El detalle está en `docs/ESTADO_REAL.md`.
 
-GENESIS es un lenguaje de propósito general, de tipado estático con inferencia local, seguro por defecto y de doble representación: el texto que lees y el AST canónico JSON que las IA pueden generar sin ambigüedad.
+## Qué es hoy
+
+Un subconjunto pequeño de lenguaje con:
+
+- lexer, parser y AST canónico en JSON;
+- comprobación estricta de tipos;
+- IR propia tipada de tres direcciones;
+- optimizaciones básicas y verificación de invariantes;
+- backend C (gcc) y backend LLVM (clang);
+- pruebas automáticas y suite diferencial entre backends.
 
 ```genesis
 module demo;
@@ -29,67 +38,78 @@ fn main() -> i32 {
 }
 ```
 
-```genesis
-gpu(cuda) { for i in 0..N { c[i] = a[i] + b[i]; } }   // kernel CUDA generado
-gpu(tensor) { c = a @ b; }                            // Tensor Cores (wmma)
-```
-
 ## Estado (lo medido)
+
+Medido el 22/12/2026 en la rama `buffy/p1-supreme` (base `7c06e7c`):
 
 | Área | Resultado |
 |---|---|
-| Backend C (gcc) | 46/46 tests |
-| Backend LLVM (clang) | 46/46 tests (f32 y f64; estricto: 0 no soportados) |
-| IR SSA + LLVM (clang) | 46/46 tests · 28 nodos phi |
-| Diferencial C vs LLVM vs SSA | 46/46 programas con mismo código y salida |
-| Verificador de IR | 41/41 IR válidas + 10 casos inválidos rechazados |
-| Compilación | ~15.700 líneas/s |
-| Bucle 50M (-O3 -march=native) | 9 ms (Rust: 8 ms) |
-| Tensor Cores (wmma 1024²) | 11.282 GFLOPS (7,3× sobre CUDA clásico) |
-| CUDA suma de vectores | 54× sobre la CPU |
-| Suma entre 4 GPUs (2 PCs) | resultado exacto |
-| Binario | 31,6 KB (Rust: 121 KB) |
+| Programas de prueba positivos | 41/41 en C y 41/41 en LLVM (0 no soportados) |
+| Tests totales (41 programas + 5 tests de error de tipos) | 46/46 en C y 46/46 en LLVM |
+| IR SSA + LLVM | 46/46 tests · 28 nodos `phi` |
+| Diferencial C vs LLVM vs SSA+LLVM | 46/46 programas con el mismo código de salida y la misma salida impresa |
+| Verificador de IR | 41/41 IR válidas (normal y optimizada) + 10 casos inválidos rechazados |
 
-Nota: las filas de rendimiento (compilación, bucle 50M, GPU, binario) son cifras
-históricas del proyecto; en la fase P1 solo se re-midieron las pruebas de corrección.
+Comandos que producen estos resultados:
 
-## Componentes
+```bash
+python tests/correr_tests.py        # C: 46 tests · 0 fallos
+python tests/correr_tests_llvm.py   # LLVM: 46 OK · 0 FALLO · 0 no soportados
+python tests/correr_tests_ssa.py    # SSA+LLVM: 46 OK · 28 phis
+python tests/correr_verificador.py  # verificador de invariantes
+python tests/correr_diferencial.py  # C == LLVM == SSA+LLVM
+```
+
+No se han re-medido en este estado las cifras de rendimiento (velocidad de compilación, bucles, GPU, Tensor Cores, RT, multi-GPU ni tamaño de binario). No se presentan como medidas.
+
+## Lo que realmente falta (no implementado)
+
+- **MLIR**: no se usa. La IR es propia y textual (tres direcciones con slots y SSA con `phi`).
+- **Préstamos, ownership y lifetimes**: no existen. No hay verificación de memoria ni comprobación de límites de arrays.
+- **`Option` / `Result`**: no existen en el lenguaje. No hay propagación de errores con `?`.
+- **`async` / `await`, hilos, tareas y canales**: no implementado.
+- **Módulos reales**: `use` solo se reconoce en el parser; no carga otros ficheros. Tampoco hay paquetes ni biblioteca estándar.
+- **Tipos y características avanzadas**: faltan enums, std solo tiene `println`/`lee`, pattern matching solo para `i32`/identificador, closures y funciones como valor, traits con despacho dinámico, genéricos con monomorfización real, SIMD/intrinsics y depuración.
+- **GPU, Tensor Cores y RT dentro del compilador**: los bloques `gpu(...)` y `rt { }` se reconocen, pero no se bajan a IR ni se ejecutan desde el pipeline principal. Hay prototipos separados en `src/backends/` que no se verifican en este estado.
+- **Herramientas**: faltan LSP, formateador, debugger, profiler, PGO, autopilot real y gestor de paquetes.
+- **e-graphs, superoptimizador, STOKE e IA verificada**: son prototipos experimentales aislados; no están integrados en el compilador ni medidos.
+
+## Componentes reales
 
 ```
-src/parser        lexer, parser y AST canonico
-src/semantica     tipos, structs, arrays, errores
-src/ir            IR tipada de tres direcciones (gen_ir), verificador de invariantes
-                  (gen_verificador), CFG y dominancia (gen_cfg), SSA con phi (gen_ssa)
-                  + optimizaciones (plegado, copias), e-graphs, superoptimizador,
-                  optimizacion estocastica y bucle de IA verificada
-src/compiler      backend C (gcc) y backend LLVM (clang, f32/f64 y phi)
-src/backends      cuda (kernel generado), tensor (wmma), rt (OptiX)
-tests             programas .gen con resultado esperado; runners C, LLVM, SSA+LLVM,
-                  verificador y diferencial C vs LLVM vs SSA
-docs              20 documentos de diseño
+src/parser        lexer, parser y AST canonico (JSON)
+src/semantica     tipos, structs, arrays, mutabilidad, errores
+src/ir            gen_ir.py (IR tipada) · gen_verificador.py (invariantes)
+                  gen_cfg.py (CFG y dominancia) · gen_ssa.py (SSA con phi)
+                  gen_opt.py (plegado, copias, DCE) + prototipos aislados
+src/compiler      gen_c.py (backend C) · gen_llvm.py (backend LLVM)
+                  genesis_build.py (build basico)
+src/backends      cuda, tensor y rt: prototipos separados del pipeline
+tests             programas .gen y runners C, LLVM, SSA+LLVM, verificador y diferencial
+docs              diseño, estado real y resultados medidos
 dataset           ejemplos para entrenar una LoRA del lenguaje
-benchmarks        medidas reproducibles
+benchmarks        scripts de medida (cifras no re-medidas en este estado)
 ```
 
 ## Requisitos
 
 - Python 3.10+ para el compilador (sin dependencias externas).
 - GCC o Clang para el código nativo.
-- NVIDIA CUDA Toolkit para la GPU (opcional).
-- OptiX SDK para RT Cores (opcional).
+- NVIDIA CUDA Toolkit para los prototipos GPU (opcional).
+- OptiX SDK para el prototipo RT (opcional).
 
 ## Uso
 
 ```bash
-# compilar y ejecutar un programa
+# compilar y ejecutar un programa (via C)
 python src/compiler/gen_c.py programa.gen --run
 
-# por la via LLVM (verifica la IR; --ssa pasa por CFG + SSA con phi)
+# via LLVM (valida la IR; --ssa pasa por CFG + SSA con phi)
 python src/compiler/gen_llvm.py programa.gen > programa.ll
 python src/compiler/gen_llvm.py programa.gen --ssa > programa.ll
 clang programa.ll -o programa.exe
 
-# verificar la IR de un fichero .ll/.ir
+# verificar una IR
 python src/ir/gen_verificador.py programa.ll --ssa
 
 # tests
@@ -98,18 +118,13 @@ python tests/correr_tests_llvm.py   # backend LLVM
 python tests/correr_tests_ssa.py    # SSA con phi + LLVM
 python tests/correr_verificador.py  # invariantes de la IR
 python tests/correr_diferencial.py  # C vs LLVM vs SSA: mismo resultado y salida
-
-# kernel CUDA desde GENESIS
-python src/backends/cuda/gen_cuda.py programa.gen > kernel.cu
-nvcc kernel.cu -o kernel.exe -arch=sm_120
 ```
 
 ## Filosofía
 
 - La IA **propone**; el compilador y los tests **disponen**.
 - Nada se documenta como hecho sin haberlo medido.
-- Seguro por defecto: préstamos verificados, `Option`/`Result`, sin carreras de datos.
-- GPU, Tensor Cores y RT Cores como parte del lenguaje, no como bibliotecas aparte.
+- La seguridad de memoria y el manejo de errores (`Option`/`Result`) son objetivos pendientes, no características actuales.
 
 ## Licencia
 

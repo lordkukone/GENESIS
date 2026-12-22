@@ -1,7 +1,9 @@
 # GENESIS SUPREMO - PLAN PASO A PASO
 
-> El plan operativo del SUPREME, fase por fase, con estado real (21/12/2026).
-> [x] hecho y probado · [~] parcial · [ ] pendiente
+> El plan operativo del SUPREME, fase por fase, con estado real (22/12/2026).
+> [x] hecho y probado en este estado (rama buffy/p1-supreme) · [~] parcial o cifra
+> historica no re-medida · [ ] pendiente
+> Detalle de lo medido y de lo que falta: docs/ESTADO_REAL.md
 
 ## FASE 1 - GENESIS CORE
 [x] Especificación (LANGUAGE_SPEC, ARCHITECTURE)
@@ -9,9 +11,9 @@
 [x] Tipos: i32, str, bool, void, structs, arrays
 [x] Funciones (bloque y forma corta), if/else-if, for, while, let/mut, println, lee
 [x] Errores de tipos con mensaje claro
-[x] 24 tests · 0 fallos
-[x] Módulos: `use ruta;` parseado
-[ ] Inferencia de tipos global, genéricos, traits
+[x] 41 programas + 5 tests de error = 46/46 en C y LLVM (medido)
+[~] Módulos: `use ruta;` solo se parsea; no carga ficheros
+[~] Genéricos simples y traits/impl básicos con resolución estática; sin inferencia global ni monomorfización
 
 ## FASE 2 - GENESIS IR
 [x] IR propia de tres direcciones
@@ -24,37 +26,33 @@
 [x] CFG, dominadores, fronteras de dominancia (gen_cfg.py)
 [x] SSA con nodos phi (gen_ssa.py) - 46/46 por SSA+LLVM, 28 phis
 [x] Suite diferencial C vs LLVM vs SSA+LLVM - 46/46 con mismo codigo y salida
-[x] E-graphs, superoptimizador exhaustivo, optimizador estocástico (STOKE)
-[x] Bucle de IA verificada (propone -> verifica)
+[~] E-graphs, superoptimizador, STOKE e IA verificada: prototipos aislados, no integrados ni medidos
 [ ] MLIR de verdad (necesita LLVM dev; aparcado)
 [ ] Polyhedral (Polly)
 
 ## FASE 3 - GENESIS GPU
-[x] `gpu(cuda) { }` -> kernel CUDA generado (54x sobre CPU, medido)
-[x] `gpu(tensor) { c = a @ b }` -> wmma (11.282 GFLOPS, 7,3x, medido)
-[x] RT Cores via OptiX (optixTriangle compilado y ejecutado)
-[x] Gestión de VRAM por capacidad (detecta SM120/SM75)
-[x] Benchmark CPU vs GPU vs Tensor
+[~] `gpu(cuda) { }` -> prototipo separado de generacion CUDA; no bajado a IR y no re-medido
+[~] `gpu(tensor) { c = a @ b }` -> prototipo wmma; cifras historicas no re-medidas
+[~] RT: demo optixTriangle separada; no integrada en el lenguaje
+[~] Deteccion de capacidades GPU: prototipo; no verificado en este estado
+[~] Benchmarks CPU vs GPU vs Tensor: cifras historicas, no re-medidas
 [ ] Integrar rt { } en el lenguaje
 [ ] Scheduler heterogéneo completo
 
 ## FASE 4 - AUTOPILOT
-[x] Prototipo del bucle propone-verifica
+[~] Prototipo aislado del bucle propone-verifica; no es el optimizador del compilador
 [ ] Análisis de paralelismo automático
 [ ] Vectorización SIMD propia
 [ ] Fusión de kernels
 [ ] Planificación CPU/GPU automática
 
 ## FASE 5 - MULTI-GPU
-[x] Detección de GPUs y capacidades
-[x] Suma entre 4 GPUs de 2 PCs (resultado exacto, medido)
-[x] Reparto de trabajos por LAN
+[~] Deteccion de GPUs, suma entre 4 GPUs y reparto por LAN: cifras historicas del proyecto, no re-medidas en este estado
 [ ] Memoria heterogénea y balanceo dinámico
 
 ## FASE 6 - AI-NATIVE
-[x] AST/IR estructuradas
-[x] Prompt maestro para enseñar GENESIS a cualquier IA
-[x] Dataset inicial (42 ejemplos) para LoRA
+[x] AST JSON e IR textual propios
+[~] Prompt maestro y dataset inicial: documentos/datos del proyecto; no medidos en este estado
 [ ] APIs para agentes (LSP/MCP)
 [ ] Generación y reparación automática de código
 

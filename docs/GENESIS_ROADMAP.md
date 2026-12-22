@@ -2,6 +2,10 @@
 
 Autor: Xoxete · 20/12/2026. Cada fase con entregable y criterio para avanzar.
 
+> **Aviso de estado real:** este roadmap describe objetivos. Que una fase figure
+> aqui no significa que este implementada. Lo medido y lo pendiente esta en
+> `docs/ESTADO_REAL.md`.
+
 ```
 F0 Auditoria tecnica y hardware        ENTREGABLE: este conjunto de docs.
                                       CRITERIO: aprobacion de Kuki.
@@ -43,17 +47,19 @@ Regla: no se pasa de fase sin su criterio cumplido y documentado.
 
 ## TECNICAS EXPERIMENTALES ANADIDAS AL ROADMAP (21/12/2026)
 Orden decidido con Kuki para hacer GENESIS "el mejor":
-1. SSA en la IR ..................... base de todo (hoy son slots en memoria)
+1. SSA en la IR ..................... hecho en rama P1 (gen_ssa.py, nodos phi); falta llevar el optimizador a SSA
 2. E-GRAPHS (equality saturation) ... egg/egglog: explorar todas las variantes a la vez
 3. AUTO-TUNING de kernels GPU ...... probar tamanos de bloque y MEDIR
 4. Superoptimizacion (Souper/STOKE) . secuencia optima de instrucciones
 5. Polyhedral (Polly) .............. optimizar bucles anidados
 6. IA verificada (autopilot) ....... la IA propone, el compilador verifica
 
-## P1 - conclusion sobre SSA manual (21/12/2026)
-Comprobado: gcc y LLVM aplican mem2reg (SSA) solos sobre la IR basada en slots.
-Implementar SSA con phi a mano en GENESIS no mejora el binario de forma medible
-(ya empata con C). El valor real de P1 se ha conseguido en la parte TIPADA de la IR:
-opcodes de float (fadd/fcmp...), tipos de slot (i32/f32/bool/str/struct/array)
-y seguimiento de tipos en los backends C y LLVM.
-Siguiente paso de P1: paridad completa de la suite LLVM con la de C.
+## P1 - estado real (22/12/2026, rama buffy/p1-supreme)
+Medido: 41 programas positivos + 5 tests de error = 46/46 en C y 46/46 en LLVM;
+46/46 por SSA+LLVM con 28 nodos phi; 46/46 en la suite diferencial C vs LLVM vs SSA;
+verificador con 41/41 IR validas y 10 casos invalidos rechazados.
+Implementado: IR tipada (i32/f32/f64/bool/str/struct/array), casts `as`, CFG,
+dominadores, SSA con phi (gen_ssa.py) y verificador de invariantes (gen_verificador.py).
+Pendiente (no implementado): MLIR, prestamos/ownership, Option/Result, async/await,
+modulos reales (`use` solo se parsea), enums, closures, GPU/Tensor/RT en la IR.
+Ver docs/ESTADO_REAL.md.

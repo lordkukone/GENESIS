@@ -94,9 +94,9 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 
 | Suite | Resultado |
 |---|---|
-| `tests/correr_tests.py` (C) | 46 tests - 0 fallos |
-| `tests/correr_tests_llvm.py` (LLVM) | 46 OK - 0 FALLO - 0 no soportados |
-| `tests/correr_tests_ssa.py` (SSA+LLVM) | 46 OK - 0 FALLO - 28 nodos phi |
+| `tests/correr_tests.py` (C) | 41 programas + 5 tests de error = 46/46 (0 fallos) |
+| `tests/correr_tests_llvm.py` (LLVM) | 41 programas + 5 tests de error = 46/46 (0 FALLO, 0 no soportados) |
+| `tests/correr_tests_ssa.py` (SSA+LLVM) | 46/46 OK - 28 nodos phi |
 | `tests/correr_diferencial.py` | 46/46 programas iguales en C, LLVM y SSA+LLVM (codigo y salida) |
 | `tests/correr_verificador.py` | 41/41 IR validas (normal y optimizada) + 10 casos invalidos rechazados |
 

@@ -2,6 +2,11 @@
 
 Arquitectura modular del ecosistema GENESIS. Autor: Xoxete · 20/12/2026 · Para aprobación de Kuki.
 
+> **Aviso de estado real:** este documento describe la arquitectura objetivo.
+No hay MLIR ni los modulos `genesis-*` de abajo; no hay scheduler, runtime ni
+autopilot integrados. La estructura real esta en `docs/ESTADO_REAL.md`:
+src/parser, src/semantica, src/ir y src/compiler.
+
 ## Visión
 Un solo lenguaje con doble interfaz (texto + AST), una IR propia, un compilador nativo que reutiliza lo maduro (LLVM/MLIR) y un runtime que decide en qué unidad de hardware corre cada tarea: CPU, CUDA Cores, Tensor Cores o RT Cores - detectando las capacidades REALES de cada GPU.
 

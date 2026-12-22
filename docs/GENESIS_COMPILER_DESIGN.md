@@ -2,6 +2,10 @@
 
 Compilador de GENESIS. Autor: Xoxete · 20/12/2026.
 
+> **Aviso de estado real:** documento de diseno objetivo. La implementacion
+actual no usa MLIR, no verifica prestamos, no hace inlining ni vectorizacion,
+y no tiene los modos debug/release/incremental/jit. Ver `docs/ESTADO_REAL.md`.
+
 ## Frontend
 ```
 lexer .... tokens con posiciones exactas (span) para errores utiles
