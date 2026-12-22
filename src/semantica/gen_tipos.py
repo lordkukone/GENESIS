@@ -281,6 +281,7 @@ def analiza(ast):
     ESTRUCTURAS.clear()
     FUNCIONES['println'] = ('void', ['str'])
     FUNCIONES['lee'] = ('i32', [])
+    FUNCIONES['argv'] = ('i32', ['i32'])
     for d in ast.attrs['decls']:
         if d.kind == 'struct':
             ESTRUCTURAS[d.attrs['nombre']] = {c: t for c, t in d.attrs['campos']}

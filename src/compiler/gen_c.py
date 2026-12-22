@@ -53,6 +53,8 @@ def c_de_ir(ir_texto):
                     pn, pt = [x.strip() for x in p.split(':')]
                     plist.append('%s %s' % (TIPO_C.get(pt, pt if pt in nombres_struct else 'int32_t'), pn))
             declaradas.add(nombre)
+            if nombre == 'main' and not plist:
+                plist = ['int k_argc', 'char** k_argv']
             lineas_c.append('%s %s(%s) {' % (TIPO_C.get(ret, 'int32_t'), nombre, ', '.join(plist) or 'void'))
             en_fn = True
             continue
@@ -187,6 +189,16 @@ def c_de_ir(ir_texto):
         if m:
             lineas_c.append('    int32_t %s = %s(%s);' % (m.group(1).replace('%', ''), m.group(2),
                                                          m.group(3).replace('%t', 't').replace('%', '')))
+            continue
+        m = re.match(r'argv (.+)', s)
+        if m:
+            idx = m.group(1).replace('%t', 't').replace('%', '')
+            lineas_c.append('    int32_t k_arg = %s;' % idx)
+            lineas_c.append('    int32_t k_avl = (k_arg >= 0 && k_arg < k_argc) ? k_arg : 0;')
+            continue
+        m = re.match(r'(%t\d+) = loadarg', s)
+        if m:
+            lineas_c.append('    int32_t %s = (k_argc > k_avl) ? atoi(k_argv[k_avl]) : 0;' % m.group(1).replace('%', ''))
             continue
         m = re.match(r'(%t\d+) = lee', s)
         if m:

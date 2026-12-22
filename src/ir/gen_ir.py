@@ -322,7 +322,7 @@ class Baja:
                     # formato: {} -> %d en el literal y printf con argumentos
                     primero = n.attrs['args'][0]
                     if primero.kind == 'str':
-                        primero.attrs['valor'] = primero.attrs['valor'].replace('{}', '%d')
+                        primero.attrs['valor'] = primero.attrs['valor'].replace('{}', '%d') + '\\n'
                         fmt = self.baja_expr(primero)
                     else:
                         fmt = args[0]
@@ -330,6 +330,11 @@ class Baja:
                     return ''
                 self.emite('println %s' % (args[0] if args else '""'))
                 return ''
+            if nombre == 'argv':
+                self.emite('argv %s' % (args[0] if args else '0'))
+                t = self.temp()
+                self.emite('%s = loadarg' % t)
+                return t
             if nombre == 'lee':
                 t = self.temp()
                 self.emite('%s = lee' % t)
