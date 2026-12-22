@@ -16,7 +16,9 @@ from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 
-TIPO = {'i32': 'i32', 'void': 'void', 'bool': 'i1', 'str': 'ptr', 'f32': 'float', 'f64': 'double', 'fn': 'ptr'}
+TIPO = {'i32': 'i32', 'void': 'void', 'bool': 'i1', 'str': 'ptr', 'f32': 'float', 'f64': 'double', 'fn': 'ptr',
+        'f16': 'half', 'bf16': 'bfloat', 'int8': 'i8', 'u8': 'i8', 'int4': 'i8', 'fp8': 'i8',
+        'nvfp4': 'i8', 'b1': 'i8', 'i3': 'i8'}
 BIN_INT = {'+': 'add', '-': 'sub', '*': 'mul', '/': 'sdiv', '%': 'srem',
            '<<': 'shl', '>>': 'ashr', '&': 'and', '|': 'or', '^': 'xor'}
 CMP_INT = {'<': 'slt', '>': 'sgt', '==': 'eq', '!=': 'ne', '<=': 'sle', '>=': 'sge'}
