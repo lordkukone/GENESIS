@@ -1,0 +1,13 @@
+// esperado: 9
+// argv: 5 abc 4
+module t;
+fn leer(i: i32) -> i32 = argv(i)
+fn main() -> i32 {
+    let a = argv(1);
+    let b = argv(2);
+    let c = argv(3);
+    let ausente = argv(4);
+    let negativo = argv(-1);
+    let aux = leer(2) + leer(4);
+    return a + b + c + ausente + negativo + aux;
+}

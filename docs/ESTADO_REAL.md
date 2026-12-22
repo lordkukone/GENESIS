@@ -12,11 +12,11 @@ etc.) describen objetivos; no son características implementadas.
 
 | Prueba | Resultado |
 |---|---|
-| Ficheros de prueba en C (`tests/correr_tests.py`) | 50/50 (44 ejecutables + 1 biblioteca `lib.gen` que se salta + 5 tests de error) |
-| Ficheros de prueba en LLVM (`tests/correr_tests_llvm.py`) | 50 OK · 0 fallos · 0 no soportados · 7/7 regresiones LLVM |
-| SSA + LLVM (`tests/correr_tests_ssa.py`) | 50/50 · 28 nodos `phi` · 4/4 regresiones SSA |
-| Diferencial C vs LLVM vs SSA+LLVM (`tests/correr_diferencial.py`) | 50/50 con mismo código de salida y misma salida impresa |
-| Verificador de IR (`tests/correr_verificador.py`) | 45/45 IR válidas (normal y optimizada) + 21 casos inválidos rechazados + 4 regresiones CFG |
+| Ficheros de prueba en C (`tests/correr_tests.py`) | 52/52 (46 ejecutables + 1 biblioteca `lib.gen` que se salta + 5 tests de error) |
+| Ficheros de prueba en LLVM (`tests/correr_tests_llvm.py`) | 52 OK · 0 fallos · 0 no soportados · 7/7 regresiones LLVM |
+| SSA + LLVM (`tests/correr_tests_ssa.py`) | 52/52 · 28 nodos `phi` · 4/4 regresiones SSA |
+| Diferencial C vs LLVM vs SSA+LLVM (`tests/correr_diferencial.py`) | 52/52 con mismo código de salida y misma salida impresa |
+| Verificador de IR (`tests/correr_verificador.py`) | 47/47 IR válidas (normal y optimizada) + 21 casos inválidos rechazados + 4 regresiones CFG |
 
 Los 5 tests de error son: `error_mut.gen`, `error_tipo_let.gen`, `error_tipos.gen`,
 `error_cast.gen` y `error_mezcla.gen`.
@@ -77,13 +77,13 @@ Entorno: Intel Core i9-10900K (10 núcleos, 20 hilos lógicos), Windows 11 Pro
 Comando: `PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_compilador.py`
 (5 ejecuciones; el script calcula mediana y rango).
 Alcance: pipeline C (parser, tipos, IR, optimizador y generación de C) sobre los
-50 ficheros `.gen` de `tests/programas`; no incluye gcc ni clang.
+52 ficheros `.gen` de `tests/programas`; no incluye gcc ni clang.
 
 | Métrica | Mediana | Mín–máx (5 ejecuciones) |
 |---|---:|---:|
-| Programas compilados | 50 (475 líneas GENESIS) | — |
-| Tiempo total | 33,2 ms | 32,5–37,5 ms |
-| Velocidad | 1.506 programas/s · 14.308 líneas/s | 1.334–1.539 programas/s · 12.670–14.621 líneas/s |
+| Programas compilados | 52 (500 líneas GENESIS) | — |
+| Tiempo total | 34,6 ms | 34,4–41,1 ms |
+| Velocidad | 1.501 programas/s · 14.436 líneas/s | 1.266–1.511 programas/s · 12.171–14.530 líneas/s |
 
 ## Cifras no medidas en este estado
 

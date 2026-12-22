@@ -92,8 +92,11 @@ def llvm_de_ir(ir_texto):
                 '@__gen_argc = internal global i32 0',
                 '@__gen_argv = internal global ptr null',
                 '@__gen_argi = internal global i32 0',
-                'define internal i32 @__gen_readarg(ptr %argv, i32 %argc, i32 %idx) {',
+                'define internal i32 @__gen_readarg() {',
                 'entry:',
+                '  %idx = load i32, ptr @__gen_argi',
+                '  %argc = load i32, ptr @__gen_argc',
+                '  %argv = load ptr, ptr @__gen_argv',
                 '  %lo = icmp sge i32 %idx, 0',
                 '  %hi = icmp slt i32 %idx, %argc',
                 '  %ok = and i1 %lo, %hi',
@@ -527,14 +530,7 @@ def llvm_de_ir(ir_texto):
         m = re.match(r'(%t\d+) = loadarg', s)
         if m:
             destino = m.group(1)
-            p_argc = nuevo('argc')
-            p_argv = nuevo('argv')
-            p_idx = nuevo('argi')
-            out.append('  %%%s = load i32, ptr @__gen_argc' % p_argc)
-            out.append('  %%%s = load ptr, ptr @__gen_argv' % p_argv)
-            out.append('  %%%s = load i32, ptr @__gen_argi' % p_idx)
-            out.append('  %s = call i32 @__gen_readarg(ptr %%%s, i32 %%%s, i32 %%%s)' % (
-                destino, p_argv, p_argc, p_idx))
+            out.append('  %s = call i32 @__gen_readarg()' % destino)
             tipos_temp[destino] = 'i32'
             continue
         m = re.match(r'(%t\d+) = lee', s)

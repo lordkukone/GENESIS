@@ -97,16 +97,18 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 
 | Suite | Resultado |
 |---|---|
-| `tests/correr_tests.py` (C) | 50/50 ficheros (44 ejecutables + `lib.gen` saltado + 5 tests de error), 0 fallos |
-| `tests/correr_tests_llvm.py` (LLVM) | 50 OK, 0 FALLO, 0 no soportados + 7/7 regresiones LLVM |
-| `tests/correr_tests_ssa.py` (SSA+LLVM) | 50/50 OK - 28 nodos phi + 4/4 regresiones SSA |
-| `tests/correr_diferencial.py` | 50/50 programas iguales en C, LLVM y SSA+LLVM (codigo y salida) |
-| `tests/correr_verificador.py` | 45/45 IR validas (normal y optimizada) + 21 casos invalidos rechazados + 4 regresiones CFG |
+| `tests/correr_tests.py` (C) | 52/52 ficheros (46 ejecutables + `lib.gen` saltado + 5 tests de error), 0 fallos |
+| `tests/correr_tests_llvm.py` (LLVM) | 52 OK, 0 FALLO, 0 no soportados + 7/7 regresiones LLVM |
+| `tests/correr_tests_ssa.py` (SSA+LLVM) | 52/52 OK - 28 nodos phi + 4/4 regresiones SSA |
+| `tests/correr_diferencial.py` | 52/52 programas iguales en C, LLVM y SSA+LLVM (codigo y salida) |
+| `tests/correr_verificador.py` | 47/47 IR validas (normal y optimizada) + 21 casos invalidos rechazados + 4 regresiones CFG |
 
 Tests nuevos de P1: `floats_ops.gen`, `floats64.gen`, `casts.gen`, `error_cast.gen`,
 `error_mezcla.gen`. Integrados de OpenCode: `lambda.gen`, `argv_test.gen`,
 `import_real.gen` y la biblioteca `lib.gen`. Las regresiones nuevas cubren los
 diagnosticos IR040, IR043, IR084, IR087 a IR091 y casos limite de CFG, SSA y LLVM.
+Las pruebas de `argv` anaden `argv_usos.gen` y `argv_bordes.gen`, con argumentos
+de linea de comandos declarados en el comentario `// argv:` para las cuatro suites.
 
 ## Limitaciones conocidas (P1)
 

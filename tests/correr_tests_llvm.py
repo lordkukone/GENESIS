@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(SRC, 'parser'))
 sys.path.insert(0, os.path.join(SRC, 'semantica'))
 sys.path.insert(0, os.path.join(SRC, 'ir'))
 sys.path.insert(0, os.path.join(SRC, 'compiler'))
-from gen_parser import parsear, parsear_archivo  # noqa: E402
+from gen_parser import parsear, parsear_archivo, tiene_main  # noqa: E402
 from gen_tipos import ErrorTipos, analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_llvm import llvm_de_ir  # noqa: E402
@@ -119,10 +119,13 @@ def esperado(texto):
     return (None, None)
 
 
+def argumentos(texto):
+    m = re.search(r'//\s*argv:\s*(.*)', texto)
+    return m.group(1).split() if m else []
+
+
 def corre_uno(ruta):
     texto = open(ruta, encoding='utf-8').read()
-    if 'fn main' not in texto:
-        return 'OK', 'biblioteca (sin main): se salta'
     tipo, valor = esperado(texto)
     if tipo == 'error':
         try:
@@ -134,6 +137,8 @@ def corre_uno(ruta):
             return 'FALLO', 'excepcion inesperada: ' + str(e)[:60]
     try:
         ast = parsear_archivo(ruta)
+        if not tiene_main(ast):
+            return 'OK', 'biblioteca (sin main): se salta'
         analiza(ast)
         ll = llvm_de_ir(a_ir(ast))
     except NotImplementedError as e:
@@ -151,7 +156,7 @@ def corre_uno(ruta):
         motivo = (r.stderr or '').splitlines()
         motivo = [l for l in motivo if 'error' in l]
         return 'FALLO', 'clang: ' + (motivo[0] if motivo else (r.stderr or 'fallo')[:90])
-    r = subprocess.run([exe], capture_output=True, text=True)
+    r = subprocess.run([exe] + argumentos(texto), capture_output=True, text=True)
     if r.returncode != valor:
         return 'FALLO', 'devolvio %s, esperaba %d' % (r.returncode, valor)
     return 'OK', 'devuelve %d' % r.returncode

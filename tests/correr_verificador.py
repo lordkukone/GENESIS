@@ -13,7 +13,7 @@ SRC = os.path.join(RAIZ, '..', 'src')
 sys.path.insert(0, os.path.join(SRC, 'parser'))
 sys.path.insert(0, os.path.join(SRC, 'semantica'))
 sys.path.insert(0, os.path.join(SRC, 'ir'))
-from gen_parser import parsear, parsear_archivo  # noqa: E402
+from gen_parser import parsear_archivo  # noqa: E402
 from gen_tipos import ErrorTipos, analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_opt import optimiza  # noqa: E402

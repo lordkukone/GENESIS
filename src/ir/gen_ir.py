@@ -589,7 +589,6 @@ def a_ir(ast):
             b.firmas[m.attrs['nombre']] = {'ret': ret, 'params': params, 'gen': list(gen)}
     b.firmas['println'] = {'ret': 'void', 'params': ['str'], 'gen': []}
     b.firmas['lee'] = {'ret': 'i32', 'params': [], 'gen': []}
-    b.firmas['argv'] = {'ret': 'i32', 'params': ['i32'], 'gen': []}
     for d in ast.attrs['decls']:
         if d.kind == 'struct':
             b.lineas.append('struct %s { %s }' % (

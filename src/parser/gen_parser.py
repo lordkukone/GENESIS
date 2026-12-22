@@ -523,16 +523,21 @@ def parsear(texto):
     return desugar_lambdas(ast)
 
 
-def parsear_archivo(ruta, _vistos=None):
+def parsear_archivo(ruta, _vistos=None, _cargados=None):
     """Parsea un .gen resolviendo los `use modulo::nombre;` como modulo.gen
-    del mismo directorio (merge de declaraciones). Detecta ciclos."""
-    _vistos = _vistos or set()
+    del mismo directorio (merge de declaraciones). Detecta ciclos y carga
+    cada modulo una sola vez (un diamante no es un ciclo)."""
+    _vistos = set() if _vistos is None else _vistos
+    _cargados = set() if _cargados is None else _cargados
     ruta = os.path.abspath(ruta)
     if ruta in _vistos:
         raise SyntaxError('import circular: ' + ruta)
+    if ruta in _cargados:
+        return Nodo('programa', decls=[])
     _vistos.add(ruta)
-    texto = open(ruta, encoding='utf-8').read()
-    ast = parsear(texto)
+    _cargados.add(ruta)
+    with open(ruta, encoding='utf-8') as f:
+        ast = parsear(f.read())
     base = os.path.dirname(ruta)
     decls = []
     for d in ast.attrs['decls']:
@@ -540,29 +545,95 @@ def parsear_archivo(ruta, _vistos=None):
             modulo = d.attrs['ruta'].split('::')[0]
             candidato = os.path.join(base, modulo + '.gen')
             if os.path.isfile(candidato):
-                hijo = parsear_archivo(candidato, _vistos)
+                hijo = parsear_archivo(candidato, _vistos, _cargados)
                 decls.extend(x for x in hijo.attrs['decls'] if x.kind not in ('module', 'use'))
             continue
         decls.append(d)
+    _vistos.remove(ruta)
     ast.attrs['decls'] = decls
     return ast
 
 
+def tiene_main(ast):
+    return any(d.kind == 'fn' and d.attrs['nombre'] == 'main' for d in ast.attrs['decls'])
+
+
+def _renombra_llamadas(nodo, mapa):
+    if isinstance(nodo, Nodo):
+        if nodo.kind == 'llamada':
+            fn = nodo.attrs['fn']
+            if fn.kind == 'id' and fn.attrs['nombre'] in mapa:
+                fn.attrs['nombre'] = mapa[fn.attrs['nombre']]
+        for valor in nodo.attrs.values():
+            _renombra_llamadas(valor, mapa)
+    elif isinstance(nodo, (list, tuple)):
+        for valor in nodo:
+            _renombra_llamadas(valor, mapa)
+
+
+def _extrae_lambdas(bloque, salida, mapa, dueno, usados):
+    quedan = []
+    for s in bloque.attrs['sentencias']:
+        if s.kind == 'let' and s.attrs['valor'].kind == 'lambda':
+            lam = s.attrs['valor']
+            original = s.attrs['nombre']
+            nombre = original
+            if nombre in usados:
+                base = '%s__%s' % (dueno, original)
+                nombre = base
+                n = 2
+                while nombre in usados:
+                    nombre = '%s__%d' % (base, n)
+                    n += 1
+            usados.add(nombre)
+            mapa[original] = nombre
+            salida.append(Nodo('fn', nombre=nombre, receptor=None, genericos=[],
+                               params=lam.attrs['params'], ret=None, cuerpo=lam.attrs['cuerpo']))
+            continue
+        if s.kind == 'if':
+            _extrae_lambdas(s.attrs['si'], salida, mapa, dueno, usados)
+            if s.attrs['no']:
+                _extrae_lambdas(s.attrs['no'], salida, mapa, dueno, usados)
+        elif s.kind in ('while', 'for'):
+            _extrae_lambdas(s.attrs['cuerpo'], salida, mapa, dueno, usados)
+        elif s.kind == 'match':
+            for _, cuerpo in s.attrs['brazos']:
+                if cuerpo.kind == 'bloque':
+                    _extrae_lambdas(cuerpo, salida, mapa, dueno, usados)
+        quedan.append(s)
+    bloque.attrs['sentencias'] = quedan
+
+
+def _desugar_cuerpo(cuerpo, salida, dueno, usados):
+    lambdas = []
+    mapa = {}
+    _extrae_lambdas(cuerpo, lambdas, mapa, dueno, usados)
+    _renombra_llamadas(cuerpo, mapa)
+    for fn_lam in lambdas:
+        _renombra_llamadas(fn_lam.attrs['cuerpo'], mapa)
+    salida.extend(lambdas)
+
+
 def desugar_lambdas(ast):
     """let f = |x: i32| ...  ->  fn f(x: i32) = ...  (lambdas sin captura)
-    La funcion generada se inserta ANTES de la que la usa."""
+    La funcion generada se inserta ANTES de la que la usa. Si el nombre ya
+    existe, se prefija con la funcion duena y se renombran sus llamadas."""
+    usados = set()
+    for d in ast.attrs['decls']:
+        if d.kind == 'fn':
+            usados.add(d.attrs['nombre'])
+        elif d.kind == 'impl':
+            for m in d.attrs['metodos']:
+                usados.add(d.attrs['tipo'] + '_' + m.attrs['nombre'])
     finales = []
     for d in ast.attrs['decls']:
         if d.kind == 'fn' and d.attrs['cuerpo'] is not None and d.attrs['cuerpo'].kind == 'bloque':
-            quedan = []
-            for s in d.attrs['cuerpo'].attrs['sentencias']:
-                if s.kind == 'let' and s.attrs['valor'].kind == 'lambda':
-                    lam = s.attrs['valor']
-                    finales.append(Nodo('fn', nombre=s.attrs['nombre'], receptor=None, genericos=[],
-                                        params=lam.attrs['params'], ret=None, cuerpo=lam.attrs['cuerpo']))
-                    continue
-                quedan.append(s)
-            d.attrs['cuerpo'].attrs['sentencias'] = quedan
+            _desugar_cuerpo(d.attrs['cuerpo'], finales, d.attrs['nombre'], usados)
+        elif d.kind == 'impl':
+            for m in d.attrs['metodos']:
+                if m.attrs['cuerpo'] is not None and m.attrs['cuerpo'].kind == 'bloque':
+                    dueno = d.attrs['tipo'] + '_' + m.attrs['nombre']
+                    _desugar_cuerpo(m.attrs['cuerpo'], finales, dueno, usados)
         finales.append(d)
     ast.attrs['decls'] = finales
     return ast
