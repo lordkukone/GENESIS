@@ -368,7 +368,11 @@ class Baja:
                     # formato: {} -> %d en el literal y printf con argumentos
                     primero = n.attrs['args'][0]
                     if primero.kind == 'str':
-                        primero.attrs['valor'] = primero.attrs['valor'].replace('{}', '%d') + '\\n'
+                        fmt_vals = primero.attrs['valor']
+                        for a in args[1:]:
+                            marcador = '%f' if a in self.floats else '%d'
+                            fmt_vals = fmt_vals.replace('{}', marcador, 1)
+                        primero.attrs['valor'] = fmt_vals + '\\n'
                         fmt = self.baja_expr(primero)
                     else:
                         fmt = args[0]

@@ -384,12 +384,18 @@ def comprueba_sentencia(s, amb, tipo_ret):
         return True
     if k == 'match':
         comprueba_expr(s.attrs['valor'], amb)
+        todos_terminan = True
+        hay_default = False
         for patron, cuerpo in s.attrs['brazos']:
+            if patron == '_':
+                hay_default = True
             if cuerpo.kind == 'bloque':
-                comprueba_bloque(cuerpo, amb, tipo_ret)
+                termina = comprueba_bloque(cuerpo, amb, tipo_ret)
             else:
-                comprueba_sentencia(cuerpo, amb, tipo_ret)
-        return False
+                termina = comprueba_sentencia(cuerpo, amb, tipo_ret)
+            if not termina:
+                todos_terminan = False
+        return todos_terminan and hay_default
     if k == 'break' or k == 'continue':
         if not amb.busca('__en_bucle__') if False else True:
             pass
