@@ -105,6 +105,14 @@ def comprueba_expr(n, amb):
             raise ErrorTipos('solo se llaman funciones por nombre')
         nombre = fn.attrs['nombre']
         if nombre not in FUNCIONES:
+            try:
+                t_var = amb.busca(nombre)
+            except Exception:
+                t_var = None
+            if t_var == 'fn':
+                for a in n.attrs['args']:
+                    comprueba_expr(a, amb)
+                return 'i32'
             raise ErrorTipos('funcion no declarada: ' + nombre)
         if nombre == 'println':
             args = n.attrs['args']
@@ -119,6 +127,8 @@ def comprueba_expr(n, amb):
             raise ErrorTipos('%s espera %d argumentos, le das %d' % (nombre, len(params), len(args)))
         enlaces = {}
         for i, a in enumerate(args):
+            if params[i] == 'fn' and a.kind == 'id' and a.attrs['nombre'] in FUNCIONES:
+                continue
             ta = comprueba_expr(a, amb)
             esperado = params[i]
             if esperado.startswith('$'):

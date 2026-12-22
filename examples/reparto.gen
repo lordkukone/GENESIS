@@ -1,0 +1,11 @@
+module reparto;
+fn main() -> i32 {
+    let inicio = argv(1);
+    let cantidad = argv(2);
+    mut total = 0;
+    for i in 0..cantidad {
+        total += inicio + i;
+    }
+    println("PARCIAL {}", total);
+    return 0;
+}

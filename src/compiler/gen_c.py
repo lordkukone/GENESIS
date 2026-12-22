@@ -39,8 +39,109 @@ def c_de_ir(ir_texto):
     cadenas_c = set()
     tipos_slot = {}
     nombres_struct = set()
+    lineas_ir = ir_texto.splitlines()
+
+    for linea in lineas_ir:
+        ms = re.match(r'struct (\w+) \{', linea.strip())
+        if ms:
+            nombres_struct.add(ms.group(1))
+
+    def tipo_c(t):
+        return TIPO_C.get(t, t if t in nombres_struct else 'int32_t')
+
+    firmas_c = {}
+    fn_params = {}
+    for linea in lineas_ir:
+        mf = re.match(r'fn (\w+)\((.*?)\) -> (\w+) \{', linea.strip())
+        if not mf:
+            continue
+        nombre, params, ret = mf.group(1), mf.group(2), mf.group(3)
+        params_ir = []
+        for p in params.split(','):
+            if p.strip():
+                pn, pt = [x.strip() for x in p.split(':')]
+                params_ir.append((pn, pt))
+        firmas_c[nombre] = (tipo_c(ret), [tipo_c(pt) for _, pt in params_ir])
+        fn_params[nombre] = [(i, pn) for i, (pn, pt) in enumerate(params_ir) if pt == 'fn']
+
+    bloques_ir = {}
+    actual = None
+    for linea in lineas_ir:
+        s = linea.strip()
+        mf = re.match(r'fn (\w+)\(', s)
+        if mf:
+            actual = mf.group(1)
+            bloques_ir[actual] = []
+            continue
+        if s == '}':
+            actual = None
+            continue
+        if actual is not None:
+            bloques_ir[actual].append(s)
+
+    global_fn = {}
+    for linea in lineas_ir:
+        mg = re.match(r'(%t\d+) = global %(\w+)', linea.strip())
+        if mg:
+            global_fn[mg.group(1)] = mg.group(2)
+
+    firma_por_valor = {}
+    for _ in range(3):
+        cambio = False
+        for caller, cuerpo in bloques_ir.items():
+            for s in cuerpo:
+                mc = re.match(r'(%t\d+) = call (\w+)\((.*)\)', s)
+                if not mc:
+                    continue
+                callee = mc.group(2)
+                if callee not in firmas_c:
+                    continue
+                args = [x.strip() for x in mc.group(3).split(',') if x.strip()]
+                for idx, pn in fn_params.get(callee, []):
+                    if idx >= len(args):
+                        continue
+                    v = args[idx]
+                    objetivo = global_fn.get(v)
+                    if objetivo in firmas_c:
+                        sig = firmas_c[objetivo]
+                    else:
+                        sig = firma_por_valor.get((caller, v.lstrip('%')))
+                    if sig and firma_por_valor.get((callee, pn)) != sig:
+                        firma_por_valor[(callee, pn)] = sig
+                        cambio = True
+        if not cambio:
+            break
+
+    firma_slot = {}
+    for fn_name, cuerpo in bloques_ir.items():
+        for s in cuerpo:
+            ms = re.match(r'slot fn %(\w+)', s)
+            if not ms:
+                continue
+            slot = ms.group(1)
+            for otra in cuerpo:
+                mst = re.match(r'store %%%s, (.+)' % re.escape(slot), otra)
+                if not mst:
+                    continue
+                v = mst.group(1).strip()
+                objetivo = global_fn.get(v)
+                if objetivo in firmas_c:
+                    sig = firmas_c[objetivo]
+                else:
+                    sig = firma_por_valor.get((fn_name, v.lstrip('%')))
+                if sig:
+                    firma_slot[(fn_name, slot)] = sig
+                    break
+
+    firma_defecto = ('int32_t', ['int32_t'])
+
+    def decl_fn(sig, nombre):
+        ret_c, params_c = sig
+        return '%s (*%s)(%s)' % (ret_c, nombre, ', '.join(params_c) or 'void')
+
     en_fn = False
-    for linea in ir_texto.splitlines():
+    fn_actual = None
+    for linea in lineas_ir:
         s = linea.strip()
         if not s:
             continue
@@ -51,18 +152,24 @@ def c_de_ir(ir_texto):
             if params.strip():
                 for p in params.split(','):
                     pn, pt = [x.strip() for x in p.split(':')]
-                    plist.append('%s %s' % (TIPO_C.get(pt, pt if pt in nombres_struct else 'int32_t'), pn))
+                    if pt == 'fn':
+                        sig = firma_por_valor.get((nombre, pn), firma_defecto)
+                        plist.append(decl_fn(sig, pn))
+                    else:
+                        plist.append('%s %s' % (tipo_c(pt), pn))
             declaradas.add(nombre)
             if nombre == 'main' and not plist:
                 plist = ['int k_argc', 'char** k_argv']
             lineas_c.append('%s %s(%s) {' % (TIPO_C.get(ret, 'int32_t'), nombre, ', '.join(plist) or 'void'))
             en_fn = True
+            fn_actual = nombre
             continue
         if s == '}':
             if en_fn:
                 lineas_c.append('}')
                 lineas_c.append('')
             en_fn = False
+            fn_actual = None
             continue
         if s.endswith(':') and s.startswith('.'):
             lineas_c.append(s[:-1].lstrip('.') + ':;')
@@ -149,6 +256,11 @@ def c_de_ir(ir_texto):
         m = re.match(r'slot (\w+) %(\w+)', s)
         if m:
             tipo, nombre = m.group(1), m.group(2)
+            if tipo == 'fn':
+                tipos_slot[nombre] = 'fn'
+                sig = firma_slot.get((fn_actual, nombre), firma_defecto)
+                lineas_c.append('    %s = NULL;' % decl_fn(sig, nombre))
+                continue
             tipos_slot[nombre] = TIPO_C.get(tipo, tipo if tipo in nombres_struct else 'int32_t')
             if tipo in TIPO_C:
                 lineas_c.append('    %s %s = 0;' % (TIPO_C[tipo], nombre))
@@ -165,6 +277,10 @@ def c_de_ir(ir_texto):
             nombre = m.group(2)
             tipo = tipos_slot.get(nombre, 'int32_t')
             destino = m.group(1).replace('%', '')
+            if tipo == 'fn':
+                sig = firma_slot.get((fn_actual, nombre), firma_defecto)
+                lineas_c.append('    %s = %s;' % (decl_fn(sig, destino), nombre))
+                continue
             if tipo == 'float':
                 flotantes.add(destino)
             lineas_c.append('    %s %s = %s;' % (tipo, destino, nombre))
@@ -199,6 +315,12 @@ def c_de_ir(ir_texto):
         m = re.match(r'(%t\d+) = loadarg', s)
         if m:
             lineas_c.append('    int32_t %s = (k_argc > k_avl) ? atoi(k_argv[k_avl]) : 0;' % m.group(1).replace('%', ''))
+            continue
+        m = re.match(r'(%t\d+) = global %(\w+)', s)
+        if m:
+            destino, objetivo = m.group(1).replace('%', ''), m.group(2)
+            sig = firmas_c.get(objetivo, firma_defecto)
+            lineas_c.append('    %s = %s;' % (decl_fn(sig, destino), objetivo))
             continue
         m = re.match(r'(%t\d+) = lee', s)
         if m:
