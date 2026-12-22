@@ -70,6 +70,34 @@ def c_de_ir(ir_texto):
         return 'int32_t'
 
     firmas_ret = {n: tc(r) for n, r, _ in fns}
+    firmas_c = {n: (tc(r), [tc(pt) for _, pt in ps]) for n, r, ps in fns}
+    firmas_fn = {}
+    actual = None
+    for linea in lineas:
+        s = linea.strip()
+        mf = re.match(r'fn (\w+)\(', s)
+        if mf:
+            actual = mf.group(1)
+            continue
+        if s == '}':
+            actual = None
+            continue
+        mfs = re.match(r'firma_fn (\w+): (\w+)\((.*)\)', s)
+        if mfs and actual is not None:
+            params_fn = [tc(p.strip()) for p in mfs.group(3).split(',') if p.strip()]
+            firmas_fn[(actual, mfs.group(1))] = (tc(mfs.group(2)), params_fn)
+
+    def decl_fn(sig, nombre, contexto):
+        if sig is None:
+            raise NotImplementedError('falta la firma de fn %s en %s' % (nombre, contexto))
+        ret_c, params_c = sig
+        return '%s (*%s)(%s)' % (ret_c, nombre, ', '.join(params_c) or 'void')
+
+    def firma_local(nombre):
+        sig = firmas_fn.get((fn_actual, nombre))
+        if sig is None and nombre.startswith('p_'):
+            sig = firmas_fn.get((fn_actual, nombre[2:]))
+        return sig
 
     out = ['#include <stdint.h>', '#include <stdbool.h>', '#include <stdio.h>',
            '#include <stdlib.h>', '',
@@ -82,7 +110,13 @@ def c_de_ir(ir_texto):
         out.append('} %s;' % nombre)
         out.append('')
     for nombre, ret, params in fns:
-        plist = ', '.join('%s %s' % (tc(pt), pn) for pn, pt in params) or 'void'
+        partes = []
+        for pn, pt in params:
+            if pt == 'fn':
+                partes.append(decl_fn(firmas_fn.get((nombre, pn)), pn, nombre))
+            else:
+                partes.append('%s %s' % (tc(pt), pn))
+        plist = ', '.join(partes) or 'void'
         if nombre == 'main' and not params:
             plist = 'int argc, char** argv'
         out.append('%s %s(%s);' % (tc(ret), nombre, plist))
@@ -93,6 +127,7 @@ def c_de_ir(ir_texto):
     tipos_slot = {}       # slot -> tipo C
     tipos_param = {}      # parametro -> tipo C
     array_elem = {}
+    fn_actual = None
 
     for linea in lineas:
         s = linea.strip()
@@ -105,11 +140,16 @@ def c_de_ir(ir_texto):
             nombre, params, ret = m.group(1), m.group(2), m.group(3)
             plist = []
             tipos_param = {}
+            fn_actual = nombre
             if params.strip():
                 for p in params.split(','):
                     pn, pt = [x.strip() for x in p.split(':', 1)]
-                    plist.append('%s %s' % (tc(pt), pn))
-                    tipos_param[pn] = tc(pt)
+                    if pt == 'fn':
+                        plist.append(decl_fn(firmas_fn.get((nombre, pn)), pn, nombre))
+                        tipos_param[pn] = 'fn'
+                    else:
+                        plist.append('%s %s' % (tc(pt), pn))
+                        tipos_param[pn] = tc(pt)
             es_main = nombre == 'main' and not plist
             if es_main:
                 plist = ['int argc', 'char** argv']
@@ -127,6 +167,9 @@ def c_de_ir(ir_texto):
                 out.append('}')
                 out.append('')
             en_fn = False
+            fn_actual = None
+            continue
+        if s.startswith('firma_fn '):
             continue
         if s.endswith(':') and s.startswith('.'):
             out.append(s[:-1].lstrip('.') + ':;')
@@ -257,6 +300,11 @@ def c_de_ir(ir_texto):
         m = re.match(r'slot (\w+) %(\w+)', s)
         if m:
             tipo, nombre = m.group(1), m.group(2)
+            if tipo == 'fn':
+                sig = firma_local(nombre)
+                out.append('    %s = NULL;' % decl_fn(sig, nombre, fn_actual))
+                tipos_slot[nombre] = 'fn'
+                continue
             ctype = tc(tipo)
             tipos_slot[nombre] = ctype
             if tipo in TIPO_C:
@@ -273,6 +321,11 @@ def c_de_ir(ir_texto):
             nombre = m.group(2)
             ctype = tipos_slot.get(nombre) or tipos_param.get(nombre, 'int32_t')
             destino = _ref(m.group(1))
+            if ctype == 'fn':
+                sig = firma_local(nombre)
+                out.append('    %s = %s;' % (decl_fn(sig, destino, fn_actual), nombre))
+                tipos_temp[m.group(1)] = 'fn'
+                continue
             out.append('    %s %s = %s;' % (ctype, destino, nombre))
             tipos_temp[m.group(1)] = ctype
             continue
@@ -310,7 +363,12 @@ def c_de_ir(ir_texto):
         if m:
             nombre = m.group(2)
             args = _ref(m.group(3))
-            ret = firmas_ret.get(nombre, 'int32_t')
+            ret = firmas_ret.get(nombre)
+            if ret is None:
+                sig_actual = firma_local(nombre)
+                if sig_actual is None:
+                    raise NotImplementedError('falta la firma de fn %s en %s' % (nombre, fn_actual))
+                ret = sig_actual[0]
             out.append('    %s %s = %s(%s);' % (ret, _ref(m.group(1)), nombre, args))
             tipos_temp[m.group(1)] = ret
             continue
@@ -326,6 +384,13 @@ def c_de_ir(ir_texto):
         if m:
             out.append('    int32_t %s = (k_arg >= 0 && k_arg < k_argc) ? atoi(k_argv[k_arg]) : 0;' % _ref(m.group(1)))
             tipos_temp[m.group(1)] = 'int32_t'
+            continue
+        m = re.match(r'(%t\d+) = global %(\w+)', s)
+        if m:
+            destino, objetivo = _ref(m.group(1)), m.group(2)
+            sig = firmas_c.get(objetivo)
+            out.append('    %s = %s;' % (decl_fn(sig, destino, fn_actual), objetivo))
+            tipos_temp[m.group(1)] = 'fn'
             continue
         m = re.match(r'(%t\d+) = lee', s)
         if m:

@@ -23,7 +23,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gen_cfg import construir_cfg, es_etiqueta  # noqa: E402
 
-PRIMITIVOS = ('i32', 'f32', 'f64', 'bool', 'str', 'void')
+PRIMITIVOS = ('i32', 'f32', 'f64', 'bool', 'str', 'void', 'fn')
 CONST_INT = re.compile(r'^-?\d+$')
 CONST_FLT = re.compile(r'^-?\d+\.\d+([eE][+-]?\d+)?$')
 
@@ -121,6 +121,10 @@ def _clasificar(s):
     m = re.match(r'^argv (.+)$', s)
     if m:
         return {'op': 'argv', 'args': [m.group(1).strip()]}
+    m = re.match(r'^firma_fn (\w+): (\w+)\((.*)\)$', s)
+    if m:
+        return {'op': 'firma_fn', 'nombre': m.group(1), 'ret': m.group(2),
+                'params': [x.strip() for x in m.group(3).split(',') if x.strip()], 'args': []}
     m = re.match(r'^slot array (\w+)\[(\d+)\] %(\w+)$', s)
     if m:
         return {'op': 'slot', 'tipo': 'array:%s:%s' % (m.group(1), m.group(2)),
@@ -189,6 +193,9 @@ def _clasificar(s):
     mc = re.match(r'^alias (.+)$', resto)
     if mc:
         return {'op': 'alias', 'dest': dest, 'args': [mc.group(1).strip()]}
+    mc = re.match(r'^global %(\w+)$', resto)
+    if mc:
+        return {'op': 'global', 'dest': dest, 'fn': mc.group(1), 'args': []}
     mc = re.match(r'^([fd])(add|sub|mul|div) (.+), (.+)$', resto)
     if mc:
         tipo = 'f32' if mc.group(1) == 'f' else 'f64'
@@ -426,8 +433,12 @@ def verificar_ir(texto, exigir_ssa=False):
                                     binds.setdefault(pt, ta)
                             rt = fs['ret']
                             tipo = rt if rt not in fs['gen'] else binds.get(rt)
+                        elif slots.get(c['fn']) == 'fn':
+                            tipo = 'i32'
                         else:
                             tipo = None
+                    elif op == 'global':
+                        tipo = 'fn'
                     elif op == 'lee':
                         tipo = 'i32'
                     elif op == 'loadarg':
@@ -449,7 +460,7 @@ def verificar_ir(texto, exigir_ssa=False):
                 if c is None:
                     continue
                 op = c['op']
-                if op in ('label', 'slot'):
+                if op in ('label', 'slot', 'firma_fn'):
                     continue
 
                 def comprueba_arg(v, esperado, ctx):
@@ -595,7 +606,16 @@ def verificar_ir(texto, exigir_ssa=False):
                 if op == 'call':
                     fs = firmas.get(c['fn'])
                     if not fs:
-                        diagnosticos.append(Diagnostico(nro, 'IR073', 'funcion no declarada: %s' % c['fn']))
+                        if slots.get(c['fn']) == 'fn':
+                            for a in c['args']:
+                                comprueba_arg(a, None, 'call %s' % c['fn'])
+                            if c.get('dest'):
+                                info = defs.get(c['dest'])
+                                if info and info[1] and info[1] != 'i32':
+                                    diagnosticos.append(Diagnostico(nro, 'IR076',
+                                        'call %s devuelve i32, asignado a %s (%s)' % (c['fn'], c['dest'], info[1])))
+                        else:
+                            diagnosticos.append(Diagnostico(nro, 'IR073', 'funcion no declarada: %s' % c['fn']))
                     else:
                         if c.get('dest') and fs['ret'] == 'void':
                             diagnosticos.append(Diagnostico(nro, 'IR088',
@@ -628,12 +648,17 @@ def verificar_ir(texto, exigir_ssa=False):
                                 diagnosticos.append(Diagnostico(nro, 'IR076',
                                     'call %s devuelve %s, asignado a %s (%s)' % (c['fn'], rt, c['dest'], info[1])))
                     continue
+                if op == 'global':
+                    if c['fn'] not in firmas:
+                        diagnosticos.append(Diagnostico(nro, 'IR092',
+                            'global de funcion no declarada: %s' % c['fn']))
+                    continue
                 if op == 'load':
                     if c['base'] not in slots:
                         diagnosticos.append(Diagnostico(nro, 'IR077', 'load de slot no declarado: %%%s' % c['base']))
                     elif exigir_ssa:
                         st = slots[c['base']]
-                        if not st.startswith('array:') and st not in structs:
+                        if not st.startswith('array:') and st not in structs and st != 'fn':
                             diagnosticos.append(Diagnostico(nro, 'IR078',
                                 'load escalar %%%s prohibido en modo SSA' % c['base']))
                     continue

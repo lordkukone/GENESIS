@@ -37,6 +37,7 @@ class Baja:
         self.tipos_slot = {}   # 'x' -> tipo genesis (o 'array:<tipo>:<n>')
         self.structs = {}      # nombre -> {campo: tipo}
         self.firmas = {}       # nombre -> {'ret': tipo, 'params': [tipos], 'gen': [nombres]}
+        self.fn_sigs = {}      # nombre local/param -> (ret, [tipos])
 
     # ------------------------------------------------------------ utilidades
     def temp(self):
@@ -84,10 +85,17 @@ class Baja:
         self.tipos[v] = 'i32'
         return v
 
+    def _emite_firma_fn(self, nombre, sig):
+        if sig is None:
+            return
+        ret, params = sig
+        self.emite('firma_fn %s: %s(%s)' % (nombre, ret, ', '.join(params)))
+
     def _tipo_ret_llamada(self, nombre, tipos_args):
         f = self.firmas.get(nombre)
         if not f:
-            return 'i32'
+            sig = self.fn_sigs.get(nombre)
+            return sig[0] if sig else 'i32'
         ret = f['ret']
         params = f['params']
         gen = f.get('gen') or []
@@ -109,6 +117,7 @@ class Baja:
         self.tipos = {}
         self.tipos_slot = {}
         self.slots = []
+        self.fn_sigs = {}
         plist = []
         for p in params:
             pt = self._tipo_ast(p.attrs['tipo'])
@@ -122,6 +131,9 @@ class Baja:
             self.tipos['%p_' + pn] = pt
             self.emite('slot %s %%p_%s' % (pt, pn))
             self.emite('store %%p_%s, %%%s' % (pn, pn))
+            if pt == 'fn' and p.attrs.get('firma_fn') is not None:
+                self.fn_sigs[pn] = p.attrs['firma_fn']
+                self._emite_firma_fn(pn, p.attrs['firma_fn'])
         cuerpo = fn.attrs['cuerpo']
         if cuerpo.kind == 'bloque':
             self.baja_bloque(cuerpo)
@@ -185,6 +197,18 @@ class Baja:
             self.tipos_slot[nombre] = tipo
             self.emite('slot %s %%%s' % (tipo, nombre))
             self.emite('store %%%s, %s' % (nombre, v))
+            if tipo == 'fn':
+                sig = None
+                if valor.kind == 'id':
+                    origen = valor.attrs['nombre']
+                    if origen in self.firmas:
+                        f = self.firmas[origen]
+                        sig = (f['ret'] or 'void', tuple(f['params']))
+                    else:
+                        sig = self.fn_sigs.get(origen)
+                if sig is not None:
+                    self.fn_sigs[nombre] = sig
+                self._emite_firma_fn(nombre, sig)
         elif k == 'assign':
             destino = s.attrs['target'].attrs['nombre']
             op = s.attrs['op']
@@ -344,7 +368,7 @@ class Baja:
                 return t
             t = self.temp()
             self.emite('%s = global %%%s' % (t, nombre))
-            self.tipos[t] = 'i32'
+            self.tipos[t] = 'fn' if nombre in self.firmas else 'i32'
             return t
         if k == 'cast':
             v = self.baja_expr(n.attrs['valor'])

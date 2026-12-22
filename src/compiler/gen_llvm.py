@@ -16,7 +16,7 @@ from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 
-TIPO = {'i32': 'i32', 'void': 'void', 'bool': 'i1', 'str': 'ptr', 'f32': 'float', 'f64': 'double'}
+TIPO = {'i32': 'i32', 'void': 'void', 'bool': 'i1', 'str': 'ptr', 'f32': 'float', 'f64': 'double', 'fn': 'ptr'}
 BIN_INT = {'+': 'add', '-': 'sub', '*': 'mul', '/': 'sdiv', '%': 'srem',
            '<<': 'shl', '>>': 'ashr', '&': 'and', '|': 'or', '^': 'xor'}
 CMP_INT = {'<': 'slt', '>': 'sgt', '==': 'eq', '!=': 'ne', '<=': 'sle', '>=': 'sge'}
@@ -85,6 +85,23 @@ def llvm_de_ir(ir_texto):
         if t in structs:
             return '%' + t
         return 'i32'
+
+    firmas_ll = {n: (tipo_llvm(r), [tipo_llvm(p) for p in ps]) for n, (r, ps) in firmas.items()}
+    firmas_fn = {}
+    actual = None
+    for linea in lineas:
+        s = linea.strip()
+        mf = re.match(r'fn (\w+)\(', s)
+        if mf:
+            actual = mf.group(1)
+            continue
+        if s == '}':
+            actual = None
+            continue
+        mfs = re.match(r'firma_fn (\w+): (\w+)\((.*)\)', s)
+        if mfs and actual is not None:
+            args_fn = [tipo_llvm(p.strip()) for p in mfs.group(3).split(',') if p.strip()]
+            firmas_fn[(actual, mfs.group(1))] = (tipo_llvm(mfs.group(2)), args_fn)
 
     cabecera = ['; generado por GENESIS', 'declare i32 @printf(ptr, ...)',
                 'declare void @abort()', 'declare i32 @getchar()',
@@ -218,6 +235,8 @@ def llvm_de_ir(ir_texto):
                 out.append('  ret void' if ret_actual == 'void' else '  unreachable')
             out.append('}')
             out.append('')
+            continue
+        if s.startswith('firma_fn '):
             continue
         if s.endswith(':') and s.startswith('.'):
             etiqueta = s[1:-1]
@@ -399,6 +418,12 @@ def llvm_de_ir(ir_texto):
             out.append('  %s = fcmp %s %s %s, %s' % (m.group(1), op, tipo, val_llvm(m.group(4)), val_llvm(m.group(5))))
             tipos_temp[m.group(1)] = 'i1'
             continue
+        m = re.match(r'(%t\d+) = global %(\w+)', s)
+        if m:
+            destino, objetivo = m.group(1), m.group(2)
+            out.append('  %s = getelementptr i8, ptr @%s, i64 0' % (destino, objetivo))
+            tipos_temp[destino] = 'ptr'
+            continue
 
         # --- conversiones
         m = re.match(r'(%t\d+) = (sitofp_f32|sitofp_f64|fptosi_f32|fptosi_f64|fpext|fptrunc|bitcast) (.+)', s)
@@ -501,16 +526,36 @@ def llvm_de_ir(ir_texto):
         if m:
             destino, nombre, args_txt = m.group(1), m.group(2), m.group(3)
             args = [x.strip() for x in args_txt.split(',') if x.strip()]
-            tipo_ret, tipos_args = firmas.get(nombre, ('i32', []))
-            piezas = []
-            for k, x in enumerate(args):
-                tt = tipo_llvm(tipos_args[k]) if k < len(tipos_args) else tipo_valor(x)
-                piezas.append('%s %s' % (tt, val_llvm(x)))
-            if tipo_ret == 'void':
-                out.append('  call void @%s(%s)' % (nombre, ', '.join(piezas)))
+            if nombre in firmas:
+                tipo_ret, tipos_args = firmas.get(nombre, ('i32', []))
+                piezas = []
+                for k, x in enumerate(args):
+                    tt = tipo_llvm(tipos_args[k]) if k < len(tipos_args) else tipo_valor(x)
+                    piezas.append('%s %s' % (tt, val_llvm(x)))
+                if tipo_ret == 'void':
+                    out.append('  call void @%s(%s)' % (nombre, ', '.join(piezas)))
+                else:
+                    out.append('  %s = call %s @%s(%s)' % (destino, tipo_llvm(tipo_ret), nombre, ', '.join(piezas)))
+                    tipos_temp[destino] = tipo_llvm(tipo_ret)
             else:
-                out.append('  %s = call %s @%s(%s)' % (destino, tipo_llvm(tipo_ret), nombre, ', '.join(piezas)))
-                tipos_temp[destino] = tipo_llvm(tipo_ret)
+                sig = firmas_fn.get((nombre_fn, nombre))
+                if sig is None:
+                    raise NotImplementedError('falta la firma de fn %s en %s' % (nombre, nombre_fn))
+                tipo_ret_ll, tipos_args_ll = sig
+                piezas = []
+                for k, x in enumerate(args):
+                    tt = tipos_args_ll[k] if k < len(tipos_args_ll) else tipo_valor(x)
+                    piezas.append('%s %s' % (tt, val_llvm(x)))
+                operando = '%' + nombre
+                if slots.get(nombre) == 'ptr':
+                    ptr_fn = nuevo('fp')
+                    out.append('  %%%s = load ptr, ptr %%%s' % (ptr_fn, nombre))
+                    operando = '%' + ptr_fn
+                if tipo_ret_ll == 'void':
+                    out.append('  call void %s(%s)' % (operando, ', '.join(piezas)))
+                else:
+                    out.append('  %s = call %s %s(%s)' % (destino, tipo_ret_ll, operando, ', '.join(piezas)))
+                    tipos_temp[destino] = tipo_ret_ll
             continue
         m = re.match(r'call (\w+)\((.*)\)', s)
         if m:

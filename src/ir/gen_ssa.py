@@ -61,7 +61,7 @@ def _ssa_func(header, cuerpo, structs):
         ms = RE_SLOT.match(s)
         if ms:
             tipo, nom = ms.group(1), ms.group(2)
-            if tipo not in structs:
+            if tipo not in structs and tipo != 'fn':
                 scalars[nom] = tipo
     params_nombres = {pn for pn, _ in params}
 

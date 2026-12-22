@@ -1,0 +1,7 @@
+// esperado: 10
+module t;
+fn doble(x: i32) -> i32 = x * 2
+fn aplicar(f: fn, x: i32) -> i32 = f(x)
+fn main() -> i32 {
+    return aplicar(doble, 5);
+}
