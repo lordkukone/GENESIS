@@ -7,6 +7,7 @@ Formato:
     .L0:                     etiquetas
     %t1 = add %t2, %t3        temporales infinitos
     slot i32 %x              variables como slots en memoria
+    firma_fn f: i32(i32)    firma real de un parametro o local fn
     store %x, %t1            / %t1 = load %x
     brfalse %cond, .L1
     jump .L0
@@ -20,7 +21,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
 from gen_parser import parsear  # noqa: E402
-from gen_tipos import analiza  # noqa: E402
+from gen_tipos import analiza, FUNCIONES  # noqa: E402
 
 
 class Baja:
@@ -33,6 +34,31 @@ class Baja:
         self.bools = set()    # temporales de tipo bool
         self.pila_bucles = []  # (etiqueta_break, etiqueta_continue)
         self.cadenas = set()   # temporales de tipo str
+        self.fns = set()       # temporales de tipo fn
+        self.fn_slots = set()  # slots de tipo fn
+        self.fn_sig_actual = {}  # nombre local/parametro -> firma real de fn
+
+    def firma_fn(self, nombre):
+        if nombre in FUNCIONES:
+            ret, params = FUNCIONES[nombre]
+            return ('fn', ret or 'void', tuple(params))
+        return self.fn_sig_actual.get(nombre)
+
+    def emite_firma_fn(self, nombre, sig):
+        if sig is None:
+            return
+        _, ret, params = sig
+        self.emite('firma_fn %s: %s(%s)' % (nombre, ret, ', '.join(params)))
+
+    def marca_resultado(self, t, tipo):
+        if tipo == 'f32':
+            self.floats.add(t)
+        elif tipo == 'bool':
+            self.bools.add(t)
+        elif tipo == 'str':
+            self.cadenas.add(t)
+        elif tipo == 'fn' or isinstance(tipo, tuple):
+            self.fns.add(t)
 
     def temp(self):
         self.t += 1
@@ -49,10 +75,15 @@ class Baja:
         ret = fn.attrs['ret'] or 'void'
         params = ', '.join('%s: %s' % (p.attrs['nombre'], p.attrs['tipo']) for p in fn.attrs['params'])
         self.lineas.append('fn %s(%s) -> %s {' % (fn.attrs['nombre'], params, ret))
+        self.fn_sig_actual.clear()
         for p in fn.attrs['params']:
             self.slots.append(p.attrs['nombre'])
             self.emite('slot %s %%p_%s' % (p.attrs['tipo'], p.attrs['nombre']))
             self.emite('store %%p_%s, %%%s' % (p.attrs['nombre'], p.attrs['nombre']))
+            if p.attrs['tipo'] == 'fn' and p.attrs.get('firma_fn') is not None:
+                sig = p.attrs['firma_fn']
+                self.fn_sig_actual[p.attrs['nombre']] = sig
+                self.emite_firma_fn(p.attrs['nombre'], sig)
         cuerpo = fn.attrs['cuerpo']
         if cuerpo.kind == 'bloque':
             self.baja_bloque(cuerpo)
@@ -100,9 +131,19 @@ class Baja:
                 return
             v = self.baja_expr(valor)
             self.slots.append(nombre)
-            tipo_slot = 'f32' if v in self.floats else ('bool' if v in self.bools else ('str' if v in self.cadenas else 'i32'))
+            if v in self.fns:
+                tipo_slot = 'fn'
+                self.fn_slots.add(nombre)
+                if valor.kind == 'id':
+                    sig = self.firma_fn(valor.attrs['nombre'])
+                    if sig is not None:
+                        self.fn_sig_actual[nombre] = sig
+            else:
+                tipo_slot = 'f32' if v in self.floats else ('bool' if v in self.bools else ('str' if v in self.cadenas else 'i32'))
             self.emite('slot %s %%%s' % (tipo_slot, nombre))
             self.emite('store %%%s, %s' % (nombre, v))
+            if tipo_slot == 'fn':
+                self.emite_firma_fn(nombre, self.fn_sig_actual.get(nombre))
         elif k == 'assign':
             v = self.baja_expr(s.attrs['valor'])
             destino = s.attrs['target'].attrs['nombre']
@@ -233,9 +274,12 @@ class Baja:
             if self.busca_slot(nombre):
                 t = self.temp()
                 self.emite('%s = load %%%s' % (t, nombre))
+                if nombre in self.fn_slots or nombre in self.fn_sig_actual:
+                    self.fns.add(t)
                 return t
             t = self.temp()
             self.emite('%s = global %%%s' % (t, nombre))
+            self.fns.add(t)
             return t
         if k == 'binop':
             if n.attrs['op'] in ('&&', '||'):
@@ -314,6 +358,8 @@ class Baja:
                 args = [self.baja_expr(base)] + [self.baja_expr(a) for a in n.attrs['args']]
                 t = self.temp()
                 self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(args)))
+                if nombre in FUNCIONES and FUNCIONES[nombre][0]:
+                    self.marca_resultado(t, FUNCIONES[nombre][0])
                 return t
             args = [self.baja_expr(a) for a in n.attrs['args']]
             nombre = n.attrs['fn'].attrs['nombre']
@@ -341,6 +387,15 @@ class Baja:
                 return t
             t = self.temp()
             self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(args)))
+            ret_t = None
+            if nombre in FUNCIONES:
+                ret_t = FUNCIONES[nombre][0]
+            else:
+                sig = self.fn_sig_actual.get(nombre)
+                if sig is not None:
+                    ret_t = sig[1]
+            if ret_t:
+                self.marca_resultado(t, ret_t)
             return t
         return 'undef'
 
