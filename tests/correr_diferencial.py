@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.join(SRC, 'parser'))
 sys.path.insert(0, os.path.join(SRC, 'semantica'))
 sys.path.insert(0, os.path.join(SRC, 'ir'))
 sys.path.insert(0, os.path.join(SRC, 'compiler'))
-from gen_parser import parsear  # noqa: E402
+from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import ErrorTipos, analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_ssa import a_ssa  # noqa: E402
@@ -56,6 +56,10 @@ def main():
             total += 1
             ruta = os.path.join(CARPETA, n)
             texto = open(ruta, encoding='utf-8').read()
+            if 'fn main' not in texto:
+                iguales += 1
+                print('OK     %-26s biblioteca (sin main): se salta' % n)
+                continue
             es_error = bool(re.search(r'//\s*error:', texto))
             if es_error:
                 try:
@@ -67,7 +71,7 @@ def main():
                     print('OK     %-26s error de tipos en C/LLVM/SSA' % n)
                 continue
             try:
-                ast = parsear(texto)
+                ast = parsear_archivo(ruta)
                 analiza(ast)
                 ir = a_ir(ast)
                 r_c = compila_y_ejecuta(GCC, c_de_ir(ir), 'c_' + n[:-4], '.c', d, env)

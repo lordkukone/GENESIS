@@ -27,6 +27,7 @@ Cada etapa se puede usar por separado. La CLI de `gen_c.py`, `gen_llvm.py` y
   - `fconst` / `dconst`, `fadd..fdiv`, `dadd..ddiv`, `fcmp_*`, `dcmp_*`, `fneg`, `dneg`.
   - `sitofp_f32`, `sitofp_f64`, `fptosi_f32`, `fptosi_f64`, `fpext`, `fptrunc`.
   - `printf fmt, args...` con formato generado segun el tipo de cada argumento.
+  - `argv idx` / `%t = loadarg` para `argv(i)`.
 - Contratos:
   - Las operaciones enteras (`+ - * / % << >> & | ^`) son solo `i32`.
   - Las comparaciones exigen el mismo tipo en ambos lados.
@@ -38,6 +39,8 @@ Cada etapa se puede usar por separado. La CLI de `gen_c.py`, `gen_llvm.py` y
 - Conversiones explicitas: `expr as i32 | f32 | f64` (solo entre numericos).
 - `let x: f64 = ...` comprueba el tipo anotado.
 - Error de tipos si se mezclan tipos sin cast (`1.5 + 2.0f64`).
+- Integrado desde `feat/p0-p1-genesis`: módulos locales (`use` carga `modulo.gen`
+  del mismo directorio con detección de ciclos), lambdas sin captura y `argv(i)`.
 
 ## Verificador de invariantes (gen_verificador.py)
 
@@ -94,14 +97,15 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 
 | Suite | Resultado |
 |---|---|
-| `tests/correr_tests.py` (C) | 41 programas + 5 tests de error = 46/46 (0 fallos) |
-| `tests/correr_tests_llvm.py` (LLVM) | 41 programas + 5 tests de error = 46/46 (0 FALLO, 0 no soportados) |
-| `tests/correr_tests_ssa.py` (SSA+LLVM) | 46/46 OK - 28 nodos phi |
-| `tests/correr_diferencial.py` | 46/46 programas iguales en C, LLVM y SSA+LLVM (codigo y salida) |
-| `tests/correr_verificador.py` | 41/41 IR validas (normal y optimizada) + 10 casos invalidos rechazados |
+| `tests/correr_tests.py` (C) | 50/50 ficheros (44 ejecutables + `lib.gen` saltado + 5 tests de error), 0 fallos |
+| `tests/correr_tests_llvm.py` (LLVM) | 50 OK, 0 FALLO, 0 no soportados |
+| `tests/correr_tests_ssa.py` (SSA+LLVM) | 50/50 OK - 28 nodos phi |
+| `tests/correr_diferencial.py` | 50/50 programas iguales en C, LLVM y SSA+LLVM (codigo y salida) |
+| `tests/correr_verificador.py` | 45/45 IR validas (normal y optimizada) + 10 casos invalidos rechazados |
 
-Tests nuevos: `floats_ops.gen`, `floats64.gen`, `casts.gen`, `error_cast.gen`,
-`error_mezcla.gen`.
+Tests nuevos de P1: `floats_ops.gen`, `floats64.gen`, `casts.gen`, `error_cast.gen`,
+`error_mezcla.gen`. Integrados de OpenCode: `lambda.gen`, `argv_test.gen`,
+`import_real.gen` y la biblioteca `lib.gen`.
 
 ## Limitaciones conocidas (P1)
 
@@ -111,5 +115,5 @@ Tests nuevos: `floats_ops.gen`, `floats64.gen`, `casts.gen`, `error_cast.gen`,
   no produce una instancia `f64` (fase P2).
 - El optimizador (`gen_opt.py`) trabaja sobre la IR de slots, no sobre la SSA.
 - No hay intrinsics/SIMD, informacion de depuracion, ABI avanzada ni enlazado
-  entre modulos (fases posteriores).
+  general entre modulos; `use` solo resuelve `modulo.gen` del mismo directorio.
 - `gpu(...)` y `rt { }` siguen sin bajado en la IR (se tratan en sus backends).

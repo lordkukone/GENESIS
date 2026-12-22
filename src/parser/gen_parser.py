@@ -4,6 +4,7 @@ Sin dependencias: solo Python estandar.
 Uso:  python gen_parser.py archivo.gen   -> imprime el AST en JSON
 """
 import json
+import os
 import re
 import sys
 
@@ -486,6 +487,21 @@ class Parser:
             if tok[1] == 'false':
                 return Nodo('bool', valor=0)
             return Nodo('id', nombre=tok[1])
+        if tok[1] == '|':
+            self.come('|')
+            params = []
+            if not self.es('|'):
+                while True:
+                    pn = self.come(tipo='ID')[1]
+                    self.come(':')
+                    pt = self.tipo()
+                    params.append(Nodo('param', nombre=pn, tipo=pt))
+                    if not self.es(','):
+                        break
+                    self.come(',')
+            self.come('|')
+            cuerpo = self.expr()
+            return Nodo('lambda', params=params, cuerpo=cuerpo)
         if tok[1] == '[':
             self.come('[')
             items = [self.expr()]
@@ -503,7 +519,53 @@ class Parser:
 
 
 def parsear(texto):
-    return Parser(lex(texto)).programa()
+    ast = Parser(lex(texto)).programa()
+    return desugar_lambdas(ast)
+
+
+def parsear_archivo(ruta, _vistos=None):
+    """Parsea un .gen resolviendo los `use modulo::nombre;` como modulo.gen
+    del mismo directorio (merge de declaraciones). Detecta ciclos."""
+    _vistos = _vistos or set()
+    ruta = os.path.abspath(ruta)
+    if ruta in _vistos:
+        raise SyntaxError('import circular: ' + ruta)
+    _vistos.add(ruta)
+    texto = open(ruta, encoding='utf-8').read()
+    ast = parsear(texto)
+    base = os.path.dirname(ruta)
+    decls = []
+    for d in ast.attrs['decls']:
+        if d.kind == 'use':
+            modulo = d.attrs['ruta'].split('::')[0]
+            candidato = os.path.join(base, modulo + '.gen')
+            if os.path.isfile(candidato):
+                hijo = parsear_archivo(candidato, _vistos)
+                decls.extend(x for x in hijo.attrs['decls'] if x.kind not in ('module', 'use'))
+            continue
+        decls.append(d)
+    ast.attrs['decls'] = decls
+    return ast
+
+
+def desugar_lambdas(ast):
+    """let f = |x: i32| ...  ->  fn f(x: i32) = ...  (lambdas sin captura)
+    La funcion generada se inserta ANTES de la que la usa."""
+    finales = []
+    for d in ast.attrs['decls']:
+        if d.kind == 'fn' and d.attrs['cuerpo'] is not None and d.attrs['cuerpo'].kind == 'bloque':
+            quedan = []
+            for s in d.attrs['cuerpo'].attrs['sentencias']:
+                if s.kind == 'let' and s.attrs['valor'].kind == 'lambda':
+                    lam = s.attrs['valor']
+                    finales.append(Nodo('fn', nombre=s.attrs['nombre'], receptor=None, genericos=[],
+                                        params=lam.attrs['params'], ret=None, cuerpo=lam.attrs['cuerpo']))
+                    continue
+                quedan.append(s)
+            d.attrs['cuerpo'].attrs['sentencias'] = quedan
+        finales.append(d)
+    ast.attrs['decls'] = finales
+    return ast
 
 
 PROGRAMA_EJEMPLO = '''

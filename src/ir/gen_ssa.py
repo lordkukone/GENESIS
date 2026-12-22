@@ -223,11 +223,10 @@ def a_ssa(ir_texto):
 if __name__ == '__main__':
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
-    from gen_parser import parsear
+    from gen_parser import parsear_archivo
     from gen_tipos import analiza
     from gen_ir import a_ir
-    texto = open(sys.argv[1], encoding='utf-8').read()
-    ast = parsear(texto)
+    ast = parsear_archivo(sys.argv[1])
     analiza(ast)
     ir = a_ir(ast)
     print(a_ssa(ir))

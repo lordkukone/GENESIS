@@ -289,6 +289,7 @@ def analiza(ast):
     ESTRUCTURAS.clear()
     FUNCIONES['println'] = ('void', ['str'])
     FUNCIONES['lee'] = ('i32', [])
+    FUNCIONES['argv'] = ('i32', ['i32'])
     for d in ast.attrs['decls']:
         if d.kind == 'struct':
             ESTRUCTURAS[d.attrs['nombre']] = {c: t for c, t in d.attrs['campos']}
@@ -309,6 +310,8 @@ def analiza(ast):
             mapa = {g: '$T%d' % i for i, g in enumerate(gen)}
             params = [mapa.get(p.attrs['tipo'], p.attrs['tipo']) for p in d.attrs['params']]
             ret = d.attrs['ret']
+            if ret is None and d.attrs['cuerpo'] is not None and d.attrs['cuerpo'].kind != 'bloque':
+                ret = '$INF'
             if ret in mapa:
                 ret = mapa[ret]
             FUNCIONES[d.attrs['nombre']] = (ret, params)
@@ -321,6 +324,19 @@ def analiza(ast):
                     nuevo = d.attrs['tipo'] + '_' + viejo
                     FUNCIONES[nuevo] = firma
                     m.attrs['nombre'] = nuevo
+    # 1b) inferir el retorno de funciones sin tipo declarado (lambdas)
+    for d in firmas:
+        ret, params = FUNCIONES.get(d.attrs['nombre'], (None, []))
+        if ret == '$INF':
+            amb = Ambito()
+            for p in d.attrs['params']:
+                amb.declara(p.attrs['nombre'], p.attrs['tipo'])
+            try:
+                t = comprueba_expr(d.attrs['cuerpo'], amb)
+            except Exception:
+                t = 'void'
+            d.attrs['ret'] = t if t != 'void' else None
+            FUNCIONES[d.attrs['nombre']] = (t, params)
     # 2) comprobar cada funcion
     todas = []
     for d in ast.attrs['decls']:

@@ -15,7 +15,7 @@ import tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ir'))
-from gen_parser import parsear  # noqa: E402
+from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_opt import optimiza  # noqa: E402
@@ -72,7 +72,9 @@ def c_de_ir(ir_texto):
     firmas_ret = {n: tc(r) for n, r, _ in fns}
 
     out = ['#include <stdint.h>', '#include <stdbool.h>', '#include <stdio.h>',
-           '#include <stdlib.h>', '']
+           '#include <stdlib.h>', '',
+           'static int k_argc = 0;', 'static char** k_argv = NULL;',
+           'static int k_arg = 0;', '']
     for nombre in orden_structs:
         out.append('typedef struct {')
         for cn, ct in structs[nombre]:
@@ -81,6 +83,8 @@ def c_de_ir(ir_texto):
         out.append('')
     for nombre, ret, params in fns:
         plist = ', '.join('%s %s' % (tc(pt), pn) for pn, pt in params) or 'void'
+        if nombre == 'main' and not params:
+            plist = 'int argc, char** argv'
         out.append('%s %s(%s);' % (tc(ret), nombre, plist))
     out.append('')
 
@@ -106,7 +110,13 @@ def c_de_ir(ir_texto):
                     pn, pt = [x.strip() for x in p.split(':', 1)]
                     plist.append('%s %s' % (tc(pt), pn))
                     tipos_param[pn] = tc(pt)
+            es_main = nombre == 'main' and not plist
+            if es_main:
+                plist = ['int argc', 'char** argv']
             out.append('%s %s(%s) {' % (tc(ret), nombre, ', '.join(plist) or 'void'))
+            if es_main:
+                out.append('    k_argc = argc;')
+                out.append('    k_argv = argv;')
             en_fn = True
             tipos_temp.clear()
             tipos_slot.clear()
@@ -311,6 +321,15 @@ def c_de_ir(ir_texto):
         if m:
             out.append('    %s(%s);' % (m.group(1), _ref(m.group(2))))
             continue
+        m = re.match(r'argv (.+)', s)
+        if m:
+            out.append('    k_arg = %s;' % _ref(m.group(1).strip()))
+            continue
+        m = re.match(r'(%t\d+) = loadarg', s)
+        if m:
+            out.append('    int32_t %s = (k_arg >= 0 && k_arg < k_argc) ? atoi(k_argv[k_arg]) : 0;' % _ref(m.group(1)))
+            tipos_temp[m.group(1)] = 'int32_t'
+            continue
         m = re.match(r'(%t\d+) = lee', s)
         if m:
             out.append('    int32_t %s = getchar();' % _ref(m.group(1)))
@@ -364,11 +383,11 @@ fn main() -> i32 {
 
 if __name__ == '__main__':
     if len(sys.argv) > 1 and not sys.argv[1].startswith('--'):
-        texto = open(sys.argv[1], encoding='utf-8').read()
+        ruta = sys.argv[1]
+        ast = parsear_archivo(ruta)
     else:
-        texto = PROGRAMA
+        ast = parsear(PROGRAMA)
     from gen_verificador import ErrorIR, exige_ir_valida
-    ast = parsear(texto)
     analiza(ast)
     ir = a_ir(ast)
     try:

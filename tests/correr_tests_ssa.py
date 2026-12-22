@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(SRC, 'parser'))
 sys.path.insert(0, os.path.join(SRC, 'semantica'))
 sys.path.insert(0, os.path.join(SRC, 'ir'))
 sys.path.insert(0, os.path.join(SRC, 'compiler'))
-from gen_parser import parsear  # noqa: E402
+from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import ErrorTipos, analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_ssa import a_ssa  # noqa: E402
@@ -39,6 +39,8 @@ def esperado(texto):
 
 def corre_uno(ruta):
     texto = open(ruta, encoding='utf-8').read()
+    if 'fn main' not in texto:
+        return 'OK', 'biblioteca (sin main): se salta', 0
     tipo, valor = esperado(texto)
     if tipo == 'error':
         try:
@@ -47,7 +49,7 @@ def corre_uno(ruta):
         except ErrorTipos as e:
             return 'OK', 'fallo correcto: ' + str(e)[:60], 0
     try:
-        ast = parsear(texto)
+        ast = parsear_archivo(ruta)
         analiza(ast)
         ir = a_ir(ast)
         ssa = a_ssa(ir)

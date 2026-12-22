@@ -2,7 +2,7 @@
 
 Fecha: 22/12/2026
 Rama: `buffy/p1-supreme` (base `7c06e7c`)
-Commits: `831a2a0` (IR tipada, f32/f64, LLVM) y `da06001` (CFG, SSA, verificador, diferencial)
+Commits: `831a2a0` (IR tipada, f32/f64, LLVM), `da06001` (CFG, SSA, verificador, diferencial), integración con `feat/p0-p1-genesis` (`63dbc55`)
 
 Este documento es la referencia de lo que existe y lo que falta. Los documentos
 de diseño (`GENESIS_ARCHITECTURE.md`, `GENESIS_LANGUAGE_SPEC.md`, `GENESIS_IR_SPEC.md`,
@@ -12,13 +12,11 @@ etc.) describen objetivos; no son características implementadas.
 
 | Prueba | Resultado |
 |---|---|
-| Programas positivos en C (`tests/correr_tests.py`) | 41/41 |
-| Programas positivos en LLVM (`tests/correr_tests_llvm.py`) | 41/41 |
-| Tests totales en C (41 programas + 5 tests de error de tipos) | 46/46 |
-| Tests totales en LLVM (41 programas + 5 tests de error de tipos) | 46/46, 0 no soportados |
-| SSA + LLVM (`tests/correr_tests_ssa.py`) | 46/46 · 28 nodos `phi` |
-| Diferencial C vs LLVM vs SSA+LLVM (`tests/correr_diferencial.py`) | 46/46 con mismo código de salida y misma salida impresa |
-| Verificador de IR (`tests/correr_verificador.py`) | 41/41 IR válidas (normal y optimizada) + 10 casos inválidos rechazados |
+| Ficheros de prueba en C (`tests/correr_tests.py`) | 50/50 (44 ejecutables + 1 biblioteca `lib.gen` que se salta + 5 tests de error) |
+| Ficheros de prueba en LLVM (`tests/correr_tests_llvm.py`) | 50 OK · 0 fallos · 0 no soportados (igual recuento, `lib.gen` se salta) |
+| SSA + LLVM (`tests/correr_tests_ssa.py`) | 50/50 · 28 nodos `phi` |
+| Diferencial C vs LLVM vs SSA+LLVM (`tests/correr_diferencial.py`) | 50/50 con mismo código de salida y misma salida impresa |
+| Verificador de IR (`tests/correr_verificador.py`) | 45/45 IR válidas (normal y optimizada) + 10 casos inválidos rechazados |
 
 Los 5 tests de error son: `error_mut.gen`, `error_tipo_let.gen`, `error_tipos.gen`,
 `error_cast.gen` y `error_mezcla.gen`.
@@ -32,7 +30,9 @@ Los 5 tests de error son: `error_mut.gen`, `error_tipo_let.gen`, `error_tipos.ge
 - Variables `let`/`mut`, asignación y operadores compuestos.
 - Funciones (bloque y forma corta), `if`/`else`, `while`, `for a..b`, `break`, `continue`,
   `return`, `assert`, `panic`, `match` sobre `i32` y `_`.
-- Structs, métodos con `impl`, campos, arrays, `println` con formato `{}`, `lee`.
+- Structs, métodos con `impl`, campos, arrays, `println` con formato `{}`, `lee` y `argv(i)`.
+- Módulos locales: `use modulo::nombre;` carga `modulo.gen` del mismo directorio (con detección de ciclos).
+- Lambdas sin captura (`|x: i32| ...`) desugarizadas a funciones.
 - Genéricos simples y traits/impl básicos con resolución estática; sin monomorfización real.
 - IR tipada de tres direcciones (`gen_ir.py`).
 - Verificador de invariantes (`gen_verificador.py`): slots, definición única,
@@ -50,9 +50,11 @@ Los 5 tests de error son: `error_mut.gen`, `error_tipo_let.gen`, `error_tipos.ge
 - **`Option` / `Result`**: no existen en el lenguaje; no hay `?` ni propagación
   de errores.
 - **`async` / `await`**: no existen. Tampoco hilos, tareas, canales ni runtime.
-- **Módulos reales**: `use ruta;` solo se parsea; no carga módulos. Sin gestor
-  de paquetes ni biblioteca estándar.
-- **Enums, closures, funciones como valor, pattern matching completo**.
+- **Paquetes y biblioteca estándar**: `use` solo carga `modulo.gen` del mismo
+  directorio; no hay gestor de paquetes, biblioteca estándar ni enlazado general.
+- **Enums, closures, funciones como valor, pattern matching completo**. Las
+  lambdas sin captura ya existen; las que capturan variables y las funciones
+  como valor siguen pendientes.
 - **Traits con despacho dinámico**.
 - **GPU / Tensor Cores / RT en el pipeline**: los bloques `gpu(...)` y `rt { }`
   se reconocen, pero no se bajan a IR. Hay prototipos separados que no se

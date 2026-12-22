@@ -12,7 +12,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ir'))
-from gen_parser import parsear  # noqa: E402
+from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 
@@ -34,6 +34,22 @@ def _fmt_float(v):
     if '.' not in t:
         t += '.0'
     return t
+
+
+ESCAPES = {'n': '\n', 't': '\t', 'r': '\r', '\\': '\\', '"': '"', "'": "'", '0': '\x00'}
+
+
+def _decodifica_cadena(txt):
+    res = []
+    i = 0
+    while i < len(txt):
+        if txt[i] == '\\' and i + 1 < len(txt) and txt[i + 1] in ESCAPES:
+            res.append(ESCAPES[txt[i + 1]])
+            i += 2
+            continue
+        res.append(txt[i])
+        i += 1
+    return ''.join(res)
 
 
 def llvm_de_ir(ir_texto):
@@ -72,7 +88,25 @@ def llvm_de_ir(ir_texto):
         return 'i32'
 
     cabecera = ['; generado por GENESIS', 'declare i32 @printf(ptr, ...)',
-                'declare void @abort()', 'declare i32 @getchar()']
+                'declare void @abort()', 'declare i32 @getchar()',
+                'declare i32 @atoi(ptr)',
+                '@__gen_argc = internal global i32 0',
+                '@__gen_argv = internal global ptr null',
+                '@__gen_argi = internal global i32 0',
+                'define internal i32 @__gen_readarg(ptr %argv, i32 %argc, i32 %idx) {',
+                'entry:',
+                '  %lo = icmp sge i32 %idx, 0',
+                '  %hi = icmp slt i32 %idx, %argc',
+                '  %ok = and i1 %lo, %hi',
+                '  br i1 %ok, label %val, label %nada',
+                'val:',
+                '  %p = getelementptr ptr, ptr %argv, i32 %idx',
+                '  %s = load ptr, ptr %p',
+                '  %v = call i32 @atoi(ptr %s)',
+                '  ret i32 %v',
+                'nada:',
+                '  ret i32 0',
+                '}', '']
     for nombre in orden_structs:
         campos = ', '.join(tipo_llvm(ct) for _, ct in structs[nombre]) or ''
         cabecera.append('%%%s = type { %s }' % (nombre, campos))
@@ -169,8 +203,15 @@ def llvm_de_ir(ir_texto):
                     params_fn.add(pn)
                     params_tipo[pn] = tipo_llvm(pt)
                     plist.append('%s %%%s' % (tipo_llvm(pt), pn))
-            out.append('define %s @%s(%s) {' % (ret_actual, nombre_fn, ', '.join(plist)))
+            es_main = nombre_fn == 'main' and not plist
+            if es_main:
+                out.append('define %s @main(i32 %%__gen_argc_in, ptr %%__gen_argv_in) {' % ret_actual)
+            else:
+                out.append('define %s @%s(%s) {' % (ret_actual, nombre_fn, ', '.join(plist)))
             out.append('entry:')
+            if es_main:
+                out.append('  store i32 %__gen_argc_in, ptr @__gen_argc')
+                out.append('  store ptr %__gen_argv_in, ptr @__gen_argv')
             continue
         if s == '}':
             if not terminado:
@@ -324,7 +365,7 @@ def llvm_de_ir(ir_texto):
         if m:
             val = m.group(2)
             if val.startswith('"'):
-                txt = val[1:-1] + '\x00'
+                txt = _decodifica_cadena(val[1:-1]) + '\x00'
                 datos = txt.encode('utf-8')
                 idx = len(cadenas)
                 cadenas.append('@.str%d = private constant [%d x i8] c"%s"' % (
@@ -487,6 +528,23 @@ def llvm_de_ir(ir_texto):
                 piezas.append('%s %s' % (tt, val_llvm(x)))
             out.append('  call %s @%s(%s)' % (tipo_llvm(tipo_ret), nombre, ', '.join(piezas)))
             continue
+        m = re.match(r'argv (.+)', s)
+        if m:
+            out.append('  store i32 %s, ptr @__gen_argi' % val_llvm(m.group(1)))
+            continue
+        m = re.match(r'(%t\d+) = loadarg', s)
+        if m:
+            destino = m.group(1)
+            p_argc = nuevo('argc')
+            p_argv = nuevo('argv')
+            p_idx = nuevo('argi')
+            out.append('  %%%s = load i32, ptr @__gen_argc' % p_argc)
+            out.append('  %%%s = load ptr, ptr @__gen_argv' % p_argv)
+            out.append('  %%%s = load i32, ptr @__gen_argi' % p_idx)
+            out.append('  %s = call i32 @__gen_readarg(ptr %%%s, i32 %%%s, i32 %%%s)' % (
+                destino, p_argv, p_argc, p_idx))
+            tipos_temp[destino] = 'i32'
+            continue
         m = re.match(r'(%t\d+) = lee', s)
         if m:
             out.append('  %s = call i32 @getchar()' % m.group(1))
@@ -596,8 +654,7 @@ if __name__ == '__main__':
     from gen_ssa import a_ssa
     from gen_verificador import ErrorIR, exige_ir_valida
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
-    texto = open(args[0], encoding='utf-8').read() if args else PROGRAMA
-    ast = parsear(texto)
+    ast = parsear_archivo(args[0]) if args else parsear(PROGRAMA)
     analiza(ast)
     ir = a_ir(ast)
     try:

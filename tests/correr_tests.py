@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(SRC, 'parser'))
 sys.path.insert(0, os.path.join(SRC, 'semantica'))
 sys.path.insert(0, os.path.join(SRC, 'ir'))
 sys.path.insert(0, os.path.join(SRC, 'compiler'))
-from gen_parser import parsear  # noqa: E402
+from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import ErrorTipos, analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_c import c_de_ir  # noqa: E402
@@ -38,6 +38,8 @@ def esperado(texto):
 
 def corre_uno(ruta):
     texto = open(ruta, encoding='utf-8').read()
+    if 'fn main' not in texto:
+        return True, 'biblioteca (sin main): se salta'
     tipo, valor = esperado(texto)
     if tipo == 'error':
         try:
@@ -45,7 +47,7 @@ def corre_uno(ruta):
             return False, 'debia fallar (%s) y no fallo' % valor
         except ErrorTipos as e:
             return True, 'fallo correcto: ' + str(e)
-    ast = parsear(texto)
+    ast = parsear_archivo(ruta)
     analiza(ast)
     c = c_de_ir(a_ir(ast))
     d = tempfile.mkdtemp(prefix='genesis_test_')
@@ -77,7 +79,7 @@ def main():
         if not ok:
             fallos += 1
     print()
-    print('%d tests · %d fallos' % (total, fallos))
+    print('%d tests Â· %d fallos' % (total, fallos))
     return 1 if fallos else 0
 
 

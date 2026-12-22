@@ -118,6 +118,9 @@ def _clasificar(s):
     m = re.match(r'^printf (.+)$', s)
     if m:
         return {'op': 'printf', 'args': [x.strip() for x in m.group(1).split(',')]}
+    m = re.match(r'^argv (.+)$', s)
+    if m:
+        return {'op': 'argv', 'args': [m.group(1).strip()]}
     m = re.match(r'^slot array (\w+)\[(\d+)\] %(\w+)$', s)
     if m:
         return {'op': 'slot', 'tipo': 'array:%s:%s' % (m.group(1), m.group(2)),
@@ -182,6 +185,9 @@ def _clasificar(s):
     mc = re.match(r'^lee$', resto)
     if mc:
         return {'op': 'lee', 'dest': dest, 'args': []}
+    mc = re.match(r'^loadarg$', resto)
+    if mc:
+        return {'op': 'loadarg', 'dest': dest, 'args': []}
     mc = re.match(r'^alias (.+)$', resto)
     if mc:
         return {'op': 'alias', 'dest': dest, 'args': [mc.group(1).strip()]}
@@ -435,6 +441,8 @@ def verificar_ir(texto, exigir_ssa=False):
                             tipo = None
                     elif op == 'lee':
                         tipo = 'i32'
+                    elif op == 'loadarg':
+                        tipo = 'i32'
                     elif op == 'alias':
                         tipo = tipo_de(c['args'][0])
                     elif op == 'phi':
@@ -665,6 +673,11 @@ def verificar_ir(texto, exigir_ssa=False):
                 if op == 'const':
                     continue
                 if op == 'lee':
+                    continue
+                if op == 'argv':
+                    comprueba_arg(c['args'][0], 'i32', 'argv')
+                    continue
+                if op == 'loadarg':
                     continue
                 if op == 'alias':
                     comprueba_arg(c['args'][0], None, 'alias')

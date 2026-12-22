@@ -11,8 +11,10 @@
 [x] Tipos: i32, str, bool, void, structs, arrays
 [x] Funciones (bloque y forma corta), if/else-if, for, while, let/mut, println, lee
 [x] Errores de tipos con mensaje claro
-[x] 41 programas + 5 tests de error = 46/46 en C y LLVM (medido)
-[~] Módulos: `use ruta;` solo se parsea; no carga ficheros
+[x] 50 ficheros (44 ejecutables + `lib.gen` saltado + 5 tests de error) = 50/50 en C y LLVM (medido)
+[x] Módulos locales: `use` carga `modulo.gen` del mismo directorio (con detección de ciclos)
+[x] Lambdas sin captura y `argv(i)` integrados y medidos (LLVM, SSA y diferencial)
+[~] Paquetes, biblioteca estándar y enlazado general entre módulos: pendientes
 [~] Genéricos simples y traits/impl básicos con resolución estática; sin inferencia global ni monomorfización
 
 ## FASE 2 - GENESIS IR
@@ -20,12 +22,12 @@
 [x] Verificación básica (tipos antes de bajar)
 [x] Optimizaciones: SSA de parámetros, plegado de constantes, propagación de copias, DCE
 [x] Backend nativo 1: C (gcc)
-[x] Backend nativo 2: LLVM IR (clang) - 46/46 tests (f32 y f64, 0 no soportados)
+[x] Backend nativo 2: LLVM IR (clang) - 50/50 tests (f32 y f64, 0 no soportados)
 [x] IR tipada: i32/f32/f64/bool/str/struct/array + casts explicitos `as`
-[x] Verificador de invariantes de la IR (41/41 IR validas, 10 casos invalidos rechazados)
+[x] Verificador de invariantes de la IR (45/45 IR validas, 10 casos invalidos rechazados)
 [x] CFG, dominadores, fronteras de dominancia (gen_cfg.py)
-[x] SSA con nodos phi (gen_ssa.py) - 46/46 por SSA+LLVM, 28 phis
-[x] Suite diferencial C vs LLVM vs SSA+LLVM - 46/46 con mismo codigo y salida
+[x] SSA con nodos phi (gen_ssa.py) - 50/50 por SSA+LLVM, 28 phis
+[x] Suite diferencial C vs LLVM vs SSA+LLVM - 50/50 con mismo codigo y salida
 [~] E-graphs, superoptimizador, STOKE e IA verificada: prototipos aislados, no integrados ni medidos
 [ ] MLIR de verdad (necesita LLVM dev; aparcado)
 [ ] Polyhedral (Polly)

@@ -13,6 +13,7 @@ Un subconjunto pequeño de lenguaje con:
 - IR propia tipada de tres direcciones;
 - optimizaciones básicas y verificación de invariantes;
 - backend C (gcc) y backend LLVM (clang);
+- módulos locales (`use`), lambdas sin captura y `argv(i)`;
 - pruebas automáticas y suite diferencial entre backends.
 
 ```genesis
@@ -40,22 +41,23 @@ fn main() -> i32 {
 
 ## Estado (lo medido)
 
-Medido el 22/12/2026 en la rama `buffy/p1-supreme` (base `7c06e7c`):
+Medido el 22/12/2026 en la rama `buffy/p1-supreme` (base `7c06e7c`, integrada con `feat/p0-p1-genesis` `63dbc55`):
 
 | Área | Resultado |
 |---|---|
-| Programas de prueba positivos | 41/41 en C y 41/41 en LLVM (0 no soportados) |
-| Tests totales (41 programas + 5 tests de error de tipos) | 46/46 en C y 46/46 en LLVM |
-| IR SSA + LLVM | 46/46 tests · 28 nodos `phi` |
-| Diferencial C vs LLVM vs SSA+LLVM | 46/46 programas con el mismo código de salida y la misma salida impresa |
-| Verificador de IR | 41/41 IR válidas (normal y optimizada) + 10 casos inválidos rechazados |
+| Programas de prueba | 44 ejecutables + 1 biblioteca (`lib.gen`, se salta) + 5 tests de error = 50 ficheros |
+| Tests totales en C | 50/50 (0 fallos) |
+| Tests totales en LLVM | 50 OK · 0 FALLO · 0 no soportados |
+| IR SSA + LLVM | 50/50 tests · 28 nodos `phi` |
+| Diferencial C vs LLVM vs SSA+LLVM | 50/50 programas con el mismo código de salida y la misma salida impresa |
+| Verificador de IR | 45/45 IR válidas (normal y optimizada) + 10 casos inválidos rechazados |
 
 Comandos que producen estos resultados:
 
 ```bash
-python tests/correr_tests.py        # C: 46 tests · 0 fallos
-python tests/correr_tests_llvm.py   # LLVM: 46 OK · 0 FALLO · 0 no soportados
-python tests/correr_tests_ssa.py    # SSA+LLVM: 46 OK · 28 phis
+python tests/correr_tests.py        # C: 50 tests · 0 fallos
+python tests/correr_tests_llvm.py   # LLVM: 50 OK · 0 FALLO · 0 no soportados
+python tests/correr_tests_ssa.py    # SSA+LLVM: 50 OK · 28 phis
 python tests/correr_verificador.py  # verificador de invariantes
 python tests/correr_diferencial.py  # C == LLVM == SSA+LLVM
 ```
@@ -68,8 +70,8 @@ No se han re-medido en este estado las cifras de rendimiento (velocidad de compi
 - **Préstamos, ownership y lifetimes**: no existen. No hay verificación de memoria ni comprobación de límites de arrays.
 - **`Option` / `Result`**: no existen en el lenguaje. No hay propagación de errores con `?`.
 - **`async` / `await`, hilos, tareas y canales**: no implementado.
-- **Módulos reales**: `use` solo se reconoce en el parser; no carga otros ficheros. Tampoco hay paquetes ni biblioteca estándar.
-- **Tipos y características avanzadas**: faltan enums, std solo tiene `println`/`lee`, pattern matching solo para `i32`/identificador, closures y funciones como valor, traits con despacho dinámico, genéricos con monomorfización real, SIMD/intrinsics y depuración.
+- **Módulos y paquetes**: `use` carga `modulo.gen` del mismo directorio con detección de ciclos; faltan paquetes, biblioteca estándar y enlazado entre módulos.
+- **Tipos y características avanzadas**: faltan enums, std solo tiene `println`/`lee`/`argv`, pattern matching solo para `i32`/identificador, closures y funciones como valor (las lambdas sin captura sí existen), traits con despacho dinámico, genéricos con monomorfización real, SIMD/intrinsics y depuración.
 - **GPU, Tensor Cores y RT dentro del compilador**: los bloques `gpu(...)` y `rt { }` se reconocen, pero no se bajan a IR ni se ejecutan desde el pipeline principal. Hay prototipos separados en `src/backends/` que no se verifican en este estado.
 - **Herramientas**: faltan LSP, formateador, debugger, profiler, PGO, autopilot real y gestor de paquetes.
 - **e-graphs, superoptimizador, STOKE e IA verificada**: son prototipos experimentales aislados; no están integrados en el compilador ni medidos.

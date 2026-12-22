@@ -19,7 +19,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
-from gen_parser import parsear  # noqa: E402
+from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
 
 PRIMITIVOS = ('i32', 'f32', 'f64', 'bool', 'str', 'void')
@@ -532,6 +532,16 @@ class Baja:
             nombre = fn.attrs['nombre']
             if nombre == 'println':
                 return self._baja_println(n)
+            if nombre == 'argv':
+                if n.attrs['args']:
+                    idx = self.baja_expr(n.attrs['args'][0])
+                else:
+                    idx = self._cero('i32')
+                self.emite('argv %s' % idx)
+                t = self.temp()
+                self.emite('%s = loadarg' % t)
+                self.tipos[t] = 'i32'
+                return t
             if nombre == 'lee':
                 t = self.temp()
                 self.emite('%s = lee' % t)
@@ -575,6 +585,7 @@ class Baja:
             for i, parte in enumerate(partes[1:]):
                 conv = CONV_FORMATO.get(tipos_args[i] if i < len(tipos_args) else 'i32', '%d')
                 texto += conv + parte
+            texto += '\\n'
             fmt = self.temp()
             self.emite('%s = const "%s"' % (fmt, texto))
             self.tipos[fmt] = 'str'
@@ -608,6 +619,7 @@ def a_ir(ast):
             b.firmas[m.attrs['nombre']] = {'ret': ret, 'params': params, 'gen': list(gen)}
     b.firmas['println'] = {'ret': 'void', 'params': ['str'], 'gen': []}
     b.firmas['lee'] = {'ret': 'i32', 'params': [], 'gen': []}
+    b.firmas['argv'] = {'ret': 'i32', 'params': ['i32'], 'gen': []}
     for d in ast.attrs['decls']:
         if d.kind == 'struct':
             b.lineas.append('struct %s { %s }' % (
@@ -638,7 +650,6 @@ fn main() -> i32 {
 '''
 
 if __name__ == '__main__':
-    texto = open(sys.argv[1], encoding='utf-8').read() if len(sys.argv) > 1 else PROGRAMA
-    ast = parsear(texto)
+    ast = parsear_archivo(sys.argv[1]) if len(sys.argv) > 1 else parsear(PROGRAMA)
     analiza(ast)
     print(a_ir(ast))
