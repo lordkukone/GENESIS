@@ -15,7 +15,7 @@ from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 
-TIPO = {'i32': 'i32', 'void': 'void', 'bool': 'i1', 'str': 'ptr', 'f32': 'float'}
+TIPO = {'i32': 'i32', 'void': 'void', 'bool': 'i1', 'str': 'ptr', 'f32': 'float', 'fn': 'ptr'}
 
 BIN = {'+': 'add', 'add': 'add', '-': 'sub', 'sub': 'sub', '*': 'mul', 'mul': 'mul', '/': 'sdiv', 'div': 'sdiv', '%': 'srem', 'srem': 'srem', '<<': 'shl', 'shl': 'shl', '>>': 'ashr', 'ashr': 'ashr', '&': 'and', 'and': 'and', '|': 'or', 'or': 'or', '^': 'xor', 'xor': 'xor'}
 CMP = {'<': 'icmp slt', '>': 'icmp sgt', '==': 'icmp eq', '!=': 'icmp ne', '<=': 'icmp sle', '>=': 'icmp sge'}
@@ -61,16 +61,90 @@ def llvm_de_ir(ir_texto):
 
     firmas = {}       # nombre -> tipo llvm de retorno
     firmas_args = {}  # nombre -> [tipos llvm de parametros]
+    fn_params = {}    # nombre -> [(indice, nombre del parametro)] para parametros fn
     for linea in ir_texto.splitlines():
         mf = re.match(r'\s*fn (\w+)\((.*?)\) -> ([^\s{]+) \{', linea)
         if mf:
             firmas[mf.group(1)] = tipo_llvm(mf.group(3))
             args = []
+            params_ir = []
             if mf.group(2).strip():
                 for p in mf.group(2).split(','):
                     pn, pt = [x.strip() for x in p.split(':')]
+                    params_ir.append((pn, pt))
                     args.append(tipo_llvm(pt))
             firmas_args[mf.group(1)] = args
+            fn_params[mf.group(1)] = [(i, pn) for i, (pn, pt) in enumerate(params_ir) if pt == 'fn']
+
+    bloques_ir = {}
+    actual = None
+    for linea in ir_texto.splitlines():
+        s = linea.strip()
+        mf = re.match(r'fn (\w+)\(', s)
+        if mf:
+            actual = mf.group(1)
+            bloques_ir[actual] = []
+            continue
+        if s == '}':
+            actual = None
+            continue
+        if actual is not None:
+            bloques_ir[actual].append(s)
+
+    global_fn = {}
+    for linea in ir_texto.splitlines():
+        mg = re.match(r'(%t\d+) = global %(\w+)', linea.strip())
+        if mg:
+            global_fn[mg.group(1)] = mg.group(2)
+
+    firma_fn_var = {}  # (funcion, parametro fn) -> (ret llvm, [args llvm])
+    for _ in range(3):
+        cambio = False
+        for caller, cuerpo in bloques_ir.items():
+            for s in cuerpo:
+                mc = re.match(r'(%t\d+) = call (\w+)\((.*)\)', s)
+                if not mc:
+                    continue
+                callee = mc.group(2)
+                if callee not in firmas:
+                    continue
+                args = [x.strip() for x in mc.group(3).split(',') if x.strip()]
+                for idx, pn in fn_params.get(callee, []):
+                    if idx >= len(args):
+                        continue
+                    v = args[idx]
+                    objetivo = global_fn.get(v)
+                    if objetivo in firmas:
+                        sig = (firmas[objetivo], firmas_args[objetivo])
+                    else:
+                        sig = firma_fn_var.get((caller, v.lstrip('%')))
+                    if sig and firma_fn_var.get((callee, pn)) != sig:
+                        firma_fn_var[(callee, pn)] = sig
+                        cambio = True
+        if not cambio:
+            break
+
+    firma_fn_slot = {}
+    for fn_name, cuerpo in bloques_ir.items():
+        for s in cuerpo:
+            ms = re.match(r'slot fn %(\w+)', s)
+            if not ms:
+                continue
+            slot = ms.group(1)
+            for otra in cuerpo:
+                mst = re.match(r'store %%%s, (.+)' % re.escape(slot), otra)
+                if not mst:
+                    continue
+                v = mst.group(1).strip()
+                objetivo = global_fn.get(v)
+                if objetivo in firmas:
+                    sig = (firmas[objetivo], firmas_args[objetivo])
+                else:
+                    sig = firma_fn_var.get((fn_name, v.lstrip('%')))
+                if sig:
+                    firma_fn_slot[(fn_name, slot)] = sig
+                    break
+
     slots = {}        # nombre -> tipo llvm (i32, %Punto, [N x i32])
     params_tipo = {}  # nombre -> tipo llvm del parametro
     en_fn = False
@@ -244,15 +318,33 @@ def llvm_de_ir(ir_texto):
             continue
         m = re.match(r'(%t\d+) = call (\w+)\((.*)\)', s)
         if m:
+            callee = m.group(2)
             args = [x.strip() for x in m.group(3).split(',') if x.strip()]
             args = [x if x.startswith('%') or x.isdigit() else '%' + x for x in args]
-            tipos_args = firmas_args.get(m.group(2), [])
-            args = ['%s %s' % (tipos_args[i] if i < len(tipos_args) else 'i32', x) for i, x in enumerate(args)]
-            tipo_ret = firmas.get(m.group(2), 'i32')
-            if tipo_ret == 'void':
-                out.append('  call void @%s(%s)' % (m.group(2), ', '.join(args)))
+            if callee in firmas:
+                tipos_args = firmas_args.get(callee, [])
+                args = ['%s %s' % (tipos_args[i] if i < len(tipos_args) else 'i32', x) for i, x in enumerate(args)]
+                tipo_ret = firmas.get(callee, 'i32')
+                if tipo_ret == 'void':
+                    out.append('  call void @%s(%s)' % (callee, ', '.join(args)))
+                else:
+                    out.append('  %s = call %s @%s(%s)' % (m.group(1), tipo_ret, callee, ', '.join(args)))
             else:
-                out.append('  %s = call %s @%s(%s)' % (m.group(1), tipo_ret, m.group(2), ', '.join(args)))
+                sig = firma_fn_var.get((nombre_fn, callee)) or firma_fn_slot.get((nombre_fn, callee))
+                if sig:
+                    tipo_ret, tipos_args = sig
+                    args = ['%s %s' % (tipos_args[i] if i < len(tipos_args) else 'i32', x) for i, x in enumerate(args)]
+                    if tipo_ret == 'void':
+                        out.append('  call void %%%s(%s)' % (callee, ', '.join(args)))
+                    else:
+                        out.append('  %s = call %s %%%s(%s)' % (m.group(1), tipo_ret, callee, ', '.join(args)))
+                else:
+                    args = ['i32 %s' % x for x in args]
+                    out.append('  %s = call %s %%%s(%s)' % (m.group(1), ret_actual, callee, ', '.join(args)))
+            continue
+        m = re.match(r'(%t\d+) = global %(\w+)', s)
+        if m:
+            out.append('  %s = getelementptr i8, ptr @%s, i64 0' % (m.group(1), m.group(2)))
             continue
         m = re.match(r'argv (.+)', s)
         if m:
