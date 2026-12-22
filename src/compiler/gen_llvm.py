@@ -285,7 +285,7 @@ def llvm_de_ir(ir_texto):
                     raise NotImplementedError('argumentos de fn %s no cuadran con su firma en %s' % (callee, nombre_fn))
                 args = ['%s %s' % (tipos_args[i], x) for i, x in enumerate(args)]
                 operando = '%%%s' % callee
-                if callee in slots and slots.get(callee) == 'ptr':
+                if slots.get(callee) == 'ptr':
                     contador[0] += 1
                     ptr_fn = 'fp%d' % contador[0]
                     out.append('  %%%s = load ptr, ptr %%%s' % (ptr_fn, callee))

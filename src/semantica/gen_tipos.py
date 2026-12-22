@@ -61,18 +61,12 @@ def _tipo_fn(ret, params):
 
 
 def _compatible(esperado, real):
-    if esperado == real:
-        return True
-    if esperado == 'fn' and _es_tipo_fn(real):
-        return True
-    if _es_tipo_fn(esperado) and real == 'fn':
-        return True
-    return False
+    return esperado == real or (esperado == 'fn' and _es_tipo_fn(real))
 
 
 def _nombre_tipo(t):
     if isinstance(t, tuple) and len(t) == 3 and t[0] == 'fn':
-        return 'fn(%s) -> %s' % (', '.join(_nombre_tipo(p) for p in t[2]), t[1])
+        return 'fn(%s) -> %s' % (', '.join(str(p) for p in t[2]), t[1])
     return str(t)
 
 
@@ -225,21 +219,14 @@ def comprueba_expr(n, amb):
                 args = n.attrs['args']
                 if len(args) != len(params_fn):
                     raise ErrorTipos('%s espera %d argumentos, le das %d' % (nombre, len(params_fn), len(args)))
-                enlaces = {}
                 for i, a in enumerate(args):
                     ta = comprueba_expr(a, amb)
                     esperado = params_fn[i]
                     if esperado == 'fn':
                         if not _es_tipo_fn(ta):
                             raise ErrorTipos('%s arg %d: esperaba fn, das %s' % (nombre, i + 1, _nombre_tipo(ta)))
-                    elif esperado.startswith('$'):
-                        if esperado in enlaces and enlaces[esperado] != ta:
-                            raise ErrorTipos('%s: el generico %s no cuadra (%s vs %s)' % (nombre, esperado, _nombre_tipo(enlaces[esperado]), _nombre_tipo(ta)))
-                        enlaces[esperado] = ta
                     elif ta != esperado:
                         raise ErrorTipos('%s arg %d: esperaba %s, das %s' % (nombre, i + 1, esperado, _nombre_tipo(ta)))
-                if ret_fn and ret_fn.startswith('$'):
-                    return enlaces.get(ret_fn, 'i32')
                 return ret_fn or 'void'
             raise ErrorTipos('funcion no declarada: ' + nombre)
         if nombre == 'println':
