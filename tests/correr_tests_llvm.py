@@ -124,6 +124,24 @@ def argumentos(texto):
     return m.group(1).split() if m else []
 
 
+def ejecuta_llvm(ll, prefijo, args=()):
+    d = tempfile.mkdtemp(prefix=prefijo)
+    try:
+        src = os.path.join(d, 'p.ll')
+        exe = os.path.join(d, 'p.exe')
+        open(src, 'w', encoding='utf-8').write(ll)
+        env = dict(os.environ)
+        env['PATH'] = r'C:\Program Files\LLVM\bin;' + env.get('PATH', '')
+        r = subprocess.run([CLANG, src, '-o', exe], capture_output=True, text=True, env=env)
+        if r.returncode != 0:
+            motivo = [l for l in (r.stderr or '').splitlines() if 'error' in l]
+            return None, 'clang: ' + (motivo[0] if motivo else (r.stderr or 'fallo')[:100])
+        r = subprocess.run([exe] + list(args), capture_output=True, text=True)
+        return r.returncode, None
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def corre_uno(ruta):
     texto = open(ruta, encoding='utf-8').read()
     tipo, valor = esperado(texto)
@@ -145,21 +163,12 @@ def corre_uno(ruta):
         return 'NO-SOPORTADO', str(e)[:80]
     except Exception as e:
         return 'FALLO', 'generacion: ' + type(e).__name__ + ': ' + str(e)[:80]
-    d = tempfile.mkdtemp(prefix='genesis_llvm_')
-    src = os.path.join(d, 'p.ll')
-    exe = os.path.join(d, 'p.exe')
-    open(src, 'w', encoding='utf-8').write(ll)
-    env = dict(os.environ)
-    env['PATH'] = r'C:\Program Files\LLVM\bin;' + env.get('PATH', '')
-    r = subprocess.run([CLANG, src, '-o', exe], capture_output=True, text=True, env=env)
-    if r.returncode != 0:
-        motivo = (r.stderr or '').splitlines()
-        motivo = [l for l in motivo if 'error' in l]
-        return 'FALLO', 'clang: ' + (motivo[0] if motivo else (r.stderr or 'fallo')[:90])
-    r = subprocess.run([exe] + argumentos(texto), capture_output=True, text=True)
-    if r.returncode != valor:
-        return 'FALLO', 'devolvio %s, esperaba %d' % (r.returncode, valor)
-    return 'OK', 'devuelve %d' % r.returncode
+    rc, error = ejecuta_llvm(ll, 'genesis_llvm_', argumentos(texto))
+    if error:
+        return 'FALLO', error
+    if rc != valor:
+        return 'FALLO', 'devolvio %s, esperaba %d' % (rc, valor)
+    return 'OK', 'devuelve %d' % rc
 
 
 def corre_regresion(caso):
@@ -168,23 +177,12 @@ def corre_regresion(caso):
         for texto in caso.get('contiene', []):
             if texto not in ll:
                 return 'FALLO', 'falta en LLVM: ' + texto
-        d = tempfile.mkdtemp(prefix='genesis_llvm_reg_')
-        try:
-            src = os.path.join(d, 'p.ll')
-            exe = os.path.join(d, 'p.exe')
-            open(src, 'w', encoding='utf-8').write(ll)
-            env = dict(os.environ)
-            env['PATH'] = r'C:\Program Files\LLVM\bin;' + env.get('PATH', '')
-            r = subprocess.run([CLANG, src, '-o', exe], capture_output=True, text=True, env=env)
-            if r.returncode != 0:
-                motivo = [l for l in (r.stderr or '').splitlines() if 'error' in l]
-                return 'FALLO', 'clang: ' + (motivo[0] if motivo else (r.stderr or 'fallo')[:100])
-            r = subprocess.run([exe], capture_output=True, text=True)
-            if r.returncode != caso['rc']:
-                return 'FALLO', 'devolvio %s, esperaba %d' % (r.returncode, caso['rc'])
-            return 'OK', 'devuelve %d' % r.returncode
-        finally:
-            shutil.rmtree(d, ignore_errors=True)
+        rc, error = ejecuta_llvm(ll, 'genesis_llvm_reg_')
+        if error:
+            return 'FALLO', error
+        if rc != caso['rc']:
+            return 'FALLO', 'devolvio %s, esperaba %d' % (rc, caso['rc'])
+        return 'OK', 'devuelve %d' % rc
     except Exception as e:
         return 'FALLO', 'generacion: ' + type(e).__name__ + ': ' + str(e)[:100]
 
