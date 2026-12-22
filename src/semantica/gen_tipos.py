@@ -70,6 +70,12 @@ def _nombre_tipo(t):
     return str(t)
 
 
+def _firma_concreta(t):
+    if isinstance(t, tuple) and len(t) == 3 and t[0] == 'fn':
+        return (t[1], tuple(t[2]))
+    return None
+
+
 def _firmas_parametros_fn(ast):
     """Infiere la firma real de cada parametro fn desde sus llamadas."""
     firmas_fn = {}
@@ -155,7 +161,7 @@ def tipo_de_numero():
 def comprueba_expr(n, amb):
     k = n.kind
     if k == 'float':
-        return 'f32'
+        return n.attrs.get('tipo') or 'f32'
     if k == 'bool':
         return 'bool'
     if k == 'num':
@@ -176,8 +182,8 @@ def comprueba_expr(n, amb):
         td = comprueba_expr(n.attrs['der'], amb)
         op = n.attrs['op']
         if op in ('+', '-', '*', '/', '%', '<<', '>>', '&', '|', '^'):
-            if ti == 'f32' and td == 'f32' and op in ('+', '-', '*', '/'):
-                return 'f32'
+            if op in ('+', '-', '*', '/') and ti == td and ti in ('f32', 'f64'):
+                return ti
             if ti != 'i32' or td != 'i32':
                 raise ErrorTipos('operacion %s entre %s y %s' % (op, ti, td))
             return 'i32'
@@ -192,7 +198,7 @@ def comprueba_expr(n, amb):
         raise ErrorTipos('operador desconocido ' + op)
     if k == 'unop':
         t = comprueba_expr(n.attrs['valor'], amb)
-        if n.attrs['op'] == '-' and t not in ('i32', 'f32'):
+        if n.attrs['op'] == '-' and t not in ('i32', 'f32', 'f64'):
             raise ErrorTipos('negacion de ' + t)
         if n.attrs['op'] == '!' and t != 'bool':
             raise ErrorTipos('! de ' + t)
@@ -296,6 +302,14 @@ def comprueba_expr(n, amb):
         if not isinstance(tb, dict) or 'array' not in tb:
             raise ErrorTipos('indexar algo que no es array: %s' % (tb,))
         return tb['array']
+    if k == 'cast':
+        t = comprueba_expr(n.attrs['valor'], amb)
+        destino = n.attrs['tipo']
+        if not isinstance(destino, str) or destino not in ('i32', 'f32', 'f64'):
+            raise ErrorTipos('cast a tipo no numerico: %s' % (destino,))
+        if t not in ('i32', 'f32', 'f64'):
+            raise ErrorTipos('cast de %s a %s' % (t, destino))
+        return destino
     if k == 'campo':
         tb = comprueba_expr(n.attrs['base'], amb)
         nombre = n.attrs['nombre']
@@ -334,8 +348,9 @@ def comprueba_sentencia(s, amb, tipo_ret):
         anot = s.attrs.get('tipo')
         if anot is not None and not _compatible(anot, t):
             raise ErrorTipos('let %s: anotado %s, recibe %s' % (s.attrs['nombre'], anot, _nombre_tipo(t)))
-        if isinstance(t, tuple) and len(t) == 3 and t[0] == 'fn':
-            s.attrs['firma_fn'] = t
+        firma = _firma_concreta(t)
+        if firma is not None:
+            s.attrs['firma_fn'] = firma
         amb.declara(s.attrs['nombre'], t, s.attrs.get('mutable', False))
         return False
     if k == 'assign':
@@ -472,7 +487,7 @@ def analiza(ast):
                 t = 'void'
             d.attrs['ret'] = t if t != 'void' else None
             FUNCIONES[d.attrs['nombre']] = (t, params)
-    # 1c) resolver la firma real de los parametros fn a partir de las llamadas
+    # 1c) firma real de los parametros fn
     firmas_fn = _firmas_parametros_fn(ast)
     # 2) comprobar cada funcion
     todas = []
@@ -489,7 +504,7 @@ def analiza(ast):
             if tipo_p == 'fn':
                 sig = firmas_fn.get((fn_nombre, i))
                 if sig is not None:
-                    p.attrs['firma_fn'] = sig
+                    p.attrs['firma_fn'] = _firma_concreta(sig)
                     tipo_p = sig
             amb.declara(p.attrs['nombre'], tipo_p)
         ret = d.attrs['ret']

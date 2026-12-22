@@ -1,18 +1,18 @@
 # -*- coding: utf-8 -*-
-"""GENESIS IR v0.1 - representacion intermedia en forma de codigo de tres direcciones.
-Baja el AST (ya tipado) a una IR lineal con etiquetas y saltos, lista para LLVM.
+"""GENESIS IR v0.2 - IR tipada en forma de codigo de tres direcciones.
+Baja el AST (ya tipado) a una IR lineal con etiquetas y saltos.
 
-Formato:
-    fn nombre(args) -> ret {
-    .L0:                     etiquetas
-    %t1 = add %t2, %t3        temporales infinitos
-    slot i32 %x              variables como slots en memoria
-    firma_fn f: i32(i32)    firma real de un parametro o local fn
-    store %x, %t1            / %t1 = load %x
-    brfalse %cond, .L1
-    jump .L0
-    ret %t1
-    }
+Tipos: i32, f32, f64, bool, str, structs y arrays.
+Opcodes:
+    %t = const N | fconst F | dconst F | boolconst B | const "s"
+    %t = fadd/fsub/fmul/fdiv/fcmp_* (f32)   dadd/dsub/dmul/ddiv/dcmp_* (f64)
+    %t = fneg/dneg (float unario)           %t = <op> a, b (enteros/comparaciones)
+    %t = sitofp_f32/sitofp_f64/fptosi_f32/fptosi_f64/fpext/fptrunc
+    slot <tipo> %x / slot array <tipo>[N] %a
+    firma_fn f: i32(i32)  firma real de un parametro o local fn
+    store %x, v / %t = load %x
+    %t = call fn(args) / printf fmt, args... / println v
+    brfalse cond, .L / jump .L / ret v / ret void
 Sin dependencias. Uso: python gen_ir.py [archivo.gen]
 """
 import os
@@ -20,8 +20,11 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
-from gen_parser import parsear  # noqa: E402
+from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import analiza, FUNCIONES  # noqa: E402
+
+PRIMITIVOS = ('i32', 'f32', 'f64', 'bool', 'str', 'void')
+CONV_FORMATO = {'str': '%s', 'f32': '%f', 'f64': '%f', 'bool': '%d'}
 
 
 class Baja:
@@ -30,29 +33,12 @@ class Baja:
         self.t = 0
         self.etiquetas = 0
         self.slots = []
-        self.floats = set()   # temporales de tipo f32
-        self.bools = set()    # temporales de tipo bool
-        self.pila_bucles = []  # (etiqueta_break, etiqueta_continue)
-        self.cadenas = set()   # temporales de tipo str
-        self.fns = set()       # temporales de tipo fn
-        self.fn_slots = set()  # slots de tipo fn
+        self.pila_bucles = []
+        self.tipos = {}        # '%t1' -> tipo genesis
+        self.tipos_slot = {}   # 'x' -> tipo genesis (o 'array:<tipo>:<n>')
+        self.structs = {}      # nombre -> {campo: tipo}
 
-    def emite_firma_fn(self, nombre, sig):
-        if sig is None:
-            return
-        _, ret, params = sig
-        self.emite('firma_fn %s: %s(%s)' % (nombre, ret, ', '.join(params)))
-
-    def marca_resultado(self, t, tipo):
-        if tipo == 'f32':
-            self.floats.add(t)
-        elif tipo == 'bool':
-            self.bools.add(t)
-        elif tipo == 'str':
-            self.cadenas.add(t)
-        elif tipo == 'fn' or isinstance(tipo, tuple):
-            self.fns.add(t)
-
+    # ------------------------------------------------------------ utilidades
     def temp(self):
         self.t += 1
         return '%t' + str(self.t)
@@ -64,28 +50,87 @@ class Baja:
     def emite(self, s):
         self.lineas.append('    ' + s)
 
+    def tip(self, valor):
+        return self.tipos.get(valor, 'i32')
+
+    def _tipo_ast(self, tipo):
+        if isinstance(tipo, dict):
+            return 'i32'
+        return tipo or 'i32'
+
+    def _cero(self, tipo):
+        if tipo == 'f32':
+            v = self.temp()
+            self.emite('%s = fconst 0.0' % v)
+            self.tipos[v] = 'f32'
+            return v
+        if tipo == 'f64':
+            v = self.temp()
+            self.emite('%s = dconst 0.0' % v)
+            self.tipos[v] = 'f64'
+            return v
+        if tipo == 'bool':
+            v = self.temp()
+            self.emite('%s = boolconst 0' % v)
+            self.tipos[v] = 'bool'
+            return v
+        if tipo == 'str':
+            v = self.temp()
+            self.emite('%s = const ""' % v)
+            self.tipos[v] = 'str'
+            return v
+        v = self.temp()
+        self.emite('%s = const 0' % v)
+        self.tipos[v] = 'i32'
+        return v
+
+    def _declara_firma_fn(self, nombre, sig):
+        if sig is None:
+            return
+        ret, params = sig
+        self.emite('firma_fn %s: %s(%s)' % (nombre, ret, ', '.join(params)))
+
+    # ------------------------------------------------------------ funciones
     def baja_fn(self, fn):
         ret = fn.attrs['ret'] or 'void'
-        params = ', '.join('%s: %s' % (p.attrs['nombre'], p.attrs['tipo']) for p in fn.attrs['params'])
-        self.lineas.append('fn %s(%s) -> %s {' % (fn.attrs['nombre'], params, ret))
-        for p in fn.attrs['params']:
-            self.slots.append(p.attrs['nombre'])
-            self.emite('slot %s %%p_%s' % (p.attrs['tipo'], p.attrs['nombre']))
-            self.emite('store %%p_%s, %%%s' % (p.attrs['nombre'], p.attrs['nombre']))
-            if p.attrs['tipo'] == 'fn':
-                self.fn_slots.add(p.attrs['nombre'])
-                if p.attrs.get('firma_fn') is not None:
-                    sig = p.attrs['firma_fn']
-                    self.emite_firma_fn(p.attrs['nombre'], sig)
-                    self.emite_firma_fn('p_' + p.attrs['nombre'], sig)
+        ret = self._tipo_ast(ret)
+        params = fn.attrs['params']
+        self.tipos = {}
+        self.tipos_slot = {}
+        self.slots = []
+        plist = []
+        for p in params:
+            pt = self._tipo_ast(p.attrs['tipo'])
+            plist.append('%s: %s' % (p.attrs['nombre'], pt))
+        self.lineas.append('fn %s(%s) -> %s {' % (fn.attrs['nombre'], ', '.join(plist), ret))
+        for p in params:
+            pn = p.attrs['nombre']
+            pt = self._tipo_ast(p.attrs['tipo'])
+            self.slots.append(pn)
+            self.tipos_slot[pn] = pt
+            self.tipos['%p_' + pn] = pt
+            self.emite('slot %s %%p_%s' % (pt, pn))
+            self.emite('store %%p_%s, %%%s' % (pn, pn))
+            if pt == 'fn' and p.attrs.get('firma_fn') is not None:
+                firma = p.attrs['firma_fn']
+                self._declara_firma_fn(pn, firma)
+                self._declara_firma_fn('p_' + pn, firma)
         cuerpo = fn.attrs['cuerpo']
         if cuerpo.kind == 'bloque':
             self.baja_bloque(cuerpo)
         else:
             v = self.baja_expr(cuerpo)
             self.emite('ret %s' % v)
-        if ret != 'void' and (not self.lineas or not self.lineas[-1].strip().startswith('ret')):
-            self.emite('ret 0')
+        ultimo = ''
+        for l in reversed(self.lineas):
+            if l.strip():
+                ultimo = l.strip()
+                break
+        if not ultimo.startswith('ret'):
+            if ret == 'void':
+                self.emite('ret void')
+            else:
+                self.emite('ret %s' % self._cero(ret if ret in PRIMITIVOS else 'i32'))
         self.lineas.append('}')
         self.lineas.append('')
 
@@ -102,6 +147,7 @@ class Baja:
         for s in b.attrs['sentencias']:
             self.baja_sentencia(s)
 
+    # ------------------------------------------------------------ sentencias
     def baja_sentencia(self, s):
         k = s.kind
         if k == 'let':
@@ -110,6 +156,7 @@ class Baja:
             if valor.kind == 'structlit':
                 tipo = valor.attrs['tipo'].attrs['nombre']
                 self.slots.append(nombre)
+                self.tipos_slot[nombre] = tipo
                 self.emite('slot %s %%%s' % (tipo, nombre))
                 for cn, ce in valor.attrs['campos']:
                     v = self.baja_expr(ce)
@@ -117,36 +164,39 @@ class Baja:
                 return
             if valor.kind == 'arraylit':
                 items = valor.attrs['items']
+                temps = [self.baja_expr(it) for it in items]
+                elem = self.tip(temps[0]) if temps else 'i32'
                 self.slots.append(nombre)
-                self.emite('slot array i32[%d] %%%s' % (len(items), nombre))
-                for i, it in enumerate(items):
-                    v = self.baja_expr(it)
+                self.tipos_slot[nombre] = 'array:%s:%d' % (elem, len(items))
+                self.emite('slot array %s[%d] %%%s' % (elem, len(items), nombre))
+                for i, v in enumerate(temps):
                     self.emite('setindex %%%s, %d, %s' % (nombre, i, v))
                 return
             v = self.baja_expr(valor)
+            tipo = self._tipo_ast(s.attrs.get('tipo')) if s.attrs.get('tipo') else self.tip(v)
             self.slots.append(nombre)
-            if v in self.fns:
-                tipo_slot = 'fn'
-                self.fn_slots.add(nombre)
-            else:
-                tipo_slot = 'f32' if v in self.floats else ('bool' if v in self.bools else ('str' if v in self.cadenas else 'i32'))
-            self.emite('slot %s %%%s' % (tipo_slot, nombre))
+            self.tipos_slot[nombre] = tipo
+            self.emite('slot %s %%%s' % (tipo, nombre))
             self.emite('store %%%s, %s' % (nombre, v))
-            if tipo_slot == 'fn':
-                self.emite_firma_fn(nombre, s.attrs.get('firma_fn'))
+            if tipo == 'fn':
+                self._declara_firma_fn(nombre, s.attrs.get('firma_fn'))
         elif k == 'assign':
-            v = self.baja_expr(s.attrs['valor'])
             destino = s.attrs['target'].attrs['nombre']
-            if s.attrs['op'] == '+=':
+            op = s.attrs['op']
+            v = self.baja_expr(s.attrs['valor'])
+            if op != '=':
                 actual = self.baja_expr(s.attrs['target'])
-                suma = self.temp()
-                self.emite('%s = add %s, %s' % (suma, actual, v))
-                v = suma
-            elif s.attrs['op'] in ('*=', '/=', '%=', '-='):
-                actual = self.baja_expr(s.attrs['target'])
-                op = {'*=': 'mul', '/=': 'div', '%=': 'srem', '-=': 'sub'}[s.attrs['op']]
+                tipo = self.tip(actual)
                 nuevo = self.temp()
-                self.emite('%s = %s %s, %s' % (nuevo, op, actual, v))
+                if tipo in ('f32', 'f64'):
+                    pref = 'f' if tipo == 'f32' else 'd'
+                    opmap = {'+=': 'add', '-=': 'sub', '*=': 'mul', '/=': 'div'}
+                    self.emite('%s = %s%s %s, %s' % (nuevo, pref, opmap.get(op, 'add'), actual, v))
+                    self.tipos[nuevo] = tipo
+                else:
+                    sym = {'+=': '+', '-=': '-', '*=': '*', '/=': '/', '%=': '%'}[op]
+                    self.emite('%s = %s %s, %s' % (nuevo, sym, actual, v))
+                    self.tipos[nuevo] = 'i32'
                 v = nuevo
             self.emite('store %%%s, %s' % (destino, v))
         elif k == 'exprstmt':
@@ -180,7 +230,14 @@ class Baja:
                     self.emite('jump ' + l_fin)
                     break
                 c = self.temp()
-                self.emite('%s = eq %s, %d' % (c, t, patron))
+                if isinstance(patron, int):
+                    self.emite('%s = == %s, %d' % (c, t, patron))
+                else:
+                    p = self.temp()
+                    self.emite('%s = const "%s"' % (p, patron))
+                    self.tipos[p] = 'str'
+                    self.emite('%s = == %s, %s' % (c, t, p))
+                self.tipos[c] = 'bool'
                 l_sig = self.etiqueta()
                 self.emite('brfalse %s, %s' % (c, l_sig))
                 self.baja_cuerpo(cuerpo)
@@ -209,6 +266,7 @@ class Baja:
             ini = self.baja_expr(s.attrs['ini'])
             fin = self.baja_expr(s.attrs['fin'])
             self.slots.append(var)
+            self.tipos_slot[var] = 'i32'
             self.emite('slot i32 %%%s' % var)
             self.emite('store %%%s, %s' % (var, ini))
             l_ini = self.etiqueta()
@@ -218,13 +276,16 @@ class Baja:
             self.lineas.append(l_ini + ':')
             actual = self.temp()
             self.emite('%s = load %%%s' % (actual, var))
+            self.tipos[actual] = 'i32'
             cond = self.temp()
-            self.emite('%s = lt %s, %s' % (cond, actual, fin))
+            self.emite('%s = < %s, %s' % (cond, actual, fin))
+            self.tipos[cond] = 'bool'
             self.emite('brfalse %s, %s' % (cond, l_fin))
             self.baja_bloque(s.attrs['cuerpo'])
             self.lineas.append(l_inc + ':')
             sig = self.temp()
-            self.emite('%s = add %s, 1' % (sig, actual))
+            self.emite('%s = + %s, 1' % (sig, actual))
+            self.tipos[sig] = 'i32'
             self.emite('store %%%s, %s' % (var, sig))
             self.emite('jump ' + l_ini)
             self.lineas.append(l_fin + ':')
@@ -235,59 +296,123 @@ class Baja:
                 self.emite('ret %s' % v)
             else:
                 self.emite('ret void')
+        elif k == 'gpu':
+            # bloque GPU: lo trata el backend CUDA; aqui no se baja
+            return
         else:
             self.emite('# (no bajado: %s)' % k)
 
+    # ------------------------------------------------------------ expresiones
     def baja_expr(self, n):
         k = n.kind
         if k == 'float':
+            tipo = n.attrs.get('tipo') or 'f32'
             t = self.temp()
-            self.emite('%s = fconst %s' % (t, n.attrs['valor']))
-            self.floats.add(t)
+            if tipo == 'f64':
+                self.emite('%s = dconst %s' % (t, n.attrs['valor']))
+            else:
+                tipo = 'f32'
+                self.emite('%s = fconst %s' % (t, n.attrs['valor']))
+            self.tipos[t] = tipo
             return t
         if k == 'num':
             t = self.temp()
             self.emite('%s = const %d' % (t, n.attrs['valor']))
+            self.tipos[t] = 'i32'
             return t
         if k == 'bool':
             t = self.temp()
             self.emite('%s = boolconst %d' % (t, n.attrs['valor']))
-            self.bools.add(t)
+            self.tipos[t] = 'bool'
             return t
         if k == 'str':
             t = self.temp()
             self.emite('%s = const "%s"' % (t, n.attrs['valor']))
-            self.cadenas.add(t)
+            self.tipos[t] = 'str'
             return t
         if k == 'id':
             nombre = n.attrs['nombre']
             if self.busca_slot(nombre):
                 t = self.temp()
                 self.emite('%s = load %%%s' % (t, nombre))
-                if nombre in self.fn_slots:
-                    self.fns.add(t)
+                self.tipos[t] = self.tipos_slot.get(nombre, 'i32')
                 return t
             t = self.temp()
             self.emite('%s = global %%%s' % (t, nombre))
-            self.fns.add(t)
+            self.tipos[t] = 'fn' if nombre in FUNCIONES else 'i32'
+            return t
+        if k == 'cast':
+            v = self.baja_expr(n.attrs['valor'])
+            src = self.tip(v)
+            dst = self._tipo_ast(n.attrs['tipo'])
+            if src == dst:
+                return v
+            t = self.temp()
+            op = None
+            if src == 'i32' and dst == 'f32':
+                op = 'sitofp_f32'
+            elif src == 'i32' and dst == 'f64':
+                op = 'sitofp_f64'
+            elif src == 'f32' and dst == 'i32':
+                op = 'fptosi_f32'
+            elif src == 'f64' and dst == 'i32':
+                op = 'fptosi_f64'
+            elif src == 'f32' and dst == 'f64':
+                op = 'fpext'
+            elif src == 'f64' and dst == 'f32':
+                op = 'fptrunc'
+            if op is None:
+                op = 'bitcast'
+            self.emite('%s = %s %s' % (t, op, v))
+            self.tipos[t] = dst
+            return t
+        if k == 'unop':
+            v = self.baja_expr(n.attrs['valor'])
+            tv = self.tip(v)
+            op = n.attrs['op']
+            t = self.temp()
+            if op == '!':
+                self.emite('%s = !%s' % (t, v))
+                self.tipos[t] = 'bool'
+            elif op == '~':
+                self.emite('%s = ~%s' % (t, v))
+                self.tipos[t] = 'i32'
+            else:
+                if tv == 'f32':
+                    self.emite('%s = fneg %s' % (t, v))
+                    self.tipos[t] = 'f32'
+                elif tv == 'f64':
+                    self.emite('%s = dneg %s' % (t, v))
+                    self.tipos[t] = 'f64'
+                else:
+                    self.emite('%s = -%s' % (t, v))
+                    self.tipos[t] = 'i32'
             return t
         if k == 'binop':
-            if n.attrs['op'] in ('&&', '||'):
+            op = n.attrs['op']
+            if op in ('&&', '||'):
                 a = self.baja_expr(n.attrs['izq'])
                 self.t += 1
                 slot = '__sc%d' % self.t
                 self.slots.append(slot)
+                self.tipos_slot[slot] = 'bool'
                 self.emite('slot bool %%%s' % slot)
-                self.emite('store %%%s, 0' % slot)
+                cero = self.temp()
+                self.emite('%s = boolconst 0' % cero)
+                self.tipos[cero] = 'bool'
+                self.emite('store %%%s, %s' % (slot, cero))
                 l_fin = self.etiqueta()
-                if n.attrs['op'] == '&&':
+                if op == '&&':
                     self.emite('brfalse %s, %s' % (a, l_fin))
                     b = self.baja_expr(n.attrs['der'])
                     self.emite('store %%%s, %s' % (slot, b))
                 else:
                     l_eval = self.etiqueta()
                     self.emite('brfalse %s, %s' % (a, l_eval))
-                    self.emite('store %%%s, 1' % slot)
+                    uno = self.temp()
+                    self.emite('%s = boolconst 1' % uno)
+                    self.tipos[uno] = 'bool'
+                    self.emite('store %%%s, %s' % (slot, uno))
                     self.emite('jump ' + l_fin)
                     self.lineas.append(l_eval + ':')
                     b = self.baja_expr(n.attrs['der'])
@@ -295,32 +420,30 @@ class Baja:
                 self.lineas.append(l_fin + ':')
                 t = self.temp()
                 self.emite('%s = load %%%s' % (t, slot))
-                self.bools.add(t)
+                self.tipos[t] = 'bool'
                 return t
             a = self.baja_expr(n.attrs['izq'])
             b = self.baja_expr(n.attrs['der'])
+            ta = self.tip(a)
+            tb = self.tip(b)
             t = self.temp()
-            es_float = a in self.floats or b in self.floats
-            op = n.attrs['op']
-            if es_float:
-                self.floats.add(t)
+            if ta in ('f32', 'f64') or tb in ('f32', 'f64'):
+                ft = ta if ta in ('f32', 'f64') else tb
+                pref = 'f' if ft == 'f32' else 'd'
                 if op in ('+', '-', '*', '/'):
-                    self.emite('%s = f%s %s, %s' % (t, {'+': 'add', '-': 'sub', '*': 'mul', '/': 'div'}[op], a, b))
+                    opmap = {'+': 'add', '-': 'sub', '*': 'mul', '/': 'div'}
+                    self.emite('%s = %s%s %s, %s' % (t, pref, opmap[op], a, b))
+                    self.tipos[t] = ft
                 else:
-                    self.emite('%s = fcmp_%s %s, %s' % (t, {'<': 'lt', '>': 'gt', '==': 'eq', '!=': 'ne', '<=': 'le', '>=': 'ge'}.get(op, 'eq'), a, b))
-                    self.floats.discard(t)  # el resultado de comparar es bool
-                    self.bools.add(t)
+                    cmpmap = {'<': 'lt', '>': 'gt', '==': 'eq', '!=': 'ne', '<=': 'le', '>=': 'ge'}
+                    self.emite('%s = %scmp_%s %s, %s' % (t, pref, cmpmap.get(op, 'eq'), a, b))
+                    self.tipos[t] = 'bool'
             else:
                 self.emite('%s = %s %s, %s' % (t, op, a, b))
                 if op in ('==', '!=', '<', '>', '<=', '>=', '&&', '||'):
-                    self.bools.add(t)
-            return t
-        if k == 'unop':
-            v = self.baja_expr(n.attrs['valor'])
-            t = self.temp()
-            self.emite('%s = %s%s' % (t, n.attrs['op'], v))
-            if n.attrs['op'] == '!':
-                self.bools.add(t)
+                    self.tipos[t] = 'bool'
+                else:
+                    self.tipos[t] = 'i32'
             return t
         if k == 'arraylit':
             return 'undef'
@@ -329,72 +452,123 @@ class Baja:
             idx = self.baja_expr(n.attrs['indice'])
             if base.kind != 'id':
                 return 'undef'
+            nombre = base.attrs['nombre']
+            ts = self.tipos_slot.get(nombre, 'array:i32:0')
+            partes = ts.split(':')
+            elem = partes[1] if len(partes) >= 2 else 'i32'
             t = self.temp()
-            self.emite('%s = getindex %%%s, %s' % (t, base.attrs['nombre'], idx))
+            self.emite('%s = getindex %%%s, %s' % (t, nombre, idx))
+            self.tipos[t] = elem
             return t
         if k == 'campo':
             base = n.attrs['base']
             if base.kind != 'id':
                 return 'undef'
+            nombre = base.attrs['nombre']
+            tb = self.tipos_slot.get(nombre, 'i32')
+            campo = n.attrs['nombre']
             t = self.temp()
-            self.emite('%s = getfield %%%s, %s' % (t, base.attrs['nombre'], n.attrs['nombre']))
+            self.emite('%s = getfield %%%s, %s' % (t, nombre, campo))
+            ft = self.structs.get(tb, {}).get(campo, 'i32')
+            self.tipos[t] = ft
             return t
         if k == 'structlit':
             return 'undef'
         if k == 'llamada':
-            if n.attrs['fn'].kind == 'campo':
-                base = n.attrs['base'] if 'base' in n.attrs else n.attrs['fn'].attrs['base']
-                nombre = n.attrs['fn'].attrs['nombre']
-                args = [self.baja_expr(base)] + [self.baja_expr(a) for a in n.attrs['args']]
-                t = self.temp()
-                self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(args)))
-                ret_t = n.attrs['tipo_ret']
-                if ret_t:
-                    self.marca_resultado(t, ret_t)
-                return t
-            args = [self.baja_expr(a) for a in n.attrs['args']]
-            nombre = n.attrs['fn'].attrs['nombre']
-            if nombre == 'println':
-                if len(args) > 1:
-                    # formato: {} -> %d en el literal y printf con argumentos
-                    primero = n.attrs['args'][0]
-                    if primero.kind == 'str':
-                        fmt_vals = primero.attrs['valor']
-                        for a in args[1:]:
-                            marcador = '%f' if a in self.floats else '%d'
-                            fmt_vals = fmt_vals.replace('{}', marcador, 1)
-                        primero.attrs['valor'] = fmt_vals + '\\n'
-                        fmt = self.baja_expr(primero)
-                    else:
-                        fmt = args[0]
-                    self.emite('printf %s' % ', '.join([fmt] + args[1:]))
+            fn = n.attrs['fn']
+            if fn.kind == 'campo':
+                base = fn.attrs['base']
+                nombre = fn.attrs['nombre']
+                base_t = self.baja_expr(base)
+                temps = [base_t]
+                for a in n.attrs['args']:
+                    temps.append(self.baja_expr(a))
+                ret = n.attrs['tipo_ret']
+                if ret == 'void':
+                    self.emite('call %s(%s)' % (nombre, ', '.join(temps)))
                     return ''
-                self.emite('println %s' % (args[0] if args else '""'))
-                return ''
+                t = self.temp()
+                self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(temps)))
+                self.tipos[t] = ret
+                return t
+            if fn.kind != 'id':
+                return 'undef'
+            nombre = fn.attrs['nombre']
+            if nombre == 'println':
+                return self._baja_println(n)
             if nombre == 'argv':
-                self.emite('argv %s' % (args[0] if args else '0'))
+                if n.attrs['args']:
+                    idx = self.baja_expr(n.attrs['args'][0])
+                else:
+                    idx = self._cero('i32')
+                self.emite('argv %s' % idx)
                 t = self.temp()
                 self.emite('%s = loadarg' % t)
+                self.tipos[t] = 'i32'
                 return t
             if nombre == 'lee':
                 t = self.temp()
                 self.emite('%s = lee' % t)
+                self.tipos[t] = 'i32'
                 return t
+            temps = []
+            for a in n.attrs['args']:
+                temps.append(self.baja_expr(a))
+            ret = n.attrs['tipo_ret']
+            if ret == 'void':
+                self.emite('call %s(%s)' % (nombre, ', '.join(temps)))
+                return ''
             t = self.temp()
-            self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(args)))
-            ret_t = n.attrs['tipo_ret']
-            if ret_t:
-                self.marca_resultado(t, ret_t)
+            self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(temps)))
+            self.tipos[t] = ret
             return t
         return 'undef'
+
+    def _baja_println(self, n):
+        nodos = n.attrs['args']
+        if not nodos:
+            t = self.temp()
+            self.emite('%s = const ""' % t)
+            self.tipos[t] = 'str'
+            self.emite('println %s' % t)
+            return ''
+        if len(nodos) == 1:
+            v = self.baja_expr(nodos[0])
+            self.emite('println %s' % v)
+            return ''
+        temps = [self.baja_expr(a) for a in nodos[1:]]
+        tipos_args = [self.tip(t) for t in temps]
+        primero = nodos[0]
+        if primero.kind == 'str':
+            partes = primero.attrs['valor'].split('{}')
+            texto = partes[0]
+            for i, parte in enumerate(partes[1:]):
+                conv = CONV_FORMATO.get(tipos_args[i] if i < len(tipos_args) else 'i32', '%d')
+                texto += conv + parte
+            texto += '\\n'
+            fmt = self.temp()
+            self.emite('%s = const "%s"' % (fmt, texto))
+            self.tipos[fmt] = 'str'
+        else:
+            fmt = self.baja_expr(primero)
+        self.emite('printf %s, %s' % (fmt, ', '.join(temps)))
+        return ''
 
 
 def a_ir(ast):
     b = Baja()
     for d in ast.attrs['decls']:
         if d.kind == 'struct':
-            b.lineas.append('struct %s { %s }' % (d.attrs['nombre'], ', '.join('%s: %s' % (c, t) for c, t in d.attrs['campos'])))
+            campos = {}
+            for c, t in d.attrs['campos']:
+                campos[c] = t if isinstance(t, str) else 'i32'
+            b.structs[d.attrs['nombre']] = campos
+    for d in ast.attrs['decls']:
+        if d.kind == 'struct':
+            b.lineas.append('struct %s { %s }' % (
+                d.attrs['nombre'], ', '.join('%s: %s' % (c, t) for c, t in d.attrs['campos'])))
             b.lineas.append('')
+    for d in ast.attrs['decls']:
         if d.kind == 'fn':
             b.baja_fn(d)
         elif d.kind == 'impl':
@@ -419,7 +593,6 @@ fn main() -> i32 {
 '''
 
 if __name__ == '__main__':
-    texto = open(sys.argv[1], encoding='utf-8').read() if len(sys.argv) > 1 else PROGRAMA
-    ast = parsear(texto)
+    ast = parsear_archivo(sys.argv[1]) if len(sys.argv) > 1 else parsear(PROGRAMA)
     analiza(ast)
     print(a_ir(ast))

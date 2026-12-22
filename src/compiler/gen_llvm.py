@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""GENESIS - backend LLVM: baja la IR de GENESIS a LLVM IR textual (.ll).
+"""GENESIS - backend LLVM (v0.2): baja la IR tipada de GENESIS a LLVM IR textual (.ll).
+Soporta i32, bool, str, f32, f64, structs, arrays, casts, printf y nodos phi.
 Cuando clang este instalado: clang prog.ll -o prog.exe
 
 Uso: python gen_llvm.py [archivo.gen]
@@ -15,66 +16,83 @@ from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 
-TIPO = {'i32': 'i32', 'void': 'void', 'bool': 'i1', 'str': 'ptr', 'f32': 'float', 'fn': 'ptr'}
+TIPO = {'i32': 'i32', 'void': 'void', 'bool': 'i1', 'str': 'ptr', 'f32': 'float', 'f64': 'double', 'fn': 'ptr'}
+BIN_INT = {'+': 'add', '-': 'sub', '*': 'mul', '/': 'sdiv', '%': 'srem',
+           '<<': 'shl', '>>': 'ashr', '&': 'and', '|': 'or', '^': 'xor'}
+CMP_INT = {'<': 'slt', '>': 'sgt', '==': 'eq', '!=': 'ne', '<=': 'sle', '>=': 'sge'}
+CMP_PTR = {'<': 'ult', '>': 'ugt', '==': 'eq', '!=': 'ne', '<=': 'ule', '>=': 'uge'}
+CMP_FLT = {'lt': 'olt', 'gt': 'ogt', 'eq': 'oeq', 'ne': 'une', 'le': 'ole', 'ge': 'oge'}
 
-BIN = {'+': 'add', 'add': 'add', '-': 'sub', 'sub': 'sub', '*': 'mul', 'mul': 'mul', '/': 'sdiv', 'div': 'sdiv', '%': 'srem', 'srem': 'srem', '<<': 'shl', 'shl': 'shl', '>>': 'ashr', 'ashr': 'ashr', '&': 'and', 'and': 'and', '|': 'or', 'or': 'or', '^': 'xor', 'xor': 'xor'}
-CMP = {'<': 'icmp slt', '>': 'icmp sgt', '==': 'icmp eq', '!=': 'icmp ne', '<=': 'icmp sle', '>=': 'icmp sge'}
-LLVM_OP = {'add': 'add', 'lt': 'icmp slt', 'gt': 'icmp sgt', 'le': 'icmp sle', 'ge': 'icmp sge', 'eq': 'icmp eq', 'ne': 'icmp ne'}
+
+def _fmt_float(v):
+    t = str(v)
+    if 'e' in t or 'E' in t:
+        mant, exp = re.split('[eE]', t, 1)
+        if '.' not in mant:
+            mant += '.0'
+        return mant + 'e' + exp
+    if '.' not in t:
+        t += '.0'
+    return t
+
+
+ESCAPES = {'n': '\n', 't': '\t', 'r': '\r', '\\': '\\', '"': '"', "'": "'", '0': '\x00'}
+
+
+def _decodifica_cadena(txt):
+    res = []
+    i = 0
+    while i < len(txt):
+        if txt[i] == '\\' and i + 1 < len(txt) and txt[i + 1] in ESCAPES:
+            res.append(ESCAPES[txt[i + 1]])
+            i += 2
+            continue
+        res.append(txt[i])
+        i += 1
+    return ''.join(res)
 
 
 def llvm_de_ir(ir_texto):
-    out = ['; generado por GENESIS', 'declare i32 @printf(ptr, ...)', 'declare void @abort()',
-           'declare i32 @atoi(ptr)',
-           '@__gen_argc = internal global i32 0',
-           '@__gen_argv = internal global ptr null',
-           '@__gen_argi = internal global i32 0',
-           'define internal i32 @__gen_readarg() {',
-           'entry:',
-           '  %idx = load i32, ptr @__gen_argi',
-           '  %argc = load i32, ptr @__gen_argc',
-           '  %lo = icmp sge i32 %idx, 0',
-           '  %hi = icmp slt i32 %idx, %argc',
-           '  %ok = and i1 %lo, %hi',
-           '  br i1 %ok, label %val, label %nada',
-           'val:',
-           '  %argv = load ptr, ptr @__gen_argv',
-           '  %p = getelementptr ptr, ptr %argv, i32 %idx',
-           '  %s = load ptr, ptr %p',
-           '  %v = call i32 @atoi(ptr %s)',
-           '  ret i32 %v',
-           'nada:',
-           '  ret i32 0',
-           '}']
-    cadenas = []
-    contador = [0]
-    ret_actual = 'i32'
-    structs = {}      # nombre -> [campos en orden]
-    for linea in ir_texto.splitlines():
-        ms = re.match(r'\s*struct (\w+) \{ (.*) \}$', linea.strip())
+    lineas = ir_texto.splitlines()
+    structs = {}       # nombre -> [(campo, tipo genesis)]
+    orden_structs = []
+    firmas = {}        # nombre -> tipo llvm retorno
+    for linea in lineas:
+        s = linea.strip()
+        ms = re.match(r'struct (\w+) \{ (.*) \}$', s)
         if ms:
-            structs[ms.group(1)] = [x.split(':')[0].strip() for x in ms.group(2).split(',')]
+            campos = []
+            if ms.group(2).strip():
+                for par in ms.group(2).split(','):
+                    if ':' in par:
+                        cn, ct = [x.strip() for x in par.split(':', 1)]
+                        campos.append((cn, ct))
+            structs[ms.group(1)] = campos
+            orden_structs.append(ms.group(1))
+            continue
+        mf = re.match(r'fn (\w+)\((.*?)\) -> ([^\s{]+) \{', s)
+        if mf:
+            args_tipos = []
+            if mf.group(2).strip():
+                for p in mf.group(2).split(','):
+                    pn, pt = [x.strip() for x in p.split(':', 1)]
+                    args_tipos.append(pt)
+            firmas[mf.group(1)] = (mf.group(3), args_tipos)
 
     def tipo_llvm(t):
         if t in TIPO:
             return TIPO[t]
-        return '%' + t if t in structs else 'i32'
+        if t in structs:
+            return '%' + t
+        return 'i32'
 
-    firmas = {}       # nombre -> tipo llvm de retorno
-    firmas_args = {}  # nombre -> [tipos llvm de parametros]
-    firmas_fn = {}    # (funcion, nombre local/param) -> (ret, [args])
+    firmas_fn = {}
     actual = None
-    for linea in ir_texto.splitlines():
+    for linea in lineas:
         s = linea.strip()
-        mf = re.match(r'fn (\w+)\((.*?)\) -> ([^\s{]+) \{', s)
+        mf = re.match(r'fn (\w+)\(', s)
         if mf:
             actual = mf.group(1)
-            firmas[actual] = tipo_llvm(mf.group(3))
-            args = []
-            if mf.group(2).strip():
-                for p in mf.group(2).split(','):
-                    _, pt = [x.strip() for x in p.split(':')]
-                    args.append(tipo_llvm(pt))
-            firmas_args[actual] = args
             continue
         if s == '}':
             actual = None
@@ -84,113 +102,171 @@ def llvm_de_ir(ir_texto):
             args_fn = [tipo_llvm(p.strip()) for p in mfs.group(3).split(',') if p.strip()]
             firmas_fn[(actual, mfs.group(1))] = (tipo_llvm(mfs.group(2)), args_fn)
 
-    slots = {}        # nombre -> tipo llvm (i32, %Punto, [N x i32])
-    params_tipo = {}  # nombre -> tipo llvm del parametro
-    en_fn = False
-    nombre_fn = None
-    for linea in ir_texto.splitlines():
-        s = linea.strip()
-        if not s:
+    cabecera = ['; generado por GENESIS', 'declare i32 @printf(ptr, ...)',
+                'declare void @abort()', 'declare i32 @getchar()',
+                'declare i32 @atoi(ptr)',
+                '@__gen_argc = internal global i32 0',
+                '@__gen_argv = internal global ptr null',
+                '@__gen_argi = internal global i32 0',
+                'define internal i32 @__gen_readarg() {',
+                'entry:',
+                '  %idx = load i32, ptr @__gen_argi',
+                '  %argc = load i32, ptr @__gen_argc',
+                '  %argv = load ptr, ptr @__gen_argv',
+                '  %lo = icmp sge i32 %idx, 0',
+                '  %hi = icmp slt i32 %idx, %argc',
+                '  %ok = and i1 %lo, %hi',
+                '  br i1 %ok, label %val, label %nada',
+                'val:',
+                '  %p = getelementptr ptr, ptr %argv, i32 %idx',
+                '  %s = load ptr, ptr %p',
+                '  %v = call i32 @atoi(ptr %s)',
+                '  ret i32 %v',
+                'nada:',
+                '  ret i32 0',
+                '}', '']
+    for nombre in orden_structs:
+        campos = ', '.join(tipo_llvm(ct) for _, ct in structs[nombre]) or ''
+        cabecera.append('%%%s = type { %s }' % (nombre, campos))
+    cabecera.append('')
+
+    out = []
+    cadenas = []
+    contador = [0]
+
+    def nuevo(prefijo):
+        contador[0] += 1
+        return '%s%d' % (prefijo, contador[0])
+
+    def val_llvm(v):
+        v = v.strip()
+        if v.startswith('%'):
+            return v
+        if v in ('true', 'false', 'null'):
+            return v
+        if re.match(r'^-?\d+(\.\d+)?([eE][+-]?\d+)?$', v):
+            return v
+        return '%' + v
+
+    # estado por funcion
+    slots = {}
+    params_tipo = {}
+    params_fn = set()
+    tipos_temp = {}
+    ret_actual = 'i32'
+    terminado = False
+
+    def tipo_valor(v):
+        v = v.strip()
+        if v in tipos_temp:
+            return tipos_temp[v]
+        if v in ('true', 'false'):
+            return 'i1'
+        if re.match(r'^-?\d+\.\d+', v):
+            return 'double'
+        return 'i32'
+
+    def tipo_slot_base(base):
+        if base in params_fn:
+            return params_tipo.get(base, 'i32')
+        if base in slots:
+            return slots[base]
+        return 'i32'
+
+    def ptr_base(base):
+        if base in params_fn and ('p_' + base) in slots:
+            return '%p_' + base
+        return '%' + base
+
+    def busca_campo(base, campo):
+        tb = tipo_slot_base(base).lstrip('%')
+        campos = structs.get(tb, [])
+        for i, (cn, ct) in enumerate(campos):
+            if cn == campo:
+                return i, tipo_llvm(ct)
+        return 0, 'i32'
+
+    def indice_siguiente(i):
+        j = i + 1
+        while j < len(lineas):
+            sj = lineas[j].strip()
+            if sj and not sj.startswith((';', '#')):
+                return sj
+            j += 1
+        return ''
+
+    i = 0
+    while i < len(lineas):
+        s = lineas[i].strip()
+        i += 1
+        if not s or s.startswith(';') or s.startswith('#'):
+            continue
+        if re.match(r'struct \w+ \{', s):
             continue
         m = re.match(r'fn (\w+)\((.*?)\) -> ([^\s{]+) \{', s)
         if m:
             nombre_fn, params, ret = m.group(1), m.group(2), m.group(3)
             ret_actual = tipo_llvm(ret)
-            slots.clear()
-            params_tipo.clear()
+            slots = {}
+            params_tipo = {}
             params_fn = set()
+            tipos_temp = {}
+            terminado = False
             plist = []
             if params.strip():
                 for p in params.split(','):
-                    pn, pt = [x.strip() for x in p.split(':')]
+                    pn, pt = [x.strip() for x in p.split(':', 1)]
                     params_fn.add(pn)
                     params_tipo[pn] = tipo_llvm(pt)
                     plist.append('%s %%%s' % (tipo_llvm(pt), pn))
             es_main = nombre_fn == 'main' and not plist
             if es_main:
-                out.append('define %s @main(i32 %%__gen_argc_in, ptr %%__gen_argv_in) {' % tipo_llvm(ret))
+                out.append('define %s @main(i32 %%__gen_argc_in, ptr %%__gen_argv_in) {' % ret_actual)
             else:
-                out.append('define %s @%s(%s) {' % (tipo_llvm(ret), nombre_fn, ', '.join(plist) or ''))
+                out.append('define %s @%s(%s) {' % (ret_actual, nombre_fn, ', '.join(plist)))
             out.append('entry:')
             if es_main:
                 out.append('  store i32 %__gen_argc_in, ptr @__gen_argc')
                 out.append('  store ptr %__gen_argv_in, ptr @__gen_argv')
-            en_fn = True
             continue
         if s == '}':
-            if en_fn:
-                out.append('}')
-                out.append('')
-            en_fn = False
+            if not terminado:
+                out.append('  ret void' if ret_actual == 'void' else '  unreachable')
+            out.append('}')
+            out.append('')
             continue
         if s.startswith('firma_fn '):
             continue
         if s.endswith(':') and s.startswith('.'):
             etiqueta = s[1:-1]
-            if out and not re.match(r'\s+(br|ret)\b', out[-1]):
+            if not terminado:
                 out.append('  br label %%%s' % etiqueta)
             out.append(etiqueta + ':')
+            terminado = False
             continue
-        m = re.match(r'struct (\w+) \{ (.*) \}$', s)
-        if m:
-            nombre, campos = m.group(1), m.group(2)
-            lista = [x.split(':')[0].strip() for x in campos.split(',')]
-            structs[nombre] = lista
-            out.append('%%%s = type { %s }' % (nombre, ', '.join('i32' for _ in lista)))
+        if terminado:
+            continue  # codigo muerto tras un terminador hasta la siguiente etiqueta
+
+        # --- phi
+        mp = re.match(r'(%t\d+) = phi (\S+) (.+)$', s)
+        if mp:
+            destino, t_ir, resto = mp.group(1), mp.group(2), mp.group(3)
+            tl = tipo_llvm(t_ir)
+            entradas = []
+            for par in re.findall(r'([\w.]+):\s*([^,]+)', resto):
+                pred, val = par[0].strip(), par[1].strip()
+                if pred.startswith('.'):
+                    pred = pred[1:]
+                entradas.append('[ %s, %%%s ]' % (val_llvm(val), pred))
+            out.append('  %s = phi %s %s' % (destino, tl, ', '.join(entradas)))
+            tipos_temp[destino] = tl
             continue
+
         m = re.match(r'slot array (\w+)\[(\d+)\] %(\w+)', s)
         if m:
-            tipo = '[%s x %s]' % (m.group(2), TIPO.get(m.group(1), 'i32'))
+            tipo = '[%s x %s]' % (m.group(2), tipo_llvm(m.group(1)))
             slots[m.group(3)] = tipo
             out.append('  %%%s = alloca %s' % (m.group(3), tipo))
-            continue
-        m = re.match(r'setindex %(\w+), (\d+), (.+)', s)
-        if m:
-            base, idx, v = m.group(1), m.group(2), m.group(3)
-            if not v.startswith('%'):
-                v = '%' + v
-            tipo = slots.get(base, '[1 x i32]')
-            contador[0] += 1
-            gep = 'g%d' % contador[0]
-            out.append('  %%%s = getelementptr %s, ptr %%%s, i32 0, i32 %s' % (gep, tipo, base, idx))
-            out.append('  store i32 %s, ptr %%%s' % (v, gep))
-            continue
-        m = re.match(r'(%t\d+) = getindex %(\w+), (.+)', s)
-        if m:
-            destino, base, idx = m.group(1), m.group(2), m.group(3)
-            idx = idx if idx.startswith('%') or idx.isdigit() else '%' + idx
-            tipo = slots.get(base, '[1 x i32]')
-            contador[0] += 1
-            gep = 'g%d' % contador[0]
-            out.append('  %%%s = getelementptr %s, ptr %%%s, i32 0, i32 %s' % (gep, tipo, base, idx))
-            out.append('  %s = load i32, ptr %%%s' % (destino, gep))
-            continue
-        m = re.match(r'setfield %(\w+), (\w+), (.+)', s)
-        if m:
-            base, campo, v = m.group(1), m.group(2), m.group(3)
-            if not v.startswith('%'):
-                v = '%' + v
-            tipo = slots.get(base, '%desconocido').lstrip('%')
-            idx = structs.get(tipo, []).index(campo) if campo in structs.get(tipo, []) else 0
-            contador[0] += 1
-            gep = 'g%d' % contador[0]
-            out.append('  %%%s = getelementptr %%%s, ptr %%%s, i32 0, i32 %d' % (gep, tipo, base, idx))
-            out.append('  store i32 %s, ptr %%%s' % (v, gep))
-            continue
-        m = re.match(r'(%t\d+) = getfield %(\w+), (\w+)', s)
-        if m:
-            destino, base, campo = m.group(1), m.group(2), m.group(3)
-            tipo_base = slots.get(base) or params_tipo.get(base) or '%desconocido'
-            tipo = tipo_base.lstrip('%')
-            idx = structs.get(tipo, []).index(campo) if campo in structs.get(tipo, []) else 0
-            if tipo_base.startswith('%') and base in params_fn and ('p_' + base) not in slots:
-                out.append('  %s = extractvalue %s %%%s, %d' % (destino, tipo_base, base, idx))
-                continue
-            ptr = ('%p_' + base) if (base in params_fn and ('p_' + base) in slots) else ('%' + base)
-            contador[0] += 1
-            gep = 'g%d' % contador[0]
-            out.append('  %%%s = getelementptr %s, ptr %s, i32 0, i32 %d' % (gep, tipo_base, ptr, idx))
-            out.append('  %s = load i32, ptr %%%s' % (destino, gep))
             continue
         m = re.match(r'slot (\w+) %(\w+)', s)
         if m:
@@ -199,188 +275,394 @@ def llvm_de_ir(ir_texto):
             slots[nombre] = tipo
             out.append('  %%%s = alloca %s' % (nombre, tipo))
             continue
+
         m = re.match(r'store %(\w+), (.+)', s)
         if m:
-            v = m.group(2).replace('%t', '%t').replace('%p_', '%p_')
-            if not (v.startswith('%') or v.lstrip('-').isdigit()):
-                v = '%' + v
-            tipo_val = slots.get(m.group(1), 'i32')
-            out.append('  store %s %s, ptr %%%s' % (tipo_val, v, m.group(1)))
+            var, v = m.group(1), val_llvm(m.group(2))
+            tipo_val = slots.get(var, 'i32')
+            out.append('  store %s %s, ptr %%%s' % (tipo_val, v, var))
             continue
         m = re.match(r'(%t\d+) = load %(\w+)', s)
         if m:
-            nombre = m.group(2)
-            if nombre in params_fn:
-                ref = '%%p_%s' % nombre
-                tipo = params_tipo.get(nombre, slots.get('p_' + nombre, 'i32'))
+            destino, nombre = m.group(1), m.group(2)
+            if nombre in params_fn and ('p_' + nombre) in slots:
+                ref = '%p_' + nombre
+                tipo = slots['p_' + nombre]
+            elif nombre in params_fn:
+                tipo = params_tipo.get(nombre, 'i32')
+                tmp = nuevo('sc')
+                out.append('  %%%s = alloca %s' % (tmp, tipo))
+                out.append('  store %s %%%s, ptr %%%s' % (tipo, nombre, tmp))
+                out.append('  %s = load %s, ptr %%%s' % (destino, tipo, tmp))
+                tipos_temp[destino] = tipo
+                continue
             else:
-                ref = '%%%s' % nombre
-                tipo = slots.get(nombre, 'i32')
-            out.append('  %s = load %s, ptr %s' % (m.group(1), tipo, ref))
+                ref = '%' + nombre
+                tipo = slots.get(nombre) or params_tipo.get(nombre, 'i32')
+            out.append('  %s = load %s, ptr %s' % (destino, tipo, ref))
+            tipos_temp[destino] = tipo
+            continue
+
+        m = re.match(r'setindex %(\w+), (\d+), (.+)', s)
+        if m:
+            base, idx, v = m.group(1), m.group(2), val_llvm(m.group(3))
+            tipo_arr = slots.get(base, '[1 x i32]')
+            me = re.match(r'\[(\d+) x (.+)\]', tipo_arr)
+            elem = me.group(2) if me else 'i32'
+            gep = nuevo('g')
+            out.append('  %%%s = getelementptr %s, ptr %%%s, i32 0, i32 %s' % (gep, tipo_arr, base, idx))
+            out.append('  store %s %s, ptr %%%s' % (elem, v, gep))
+            continue
+        m = re.match(r'(%t\d+) = getindex %(\w+), (.+)', s)
+        if m:
+            destino, base, idx = m.group(1), m.group(2), val_llvm(m.group(3))
+            tipo_arr = slots.get(base, '[1 x i32]')
+            me = re.match(r'\[(\d+) x (.+)\]', tipo_arr)
+            elem = me.group(2) if me else 'i32'
+            gep = nuevo('g')
+            out.append('  %%%s = getelementptr %s, ptr %%%s, i32 0, i32 %s' % (gep, tipo_arr, base, idx))
+            out.append('  %s = load %s, ptr %%%s' % (destino, elem, gep))
+            tipos_temp[destino] = elem
+            continue
+        m = re.match(r'setfield %(\w+), (\w+), (.+)', s)
+        if m:
+            base, campo, v = m.group(1), m.group(2), val_llvm(m.group(3))
+            tb = tipo_slot_base(base)
+            idx, _ = busca_campo(base, campo)
+            nombre_struct = tb.lstrip('%')
+            if base in params_fn and ('p_' + base) not in slots:
+                # parametro struct sin alloca: copiar a un slot local y modificar
+                ref = 'p_' + base
+                out.append('  %%%s = alloca %s' % (ref, tb))
+                out.append('  store %s %%%s, ptr %%%s' % (tb, base, ref))
+                slots[ref] = tb
+                base_ptr = '%' + ref
+            else:
+                base_ptr = ptr_base(base)
+            gep = nuevo('g')
+            out.append('  %%%s = getelementptr %%%s, ptr %s, i32 0, i32 %d' % (
+                gep, nombre_struct, base_ptr, idx))
+            campos_struct = dict(structs.get(nombre_struct, []))
+            ft = tipo_llvm(campos_struct[campo]) if campo in campos_struct else 'i32'
+            out.append('  store %s %s, ptr %%%s' % (ft, v, gep))
+            continue
+        m = re.match(r'(%t\d+) = getfield %(\w+), (\w+)', s)
+        if m:
+            destino, base, campo = m.group(1), m.group(2), m.group(3)
+            tb = tipo_slot_base(base)
+            idx, ft = busca_campo(base, campo)
+            nombre_struct = tb.lstrip('%')
+            if tb.startswith('%') and base in params_fn and ('p_' + base) not in slots:
+                out.append('  %s = extractvalue %s %%%s, %d' % (destino, tb, base, idx))
+                tipos_temp[destino] = ft
+                continue
+            gep = nuevo('g')
+            out.append('  %%%s = getelementptr %%%s, ptr %s, i32 0, i32 %d' % (
+                gep, nombre_struct, ptr_base(base), idx))
+            out.append('  %s = load %s, ptr %%%s' % (destino, ft, gep))
+            tipos_temp[destino] = ft
+            continue
+
+        # --- constantes
+        m = re.match(r'(%t\d+) = fconst (.+)', s)
+        if m:
+            out.append('  %s = fadd float 0.0, %s' % (m.group(1), _fmt_float(m.group(2))))
+            tipos_temp[m.group(1)] = 'float'
+            continue
+        m = re.match(r'(%t\d+) = dconst (.+)', s)
+        if m:
+            out.append('  %s = fadd double 0.0, %s' % (m.group(1), _fmt_float(m.group(2))))
+            tipos_temp[m.group(1)] = 'double'
             continue
         m = re.match(r'(%t\d+) = boolconst ([01])', s)
         if m:
             out.append('  %s = add i1 0, %s' % (m.group(1), m.group(2)))
+            tipos_temp[m.group(1)] = 'i1'
             continue
-        m = re.match(r'(%t\d+) = const (".*"|\d+)', s)
+        m = re.match(r'(%t\d+) = const (".*"|-?\d+)\s*$', s)
         if m:
             val = m.group(2)
             if val.startswith('"'):
-                txt = val[1:-1] + '\x00'
+                txt = _decodifica_cadena(val[1:-1]) + '\x00'
+                datos = txt.encode('utf-8')
                 idx = len(cadenas)
-                cadenas.append('@.str%d = private constant [%d x i8] c"%s"' % (idx, len(txt.encode('utf-8')), ''.join('\\%02X' % b for b in txt.encode('utf-8'))))
-                out.append('  %s = getelementptr [%d x i8], ptr @.str%d, i64 0, i64 0' % (m.group(1), len(txt.encode('utf-8')), idx))
+                cadenas.append('@.str%d = private constant [%d x i8] c"%s"' % (
+                    idx, len(datos), ''.join('\\%02X' % b for b in datos)))
+                out.append('  %s = getelementptr [%d x i8], ptr @.str%d, i64 0, i64 0' % (
+                    m.group(1), len(datos), idx))
+                tipos_temp[m.group(1)] = 'ptr'
             else:
                 out.append('  %s = add i32 0, %s' % (m.group(1), val))
+                tipos_temp[m.group(1)] = 'i32'
             continue
-        m = re.match(r'(%t\d+) = (\S+) (.+)', s)
-        if m and (m.group(2) in BIN or m.group(2) in CMP or m.group(2) in LLVM_OP or m.group(2) in ('&&', '||')):
-            destino, op, args = m.group(1), m.group(2), m.group(3)
-            a, b = [x.strip() for x in args.split(',')]
-            a = a if a.startswith('%') or a.isdigit() else '%' + a
-            b = b if b.startswith('%') or b.isdigit() else '%' + b
-            if op in BIN:
-                out.append('  %s = %s i32 %s, %s' % (destino, BIN[op], a, b))
-            elif op in CMP or op in LLVM_OP:
-                instr = CMP.get(op) or LLVM_OP[op]
-                out.append('  %s = %s i32 %s, %s' % (destino, instr, a, b))
-            elif op in ('&&', '||'):
-                out.append('  %s = %s i1 %s, %s' % (destino, 'and' if op == '&&' else 'or', a, b))
-            else:
-                out.append('  %s = %s i32 %s, %s' % (destino, LLVM_OP[op], a, b))
-            continue
-        m = re.match(r'(%t\d+) = (!|-|~)(.+)', s)
+
+        # --- flotantes
+        m = re.match(r'(%t\d+) = ([fd])(add|sub|mul|div) (.+), (.+)', s)
         if m:
-            v = m.group(3)
-            if not v.startswith('%'):
-                v = '%' + v
-            if m.group(2) == '!':
-                out.append('  %s = xor i1 %s, true' % (m.group(1), v))
-            elif m.group(2) == '~':
-                out.append('  %s = xor i32 %s, -1' % (m.group(1), v))
-            else:
-                out.append('  %s = sub i32 0, %s' % (m.group(1), v))
+            tipo = 'float' if m.group(2) == 'f' else 'double'
+            op = {'add': 'fadd', 'sub': 'fsub', 'mul': 'fmul', 'div': 'fdiv'}[m.group(3)]
+            out.append('  %s = %s %s %s, %s' % (m.group(1), op, tipo, val_llvm(m.group(4)), val_llvm(m.group(5))))
+            tipos_temp[m.group(1)] = tipo
             continue
-        m = re.match(r'(%t\d+) = call (\w+)\((.*)\)', s)
+        m = re.match(r'(%t\d+) = (fneg|dneg) (.+)', s)
         if m:
-            callee = m.group(2)
-            args = [x.strip() for x in m.group(3).split(',') if x.strip()]
-            args = [x if x.startswith('%') or x.isdigit() else '%' + x for x in args]
-            if callee in firmas:
-                tipos_args = firmas_args[callee]
-                if len(tipos_args) != len(args):
-                    raise NotImplementedError('argumentos de %s no cuadran con su firma en %s' % (callee, nombre_fn))
-                args = ['%s %s' % (tipos_args[i], x) for i, x in enumerate(args)]
-                tipo_ret = firmas[callee]
-                if tipo_ret == 'void':
-                    out.append('  call void @%s(%s)' % (callee, ', '.join(args)))
-                else:
-                    out.append('  %s = call %s @%s(%s)' % (m.group(1), tipo_ret, callee, ', '.join(args)))
-            else:
-                sig = firmas_fn.get((nombre_fn, callee))
-                if sig is None:
-                    raise NotImplementedError('falta la firma de fn %s en %s' % (callee, nombre_fn))
-                tipo_ret, tipos_args = sig
-                if len(tipos_args) != len(args):
-                    raise NotImplementedError('argumentos de fn %s no cuadran con su firma en %s' % (callee, nombre_fn))
-                args = ['%s %s' % (tipos_args[i], x) for i, x in enumerate(args)]
-                operando = '%%%s' % callee
-                if slots.get(callee) == 'ptr':
-                    contador[0] += 1
-                    ptr_fn = 'fp%d' % contador[0]
-                    out.append('  %%%s = load ptr, ptr %%%s' % (ptr_fn, callee))
-                    operando = '%' + ptr_fn
-                if tipo_ret == 'void':
-                    out.append('  call void %s(%s)' % (operando, ', '.join(args)))
-                else:
-                    out.append('  %s = call %s %s(%s)' % (m.group(1), tipo_ret, operando, ', '.join(args)))
+            tipo = 'float' if m.group(2) == 'fneg' else 'double'
+            out.append('  %s = fneg %s %s' % (m.group(1), tipo, val_llvm(m.group(3))))
+            tipos_temp[m.group(1)] = tipo
+            continue
+        m = re.match(r'(%t\d+) = ([fd])cmp_(\w+) (.+), (.+)', s)
+        if m:
+            tipo = 'float' if m.group(2) == 'f' else 'double'
+            op = CMP_FLT.get(m.group(3), 'oeq')
+            out.append('  %s = fcmp %s %s %s, %s' % (m.group(1), op, tipo, val_llvm(m.group(4)), val_llvm(m.group(5))))
+            tipos_temp[m.group(1)] = 'i1'
             continue
         m = re.match(r'(%t\d+) = global %(\w+)', s)
         if m:
-            out.append('  %s = getelementptr i8, ptr @%s, i64 0' % (m.group(1), m.group(2)))
+            destino, objetivo = m.group(1), m.group(2)
+            out.append('  %s = getelementptr i8, ptr @%s, i64 0' % (destino, objetivo))
+            tipos_temp[destino] = 'ptr'
+            continue
+
+        # --- conversiones
+        m = re.match(r'(%t\d+) = (sitofp_f32|sitofp_f64|fptosi_f32|fptosi_f64|fpext|fptrunc|bitcast) (.+)', s)
+        if m:
+            destino, op, v = m.group(1), m.group(2), val_llvm(m.group(3))
+            if op == 'sitofp_f32':
+                out.append('  %s = sitofp i32 %s to float' % (destino, v)); tipos_temp[destino] = 'float'
+            elif op == 'sitofp_f64':
+                out.append('  %s = sitofp i32 %s to double' % (destino, v)); tipos_temp[destino] = 'double'
+            elif op == 'fptosi_f32':
+                out.append('  %s = fptosi float %s to i32' % (destino, v)); tipos_temp[destino] = 'i32'
+            elif op == 'fptosi_f64':
+                out.append('  %s = fptosi double %s to i32' % (destino, v)); tipos_temp[destino] = 'i32'
+            elif op == 'fpext':
+                out.append('  %s = fpext float %s to double' % (destino, v)); tipos_temp[destino] = 'double'
+            elif op == 'fptrunc':
+                out.append('  %s = fptrunc double %s to float' % (destino, v)); tipos_temp[destino] = 'float'
+            else:
+                t = tipo_valor(m.group(3))
+                if t in ('i32', 'i1'):
+                    out.append('  %s = add %s 0, %s' % (destino, t, v))
+                elif t in ('float', 'double'):
+                    out.append('  %s = fadd %s 0.0, %s' % (destino, t, v))
+                elif t == 'ptr':
+                    out.append('  %s = getelementptr i8, ptr %s, i64 0' % (destino, v))
+                else:
+                    out.append('  ; bitcast no bajado: ' + s)
+                    continue
+                tipos_temp[destino] = t
+            continue
+        m = re.match(r'(%t\d+) = alias (.+)', s)
+        if m:
+            v = val_llvm(m.group(2))
+            t = tipo_valor(m.group(2))
+            destino = m.group(1)
+            if t == 'float':
+                out.append('  %s = fadd float 0.0, %s' % (destino, v))
+            elif t == 'double':
+                out.append('  %s = fadd double 0.0, %s' % (destino, v))
+            elif t == 'i1':
+                out.append('  %s = or i1 %s, false' % (destino, v))
+            elif t == 'ptr':
+                out.append('  %s = getelementptr i8, ptr %s, i64 0' % (destino, v))
+            else:
+                out.append('  %s = add i32 0, %s' % (destino, v))
+            tipos_temp[destino] = t
+            continue
+
+        # --- unarios
+        m = re.match(r'(%t\d+) = (!|~|-)(%\w+)', s)
+        if m:
+            destino, op, v = m.group(1), m.group(2), m.group(3)
+            tv = tipos_temp.get(v, 'i32')
+            if op == '!':
+                out.append('  %s = xor i1 %s, true' % (destino, v))
+                tipos_temp[destino] = 'i1'
+            elif op == '~':
+                out.append('  %s = xor i32 %s, -1' % (destino, v))
+                tipos_temp[destino] = 'i32'
+            elif tv in ('float', 'double'):
+                out.append('  %s = fneg %s %s' % (destino, tv, v))
+                tipos_temp[destino] = tv
+            else:
+                out.append('  %s = sub i32 0, %s' % (destino, v))
+                tipos_temp[destino] = 'i32'
+            continue
+
+        # --- binarios enteros / booleanos
+        m = re.match(r'(%t\d+) = (\S+) (.+)$', s)
+        if m and (m.group(2) in BIN_INT or m.group(2) in CMP_INT or m.group(2) in ('&&', '||')):
+            destino, op, args = m.group(1), m.group(2), m.group(3)
+            a, b = [x.strip() for x in args.split(',', 1)]
+            a, b = val_llvm(a), val_llvm(b)
+            ta = tipos_temp.get(a, 'i32')
+            tb = tipos_temp.get(b, 'i32')
+            if op in BIN_INT:
+                t = ta if ta in ('i8', 'i16', 'i32', 'i64') else 'i32'
+                out.append('  %s = %s %s %s, %s' % (destino, BIN_INT[op], t, a, b))
+                tipos_temp[destino] = t
+            elif op in ('&&', '||'):
+                out.append('  %s = %s i1 %s, %s' % (destino, 'and' if op == '&&' else 'or', a, b))
+                tipos_temp[destino] = 'i1'
+            elif ta in ('float', 'double') or tb in ('float', 'double'):
+                t = ta if ta in ('float', 'double') else tb
+                out.append('  %s = fcmp %s %s %s, %s' % (destino, CMP_FLT.get(op, 'oeq'), t, a, b))
+                tipos_temp[destino] = 'i1'
+            elif ta == 'ptr' or tb == 'ptr':
+                out.append('  %s = icmp %s ptr %s, %s' % (destino, CMP_PTR.get(op, 'eq'), a, b))
+                tipos_temp[destino] = 'i1'
+            elif ta == 'i1' or tb == 'i1':
+                out.append('  %s = icmp %s i1 %s, %s' % (destino, CMP_INT.get(op, 'eq'), a, b))
+                tipos_temp[destino] = 'i1'
+            else:
+                out.append('  %s = icmp %s i32 %s, %s' % (destino, CMP_INT.get(op, 'eq'), a, b))
+                tipos_temp[destino] = 'i1'
+            continue
+
+        # --- llamadas e IO
+        m = re.match(r'(%t\d+) = call (\w+)\((.*)\)', s)
+        if m:
+            destino, nombre, args_txt = m.group(1), m.group(2), m.group(3)
+            args = [x.strip() for x in args_txt.split(',') if x.strip()]
+            if nombre in firmas:
+                tipo_ret, tipos_args = firmas[nombre]
+                piezas = []
+                for k, x in enumerate(args):
+                    tt = tipo_llvm(tipos_args[k])
+                    piezas.append('%s %s' % (tt, val_llvm(x)))
+                if tipo_ret == 'void':
+                    out.append('  call void @%s(%s)' % (nombre, ', '.join(piezas)))
+                else:
+                    out.append('  %s = call %s @%s(%s)' % (destino, tipo_llvm(tipo_ret), nombre, ', '.join(piezas)))
+                    tipos_temp[destino] = tipo_llvm(tipo_ret)
+            else:
+                sig = firmas_fn.get((nombre_fn, nombre))
+                if sig is None:
+                    raise NotImplementedError('falta la firma de fn %s en %s' % (nombre, nombre_fn))
+                tipo_ret_ll, tipos_args_ll = sig
+                piezas = []
+                for k, x in enumerate(args):
+                    tt = tipos_args_ll[k]
+                    piezas.append('%s %s' % (tt, val_llvm(x)))
+                ptr_fn = nuevo('fp')
+                out.append('  %%%s = load ptr, ptr %s' % (ptr_fn, ptr_base(nombre)))
+                operando = '%' + ptr_fn
+                if tipo_ret_ll == 'void':
+                    out.append('  call void %s(%s)' % (operando, ', '.join(piezas)))
+                else:
+                    out.append('  %s = call %s %s(%s)' % (destino, tipo_ret_ll, operando, ', '.join(piezas)))
+                    tipos_temp[destino] = tipo_ret_ll
+            continue
+        m = re.match(r'call (\w+)\((.*)\)', s)
+        if m:
+            nombre, args_txt = m.group(1), m.group(2)
+            args = [x.strip() for x in args_txt.split(',') if x.strip()]
+            tipo_ret, tipos_args = firmas[nombre]
+            piezas = []
+            for k, x in enumerate(args):
+                tt = tipo_llvm(tipos_args[k])
+                piezas.append('%s %s' % (tt, val_llvm(x)))
+            out.append('  call %s @%s(%s)' % (tipo_llvm(tipo_ret), nombre, ', '.join(piezas)))
             continue
         m = re.match(r'argv (.+)', s)
         if m:
-            v = m.group(1).strip()
-            if not v.startswith('%') and not v.isdigit():
-                v = '%' + v
-            out.append('  store i32 %s, ptr @__gen_argi' % v)
+            out.append('  store i32 %s, ptr @__gen_argi' % val_llvm(m.group(1)))
             continue
         m = re.match(r'(%t\d+) = loadarg', s)
         if m:
-            out.append('  %s = call i32 @__gen_readarg()' % m.group(1))
+            destino = m.group(1)
+            out.append('  %s = call i32 @__gen_readarg()' % destino)
+            tipos_temp[destino] = 'i32'
             continue
-        m = re.match(r'(%t\d+) = fconst (.+)', s)
+        m = re.match(r'(%t\d+) = lee', s)
         if m:
-            out.append('  %s = fadd float 0.0, %s' % (m.group(1), m.group(2)))
+            out.append('  %s = call i32 @getchar()' % m.group(1))
+            tipos_temp[m.group(1)] = 'i32'
             continue
-        m = re.match(r'(%t\d+) = f(add|sub|mul|div) (.+), (.+)', s)
+        m = re.match(r'printf (.+)', s)
         if m:
-            out.append('  %s = f%s float %s, %s' % (m.group(1), m.group(2), m.group(3), m.group(4)))
+            partes = [x.strip() for x in m.group(1).split(',')]
+            fmt = val_llvm(partes[0])
+            piezas = ['ptr %s' % fmt]
+            for x in partes[1:]:
+                t = tipo_valor(x)
+                v = val_llvm(x)
+                if t == 'i1':
+                    z = nuevo('z')
+                    out.append('  %%%s = zext i1 %s to i32' % (z, v))
+                    piezas.append('i32 %%%s' % z)
+                elif t == 'float':
+                    f = nuevo('f')
+                    out.append('  %%%s = fpext float %s to double' % (f, v))
+                    piezas.append('double %%%s' % f)
+                elif t == 'double':
+                    piezas.append('double %s' % v)
+                elif t == 'ptr':
+                    piezas.append('ptr %s' % v)
+                else:
+                    piezas.append('i32 %s' % v)
+            out.append('  call i32 (ptr, ...) @printf(%s)' % ', '.join(piezas))
             continue
-        m = re.match(r'(%t\d+) = fcmp_(\w+) (.+), (.+)', s)
+        m = re.match(r'println (.+)', s)
         if m:
-            op = {'lt': 'olt', 'gt': 'ogt', 'eq': 'oeq', 'ne': 'one', 'le': 'ole', 'ge': 'oge'}.get(m.group(2), 'oeq')
-            out.append('  %s = fcmp %s float %s, %s' % (m.group(1), op, m.group(3), m.group(4)))
+            v = val_llvm(m.group(1))
+            out.append('  call i32 (ptr, ...) @printf(ptr @.fmt, ptr %s)' % v)
             continue
+
+        # --- control de flujo
         m = re.match(r'assert (.+)', s)
         if m:
-            v = m.group(1)
-            if not v.startswith('%'):
-                v = '%' + v
-            contador[0] += 1
-            ok = 'OK%d' % contador[0]
-            fallo = 'FALLO%d' % contador[0]
+            v = val_llvm(m.group(1))
+            ok = nuevo('__gen_ok')
+            fallo = nuevo('__gen_fallo')
             out.append('  br i1 %s, label %%%s, label %%%s' % (v, ok, fallo))
-            out.append(fallo + ':')
+            out.append('%s:' % fallo)
             out.append('  call void @abort()')
             out.append('  unreachable')
-            out.append(ok + ':')
+            out.append('%s:' % ok)
+            terminado = False
             continue
         m = re.match(r'panic (.+)', s)
         if m:
             out.append('  call void @abort()')
             out.append('  unreachable')
+            terminado = True
             continue
-        m = re.match(r'println (.+)', s)
+        m = re.match(r'brfalse (.+), (\.\w+)', s)
         if m:
-            v = m.group(1).strip()
-            if not v.startswith('%'):
-                v = '%' + v
-            out.append('  call i32 (ptr, ...) @printf(ptr @.fmt, ptr %s)' % v)
+            cond = val_llvm(m.group(1))
+            destino = m.group(2)[1:]
+            siguiente = indice_siguiente(i - 1)
+            ml = re.match(r'^\.(\w+):$', siguiente)
+            if ml:
+                fall = ml.group(1)
+                out.append('  br i1 %s, label %%%s, label %%%s' % (cond, fall, destino))
+            else:
+                fall = nuevo('__gen_bt')
+                out.append('  br i1 %s, label %%%s, label %%%s' % (cond, fall, destino))
+                out.append('%s:' % fall)
+            terminado = True if ml else False
             continue
-        m = re.match(r'brfalse (.+), (\.L\d+)', s)
-        if m:
-            cond = m.group(1)
-            if not cond.startswith('%'):
-                cond = '%' + cond
-            contador[0] += 1
-            nombre = 'B%d' % contador[0]
-            out.append('  br i1 %s, label %%%s, label %%%s' % (cond, nombre, m.group(2)[1:]))
-            out.append(nombre + ':')
-            continue
-        m = re.match(r'jump (\.L\d+)', s)
+        m = re.match(r'jump (\.\w+)', s)
         if m:
             out.append('  br label %%%s' % m.group(1)[1:])
+            terminado = True
             continue
-        m = re.match(r'ret (.+)', s)
+        m = re.match(r'ret(?:\s+(.+))?$', s)
         if m:
-            v = m.group(1)
-            if v == 'void':
+            v = (m.group(1) or '').strip()
+            if v in ('', 'void'):
                 out.append('  ret void')
             else:
-                if not (v.startswith('%') or v.lstrip('-').isdigit()):
-                    v = '%' + v
-                if ret_actual in ('i1', 'float', 'ptr'):
-                    out.append('  ret %s %s' % (ret_actual, v))
-                else:
-                    out.append('  ret i32 %s' % v)
+                out.append('  ret %s %s' % (ret_actual, val_llvm(v)))
+            terminado = True
             continue
         out.append('  ; no bajado: ' + s)
-    # nada que insertar: los bloques de continuacion ya se emiten al vuelo
+
     resultado = out
-    cabecera = ['@.fmt = private constant [4 x i8] c"%s\\0A\\00"' % '%s']
-    return '\n'.join(cabecera + cadenas + [''] + resultado)
+    fmt = ['@.fmt = private constant [4 x i8] c"%s\\0A\\00"' % '%s']
+    return '\n'.join(cabecera + fmt + cadenas + [''] + resultado)
 
 
 PROGRAMA = '''
@@ -399,6 +681,19 @@ fn main() -> i32 {
 '''
 
 if __name__ == '__main__':
-    ast = parsear_archivo(sys.argv[1]) if len(sys.argv) > 1 else parsear(PROGRAMA)
+    from gen_ssa import a_ssa
+    from gen_verificador import ErrorIR, exige_ir_valida
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    ast = parsear_archivo(args[0]) if args else parsear(PROGRAMA)
     analiza(ast)
-    print(llvm_de_ir(a_ir(ast)))
+    ir = a_ir(ast)
+    try:
+        if '--ssa' in sys.argv:
+            ir = a_ssa(ir)
+            exige_ir_valida(ir, exigir_ssa=True)
+        else:
+            exige_ir_valida(ir)
+    except ErrorIR as e:
+        print('IR INVALIDA:', e, file=sys.stderr)
+        raise SystemExit(2)
+    print(llvm_de_ir(ir))

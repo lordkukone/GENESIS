@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(SRC, 'parser'))
 sys.path.insert(0, os.path.join(SRC, 'semantica'))
 sys.path.insert(0, os.path.join(SRC, 'ir'))
 sys.path.insert(0, os.path.join(SRC, 'compiler'))
-from gen_parser import parsear, parsear_archivo  # noqa: E402
+from gen_parser import parsear, parsear_archivo, tiene_main  # noqa: E402
 from gen_tipos import ErrorTipos, analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_c import c_de_ir  # noqa: E402
@@ -36,10 +36,13 @@ def esperado(texto):
     return (None, None)
 
 
+def argumentos(texto):
+    m = re.search(r'//\s*argv:\s*(.*)', texto)
+    return m.group(1).split() if m else []
+
+
 def corre_uno(ruta):
     texto = open(ruta, encoding='utf-8').read()
-    if 'fn main' not in texto:
-        return True, 'biblioteca (sin main): se salta'
     tipo, valor = esperado(texto)
     if tipo == 'error':
         try:
@@ -48,6 +51,8 @@ def corre_uno(ruta):
         except ErrorTipos as e:
             return True, 'fallo correcto: ' + str(e)
     ast = parsear_archivo(ruta)
+    if not tiene_main(ast):
+        return True, 'biblioteca (sin main): se salta'
     analiza(ast)
     c = c_de_ir(a_ir(ast))
     d = tempfile.mkdtemp(prefix='genesis_test_')
@@ -59,7 +64,7 @@ def corre_uno(ruta):
     r = subprocess.run([GCC, src, '-o', exe], capture_output=True, text=True, env=env)
     if r.returncode != 0:
         return False, 'gcc: ' + (r.stderr or '')[:300]
-    r = subprocess.run([exe], capture_output=True, text=True)
+    r = subprocess.run([exe] + argumentos(texto), capture_output=True, text=True)
     if r.returncode != valor:
         return False, 'devolvio %s, esperaba %d' % (r.returncode, valor)
     if '// gpu:' in texto:

@@ -1,0 +1,6 @@
+// error: tipos
+module t;
+fn main() -> i32 {
+    let a = 1.5 + 2.0f64;
+    return 0;
+}

@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(SRC, 'semantica'))
 sys.path.insert(0, os.path.join(SRC, 'ir'))
 sys.path.insert(0, os.path.join(SRC, 'backends', 'cuda'))
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
-from gen_parser import parsear  # noqa: E402
+from gen_parser import parsear_archivo  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_opt import optimiza  # noqa: E402
@@ -40,8 +40,7 @@ def main():
         print('uso: python genesis_build.py programa.gen [--run]')
         return 1
     ruta = sys.argv[1]
-    texto = open(ruta, encoding='utf-8').read()
-    ast = parsear(texto)
+    ast = parsear_archivo(ruta)
     analiza(ast)
     d = tempfile.mkdtemp(prefix='genesis_build_')
 
@@ -70,7 +69,12 @@ def main():
     else:
         print('== sin GPU: genero C y compilo con gcc ==')
         from gen_c import c_de_ir
-        c = c_de_ir(optimiza(a_ir(ast)))
+        from gen_verificador import exige_ir_valida
+        ir = a_ir(ast)
+        exige_ir_valida(ir)
+        ir = optimiza(ir)
+        exige_ir_valida(ir)
+        c = c_de_ir(ir)
         fuente = os.path.join(d, 'prog.c')
         exe = os.path.join(d, 'prog.exe')
         open(fuente, 'w', encoding='utf-8').write(c)
