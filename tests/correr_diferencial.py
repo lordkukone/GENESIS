@@ -6,7 +6,6 @@ los analisis rechacen el programa.
 Uso: python correr_diferencial.py
 """
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -24,6 +23,7 @@ from gen_ir import a_ir  # noqa: E402
 from gen_ssa import a_ssa  # noqa: E402
 from gen_c import c_de_ir  # noqa: E402
 from gen_llvm import llvm_de_ir  # noqa: E402
+from arnes import argumentos, esperado, panico_correcto, ubicacion_correcta  # noqa: E402
 
 GCC = r'C:\msys64\mingw64\bin\gcc.exe'
 CLANG = r'C:\Program Files\LLVM\bin\clang.exe'
@@ -40,11 +40,6 @@ def compila_y_ejecuta(compilador, fuente, nombre, ext, d, env, args=()):
         raise RuntimeError('compilacion: ' + (motivo[0] if motivo else (r.stderr or '')[:120]))
     r = subprocess.run([exe] + list(args), input='', capture_output=True, text=True)
     return r.returncode, r.stdout
-
-
-def argumentos(texto):
-    m = re.search(r'//\s*argv:\s*(.*)', texto)
-    return m.group(1).split() if m else []
 
 
 ARGV_REAL = '''module t;
@@ -100,22 +95,19 @@ def main():
             total += 1
             ruta = os.path.join(CARPETA, n)
             texto = open(ruta, encoding='utf-8').read()
-            err = re.search(r'//\s*error:\s*(\w+)(?:\s+linea\s+(\d+)\s+columna\s+(\d+))?', texto)
-            es_error = bool(err)
-            es_panico = re.search(r'//\s*panico:\s*(.+)', texto)
-            if es_error:
+            tipo, valor = esperado(texto)
+            if tipo == 'error':
+                codigo, linea, columna = valor
                 try:
                     analiza(parsear(texto))
                     fallos += 1
                     print('FALLO  %-26s debia fallar en tipos y no fallo' % n)
                 except ErrorTipos as e:
-                    if err.group(2):
-                        linea, columna = int(err.group(2)), int(err.group(3))
-                        if e.linea != linea or e.columna != columna:
-                            fallos += 1
-                            print('FALLO  %-26s ubicacion %s:%s, esperaba %s:%s' % (
-                                n, e.linea, e.columna, linea, columna))
-                            continue
+                    if not ubicacion_correcta(e, valor):
+                        fallos += 1
+                        print('FALLO  %-26s ubicacion %s:%s, esperaba %s:%s' % (
+                            n, e.linea, e.columna, linea, columna))
+                        continue
                     iguales += 1
                     print('OK     %-26s error de tipos en C/LLVM/SSA (%s)' % (n, str(e)[:60]))
                 continue
@@ -132,9 +124,9 @@ def main():
                 fallos += 1
                 print('FALLO  %-26s %s' % (n, str(e)[:140]))
                 continue
-            if es_panico:
-                msg = es_panico.group(1).strip()
-                if r_c == r_ll == r_ssa and r_c[0] != 0 and msg in r_c[1]:
+            if tipo == 'panico':
+                msg = valor
+                if r_c == r_ll == r_ssa and panico_correcto(r_c[0], r_c[1], msg):
                     iguales += 1
                     print('OK     %-26s panico=%r codigo=%d' % (n, msg, r_c[0]))
                 else:

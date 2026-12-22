@@ -120,6 +120,10 @@ def llvm_de_ir(ir_texto):
                 _msg('.msg_mod_cero', 'PANIC: modulo por cero'),
                 _msg('.msg_div_over', 'PANIC: desbordamiento en division'),
                 _msg('.msg_mod_over', 'PANIC: desbordamiento en modulo'),
+                _msg('.msg_suma_over', 'PANIC: desbordamiento en suma'),
+                _msg('.msg_resta_over', 'PANIC: desbordamiento en resta'),
+                _msg('.msg_mul_over', 'PANIC: desbordamiento en multiplicacion'),
+                _msg('.msg_neg_over', 'PANIC: desbordamiento en negacion'),
                 'define void @__genesis_check_bounds(i32 %idx, i32 %len) {',
                 'entry:',
                 '  %ok = icmp ult i32 %idx, %len',
@@ -151,6 +155,52 @@ def llvm_de_ir(ir_texto):
                 '  %m1 = icmp ne i32 %es_mod, 0',
                 '  %msg1 = select i1 %m1, ptr @.msg_mod_over, ptr @.msg_div_over',
                 '  %r1 = call i32 (ptr, ...) @printf(ptr %msg1)',
+                '  call void @exit(i32 1)',
+                '  unreachable',
+                'ok:',
+                '  ret void',
+                '}',
+                'define void @__genesis_check_arith(i32 %a, i32 %b, i32 %op) {',
+                'entry:',
+                '  %ea = sext i32 %a to i64',
+                '  %eb = sext i32 %b to i64',
+                '  %es_suma = icmp eq i32 %op, 0',
+                '  br i1 %es_suma, label %suma, label %no_suma',
+                'suma:',
+                '  %r_suma = add i64 %ea, %eb',
+                '  br label %revisa',
+                'no_suma:',
+                '  %es_resta = icmp eq i32 %op, 1',
+                '  br i1 %es_resta, label %resta, label %mul',
+                'resta:',
+                '  %r_resta = sub i64 %ea, %eb',
+                '  br label %revisa',
+                'mul:',
+                '  %r_mul = mul i64 %ea, %eb',
+                '  br label %revisa',
+                'revisa:',
+                '  %r = phi i64 [ %r_suma, %suma ], [ %r_resta, %resta ], [ %r_mul, %mul ]',
+                '  %bajo = icmp slt i64 %r, -2147483648',
+                '  %alto = icmp sgt i64 %r, 2147483647',
+                '  %over = or i1 %bajo, %alto',
+                '  br i1 %over, label %desborda, label %ok',
+                'desborda:',
+                '  %m0 = icmp eq i32 %op, 0',
+                '  %m1 = icmp eq i32 %op, 1',
+                '  %msg_sr = select i1 %m1, ptr @.msg_resta_over, ptr @.msg_mul_over',
+                '  %msg = select i1 %m0, ptr @.msg_suma_over, ptr %msg_sr',
+                '  %r1 = call i32 (ptr, ...) @printf(ptr %msg)',
+                '  call void @exit(i32 1)',
+                '  unreachable',
+                'ok:',
+                '  ret void',
+                '}',
+                'define void @__genesis_check_neg(i32 %a) {',
+                'entry:',
+                '  %min = icmp eq i32 %a, -2147483648',
+                '  br i1 %min, label %desborda, label %ok',
+                'desborda:',
+                '  %r = call i32 (ptr, ...) @printf(ptr @.msg_neg_over)',
                 '  call void @exit(i32 1)',
                 '  unreachable',
                 'ok:',
@@ -549,6 +599,7 @@ def llvm_de_ir(ir_texto):
                 out.append('  %s = fneg %s %s' % (destino, tv, v))
                 tipos_temp[destino] = tv
             else:
+                out.append('  call void @__genesis_check_neg(i32 %s)' % v)
                 out.append('  %s = sub i32 0, %s' % (destino, v))
                 tipos_temp[destino] = 'i32'
             continue
@@ -563,7 +614,10 @@ def llvm_de_ir(ir_texto):
             tb = tipos_temp.get(b, 'i32')
             if op in BIN_INT:
                 t = ta if ta in ('i8', 'i16', 'i32', 'i64') else 'i32'
-                if op in ('/', '%') and t == 'i32':
+                if t == 'i32' and op in ('+', '-', '*'):
+                    out.append('  call void @__genesis_check_arith(i32 %s, i32 %s, i32 %d)' % (
+                        a, b, {'+': 0, '-': 1, '*': 2}[op]))
+                elif op in ('/', '%') and t == 'i32':
                     out.append('  call void @__genesis_check_div(i32 %s, i32 %s, i32 %d)' % (
                         a, b, 1 if op == '%' else 0))
                 out.append('  %s = %s %s %s, %s' % (destino, BIN_INT[op], t, a, b))

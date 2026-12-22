@@ -93,7 +93,7 @@ Resultado real (todos exit 0):
 | Diferencial | 74/74 · argv 1/1 |
 | Verificador | 56/56 IR válidas · 33 negativos · 4 regresiones CFG · 0 fallos |
 | Optimizador (`correr_optimizador.py`) | 33/33 · 0 fallos |
-| Constantes y seguridad aritmética (`correr_constantes.py`) | 39/39 · 0 fallos |
+| Constantes y seguridad aritmética (`correr_constantes.py`) | 45/45 · 0 fallos |
 
 ## 6. Benchmark de ejecución C vs LLVM vs SSA+LLVM (medido)
 

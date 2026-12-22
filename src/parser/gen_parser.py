@@ -78,19 +78,12 @@ class Parser:
     def mira(self, k=0):
         return self.t[self.i + k]
 
-    def _span(self, ini, fin=None):
-        if isinstance(ini, tuple) and len(ini) >= 4:
-            li, ci = ini[2], ini[3]
-        else:
-            li, ci = ini
-        if fin is None:
-            tok = self.t[self.i - 1] if self.i > 0 else self.t[0]
-            lf, cf = tok[2], tok[3] + len(tok[1])
-        elif isinstance(fin, tuple) and len(fin) >= 4:
-            lf, cf = fin[2], fin[3] + len(fin[1])
-        else:
-            lf, cf = fin
-        return {'linea': li, 'columna': ci, 'linea_fin': lf, 'columna_fin': cf}
+    def _span(self, ini):
+        tok = self.t[self.i - 1] if self.i > 0 else self.t[0]
+        return {
+            'linea': ini[2], 'columna': ini[3],
+            'linea_fin': tok[2], 'columna_fin': tok[3] + len(tok[1]),
+        }
 
     def _nodo(self, kind, pos, **attrs):
         return Nodo(kind, span=self._span(pos), **attrs)

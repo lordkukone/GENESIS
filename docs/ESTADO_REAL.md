@@ -20,7 +20,7 @@ implementadas. La auditoría y el plan están en `AUDIT.md`, `ARCHITECTURE.md`,
 | Diferencial C vs LLVM vs SSA+LLVM (`tests/correr_diferencial.py`) | 74/74 con mismo código de salida y misma salida impresa; argv real 1/1 |
 | Verificador de IR (`tests/correr_verificador.py`) | 56/56 IR válidas (normal y optimizada) + 33 casos inválidos rechazados + 4 regresiones CFG |
 | Optimizador (`tests/correr_optimizador.py`) | 33/33 pruebas · 0 fallos |
-| Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 39/39 pruebas · 0 fallos |
+| Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 45/45 pruebas · 0 fallos |
 | Benchmark de ejecución (`benchmarks/bench_ejecucion.py`) | 2 workloads × 3 vías: misma salida validada; 2M iteraciones, `-O2`, 5 ejecuciones cronometradas |
 
 Los tests de error incluyen los casos de `fn` como valor (`error_fn_*`),
@@ -62,11 +62,13 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
     y `/=`/`%=` con divisor constante cero;
   - verificador: IR101 (división/resto por cero constante), IR102 (overflow de
     división/resto constante) e IR103 (overflow aritmético constante) en IR normal;
-  - ejecución C/LLVM/SSA: pánico con código 1 antes de `/` y `%` para divisor
-    cero y `INT_MIN / -1`, con mensajes `PANIC: division por cero`, `PANIC: modulo
-    por cero`, `PANIC: desbordamiento en division` o `PANIC: desbordamiento en
-    modulo`;
-  - el overflow runtime de `+`, `-`, `*` sobre valores dinámicos no está cubierto.
+  - ejecución C/LLVM/SSA: pánico con código 1 antes de `/`, `%`, `+`, `-`, `*` y
+    la negación para divisor cero, `INT_MIN / -1`, overflow aritmético y
+    negación de `INT_MIN`, con mensajes `PANIC: division por cero`, `PANIC:
+    modulo por cero`, `PANIC: desbordamiento en division`, `PANIC: desbordamiento
+    en modulo`, `PANIC: desbordamiento en suma`, `PANIC: desbordamiento en resta`,
+    `PANIC: desbordamiento en multiplicacion` o `PANIC: desbordamiento en
+    negacion`.
 - Genéricos simples y traits/impl básicos con resolución estática; sin monomorfización real.
 - IR tipada de tres direcciones (`gen_ir.py`).
 - Verificador de invariantes (`gen_verificador.py`): slots, definición única,
@@ -99,8 +101,8 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 - **MLIR**: no se usa en ninguna etapa. Tampoco hay `opt`, `llc`, `llvm-as`,
   `llvm-config` ni MLIR en el entorno actual.
 - **Préstamos / ownership / lifetimes**: no existen. Hay límites de arrays y
-  división/resto seguros (constantes y runtime), pero no verificación de memoria
-  ni comprobación runtime de overflow en `+`/`-`/`*`.
+  aritmética segura (constantes y runtime, incluido overflow de `+`/`-`/`*` y
+  negación), pero no verificación de memoria.
 - **`Option` / `Result`**: no existen en el lenguaje; no hay `?` ni propagación
   de errores.
 - **`async` / `await`**: no existen. Tampoco hilos, tareas, canales ni runtime escalable.

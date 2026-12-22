@@ -114,6 +114,30 @@ def c_de_ir(ir_texto):
            '        puts(es_mod ? "PANIC: desbordamiento en modulo" : "PANIC: desbordamiento en division");',
            '        exit(1);',
            '    }',
+           '}', '',
+           'static void __genesis_check_arith(int32_t a, int32_t b, int32_t op) {',
+           '    int64_t r;',
+           '    const char* msg;',
+           '    if (op == 0) {',
+           '        r = (int64_t)a + (int64_t)b;',
+           '        msg = "PANIC: desbordamiento en suma";',
+           '    } else if (op == 1) {',
+           '        r = (int64_t)a - (int64_t)b;',
+           '        msg = "PANIC: desbordamiento en resta";',
+           '    } else {',
+           '        r = (int64_t)a * (int64_t)b;',
+           '        msg = "PANIC: desbordamiento en multiplicacion";',
+           '    }',
+           '    if (r < INT32_MIN || r > INT32_MAX) {',
+           '        puts(msg);',
+           '        exit(1);',
+           '    }',
+           '}', '',
+           'static void __genesis_check_neg(int32_t a) {',
+           '    if (a == INT32_MIN) {',
+           '        puts("PANIC: desbordamiento en negacion");',
+           '        exit(1);',
+           '    }',
            '}', '']
     for nombre in orden_structs:
         out.append('typedef struct {')
@@ -358,6 +382,8 @@ def c_de_ir(ir_texto):
                 out.append('    bool %s = !(%s);' % (destino, v))
                 tipos_temp[m.group(1)] = 'bool'
             else:
+                if m.group(2) == '-':
+                    out.append('    __genesis_check_neg(%s);' % v)
                 out.append('    int32_t %s = %s%s;' % (destino, m.group(2), v))
                 tipos_temp[m.group(1)] = 'int32_t'
             continue
@@ -372,6 +398,9 @@ def c_de_ir(ir_texto):
             if op in ('/', '%'):
                 out.append('    __genesis_check_div(%s, %s, %d);' % (
                     _ref(a), _ref(b), 1 if op == '%' else 0))
+            elif op in ('+', '-', '*'):
+                out.append('    __genesis_check_arith(%s, %s, %d);' % (
+                    _ref(a), _ref(b), {'+': 0, '-': 1, '*': 2}[op]))
             if op in CMP_OPS:
                 out.append('    bool %s = %s;' % (destino, expr))
                 tipos_temp[m.group(1)] = 'bool'

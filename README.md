@@ -16,7 +16,7 @@ Un subconjunto pequeño de lenguaje con:
 - módulos locales (`use`), lambdas sin captura y `argv(i)`;
 - funciones como valor en parámetros y variables locales `fn` (firma explícita o inferida);
 - comprobación de límites de arrays: rechazo en compilación de índices constantes fuera de rango y pánico en ejecución para índices dinámicos en C y LLVM/SSA;
-- comprobación de constantes y aritmética segura: índices constantes derivados, rechazo en compilación de división/resto por cero, `INT_MIN / -1`, `INT_MIN % -1` y overflow constante de `+ - *`; pánico en ejecución en C y LLVM/SSA para división/resto por cero y `INT_MIN / -1` (el overflow runtime de `+ - *` sigue pendiente);
+- comprobación de constantes y aritmética segura: índices constantes derivados, rechazo en compilación de división/resto por cero, `INT_MIN / -1`, `INT_MIN % -1` y overflow constante de `+ - *`; pánico en ejecución en C y LLVM/SSA para división/resto por cero, `INT_MIN / -1`, overflow de `+`, `-`, `*` y negación;
 - validación semántica de `break`/`continue` fuera de bucle y de `return` incompatible con el tipo de retorno;
 - pruebas automáticas y suite diferencial entre backends.
 
@@ -56,7 +56,7 @@ Medido el 22/12/2026 en `feat/p0-p1-genesis` (base `a7564d2` + ciclos de límite
 | Diferencial C vs LLVM vs SSA+LLVM | 74/74 programas con el mismo código de salida y la misma salida impresa; argv real 1/1 |
 | Verificador de IR | 56/56 IR válidas (normal y optimizada) + 33 casos inválidos rechazados + 4 regresiones CFG |
 | Optimizador (`tests/correr_optimizador.py`) | 33/33 pruebas · división negativa truncada hacia cero, DCE seguro y propagación conservadora |
-| Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 39/39 pruebas · 0 fallos · semántica, IR095/IR101–IR103 y pánico runtime C/LLVM/SSA |
+| Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 45/45 pruebas · 0 fallos · semántica, IR095/IR101–IR103 y pánico runtime C/LLVM/SSA |
 | Ejecución `arrays_bucle` (2M iter, -O2, mediana) | C 13,95 ms · LLVM 16,78 ms · SSA+LLVM 16,65 ms; working set pico 3,67 / 3,85 / 3,85 MiB |
 | Ejecución `bucle_entero` (2M iter, -O2, mediana) | C 25,03 ms · LLVM 24,98 ms · SSA+LLVM 25,07 ms; working set pico 3,66 / 3,85 / 3,85 MiB |
 | Compilación C (56 ficheros válidos, 549 líneas) | mediana 43,6 ms · 1.285 programas/s · 12.595 líneas/s (5 ejecuciones; rango 42,0–64,2 ms) |
@@ -75,7 +75,7 @@ python tests/correr_tests_llvm.py   # LLVM: 74 OK · 0 FALLO · 7/7 regresiones
 python tests/correr_tests_ssa.py    # SSA+LLVM: 74 OK · 30 phis · 4/4 regresiones
 python tests/correr_verificador.py  # verificador: 56 IR válidas + 33 negativos + 4 regresiones CFG
 python tests/correr_optimizador.py  # optimizador: 33 pruebas · 0 fallos
-python tests/correr_constantes.py    # constantes/división: 39 pruebas · 0 fallos
+python tests/correr_constantes.py    # constantes/división: 45 pruebas · 0 fallos
 python tests/correr_diferencial.py  # C == LLVM == SSA+LLVM
 python benchmarks/bench_compilador.py  # C, LLVM y SSA+LLVM: 5 ejecuciones, mediana y rango
 python benchmarks/bench_ejecucion.py  # ejecución C/LLVM/SSA+LLVM: tiempo y memoria (5 ejecuciones)
@@ -100,7 +100,7 @@ Limitaciones actuales:
 ## Lo que realmente falta (no implementado)
 
 - **MLIR y pipeline LLVM avanzado**: no se usa MLIR; la IR es propia y textual. En este entorno faltan `opt`, `llc`, `llvm-as`, `llvm-config` y MLIR, por lo que no hay optimización textual LLVM ni MLIR verificable.
-- **Préstamos, ownership y lifetimes**: no existen. Hay límites de arrays y división/resto seguros (constantes y runtime), pero no hay verificación de memoria ni comprobación runtime de overflow en `+`/`-`/`*`.
+- **Préstamos, ownership y lifetimes**: no existen. Hay límites de arrays y aritmética segura (constantes y runtime, incluido overflow de `+`/`-`/`*` y negación), pero no hay verificación de memoria.
 - **`Option` / `Result`**: no existen en el lenguaje. No hay propagación de errores con `?`.
 - **`async` / `await`, hilos, tareas y canales**: no implementado.
 - **Módulos y paquetes**: `use` carga `modulo.gen` del mismo directorio con detección de ciclos; faltan paquetes, biblioteca estándar y enlazado general.

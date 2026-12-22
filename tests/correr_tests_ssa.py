@@ -23,6 +23,7 @@ from gen_ir import a_ir  # noqa: E402
 from gen_ssa import a_ssa  # noqa: E402
 from gen_verificador import verificar_ir  # noqa: E402
 from gen_llvm import llvm_de_ir  # noqa: E402
+from arnes import argumentos, esperado, panico_correcto, ubicacion_correcta  # noqa: E402
 
 CLANG = r'C:\Program Files\LLVM\bin\clang.exe'
 CARPETA = os.path.join(RAIZ, 'programas')
@@ -89,26 +90,6 @@ entry:
 ]
 
 
-def esperado(texto):
-    m = re.search(r'//\s*esperado:\s*(-?\d+)', texto)
-    if m:
-        return ('valor', int(m.group(1)))
-    m = re.search(r'//\s*error:\s*(\w+)(?:\s+linea\s+(\d+)\s+columna\s+(\d+))?', texto)
-    if m:
-        linea = int(m.group(2)) if m.group(2) else None
-        columna = int(m.group(3)) if m.group(3) else None
-        return ('error', (m.group(1), linea, columna))
-    m = re.search(r'//\s*panico:\s*(.+)', texto)
-    if m:
-        return ('panico', m.group(1).strip())
-    return (None, None)
-
-
-def argumentos(texto):
-    m = re.search(r'//\s*argv:\s*(.*)', texto)
-    return m.group(1).split() if m else []
-
-
 def corre_uno(ruta):
     texto = open(ruta, encoding='utf-8').read()
     tipo, valor = esperado(texto)
@@ -118,7 +99,7 @@ def corre_uno(ruta):
             analiza(parsear(texto))
             return 'FALLO', 'debia fallar y no fallo (%s)' % codigo, 0
         except ErrorTipos as e:
-            if linea is not None and (e.linea != linea or e.columna != columna):
+            if not ubicacion_correcta(e, valor):
                 return 'FALLO', 'error en %s:%s, esperaba %s:%s (%s)' % (
                     e.linea, e.columna, linea, columna, str(e)[:80]), 0
             return 'OK', 'fallo correcto: ' + str(e)[:60], 0
@@ -149,7 +130,7 @@ def corre_uno(ruta):
     r = subprocess.run([exe] + argumentos(texto), capture_output=True, text=True)
     if tipo == 'panico':
         salida = (r.stdout or '') + (r.stderr or '')
-        if r.returncode == 0 or valor not in salida:
+        if not panico_correcto(r.returncode, salida, valor):
             return 'FALLO', 'no hubo panico esperado (rc=%s, salida=%r)' % (r.returncode, salida[:120]), nphis
         return 'OK', 'panico correcto: ' + valor, nphis
     if r.returncode != valor:

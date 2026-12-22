@@ -121,9 +121,8 @@ Dependencias cruzadas y deuda visibles:
    ownership, borrowing, lifetimes, alias analysis ni `Option`/`Result`.
    Ahora hay comprobación de límites de arrays, rechazo de índices constantes
    fuera de rango, rechazo de división/resto por cero y de overflow constante, y
-   pánico en ejecución en división/resto inválidos en C y LLVM/SSA. Falta la
-   comprobación runtime de overflow en `+`/`-`/`*` y la verificación de memoria
-   más amplia.
+   pánico en ejecución en división/resto inválidos y en overflow de `+`/`-`/`*`
+   y negación en C y LLVM/SSA. Falta la verificación de memoria más amplia.
 9. **Backends y portabilidad acoplados (medio-alto, pendiente).** Mapas de
    tipos duplicados, rutas fijas de Windows/Visual Studio, ausencia de `opt`,
    `llc`, `llvm-as`, `llvm-config` y MLIR en el entorno actual; no hay capa HIR
@@ -235,18 +234,21 @@ verificador 56/56, optimizador 33/33.
   literal en la IR y conserva IR094. En modo SSA se mantiene la comprobación
   literal/estructural del verificador para no rechazar ramas muertas expuestas
   por SSA (p. ej. cortocircuito).
-- `src/compiler/gen_c.py` y `src/compiler/gen_llvm.py`: helper
-  `__genesis_check_div` antes de `/` y `%`; en ejecución emiten pánico con
+- `src/compiler/gen_c.py` y `src/compiler/gen_llvm.py`: helpers
+  `__genesis_check_div`, `__genesis_check_arith` y `__genesis_check_neg` antes
+  de `/`, `%`, `+`, `-`, `*` y la negación; en ejecución emiten pánico con
   código 1 y mensajes `PANIC: division por cero`, `PANIC: modulo por cero`,
-  `PANIC: desbordamiento en division` o `PANIC: desbordamiento en modulo`.
-- `tests/correr_constantes.py`: 39 pruebas nuevas (semántica positiva/negativa,
+  `PANIC: desbordamiento en division`, `PANIC: desbordamiento en modulo`,
+  `PANIC: desbordamiento en suma`, `PANIC: desbordamiento en resta`,
+  `PANIC: desbordamiento en multiplicacion` o `PANIC: desbordamiento en
+  negacion`.
+- `tests/correr_constantes.py`: 45 pruebas nuevas (semántica positiva/negativa,
   verificador IR095/IR101/IR102/IR103, ejecución C/LLVM/SSA con pánicos y
-  operaciones válidas). `tests/correr_optimizador.py` ajusta su prueba de
-  división por cero para no depender de la semántica.
-- El overflow runtime de `+`, `-`, `*` sobre valores dinámicos sigue pendiente;
-  no se declara cubierto.
+  operaciones válidas de división, resto, suma, resta, multiplicación y
+  negación). `tests/correr_optimizador.py` ajusta su prueba de división por cero
+  para no depender de la semántica.
 
-Resultado de ciclo 5: constantes 39/39; suites 74/74 C/LLVM/SSA, 74/74
+Resultado de ciclo 5: constantes 45/45; suites 74/74 C/LLVM/SSA, 74/74
 diferencial, verificador 56/56, 33 negativos, optimizador 33/33, span OK.
 
 ## 6. Problemas pendientes inmediatos
@@ -266,7 +268,7 @@ Orden recomendado para los próximos ciclos (sin fingir que están hechos):
    Queda comparar frente a C/C++/Rust/Zig nativos y medir tamaño/PGO.
 7. [Hecho] Endurecer constantes y seguridad aritmética: evaluador i32 en
    semántica, IR101–IR103/IR095 derivado en verificador y pánico runtime en
-   división/resto para C/LLVM/SSA. Queda overflow runtime de `+ - *`.
+   división/resto y overflow de `+ - *`/negación para C/LLVM/SSA.
 8. Integrar una bajada real de GPU/tensor en IR o mantener explícito que los
    prototipos son externos; no afirmar control directo de RT Cores si solo se
    usa una API.

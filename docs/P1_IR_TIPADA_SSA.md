@@ -43,9 +43,9 @@ Cada etapa se puede usar por separado. La CLI de `gen_c.py`, `gen_llvm.py` y
   panico en ejecucion para indices dinamicos en C y LLVM/SSA, e IR094/IR095 en el verificador.
 - Constantes y division segura: evaluacion de constantes i32 (indices, `+ - * / %`,
   negacion), rechazo de division/resto por cero, `INT_MIN / -1`, `INT_MIN % -1` y
-  overflow constante; IR101–IR103 en el verificador y panico runtime antes de `/` y
-  `%` en C y LLVM/SSA para divisor cero y `INT_MIN / -1`. El overflow runtime de
-  `+`/`-`/`*` sigue pendiente.
+  overflow constante; IR101–IR103 en el verificador y panico runtime antes de `/`,
+  `%`, `+`, `-`, `*` y la negacion en C y LLVM/SSA para division/resto invalidos,
+  overflow de `+`/`-`/`*` y negacion de `INT_MIN`.
 - Control de flujo: `break`/`continue` fuera de bucle y `return` incompatible con el retorno se rechazan en semantica.
 - Error de tipos si se mezclan tipos sin cast (`1.5 + 2.0f64`).
 - Integrado desde `feat/p0-p1-genesis`: módulos locales (`use` carga `modulo.gen`
@@ -116,7 +116,7 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 | `tests/correr_diferencial.py` | 74/74 programas iguales en C, LLVM y SSA+LLVM (codigo y salida); argv real 1/1 |
 | `tests/correr_verificador.py` | 56/56 IR validas (normal y optimizada) + 33 casos invalidos rechazados + 4 regresiones CFG |
 | `tests/correr_optimizador.py` | 33/33 pruebas del optimizador (plegado, DCE, copias, promocion y C optimizado) |
-| `tests/correr_constantes.py` | 39/39 pruebas de constantes, IR095/IR101–IR103 y panico runtime C/LLVM/SSA |
+| `tests/correr_constantes.py` | 45/45 pruebas de constantes, IR095/IR101–IR103 y panico runtime C/LLVM/SSA |
 
 Tests nuevos de P1: `floats_ops.gen`, `floats64.gen`, `casts.gen`, `error_cast.gen`,
 `error_mezcla.gen`. Integrados de OpenCode: `lambda.gen`, `argv_test.gen`,
@@ -140,6 +140,6 @@ de linea de comandos declarados en el comentario `// argv:` para las cuatro suit
   retorno `fn`, tipos `fn` anidados ni `fn` en structs/arrays. En SSA los slots
   `fn` quedan en memoria. El verificador valida `firma_fn` (duplicados, tipos y
   consistencia con `store`/`global`/`phi`, IR096–IR100).
-- Seguridad de memoria parcial: hay limites de arrays y division/resto seguros
-  (constantes y runtime), pero no ownership, borrowing, lifetimes, alias analysis
-  ni comprobacion runtime de overflow en `+`/`-`/`*`.
+- Seguridad de memoria parcial: hay limites de arrays y aritmetica segura
+  (constantes y runtime, incluido overflow de `+`/`-`/`*` y negacion), pero no
+  ownership, borrowing, lifetimes ni alias analysis.

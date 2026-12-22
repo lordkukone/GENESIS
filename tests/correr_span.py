@@ -5,7 +5,7 @@ import sys
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(RAIZ, '..', 'src', 'parser'))
-from gen_parser import parsear  # noqa: E402
+from gen_parser import Nodo, parsear  # noqa: E402
 
 TEXTO = '''module demo;
 fn main() -> i32 {
@@ -15,24 +15,20 @@ fn main() -> i32 {
 '''
 
 
-def recorre(nodo, errores, cuenta):
-    cuenta[0] += 1
-    s = getattr(nodo, 'span', None)
-    if not s or not all(k in s for k in ('linea', 'columna', 'linea_fin', 'columna_fin')):
-        errores.append('nodo %s sin span valido' % nodo.kind)
-    elif s['linea'] < 1 or s['columna'] < 1 or s['linea_fin'] < s['linea']:
-        errores.append('span invalido en %s: %r' % (nodo.kind, s))
-    for valor in nodo.attrs.values():
-        if hasattr(valor, 'attrs'):
-            recorre(valor, errores, cuenta)
-        elif isinstance(valor, (list, tuple)):
-            for x in valor:
-                if hasattr(x, 'attrs'):
-                    recorre(x, errores, cuenta)
-                elif isinstance(x, (list, tuple)):
-                    for y in x:
-                        if hasattr(y, 'attrs'):
-                            recorre(y, errores, cuenta)
+def recorre(valor, errores, cuenta):
+    if isinstance(valor, Nodo):
+        cuenta[0] += 1
+        s = valor.span
+        if not s or not all(k in s for k in ('linea', 'columna', 'linea_fin', 'columna_fin')):
+            errores.append('nodo %s sin span valido' % valor.kind)
+        elif (s['linea'] < 1 or s['columna'] < 1
+              or (s['linea_fin'], s['columna_fin']) < (s['linea'], s['columna'])):
+            errores.append('span invalido en %s: %r' % (valor.kind, s))
+        for hijo in valor.attrs.values():
+            recorre(hijo, errores, cuenta)
+    elif isinstance(valor, (list, tuple)):
+        for hijo in valor:
+            recorre(hijo, errores, cuenta)
 
 
 def main():

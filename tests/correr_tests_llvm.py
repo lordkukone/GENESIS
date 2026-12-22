@@ -7,7 +7,6 @@ Modo estricto: un fallo de generacion, de clang o de resultado cuenta como FALLO
 Solo NotImplementedError se cuenta como NO-SOPORTADO, y tambien hace fallar la bateria.
 """
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -23,6 +22,7 @@ from gen_parser import parsear, parsear_archivo, tiene_main  # noqa: E402
 from gen_tipos import ErrorTipos, analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_llvm import llvm_de_ir  # noqa: E402
+from arnes import argumentos, esperado, panico_correcto, ubicacion_correcta  # noqa: E402
 
 CLANG = r'C:\Program Files\LLVM\bin\clang.exe'
 CARPETA = os.path.join(RAIZ, 'programas')
@@ -109,26 +109,6 @@ fn main() -> i32 {
 ]
 
 
-def esperado(texto):
-    m = re.search(r'//\s*esperado:\s*(-?\d+)', texto)
-    if m:
-        return ('valor', int(m.group(1)))
-    m = re.search(r'//\s*error:\s*(\w+)(?:\s+linea\s+(\d+)\s+columna\s+(\d+))?', texto)
-    if m:
-        linea = int(m.group(2)) if m.group(2) else None
-        columna = int(m.group(3)) if m.group(3) else None
-        return ('error', (m.group(1), linea, columna))
-    m = re.search(r'//\s*panico:\s*(.+)', texto)
-    if m:
-        return ('panico', m.group(1).strip())
-    return (None, None)
-
-
-def argumentos(texto):
-    m = re.search(r'//\s*argv:\s*(.*)', texto)
-    return m.group(1).split() if m else []
-
-
 def ejecuta_llvm(ll, prefijo, args=()):
     d = tempfile.mkdtemp(prefix=prefijo)
     try:
@@ -156,7 +136,7 @@ def corre_uno(ruta):
             analiza(parsear(texto))
             return 'FALLO', 'debia fallar y no fallo (%s)' % codigo
         except ErrorTipos as e:
-            if linea is not None and (e.linea != linea or e.columna != columna):
+            if not ubicacion_correcta(e, valor):
                 return 'FALLO', 'error en %s:%s, esperaba %s:%s (%s)' % (
                     e.linea, e.columna, linea, columna, str(e)[:80])
             return 'OK', 'fallo correcto: ' + str(e)[:60]
@@ -176,7 +156,7 @@ def corre_uno(ruta):
     if error:
         return 'FALLO', error
     if tipo == 'panico':
-        if rc == 0 or valor not in salida:
+        if not panico_correcto(rc, salida, valor):
             return 'FALLO', 'no hubo panico esperado (rc=%s, salida=%r)' % (rc, salida[:120])
         return 'OK', 'panico correcto: ' + valor
     if rc != valor:

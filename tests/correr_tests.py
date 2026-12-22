@@ -6,7 +6,6 @@ Formato de los programas (comentario en la primera linea):
 Uso: python correr_tests.py
 """
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -21,29 +20,10 @@ from gen_parser import parsear, parsear_archivo, tiene_main  # noqa: E402
 from gen_tipos import ErrorTipos, analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_c import c_de_ir  # noqa: E402
+from arnes import argumentos, esperado, panico_correcto, ubicacion_correcta  # noqa: E402
 
 GCC = r'C:\msys64\mingw64\bin\gcc.exe'
 CARPETA = os.path.join(RAIZ, 'programas')
-
-
-def esperado(texto):
-    m = re.search(r'//\s*esperado:\s*(-?\d+)', texto)
-    if m:
-        return ('valor', int(m.group(1)))
-    m = re.search(r'//\s*error:\s*(\w+)(?:\s+linea\s+(\d+)\s+columna\s+(\d+))?', texto)
-    if m:
-        linea = int(m.group(2)) if m.group(2) else None
-        columna = int(m.group(3)) if m.group(3) else None
-        return ('error', (m.group(1), linea, columna))
-    m = re.search(r'//\s*panico:\s*(.+)', texto)
-    if m:
-        return ('panico', m.group(1).strip())
-    return (None, None)
-
-
-def argumentos(texto):
-    m = re.search(r'//\s*argv:\s*(.*)', texto)
-    return m.group(1).split() if m else []
 
 
 def corre_uno(ruta):
@@ -55,7 +35,7 @@ def corre_uno(ruta):
             analiza(parsear(texto))
             return False, 'debia fallar (%s) y no fallo' % codigo
         except ErrorTipos as e:
-            if linea is not None and (e.linea != linea or e.columna != columna):
+            if not ubicacion_correcta(e, valor):
                 return False, 'error en %s:%s, esperaba %s:%s (%s)' % (
                     e.linea, e.columna, linea, columna, str(e))
             return True, 'fallo correcto: ' + str(e)
@@ -76,7 +56,7 @@ def corre_uno(ruta):
     r = subprocess.run([exe] + argumentos(texto), capture_output=True, text=True)
     if tipo == 'panico':
         salida = (r.stdout or '') + (r.stderr or '')
-        if r.returncode == 0 or valor not in salida:
+        if not panico_correcto(r.returncode, salida, valor):
             return False, 'no hubo panico esperado (rc=%s, salida=%r)' % (r.returncode, salida[:120])
         return True, 'panico correcto: ' + valor
     if r.returncode != valor:

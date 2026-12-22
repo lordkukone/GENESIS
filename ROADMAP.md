@@ -17,7 +17,7 @@ en las suites se queda como pendiente.
   división/resto por cero y desbordamiento.
 - Resultado actual: 74 tests C/LLVM/SSA, 56/56 IR válidas, 33 negativos, 30
   `phi`, 7/7 regresiones LLVM, 4/4 SSA, diferencial 74/74, argv 1/1, optimizador
-  33/33, constantes 39/39, span OK.
+  33/33, constantes 45/45, span OK.
 
 ## Fase A — Estabilización y seguridad básica (base completada)
 
@@ -33,8 +33,8 @@ en las suites se queda como pendiente.
 - [x] Endurecer verificación de `getindex`/`setindex` para más constantes y
       comprobar desbordamiento/división por cero donde corresponda: semántica
       evalúa constantes i32; verificador añade IR101–IR103 e IR095 derivado;
-      C y LLVM/SSA añaden pánico runtime para `/`/`%` por cero e `INT_MIN/-1`.
-      El overflow runtime de `+`/`-`/`*` sigue pendiente.
+      C y LLVM/SSA añaden pánico runtime para `/`/`%` por cero, `INT_MIN/-1`,
+      overflow de `+`/`-`/`*` y negación.
 - [x] Corregir plegado de división entera negativa y cubrirlo con tests;
       pases actuales revisados y endurecidos (DCE, copias y promoción).
 
@@ -54,8 +54,7 @@ en las suites se queda como pendiente.
 - [ ] Alias analysis y análisis de escape.
 - [ ] Prevención de use-after-free y data races a nivel de tipos.
 - [ ] Comprobación de límites de arrays completa (ya hay base runtime y
-      división/resto seguros); añadir comprobación runtime de overflow en
-      `+`/`-`/`*` y tests de estrés.
+      aritmética segura); añadir tests de estrés y análisis de memoria más amplio.
 - [ ] `Option`/`Result` sin `null`; eliminar el tratamiento actual de `str`
       como puntero anulable sin control.
 

@@ -19,7 +19,6 @@ class ErrorTipos(Exception):
         self.mensaje = mensaje
         self.linea = None
         self.columna = None
-        self.span = None
         if nodo is not None:
             self.ubicar(nodo)
         super().__init__(mensaje)
@@ -29,8 +28,6 @@ class ErrorTipos(Exception):
         if span:
             self.linea = span.get('linea')
             self.columna = span.get('columna')
-            self.span = span
-        return self
 
     def __str__(self):
         if self.linea is not None and self.columna is not None:

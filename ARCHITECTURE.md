@@ -123,13 +123,15 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
   `slot array`; `fn` como punteros a función con `firma_fn`; desde este ciclo
   llama a `__genesis_check_bounds` antes de `getindex`, compara como `uint32_t`
   y emite `PANIC: indice fuera de limites` + `exit(1)` si el índice sale de rango.
-  También llama a `__genesis_check_div` antes de `/` y `%` y emite pánico con
-  código 1 para división/resto por cero y `INT_MIN/-1`.
+  También llama a `__genesis_check_div`, `__genesis_check_arith` y
+  `__genesis_check_neg` antes de `/`, `%`, `+`, `-`, `*` y la negación, y emite
+  pánico con código 1 para división/resto inválidos y overflow aritmético.
 - **LLVM (`gen_llvm.py`)**: genera LLVM IR textual; tipos mapeados a LLVM;
   `phi` nativo; `fn` como `ptr`; `getindex` llama a
   `@__genesis_check_bounds` con la misma salida y `exit(1)`. También llama a
-  `@__genesis_check_div` antes de `/` y `%`, con los mismos mensajes de pánico y
-  código 1 que C. Todos los `alloca`
+  `@__genesis_check_div`, `@__genesis_check_arith` y `@__genesis_check_neg`
+  antes de `/`, `%`, `+`, `-`, `*` y la negación, con los mismos mensajes de
+  pánico y código 1 que C. Todos los `alloca`
   se colocan en el bloque `entry` de la función (necesario a `-O0`, donde un
   `alloca` dentro de un bucle agota la pila). Requiere `clang`
   (disponible), pero en este entorno faltan `opt`, `llc`, `llvm-as`,
@@ -157,7 +159,7 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
   diferencial compara código de salida y salida impresa entre C, LLVM y
   SSA+LLVM; `correr_optimizador.py` prueba los pases y ejecuta C optimizado;
   `correr_constantes.py` cubre evaluación de constantes, IR095/IR101–IR103 y
-  pánico runtime de división/resto en las tres vías.
+  pánico runtime de división/resto y overflow aritmético en las tres vías.
 - `benchmarks/bench_compilador.py` mide compilación (parser, tipos, IR,
   optimizador/SSA y generación C/LLVM) sobre los `.gen` que compilan.
 - `benchmarks/bench_ejecucion.py` mide ejecución y memoria pico de C, LLVM y

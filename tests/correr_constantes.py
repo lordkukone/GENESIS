@@ -7,7 +7,8 @@ Cubre:
 - verificador: IR094/IR095 con indices constantes derivados, e IR101/IR102/
   IR103 para division/resto por cero, overflow de division y overflow aritmetico;
 - ejecucion C, LLVM y SSA+LLVM: mismo resultado en casos validos y panico
-  comun en division/resto por cero y en INT_MIN / -1.
+  comun en division/resto por cero, INT_MIN / -1 y overflow de +, -, * y
+  negacion.
 Uso: python correr_constantes.py
 """
 import os
@@ -32,6 +33,9 @@ from gen_ssa import a_ssa  # noqa: E402
 
 GCC = r'C:\msys64\mingw64\bin\gcc.exe'
 CLANG = r'C:\Program Files\LLVM\bin\clang.exe'
+ENTORNO = dict(os.environ)
+ENTORNO['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
+                   + ENTORNO.get('PATH', ''))
 
 SEMANTICA_MAL = [
     ('array_indice_suma', '''module t;
@@ -314,6 +318,50 @@ fn main() -> i32 {
     return 0;
 }
 ''', 1, 'PANIC: division por cero'),
+    ('suma_overflow_dinamica', '''module t;
+fn main() -> i32 {
+    let a = 2147483647;
+    let b = 1;
+    let x = a + b;
+    println("{}", x);
+    return 0;
+}
+''', 1, 'PANIC: desbordamiento en suma'),
+    ('resta_overflow_dinamica', '''module t;
+fn main() -> i32 {
+    let a = -2147483647 - 1;
+    let b = 1;
+    let x = a - b;
+    println("{}", x);
+    return 0;
+}
+''', 1, 'PANIC: desbordamiento en resta'),
+    ('multiplicacion_overflow_dinamica', '''module t;
+fn main() -> i32 {
+    let a = 100000;
+    let b = 100000;
+    let x = a * b;
+    println("{}", x);
+    return 0;
+}
+''', 1, 'PANIC: desbordamiento en multiplicacion'),
+    ('negacion_overflow_dinamica', '''module t;
+fn main() -> i32 {
+    let a = -2147483647 - 1;
+    let x = -a;
+    println("{}", x);
+    return 0;
+}
+''', 1, 'PANIC: desbordamiento en negacion'),
+    ('compuesto_suma_overflow_dinamica', '''module t;
+fn main() -> i32 {
+    mut x = 2147483647;
+    let b = 1;
+    x += b;
+    println("{}", x);
+    return 0;
+}
+''', 1, 'PANIC: desbordamiento en suma'),
     ('division_y_modulo_validos', '''module t;
 fn main() -> i32 {
     let a = -7;
@@ -324,21 +372,25 @@ fn main() -> i32 {
     return 0;
 }
 ''', 0, '-3 -3 -1 1'),
+    ('aritmetica_valida', '''module t;
+fn main() -> i32 {
+    let a = 2000000000;
+    let b = 147483647;
+    let c = -2000000000;
+    let d = 46340;
+    let e = -46340;
+    println("{} {} {} {}", a + b, c - b, d * d, d * e);
+    return 0;
+}
+''', 0, '2147483647 -2147483647 2147395600 -2147395600'),
 ]
-
-
-def _entorno():
-    env = dict(os.environ)
-    env['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
-                   + env.get('PATH', ''))
-    return env
 
 
 def _compila_y_ejecuta(compilador, fuente, ext, d, prefijo):
     src = os.path.join(d, prefijo + ext)
     exe = os.path.join(d, prefijo + '.exe')
     open(src, 'w', encoding='utf-8').write(fuente)
-    r = subprocess.run([compilador, src, '-o', exe], capture_output=True, text=True, env=_entorno())
+    r = subprocess.run([compilador, src, '-o', exe], capture_output=True, text=True, env=ENTORNO)
     if r.returncode != 0:
         raise RuntimeError('compilacion: ' + (r.stderr or r.stdout or '')[:400])
     r = subprocess.run([exe], input='', capture_output=True, text=True)
