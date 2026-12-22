@@ -1,0 +1,180 @@
+# GENESIS — Arquitectura actual
+
+Fecha: 22/12/2026 · Rama: `feat/p0-p1-genesis`.
+
+Este documento describe la arquitectura **real** del compilador en este estado.
+No es la especificación futura; lo aspiracional está en `ROADMAP.md` y en
+`docs/GENESIS_LANGUAGE_SPEC.md`.
+
+## Pipeline real
+
+```text
+texto .gen
+  -> lexer/parser (gen_parser.py)
+       AST (Nodo), módulos locales fusionados, lambdas sin captura desazucaradas
+  -> comprobación de tipos (gen_tipos.py)
+       firmas, tipos estrictos, structs, arrays, fn como valor
+  -> IR textual de tres direcciones (gen_ir.py)
+       slots, temporales, etiquetas, saltos, llamadas, arrays, structs
+  -> gen_verificador.py  (apoyado en gen_cfg.py)
+       diagnósticos IR001..IR103, dominancia, CFG, SSA, llamadas indirectas
+  -> gen_opt.py           (sobre IR de slots)
+       promoción de parámetros, plegado, copias, DCE
+  -> gen_ssa.py <- gen_cfg.py
+       SSA con phi por Cytron; escalares promovidos; structs/arrays/fn en memoria
+  -> gen_c.py  -> gcc
+     gen_llvm.py (IR normal o SSA) -> clang
+  -> ejecutable nativo
+```
+
+Hoy no existe una capa HIR ni MIR separada, ni MLIR. La IR propia es el punto
+central de verificación, optimización y bajada.
+
+## Componentes y responsabilidades
+
+### Lexer y parser (`src/parser/gen_parser.py`)
+
+- Tokens con regex; guarda línea y columna.
+- AST `Nodo(kind, span, attrs)`: cada nodo lleva `span` con `linea`, `columna`,
+  `linea_fin` y `columna_fin`; `to_dict()` lo incluye en el JSON.
+- Declaraciones: `module`, `use`, `fn`, `trait`, `impl`, `struct`.
+- Sentencias: `let`/`mut`, `if`/`else`, `while`, `for a..b`, `match`,
+  `break`, `continue`, `return`, `assert`, `panic`, bloques `gpu(...)`/`rt`.
+- Expresiones con precedencia, llamadas, acceso a campos, indexación, casts,
+  lambdas sin captura en `let`, literales de array/struct.
+- `parsear_archivo` resuelve `use` cargando `modulo.gen` del mismo directorio y
+  detecta ciclos; no hay enlazado general.
+
+### Semántica y tipos (`src/semantica/gen_tipos.py`)
+
+- Estado global `FUNCIONES` y `ESTRUCTURAS` reiniciado en cada `analiza()`.
+- Tipos estrictos: `i32`, `f32`, `f64`, `bool`, `str`, `void`, structs y arrays
+  de tamaño fijo; `fn` como tipo de función (forma abreviada o
+  `fn(args) -> ret` explícita).
+- Comprobaciones actuales:
+  - operadores y comparaciones con tipos estrictos;
+  - `let`/asignación con `mut` y anotaciones;
+  - structs, campos, arrays, índices `i32` y límites de índices constantes;
+  - evaluación de constantes i32 para índices, división/resto por cero,
+    `INT_MIN / -1`, `INT_MIN % -1`, overflow de `+ - *`/unario y `/=`/`%=` con
+    divisor constante cero;
+  - `fn` como valor en parámetros y variables locales, con firma inferida o
+    explícita; sin retorno de tipo `fn`, sin tipos anidados, sin closures;
+  - control de flujo: `break`/`continue` solo dentro de bucle;
+  - `return` coherente con el tipo de retorno (incluido `void`/sin retorno).
+- Los errores son `ErrorTipos` con `linea` y `columna` (inicio del nodo que falla);
+  `str(e)` las incluye en el mensaje.
+
+### IR textual (`src/ir/gen_ir.py`)
+
+- IR de tres direcciones con slots y temporales `%tN`.
+- Opcodes actuales: constantes enteras/flotantes/bool/str, operaciones
+  enteras/flotantes, casts, comparaciones, `slot`, `store`, `load`, `call`,
+  `global %fn`, `firma_fn`, `getindex`, `setindex`, `getfield`, `setfield`,
+  `printf`/`println`, `assert`/`panic`, `argv`/`loadarg`, `jump`/`brfalse`,
+  `ret`, `phi`.
+- Arrays son slots de tamaño fijo `slot array <tipo>[N] %nombre`; las lecturas
+  dinámicas se bajan a `getindex`.
+
+### Verificador (`src/ir/gen_verificador.py` y `src/ir/gen_cfg.py`)
+
+Comprueba, por función:
+
+- sintaxis de instrucciones, etiquetas, slots y temporales únicos;
+- tipos de operandos y resultados; firmas de llamadas directas e indirectas
+  mediante `firma_fn` (presencia, aridad, tipos);
+- dominancia de definiciones sobre usos y saltos/terminadores;
+- arrays: base declarada, tipo de índice, IR094 para `setindex` literal fuera
+  de rango e IR095 para `getindex` literal o constante derivada fuera de rango;
+- valores constantes i32: IR101 división/resto por cero, IR102 overflow de
+  división/resto e IR103 overflow aritmético constante (en IR normal; en modo
+  SSA se omite el plegado de constantes para no rechazar ramas muertas de
+  cortocircuito y se conserva la comprobación literal);
+- en modo SSA: `phi` al inicio, predecesores coincidentes con CFG, dominancia y
+  prohibición de `load`/`store` de slots escalares.
+
+`firma_fn` se valida con IR096–IR100: duplicados, tipos válidos, slot/valor
+asociado y coincidencia de firma con `global`, `store` y `phi`.
+
+### CFG y SSA (`src/ir/gen_cfg.py`, `src/ir/gen_ssa.py`)
+
+- CFG con bloques `entry`, etiquetas `.L*` y `.B*`; dominadores iterativos,
+  `idom`, fronteras de dominancia y árbol dominador.
+- Renombrado Cytron con `phi` para slots escalares; structs, arrays y `fn`
+  permanecen en memoria.
+- El backend C consume IR de slots; SSA se consume por la vía LLVM.
+
+### Optimizador (`src/ir/gen_opt.py`)
+
+- Pases actuales: promoción conservadora de parámetros (excluye `fn`), plegado
+  de constantes enteras con división/resto truncados hacia cero (sin plegar
+  división por cero, `INT_MIN / -1` ni resultados fuera de i32), propagación
+  de copias conservadora (se corta en etiquetas, terminadores y llamadas; no
+  toca slots `fn`) y DCE que conserva `lee`, `getindex`, `call`, `println` y
+  `printf`.
+- Limitaciones: trabaja solo sobre IR de slots, no sobre SSA; no hay inlining,
+  desenrollado, vectorización, IPO, LTO, PGO ni caché incremental. El plegado
+    de enteros usa i32 y no modela overflow: deja sin plegar los resultados que no
+  caben; los constantes con overflow se rechazan antes en semántica y verificador.
+
+### Backends CPU
+
+- **C (`gen_c.py`)**: traduce IR a C; `main` recibe `argc/argv`; arrays con
+  `slot array`; `fn` como punteros a función con `firma_fn`; desde este ciclo
+  llama a `__genesis_check_bounds` antes de `getindex`, compara como `uint32_t`
+  y emite `PANIC: indice fuera de limites` + `exit(1)` si el índice sale de rango.
+  También llama a `__genesis_check_div` antes de `/` y `%` y emite pánico con
+  código 1 para división/resto por cero y `INT_MIN/-1`.
+- **LLVM (`gen_llvm.py`)**: genera LLVM IR textual; tipos mapeados a LLVM;
+  `phi` nativo; `fn` como `ptr`; `getindex` llama a
+  `@__genesis_check_bounds` con la misma salida y `exit(1)`. También llama a
+  `@__genesis_check_div` antes de `/` y `%`, con los mismos mensajes de pánico y
+  código 1 que C. Todos los `alloca`
+  se colocan en el bloque `entry` de la función (necesario a `-O0`, donde un
+  `alloca` dentro de un bucle agota la pila). Requiere `clang`
+  (disponible), pero en este entorno faltan `opt`, `llc`, `llvm-as`,
+  `llvm-config` y MLIR, por lo que no hay pipeline LLVM de optimización textual
+  ni MLIR verificable.
+
+### Backends GPU/RT y runtime
+
+- `src/backends/cuda/gen_cuda.py` y plantillas separadas generan kernels CUDA
+  y `wmma` a partir de un subconjunto de bloques `gpu(...)`; no se bajan a la IR
+  principal ni forman parte de las cinco suites.
+- `src/backends/tensor/` y `src/backends/rt/` contienen prototipos/artefactos
+  de medición; no están integrados en el pipeline.
+- `src/runtime/gen_runtime.py` reparte ejecución con rutas fijas de Windows y
+  WinRM; no es un runtime multiplicador ni un scheduler portátil.
+- `gpu(...)` y `rt { }` se reconocen, pero en CPU se tratan como bloques no
+  bajados o se ignoran; no se debe afirmar control directo de Tensor/RT Cores
+  desde el pipeline principal.
+
+### Pruebas y tooling
+
+- `tests/programas/*.gen` con comentarios `// esperado: N`, `// error: tipo`,
+  `// panico: mensaje`, `// argv:`.
+- Runners C, LLVM, SSA+LLVM, diferencial, verificador y optimizador; el runner
+  diferencial compara código de salida y salida impresa entre C, LLVM y
+  SSA+LLVM; `correr_optimizador.py` prueba los pases y ejecuta C optimizado;
+  `correr_constantes.py` cubre evaluación de constantes, IR095/IR101–IR103 y
+  pánico runtime de división/resto en las tres vías.
+- `benchmarks/bench_compilador.py` mide compilación (parser, tipos, IR,
+  optimizador/SSA y generación C/LLVM) sobre los `.gen` que compilan.
+- `benchmarks/bench_ejecucion.py` mide ejecución y memoria pico de C, LLVM y
+  SSA+LLVM sobre `benchmarks/ejecucion/*.gen`; valida que la salida coincide
+  antes de cronometrar y no afirma mejoras.
+
+## Deuda arquitectónica prioritaria
+
+1. Verificador: `firma_fn` y constantes i32 ya cubiertos; queda validar alias
+   y flujos más complejos, y decidir si los diagnósticos de constantes se
+   aplican también a SSA con análisis de alcanzabilidad.
+2. Diagnósticos: `span` por nodo, línea/columna uniformes en lexer/parser/tipos.
+3. Unificar mapas de tipos y eliminar duplicación entre semántica, IR, C, LLVM y
+   verificador.
+4. Separar explícitamente responsabilidades de futuras capas (HIR/MIR) solo si
+   aportan análisis reales; no añadir capas vacías.
+5. Hacer portátil la configuración de compiladores y herramientas; hoy hay
+   rutas absolutas de Windows en runners/build/runtime.
+6. Integrar o aislar de forma explícita los prototipos GPU/RT; no presentarlos
+   como pipeline completo.

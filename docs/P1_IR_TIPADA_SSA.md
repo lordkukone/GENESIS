@@ -1,6 +1,6 @@
 # GENESIS P1 - IR tipada, verificador, CFG/SSA y LLVM f32/f64
 
-Estado medido el 22/12/2026 en la rama `buffy/p1-supreme`.
+Estado medido el 22/12/2026 en la rama `feat/p0-p1-genesis`.
 
 ## Pipeline real
 
@@ -38,6 +38,15 @@ Cada etapa se puede usar por separado. La CLI de `gen_c.py`, `gen_llvm.py` y
 - Literales `f64` con sufijo: `2.5f64` (sin sufijo son `f32`).
 - Conversiones explicitas: `expr as i32 | f32 | f64` (solo entre numericos).
 - `let x: f64 = ...` comprueba el tipo anotado.
+- Funciones como valor en parametros y variables locales `fn` (firma explicita o inferida).
+- Limites de arrays: rechazo en compilacion de indices constantes fuera de rango,
+  panico en ejecucion para indices dinamicos en C y LLVM/SSA, e IR094/IR095 en el verificador.
+- Constantes y division segura: evaluacion de constantes i32 (indices, `+ - * / %`,
+  negacion), rechazo de division/resto por cero, `INT_MIN / -1`, `INT_MIN % -1` y
+  overflow constante; IR101–IR103 en el verificador y panico runtime antes de `/` y
+  `%` en C y LLVM/SSA para divisor cero y `INT_MIN / -1`. El overflow runtime de
+  `+`/`-`/`*` sigue pendiente.
+- Control de flujo: `break`/`continue` fuera de bucle y `return` incompatible con el retorno se rechazan en semantica.
 - Error de tipos si se mezclan tipos sin cast (`1.5 + 2.0f64`).
 - Integrado desde `feat/p0-p1-genesis`: módulos locales (`use` carga `modulo.gen`
   del mismo directorio con detección de ciclos), lambdas sin captura y `argv(i)`.
@@ -50,6 +59,10 @@ Comprueba por funcion:
 - slots declarados una vez y tipos conocidos;
 - temporales con una sola definicion;
 - tipos de operandos y resultado en cada operacion;
+- constantes i32: IR095 para `getindex` con indice constante derivado fuera de
+  rango e IR101/IR102/IR103 para division/resto por cero, overflow de division/resto
+  y overflow aritmetico constante (en IR normal; en modo SSA se conserva la
+  comprobacion literal/estructural para no rechazar ramas muertas de cortocircuito);
 - dominancia: toda definicion domina sus usos;
 - destinos de salto existentes y terminadores;
 - firmas de llamada, genericos y retorno;
@@ -70,7 +83,7 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
   - promueve slots escalares (`i32`, `f32`, `f64`, `bool`, `str`, genericos);
   - inserta nodos `phi` en fronteras de dominancia;
   - elimina `slot`/`store`/`load` de esos slots;
-  - los slots de struct y array siguen en memoria;
+  - los slots de struct, array y fn siguen en memoria;
   - elimina bloques inalcanzables.
 - Formato de phi en la IR:
 
@@ -97,11 +110,13 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 
 | Suite | Resultado |
 |---|---|
-| `tests/correr_tests.py` (C) | 52/52 ficheros (46 ejecutables + `lib.gen` saltado + 5 tests de error), 0 fallos |
-| `tests/correr_tests_llvm.py` (LLVM) | 52 OK, 0 FALLO, 0 no soportados + 7/7 regresiones LLVM |
-| `tests/correr_tests_ssa.py` (SSA+LLVM) | 52/52 OK - 28 nodos phi + 4/4 regresiones SSA |
-| `tests/correr_diferencial.py` | 52/52 programas iguales en C, LLVM y SSA+LLVM (codigo y salida) |
-| `tests/correr_verificador.py` | 47/47 IR validas (normal y optimizada) + 21 casos invalidos rechazados + 4 regresiones CFG |
+| `tests/correr_tests.py` (C) | 74/74 tests (56 válidos, incl. `lib.gen` saltado, + 18 tests de error), 0 fallos |
+| `tests/correr_tests_llvm.py` (LLVM) | 74 OK, 0 FALLO, 0 no soportados + 7/7 regresiones LLVM |
+| `tests/correr_tests_ssa.py` (SSA+LLVM) | 74/74 OK - 30 nodos phi + 4/4 regresiones SSA |
+| `tests/correr_diferencial.py` | 74/74 programas iguales en C, LLVM y SSA+LLVM (codigo y salida); argv real 1/1 |
+| `tests/correr_verificador.py` | 56/56 IR validas (normal y optimizada) + 33 casos invalidos rechazados + 4 regresiones CFG |
+| `tests/correr_optimizador.py` | 33/33 pruebas del optimizador (plegado, DCE, copias, promocion y C optimizado) |
+| `tests/correr_constantes.py` | 39/39 pruebas de constantes, IR095/IR101–IR103 y panico runtime C/LLVM/SSA |
 
 Tests nuevos de P1: `floats_ops.gen`, `floats64.gen`, `casts.gen`, `error_cast.gen`,
 `error_mezcla.gen`. Integrados de OpenCode: `lambda.gen`, `argv_test.gen`,
@@ -116,7 +131,15 @@ de linea de comandos declarados en el comentario `// argv:` para las cuatro suit
 - No hay Memory SSA, alias analysis ni analisis de flujo de datos adicionales.
 - Los genericos no se monomorfizan: una funcion generica usada con `f64`
   no produce una instancia `f64` (fase P2).
-- El optimizador (`gen_opt.py`) trabaja sobre la IR de slots, no sobre la SSA.
+- El optimizador (`gen_opt.py`) trabaja sobre la IR de slots, no sobre la SSA;
+  el plegado entero trunca hacia cero y evita division por cero/overflow.
 - No hay intrinsics/SIMD, informacion de depuracion, ABI avanzada ni enlazado
   general entre modulos; `use` solo resuelve `modulo.gen` del mismo directorio.
 - `gpu(...)` y `rt { }` siguen sin bajado en la IR (se tratan en sus backends).
+- Funciones como valor: solo parametros y variables locales `fn`; sin closures,
+  retorno `fn`, tipos `fn` anidados ni `fn` en structs/arrays. En SSA los slots
+  `fn` quedan en memoria. El verificador valida `firma_fn` (duplicados, tipos y
+  consistencia con `store`/`global`/`phi`, IR096–IR100).
+- Seguridad de memoria parcial: hay limites de arrays y division/resto seguros
+  (constantes y runtime), pero no ownership, borrowing, lifetimes, alias analysis
+  ni comprobacion runtime de overflow en `+`/`-`/`*`.

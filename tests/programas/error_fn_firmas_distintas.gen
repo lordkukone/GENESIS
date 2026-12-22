@@ -1,4 +1,4 @@
-// error: tipos
+// error: tipos linea 8 columna 13
 module t;
 fn doble(x: i32) -> i32 = x * 2
 fn resta(a: i32, b: i32) -> i32 = a - b

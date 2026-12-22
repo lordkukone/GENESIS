@@ -1,0 +1,8 @@
+// error: tipos linea 4 columna 5
+module t;
+fn f() -> i32 {
+    return;
+}
+fn main() -> i32 {
+    return 0;
+}

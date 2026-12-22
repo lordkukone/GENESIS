@@ -113,9 +113,14 @@ def esperado(texto):
     m = re.search(r'//\s*esperado:\s*(-?\d+)', texto)
     if m:
         return ('valor', int(m.group(1)))
-    m = re.search(r'//\s*error:\s*(\w+)', texto)
+    m = re.search(r'//\s*error:\s*(\w+)(?:\s+linea\s+(\d+)\s+columna\s+(\d+))?', texto)
     if m:
-        return ('error', m.group(1))
+        linea = int(m.group(2)) if m.group(2) else None
+        columna = int(m.group(3)) if m.group(3) else None
+        return ('error', (m.group(1), linea, columna))
+    m = re.search(r'//\s*panico:\s*(.+)', texto)
+    if m:
+        return ('panico', m.group(1).strip())
     return (None, None)
 
 
@@ -135,9 +140,9 @@ def ejecuta_llvm(ll, prefijo, args=()):
         r = subprocess.run([CLANG, src, '-o', exe], capture_output=True, text=True, env=env)
         if r.returncode != 0:
             motivo = [l for l in (r.stderr or '').splitlines() if 'error' in l]
-            return None, 'clang: ' + (motivo[0] if motivo else (r.stderr or 'fallo')[:100])
+            return None, 'clang: ' + (motivo[0] if motivo else (r.stderr or 'fallo')[:100]), ''
         r = subprocess.run([exe] + list(args), capture_output=True, text=True)
-        return r.returncode, None
+        return r.returncode, None, (r.stdout or '') + (r.stderr or '')
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -146,10 +151,14 @@ def corre_uno(ruta):
     texto = open(ruta, encoding='utf-8').read()
     tipo, valor = esperado(texto)
     if tipo == 'error':
+        codigo, linea, columna = valor
         try:
             analiza(parsear(texto))
-            return 'FALLO', 'debia fallar y no fallo'
+            return 'FALLO', 'debia fallar y no fallo (%s)' % codigo
         except ErrorTipos as e:
+            if linea is not None and (e.linea != linea or e.columna != columna):
+                return 'FALLO', 'error en %s:%s, esperaba %s:%s (%s)' % (
+                    e.linea, e.columna, linea, columna, str(e)[:80])
             return 'OK', 'fallo correcto: ' + str(e)[:60]
         except Exception as e:
             return 'FALLO', 'excepcion inesperada: ' + str(e)[:60]
@@ -163,9 +172,13 @@ def corre_uno(ruta):
         return 'NO-SOPORTADO', str(e)[:80]
     except Exception as e:
         return 'FALLO', 'generacion: ' + type(e).__name__ + ': ' + str(e)[:80]
-    rc, error = ejecuta_llvm(ll, 'genesis_llvm_', argumentos(texto))
+    rc, error, salida = ejecuta_llvm(ll, 'genesis_llvm_', argumentos(texto))
     if error:
         return 'FALLO', error
+    if tipo == 'panico':
+        if rc == 0 or valor not in salida:
+            return 'FALLO', 'no hubo panico esperado (rc=%s, salida=%r)' % (rc, salida[:120])
+        return 'OK', 'panico correcto: ' + valor
     if rc != valor:
         return 'FALLO', 'devolvio %s, esperaba %d' % (rc, valor)
     return 'OK', 'devuelve %d' % rc
@@ -177,7 +190,7 @@ def corre_regresion(caso):
         for texto in caso.get('contiene', []):
             if texto not in ll:
                 return 'FALLO', 'falta en LLVM: ' + texto
-        rc, error = ejecuta_llvm(ll, 'genesis_llvm_reg_')
+        rc, error, _ = ejecuta_llvm(ll, 'genesis_llvm_reg_')
         if error:
             return 'FALLO', error
         if rc != caso['rc']:

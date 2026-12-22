@@ -182,6 +182,85 @@ fn main() -> i32 {
     %t2 = call f(%t1)
     ret %t2
 }''', 'IR053'),
+    ('setindex_fuera_limites', '''fn main() -> i32 {
+    slot array i32[3] %a
+    %t1 = const 1
+    setindex %a, 3, %t1
+    %t2 = const 0
+    ret %t2
+}''', 'IR094'),
+    ('getindex_literal_fuera_limites', '''fn main() -> i32 {
+    slot array i32[3] %a
+    %t1 = getindex %a, 3
+    ret %t1
+}''', 'IR095'),
+    ('firma_fn_duplicada', '''fn main() -> i32 {
+    slot fn %f
+    firma_fn f: i32(i32)
+    firma_fn f: i32(i32, i32)
+    %t1 = const 0
+    ret %t1
+}''', 'IR096'),
+    ('firma_fn_tipo_desconocido', '''fn main() -> i32 {
+    slot fn %f
+    firma_fn f: inventado(i32)
+    %t1 = const 0
+    ret %t1
+}''', 'IR097'),
+    ('firma_fn_parametro_void', '''fn main() -> i32 {
+    slot fn %f
+    firma_fn f: i32(void)
+    %t1 = const 0
+    ret %t1
+}''', 'IR097'),
+    ('firma_fn_sin_slot', '''fn main() -> i32 {
+    firma_fn f: i32(i32)
+    %t1 = const 0
+    ret %t1
+}''', 'IR098'),
+    ('firma_fn_global_incompatible', '''fn doble(x: i32) -> i32 {
+    ret %x
+}
+fn main() -> i32 {
+    slot fn %f
+    firma_fn f: i32(i32, i32)
+    %t1 = global %doble
+    store %f, %t1
+    %t2 = const 0
+    ret %t2
+}''', 'IR099'),
+    ('firma_fn_store_incompatible', '''fn aplicar(g: fn) -> i32 {
+    slot fn %a
+    firma_fn a: i32(i32)
+    firma_fn g: i32(i32, i32)
+    store %a, %g
+    %t1 = const 0
+    ret %t1
+}
+fn main() -> i32 {
+    %t1 = const 0
+    ret %t1
+}''', 'IR099'),
+    ('ssa_phi_fn_incompatible', '''fn f1(x: i32) -> i32 {
+    ret %x
+}
+fn f2(x: i32, y: i32) -> i32 {
+    ret %x
+}
+fn main() -> i32 {
+    %t1 = boolconst 1
+    brfalse %t1, .L1
+.L2:
+    %t2 = global %f1
+    jump .L3
+.L1:
+    %t3 = global %f2
+    jump .L3
+.L3:
+    %t4 = phi fn .L2: %t2, .L1: %t3
+    %t5 = const 0
+    ret %t5
+}''', 'IR100'),
 ]
 
 

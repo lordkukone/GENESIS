@@ -1,0 +1,21 @@
+// Benchmark de ejecucion: lecturas de array con indice dinamico y argv(1) iteraciones.
+// El script benchmarks/bench_ejecucion.py pasa las iteraciones como argumento 1.
+module bench_arrays;
+
+fn main() -> i32 {
+    let datos = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9, 3];
+    mut n = argv(1);
+    if n <= 0 {
+        n = 1000000;
+    }
+    mut i = 0;
+    mut acc = 0;
+    while i < n {
+        let idx = i % 16;
+        let v = datos[idx];
+        acc = (acc + v * (idx + 1)) % 1000003;
+        i += 1;
+    }
+    println("{}", acc);
+    return 0;
+}

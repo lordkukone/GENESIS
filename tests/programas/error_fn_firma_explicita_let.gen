@@ -1,4 +1,4 @@
-// error: tipos
+// error: tipos linea 5 columna 5
 module t;
 fn resta(a: i32, b: i32) -> i32 = a - b
 fn main() -> i32 {

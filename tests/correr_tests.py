@@ -30,9 +30,14 @@ def esperado(texto):
     m = re.search(r'//\s*esperado:\s*(-?\d+)', texto)
     if m:
         return ('valor', int(m.group(1)))
-    m = re.search(r'//\s*error:\s*(\w+)', texto)
+    m = re.search(r'//\s*error:\s*(\w+)(?:\s+linea\s+(\d+)\s+columna\s+(\d+))?', texto)
     if m:
-        return ('error', m.group(1))
+        linea = int(m.group(2)) if m.group(2) else None
+        columna = int(m.group(3)) if m.group(3) else None
+        return ('error', (m.group(1), linea, columna))
+    m = re.search(r'//\s*panico:\s*(.+)', texto)
+    if m:
+        return ('panico', m.group(1).strip())
     return (None, None)
 
 
@@ -45,10 +50,14 @@ def corre_uno(ruta):
     texto = open(ruta, encoding='utf-8').read()
     tipo, valor = esperado(texto)
     if tipo == 'error':
+        codigo, linea, columna = valor
         try:
             analiza(parsear(texto))
-            return False, 'debia fallar (%s) y no fallo' % valor
+            return False, 'debia fallar (%s) y no fallo' % codigo
         except ErrorTipos as e:
+            if linea is not None and (e.linea != linea or e.columna != columna):
+                return False, 'error en %s:%s, esperaba %s:%s (%s)' % (
+                    e.linea, e.columna, linea, columna, str(e))
             return True, 'fallo correcto: ' + str(e)
     ast = parsear_archivo(ruta)
     if not tiene_main(ast):
@@ -65,6 +74,11 @@ def corre_uno(ruta):
     if r.returncode != 0:
         return False, 'gcc: ' + (r.stderr or '')[:300]
     r = subprocess.run([exe] + argumentos(texto), capture_output=True, text=True)
+    if tipo == 'panico':
+        salida = (r.stdout or '') + (r.stderr or '')
+        if r.returncode == 0 or valor not in salida:
+            return False, 'no hubo panico esperado (rc=%s, salida=%r)' % (r.returncode, salida[:120])
+        return True, 'panico correcto: ' + valor
     if r.returncode != valor:
         return False, 'devolvio %s, esperaba %d' % (r.returncode, valor)
     if '// gpu:' in texto:

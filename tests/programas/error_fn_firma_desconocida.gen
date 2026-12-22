@@ -1,3 +1,3 @@
-// error: tipos
+// error: tipos linea 3 columna 33
 module t;
 fn usar(f: fn, x: i32) -> i32 = f(x)

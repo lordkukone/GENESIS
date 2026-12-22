@@ -100,15 +100,24 @@ def main():
             total += 1
             ruta = os.path.join(CARPETA, n)
             texto = open(ruta, encoding='utf-8').read()
-            es_error = bool(re.search(r'//\s*error:', texto))
+            err = re.search(r'//\s*error:\s*(\w+)(?:\s+linea\s+(\d+)\s+columna\s+(\d+))?', texto)
+            es_error = bool(err)
+            es_panico = re.search(r'//\s*panico:\s*(.+)', texto)
             if es_error:
                 try:
                     analiza(parsear(texto))
                     fallos += 1
                     print('FALLO  %-26s debia fallar en tipos y no fallo' % n)
-                except ErrorTipos:
+                except ErrorTipos as e:
+                    if err.group(2):
+                        linea, columna = int(err.group(2)), int(err.group(3))
+                        if e.linea != linea or e.columna != columna:
+                            fallos += 1
+                            print('FALLO  %-26s ubicacion %s:%s, esperaba %s:%s' % (
+                                n, e.linea, e.columna, linea, columna))
+                            continue
                     iguales += 1
-                    print('OK     %-26s error de tipos en C/LLVM/SSA' % n)
+                    print('OK     %-26s error de tipos en C/LLVM/SSA (%s)' % (n, str(e)[:60]))
                 continue
             try:
                 ast = parsear_archivo(ruta)
@@ -122,6 +131,15 @@ def main():
             except Exception as e:
                 fallos += 1
                 print('FALLO  %-26s %s' % (n, str(e)[:140]))
+                continue
+            if es_panico:
+                msg = es_panico.group(1).strip()
+                if r_c == r_ll == r_ssa and r_c[0] != 0 and msg in r_c[1]:
+                    iguales += 1
+                    print('OK     %-26s panico=%r codigo=%d' % (n, msg, r_c[0]))
+                else:
+                    fallos += 1
+                    print('FALLO  %-26s panico esperado, C=%r LLVM=%r SSA=%r' % (n, r_c, r_ll, r_ssa))
                 continue
             if r_c == r_ll == r_ssa:
                 iguales += 1

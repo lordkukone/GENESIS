@@ -2,7 +2,7 @@
 
 Prototipo de lenguaje de programación de KUKIA. Tiene doble interfaz (texto + AST JSON) y un compilador escrito en Python, sin dependencias externas, con backends para C y LLVM IR.
 
-GENESIS está en desarrollo. Solo se documenta como hecho lo que se ha ejecutado y medido en este estado. El detalle está en `docs/ESTADO_REAL.md`.
+GENESIS está en desarrollo. Solo se documenta como hecho lo que se ha ejecutado y medido en este estado. La auditoría técnica está en `AUDIT.md`, la arquitectura real en `ARCHITECTURE.md`, el plan priorizado en `ROADMAP.md` y el baseline en `BENCHMARKS_BASELINE.md`.
 
 ## Qué es hoy
 
@@ -14,6 +14,10 @@ Un subconjunto pequeño de lenguaje con:
 - optimizaciones básicas y verificación de invariantes;
 - backend C (gcc) y backend LLVM (clang);
 - módulos locales (`use`), lambdas sin captura y `argv(i)`;
+- funciones como valor en parámetros y variables locales `fn` (firma explícita o inferida);
+- comprobación de límites de arrays: rechazo en compilación de índices constantes fuera de rango y pánico en ejecución para índices dinámicos en C y LLVM/SSA;
+- comprobación de constantes y aritmética segura: índices constantes derivados, rechazo en compilación de división/resto por cero, `INT_MIN / -1`, `INT_MIN % -1` y overflow constante de `+ - *`; pánico en ejecución en C y LLVM/SSA para división/resto por cero y `INT_MIN / -1` (el overflow runtime de `+ - *` sigue pendiente);
+- validación semántica de `break`/`continue` fuera de bucle y de `return` incompatible con el tipo de retorno;
 - pruebas automáticas y suite diferencial entre backends.
 
 ```genesis
@@ -41,50 +45,78 @@ fn main() -> i32 {
 
 ## Estado (lo medido)
 
-Medido el 22/12/2026 en la rama `buffy/p1-supreme` (base `7c06e7c`, integrada con `feat/p0-p1-genesis` `63dbc55`):
+Medido el 22/12/2026 en `feat/p0-p1-genesis` (base `a7564d2` + ciclos de límites de arrays, control de flujo, optimizador seguro, benchmark de ejecución y constantes/división segura):
 
 | Área | Resultado |
 |---|---|
-| Programas de prueba | 46 ejecutables + 1 biblioteca (`lib.gen`, se salta) + 5 tests de error = 52 ficheros |
-| Tests totales en C | 52/52 (0 fallos) |
-| Tests totales en LLVM | 52 OK · 0 FALLO · 0 no soportados · 7/7 regresiones LLVM |
-| IR SSA + LLVM | 52/52 tests · 28 nodos `phi` · 4/4 regresiones SSA |
-| Diferencial C vs LLVM vs SSA+LLVM | 52/52 programas con el mismo código de salida y la misma salida impresa |
-| Verificador de IR | 47/47 IR válidas (normal y optimizada) + 21 casos inválidos rechazados + 4 regresiones CFG |
-| Compilación (C, 52 ficheros, 500 líneas) | mediana 34,6 ms · 1.501 programas/s · 14.436 líneas/s (5 ejecuciones; rango 12.171–14.530 líneas/s) |
+| Ficheros `.gen` | 74 en total: 56 válidos compilados (incluye `lib.gen`, que se salta) + 18 tests de error |
+| Tests totales en C | 74/74 (0 fallos) |
+| Tests totales en LLVM | 74 OK · 0 FALLO · 0 no soportados · 7/7 regresiones LLVM |
+| IR SSA + LLVM | 74/74 tests · 30 nodos `phi` · 4/4 regresiones SSA |
+| Diferencial C vs LLVM vs SSA+LLVM | 74/74 programas con el mismo código de salida y la misma salida impresa; argv real 1/1 |
+| Verificador de IR | 56/56 IR válidas (normal y optimizada) + 33 casos inválidos rechazados + 4 regresiones CFG |
+| Optimizador (`tests/correr_optimizador.py`) | 33/33 pruebas · división negativa truncada hacia cero, DCE seguro y propagación conservadora |
+| Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 39/39 pruebas · 0 fallos · semántica, IR095/IR101–IR103 y pánico runtime C/LLVM/SSA |
+| Ejecución `arrays_bucle` (2M iter, -O2, mediana) | C 13,95 ms · LLVM 16,78 ms · SSA+LLVM 16,65 ms; working set pico 3,67 / 3,85 / 3,85 MiB |
+| Ejecución `bucle_entero` (2M iter, -O2, mediana) | C 25,03 ms · LLVM 24,98 ms · SSA+LLVM 25,07 ms; working set pico 3,66 / 3,85 / 3,85 MiB |
+| Compilación C (56 ficheros válidos, 549 líneas) | mediana 43,6 ms · 1.285 programas/s · 12.595 líneas/s (5 ejecuciones; rango 42,0–64,2 ms) |
+| Compilación LLVM (56 ficheros válidos, 549 líneas) | mediana 39,1 ms · 1.432 programas/s · 14.044 líneas/s (5 ejecuciones; rango 36,1–44,1 ms) |
+| Compilación SSA+LLVM (56 ficheros válidos, 549 líneas) | mediana 53,8 ms · 1.041 programas/s · 10.202 líneas/s (5 ejecuciones; rango 49,5–73,3 ms) |
 
-Benchmark de compilación medido en Intel Core i9-10900K (10 núcleos/20 hilos), Windows 11 Pro y Python 3.12.9, con `PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_compilador.py` (5 ejecuciones, mediana y rango). Mide parser, tipos, IR, optimizador y generación de C; no incluye gcc ni clang.
+Benchmark de compilación medido en Intel Core i9-10900K (10 núcleos/20 hilos), Windows 11 Pro 10.0.26300, Python 3.12.9, gcc de MSYS2 y clang 23.1.7, con `PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_compilador.py` (5 ejecuciones, mediana y rango). Mide tres pipelines sobre los `.gen` que pasan semántica e IR: C (parser, tipos, IR, optimizador y generación de C), LLVM (parser, tipos, IR y generación de LLVM) y SSA+LLVM (parser, tipos, IR, SSA y generación de LLVM); no incluye gcc, clang ni la verificación de IR. El baseline anterior (54 válidos, 535 líneas) y la advertencia de comparación están en `BENCHMARKS_BASELINE.md`.
+
+Benchmark de ejecución medido con `PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_ejecucion.py` (2 workloads, 2.000.000 iteraciones, `-O2`, validación de salida, 2 calentamientos y 5 ejecuciones cronometradas). Mide tiempo de pared y memoria pico del proceso completo; C usa gcc y LLVM/SSA+LLVM usan clang, así que las cifras incluyen arranque, runtime y diferencias de compilador. No se concluye mejora ni regresión: el detalle, los rangos y las advertencias están en `BENCHMARKS_BASELINE.md`. Las cifras de compilación y ejecución de las tablas se midieron antes del ciclo de constantes/división y no se re-midieron; el conjunto de 56 ficheros válidos no cambió.
 
 Comandos que producen estos resultados:
 
 ```bash
-python tests/correr_tests.py        # C: 52 tests · 0 fallos
-python tests/correr_tests_llvm.py   # LLVM: 52 OK · 0 FALLO · 7/7 regresiones
-python tests/correr_tests_ssa.py    # SSA+LLVM: 52 OK · 28 phis · 4/4 regresiones
-python tests/correr_verificador.py  # verificador: 21 negativos + 4 regresiones CFG
+python tests/correr_tests.py        # C: 74 tests · 0 fallos
+python tests/correr_tests_llvm.py   # LLVM: 74 OK · 0 FALLO · 7/7 regresiones
+python tests/correr_tests_ssa.py    # SSA+LLVM: 74 OK · 30 phis · 4/4 regresiones
+python tests/correr_verificador.py  # verificador: 56 IR válidas + 33 negativos + 4 regresiones CFG
+python tests/correr_optimizador.py  # optimizador: 33 pruebas · 0 fallos
+python tests/correr_constantes.py    # constantes/división: 39 pruebas · 0 fallos
 python tests/correr_diferencial.py  # C == LLVM == SSA+LLVM
-python benchmarks/bench_compilador.py  # compilación: 5 ejecuciones, mediana y rango
+python benchmarks/bench_compilador.py  # C, LLVM y SSA+LLVM: 5 ejecuciones, mediana y rango
+python benchmarks/bench_ejecucion.py  # ejecución C/LLVM/SSA+LLVM: tiempo y memoria (5 ejecuciones)
 ```
 
-La única cifra de rendimiento re-medida en este estado es la del benchmark del compilador de la tabla anterior. Las cifras de bucles, GPU, Tensor Cores, RT, multi-GPU y tamaño de binario no se han re-medido y no se presentan como medidas.
+Las cifras de rendimiento de bucles, GPU, Tensor Cores, RT, multi-GPU y tamaño de binario no se han re-medido en este estado y no se presentan como medidas.
+
+## Funciones como valor: soporte y limitaciones
+
+Las funciones con nombre se pueden pasar como argumento y guardar en variables locales (`let`/`mut`); se llaman a través de la variable. El parámetro puede declararse con firma explícita `f: fn(i32) -> i32` o con `fn` a secas; en este último caso la firma se infiere de llamadas directas con un identificador como argumento.
+
+Limitaciones actuales:
+
+- No hay closures ni captura de variables. Las lambdas sin captura (`|x: i32| ...`) solo se admiten en `let nombre = |...| ...;` y se convierten en funciones con nombre; no se pueden pasar directamente como argumento.
+- Una variable `fn` solo puede contener una función con la misma firma; `mut` permite reasignarla a otra función de la misma firma, pero no cambiar de firma.
+- No se puede devolver una función: el retorno de tipo `fn` se rechaza en semántica.
+- No hay tipos `fn` anidados ni valores `fn` en campos de struct o arrays.
+- En SSA los slots `fn` quedan en memoria; no se promueven a nodos `phi`.
+- El verificador exige `firma_fn` en llamadas indirectas, comprueba aridad y tipos, y valida duplicados, tipos y consistencia de firma con `store`, `global` y `phi` (IR096–IR100).
+- Los genéricos no se monomorfizan; usar una función genérica como valor no está soportado de forma general.
 
 ## Lo que realmente falta (no implementado)
 
-- **MLIR**: no se usa. La IR es propia y textual (tres direcciones con slots y SSA con `phi`).
-- **Préstamos, ownership y lifetimes**: no existen. No hay verificación de memoria ni comprobación de límites de arrays.
+- **MLIR y pipeline LLVM avanzado**: no se usa MLIR; la IR es propia y textual. En este entorno faltan `opt`, `llc`, `llvm-as`, `llvm-config` y MLIR, por lo que no hay optimización textual LLVM ni MLIR verificable.
+- **Préstamos, ownership y lifetimes**: no existen. Hay límites de arrays y división/resto seguros (constantes y runtime), pero no hay verificación de memoria ni comprobación runtime de overflow en `+`/`-`/`*`.
 - **`Option` / `Result`**: no existen en el lenguaje. No hay propagación de errores con `?`.
 - **`async` / `await`, hilos, tareas y canales**: no implementado.
-- **Módulos y paquetes**: `use` carga `modulo.gen` del mismo directorio con detección de ciclos; faltan paquetes, biblioteca estándar y enlazado entre módulos.
-- **Tipos y características avanzadas**: faltan enums, std solo tiene `println`/`lee`/`argv`, pattern matching solo para `i32`/identificador, closures y funciones como valor (las lambdas sin captura sí existen), traits con despacho dinámico, genéricos con monomorfización real, SIMD/intrinsics y depuración.
+- **Módulos y paquetes**: `use` carga `modulo.gen` del mismo directorio con detección de ciclos; faltan paquetes, biblioteca estándar y enlazado general.
+- **Tipos y características avanzadas**: faltan enums, std solo tiene `println`/`lee`/`argv`, pattern matching solo para `i32`/identificador, closures, traits con despacho dinámico, genéricos con monomorfización real, associated types, const generics, SIMD/intrinsics y depuración.
+- **AST y diagnósticos**: cada nodo del AST tiene `span` (línea/columna de inicio y fin) y los errores semánticos incluyen línea y columna; faltan diagnósticos uniformes en todas las fases del compilador.
+- **Verificador**: comprueba duplicados, tipos y consistencia de `firma_fn` con `global`/`store`/`phi`; los diagnósticos de IR llevan línea.
+- **Optimizador**: limitado a pases sobre slots (promoción conservadora de parámetros, plegado i32 con división/resto truncados hacia cero y sin plegar división por cero/`INT_MIN/-1`/overflow, copias conservadoras y DCE que conserva `lee`/`getindex`); sin optimización SSA, inlining, desenrollado, vectorización, IPO, LTO, PGO ni caché incremental.
 - **GPU, Tensor Cores y RT dentro del compilador**: los bloques `gpu(...)` y `rt { }` se reconocen, pero no se bajan a IR ni se ejecutan desde el pipeline principal. Hay prototipos separados en `src/backends/` que no se verifican en este estado.
 - **Herramientas**: faltan LSP, formateador, debugger, profiler, PGO, autopilot real y gestor de paquetes.
 - **e-graphs, superoptimizador, STOKE e IA verificada**: son prototipos experimentales aislados; no están integrados en el compilador ni medidos.
 
 ## Componentes reales
 
-```
+```text
 src/parser        lexer, parser y AST canonico (JSON)
-src/semantica     tipos, structs, arrays, mutabilidad, errores
+src/semantica     tipos, structs, arrays, mutabilidad, fn como valor, errores
 src/ir            gen_ir.py (IR tipada) · gen_verificador.py (invariantes)
                   gen_cfg.py (CFG y dominancia) · gen_ssa.py (SSA con phi)
                   gen_opt.py (plegado, copias, DCE) + prototipos aislados
@@ -94,7 +126,7 @@ src/backends      cuda, tensor y rt: prototipos separados del pipeline
 tests             programas .gen y runners C, LLVM, SSA+LLVM, verificador y diferencial
 docs              diseño, estado real y resultados medidos
 dataset           ejemplos para entrenar una LoRA del lenguaje
-benchmarks        bench_compilador.py (medida reproducible de compilación); bench_4gpu.ps1 sin re-medir
+benchmarks        bench_compilador.py (compilación) · bench_ejecucion.py (ejecución y memoria)
 ```
 
 ## Requisitos
@@ -123,7 +155,10 @@ python tests/correr_tests.py        # backend C
 python tests/correr_tests_llvm.py   # backend LLVM
 python tests/correr_tests_ssa.py    # SSA con phi + LLVM
 python tests/correr_verificador.py  # invariantes de la IR
+python tests/correr_optimizador.py  # pases del optimizador y C optimizado
+python tests/correr_constantes.py    # constantes, división/resto y desbordamiento
 python tests/correr_diferencial.py  # C vs LLVM vs SSA: mismo resultado y salida
+python benchmarks/bench_ejecucion.py  # ejecución C/LLVM/SSA+LLVM: tiempo y memoria
 ```
 
 ## Filosofía

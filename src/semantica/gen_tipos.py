@@ -15,7 +15,27 @@ from gen_parser import parsear  # noqa: E402
 
 
 class ErrorTipos(Exception):
-    pass
+    def __init__(self, mensaje, nodo=None):
+        self.mensaje = mensaje
+        self.linea = None
+        self.columna = None
+        self.span = None
+        if nodo is not None:
+            self.ubicar(nodo)
+        super().__init__(mensaje)
+
+    def ubicar(self, nodo):
+        span = getattr(nodo, 'span', None)
+        if span:
+            self.linea = span.get('linea')
+            self.columna = span.get('columna')
+            self.span = span
+        return self
+
+    def __str__(self):
+        if self.linea is not None and self.columna is not None:
+            return 'linea %d, columna %d: %s' % (self.linea, self.columna, self.mensaje)
+        return self.mensaje
 
 
 class Ambito:
@@ -74,6 +94,73 @@ def _firma_concreta(t):
     if isinstance(t, tuple) and len(t) == 3 and t[0] == 'fn':
         return (t[1], tuple(t[2]))
     return None
+
+
+I32_MIN = -2147483648
+I32_MAX = 2147483647
+
+
+def _cabe_i32(v):
+    return I32_MIN <= v <= I32_MAX
+
+
+def _div_entera(a, b):
+    """Division entera truncada hacia cero, como C y LLVM sdiv."""
+    q = abs(a) // abs(b)
+    return -q if (a < 0) != (b < 0) else q
+
+
+def _eval_constante_i32(n):
+    """Evalua una expresion i32 constante sin depender de variables.
+
+    Devuelve (valor, error): valor es None si la expresion no es constante;
+    error es None o (mensaje, nodo) si es constante y tiene una operacion
+    invalida (division/resto por cero, desbordamiento i32).
+    """
+    k = n.kind
+    if k == 'num':
+        return n.attrs['valor'], None
+    if k == 'unop':
+        if n.attrs['op'] != '-':
+            return None, None
+        v, err = _eval_constante_i32(n.attrs['valor'])
+        if err:
+            return None, err
+        if v is None:
+            return None, None
+        r = -v
+        if not _cabe_i32(r):
+            return None, ('desbordamiento aritmetico', n)
+        return r, None
+    if k == 'binop':
+        op = n.attrs['op']
+        if op not in ('+', '-', '*', '/', '%'):
+            return None, None
+        va, ea = _eval_constante_i32(n.attrs['izq'])
+        vb, eb = _eval_constante_i32(n.attrs['der'])
+        if ea:
+            return None, ea
+        if eb:
+            return None, eb
+        if op in ('/', '%') and vb == 0:
+            return None, ('division por cero' if op == '/' else 'modulo por cero', n)
+        if va is None or vb is None:
+            return None, None
+        if op in ('/', '%') and va == I32_MIN and vb == -1:
+            return None, ('desbordamiento en division' if op == '/' else 'desbordamiento en modulo', n)
+        if op == '+':
+            r = va + vb
+        elif op == '-':
+            r = va - vb
+        elif op == '*':
+            r = va * vb
+        else:
+            q = _div_entera(va, vb)
+            r = q if op == '/' else va - q * vb
+        if not _cabe_i32(r):
+            return None, ('desbordamiento aritmetico', n)
+        return r, None
+    return None, None
 
 
 def _firmas_parametros_fn(ast):
@@ -150,7 +237,7 @@ def _firmas_parametros_fn(ast):
                         key = (callee, idx)
                         if key in firmas_fn and firmas_fn[key] != sig:
                             raise ErrorTipos('%s: el parametro fn %d recibe firmas distintas (%s vs %s)' % (
-                                callee, idx + 1, _nombre_tipo(firmas_fn[key]), _nombre_tipo(sig)))
+                                callee, idx + 1, _nombre_tipo(firmas_fn[key]), _nombre_tipo(sig)), nodo=n)
                         if key not in firmas_fn:
                             firmas_fn[key] = sig
                             cambio = True
@@ -163,7 +250,7 @@ def tipo_de_numero():
     return 'i32'
 
 
-def comprueba_expr(n, amb):
+def _comprueba_expr(n, amb):
     k = n.kind
     if k == 'float':
         return n.attrs.get('tipo') or 'f32'
@@ -191,6 +278,9 @@ def comprueba_expr(n, amb):
                 return ti
             if ti != 'i32' or td != 'i32':
                 raise ErrorTipos('operacion %s entre %s y %s' % (op, ti, td))
+            _, err = _eval_constante_i32(n)
+            if err:
+                raise ErrorTipos(err[0], nodo=err[1])
             return 'i32'
         if op in ('&&', '||'):
             if ti != 'bool' or td != 'bool':
@@ -207,6 +297,10 @@ def comprueba_expr(n, amb):
             raise ErrorTipos('negacion de ' + t)
         if n.attrs['op'] == '!' and t != 'bool':
             raise ErrorTipos('! de ' + t)
+        if n.attrs['op'] == '-' and t == 'i32':
+            _, err = _eval_constante_i32(n)
+            if err:
+                raise ErrorTipos(err[0], nodo=err[1])
         return t
     if k == 'llamada':
         fn = n.attrs['fn']
@@ -312,6 +406,11 @@ def comprueba_expr(n, amb):
             raise ErrorTipos('el indice debe ser i32')
         if not isinstance(tb, dict) or 'array' not in tb:
             raise ErrorTipos('indexar algo que no es array: %s' % (tb,))
+        idx, err = _eval_constante_i32(n.attrs['indice'])
+        if err:
+            raise ErrorTipos(err[0], nodo=err[1])
+        if idx is not None and (idx < 0 or idx >= tb['n']):
+            raise ErrorTipos('indice %d fuera de limites para array[%d]' % (idx, tb['n']), nodo=n)
         return tb['array']
     if k == 'cast':
         t = comprueba_expr(n.attrs['valor'], amb)
@@ -344,15 +443,24 @@ def comprueba_expr(n, amb):
     raise ErrorTipos('nodo desconocido: ' + k)
 
 
-def comprueba_bloque(b, amb, tipo_ret):
+def comprueba_expr(n, amb):
+    try:
+        return _comprueba_expr(n, amb)
+    except ErrorTipos as e:
+        if e.linea is None:
+            e.ubicar(n)
+        raise
+
+
+def comprueba_bloque(b, amb, tipo_ret, en_bucle=False):
     amb = Ambito(amb)
     termina = False
     for s in b.attrs['sentencias']:
-        termina = comprueba_sentencia(s, amb, tipo_ret)
+        termina = comprueba_sentencia(s, amb, tipo_ret, en_bucle)
     return termina
 
 
-def comprueba_sentencia(s, amb, tipo_ret):
+def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
     k = s.kind
     if k == 'let':
         t = comprueba_expr(s.attrs['valor'], amb)
@@ -375,6 +483,14 @@ def comprueba_sentencia(s, amb, tipo_ret):
         v = comprueba_expr(s.attrs['valor'], amb)
         if not _compatible(t, v):
             raise ErrorTipos('asigno %s a %s' % (_nombre_tipo(v), _nombre_tipo(t)))
+        op = s.attrs.get('op')
+        if op in ('/=', '%=') and t == 'i32' and v == 'i32':
+            divisor, err = _eval_constante_i32(s.attrs['valor'])
+            if err:
+                raise ErrorTipos(err[0], nodo=err[1])
+            if divisor == 0:
+                raise ErrorTipos('division por cero' if op == '/=' else 'modulo por cero',
+                                 nodo=s.attrs['valor'])
         return False
     if k == 'exprstmt':
         comprueba_expr(s.attrs['expr'], amb)
@@ -383,16 +499,16 @@ def comprueba_sentencia(s, amb, tipo_ret):
         c = comprueba_expr(s.attrs['cond'], amb)
         if c != 'bool':
             raise ErrorTipos('la condicion del if es ' + c)
-        a = comprueba_bloque(s.attrs['si'], amb, tipo_ret)
+        a = comprueba_bloque(s.attrs['si'], amb, tipo_ret, en_bucle)
         b = False
         if s.attrs['no']:
-            b = comprueba_bloque(s.attrs['no'], amb, tipo_ret)
+            b = comprueba_bloque(s.attrs['no'], amb, tipo_ret, en_bucle)
         return a and b
     if k == 'while':
         c = comprueba_expr(s.attrs['cond'], amb)
         if c != 'bool':
             raise ErrorTipos('la condicion del while es ' + c)
-        comprueba_bloque(s.attrs['cuerpo'], amb, tipo_ret)
+        comprueba_bloque(s.attrs['cuerpo'], amb, tipo_ret, True)
         return False
     if k == 'for':
         ti = comprueba_expr(s.attrs['ini'], amb)
@@ -401,7 +517,7 @@ def comprueba_sentencia(s, amb, tipo_ret):
             raise ErrorTipos('el for necesita i32')
         amb2 = Ambito(amb)
         amb2.declara(s.attrs['var'], 'i32')
-        comprueba_bloque(s.attrs['cuerpo'], amb2, tipo_ret)
+        comprueba_bloque(s.attrs['cuerpo'], amb2, tipo_ret, True)
         return False
     if k == 'gpu':
         # el bloque gpu tiene su propio backend que lo valida (gen_cuda.py):
@@ -425,23 +541,38 @@ def comprueba_sentencia(s, amb, tipo_ret):
             if patron == '_':
                 hay_default = True
             if cuerpo.kind == 'bloque':
-                termina = comprueba_bloque(cuerpo, amb, tipo_ret)
+                termina = comprueba_bloque(cuerpo, amb, tipo_ret, en_bucle)
             else:
-                termina = comprueba_sentencia(cuerpo, amb, tipo_ret)
+                termina = comprueba_sentencia(cuerpo, amb, tipo_ret, en_bucle)
             if not termina:
                 todos_terminan = False
         return todos_terminan and hay_default
     if k == 'break' or k == 'continue':
-        if not amb.busca('__en_bucle__') if False else True:
-            pass
+        if not en_bucle:
+            raise ErrorTipos('%s fuera de bucle' % k)
         return False
     if k == 'return':
-        if s.attrs['valor'] is not None:
-            t = comprueba_expr(s.attrs['valor'], amb)
-            if tipo_ret and t != tipo_ret:
+        valor = s.attrs['valor']
+        if tipo_ret in (None, 'void'):
+            if valor is not None:
+                raise ErrorTipos('return con valor en funcion sin retorno')
+        elif valor is None:
+            raise ErrorTipos('return sin valor en funcion -> %s' % _nombre_tipo(tipo_ret))
+        else:
+            t = comprueba_expr(valor, amb)
+            if t != tipo_ret:
                 raise ErrorTipos('return %s en funcion %s' % (_nombre_tipo(t), _nombre_tipo(tipo_ret)))
         return True
     raise ErrorTipos('sentencia desconocida: ' + k)
+
+
+def comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
+    try:
+        return _comprueba_sentencia(s, amb, tipo_ret, en_bucle)
+    except ErrorTipos as e:
+        if e.linea is None:
+            e.ubicar(s)
+        raise
 
 
 def analiza(ast):
@@ -472,7 +603,7 @@ def analiza(ast):
             params = [mapa.get(p.attrs['tipo'], p.attrs['tipo']) for p in d.attrs['params']]
             ret = d.attrs['ret']
             if _es_tipo_fn(ret) or ret == 'fn':
-                raise ErrorTipos('%s: retorno de tipo fn no soportado' % d.attrs['nombre'])
+                raise ErrorTipos('%s: retorno de tipo fn no soportado' % d.attrs['nombre'], nodo=d)
             if ret is None and d.attrs['cuerpo'] is not None and d.attrs['cuerpo'].kind != 'bloque':
                 ret = '$INF'
             if ret in mapa:
@@ -521,7 +652,12 @@ def analiza(ast):
                     tipo_p = sig
             elif _es_tipo_fn(tipo_p):
                 p.attrs['firma_fn'] = _firma_concreta(tipo_p)
-            amb.declara(p.attrs['nombre'], tipo_p)
+            try:
+                amb.declara(p.attrs['nombre'], tipo_p)
+            except ErrorTipos as e:
+                if e.linea is None:
+                    e.ubicar(p)
+                raise
         ret = d.attrs['ret']
         cuerpo = d.attrs['cuerpo']
         termina = (comprueba_bloque(cuerpo, amb, ret) if cuerpo.kind == 'bloque'

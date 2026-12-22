@@ -98,7 +98,23 @@ def c_de_ir(ir_texto):
     out = ['#include <stdint.h>', '#include <stdbool.h>', '#include <stdio.h>',
            '#include <stdlib.h>', '',
            'static int k_argc = 0;', 'static char** k_argv = NULL;',
-           'static int k_arg = 0;', '']
+           'static int k_arg = 0;', '',
+           'static void __genesis_check_bounds(int32_t idx, int32_t len) {',
+           '    if ((uint32_t)idx >= (uint32_t)len) {',
+           '        puts("PANIC: indice fuera de limites");',
+           '        exit(1);',
+           '    }',
+           '}', '',
+           'static void __genesis_check_div(int32_t a, int32_t b, int32_t es_mod) {',
+           '    if (b == 0) {',
+           '        puts(es_mod ? "PANIC: modulo por cero" : "PANIC: division por cero");',
+           '        exit(1);',
+           '    }',
+           '    if (a == INT32_MIN && b == -1) {',
+           '        puts(es_mod ? "PANIC: desbordamiento en modulo" : "PANIC: desbordamiento en division");',
+           '        exit(1);',
+           '    }',
+           '}', '']
     for nombre in orden_structs:
         out.append('typedef struct {')
         for cn, ct in structs[nombre]:
@@ -123,6 +139,7 @@ def c_de_ir(ir_texto):
     tipos_slot = {}       # slot -> tipo C
     tipos_param = {}      # parametro -> tipo C
     array_elem = {}
+    array_len = {}
     fn_actual = None
 
     for linea in lineas:
@@ -157,6 +174,7 @@ def c_de_ir(ir_texto):
             tipos_temp.clear()
             tipos_slot.clear()
             array_elem.clear()
+            array_len.clear()
             continue
         if s == '}':
             if en_fn:
@@ -260,6 +278,7 @@ def c_de_ir(ir_texto):
         if m:
             elem = tc(m.group(1))
             array_elem[m.group(3)] = elem
+            array_len[m.group(3)] = int(m.group(2))
             out.append('    %s %s[%s] = {0};' % (elem, m.group(3), m.group(2)))
             continue
         m = re.match(r'setindex %(\w+), (\d+), (.+)', s)
@@ -270,8 +289,12 @@ def c_de_ir(ir_texto):
         if m:
             base = m.group(2)
             elem = array_elem.get(base, 'int32_t')
+            idx = _ref(m.group(3).strip())
+            n = array_len.get(base)
+            if n is not None:
+                out.append('    __genesis_check_bounds(%s, %d);' % (idx, n))
             destino = _ref(m.group(1))
-            out.append('    %s %s = %s[%s];' % (elem, destino, base, _ref(m.group(3).strip())))
+            out.append('    %s %s = %s[%s];' % (elem, destino, base, idx))
             tipos_temp[m.group(1)] = elem
             continue
         m = re.match(r'setfield %(\w+), (\w+), (.+)', s)
@@ -346,6 +369,9 @@ def c_de_ir(ir_texto):
             args = m.group(3)
             a, b = [x.strip() for x in args.split(',', 1)]
             expr = '%s %s %s' % (_ref(a), op, _ref(b))
+            if op in ('/', '%'):
+                out.append('    __genesis_check_div(%s, %s, %d);' % (
+                    _ref(a), _ref(b), 1 if op == '%' else 0))
             if op in CMP_OPS:
                 out.append('    bool %s = %s;' % (destino, expr))
                 tipos_temp[m.group(1)] = 'bool'

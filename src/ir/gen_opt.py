@@ -8,25 +8,73 @@ Entrada/salida: texto de la IR.
 import re
 
 
+I32_MIN = -2147483648
+I32_MAX = 2147483647
+
+
+def _cabe_i32(v):
+    return I32_MIN <= v <= I32_MAX
+
+
+def _div_entera(a, b):
+    """Division truncada hacia cero, como C y LLVM sdiv."""
+    q = abs(a) // abs(b)
+    return -q if (a < 0) != (b < 0) else q
+
+
 def pliega_constantes(lineas):
-    """%t = add 2, 3  ->  %t = const 5  (solo con numeros)"""
+    """Pliega operaciones enteras con operandos constantes.
+
+    Acepta la IR actual (`+ - * / %` y temporales `const`) y los alias
+    historicos `add/sub/mul/div`. La division y el resto truncan hacia cero;
+    no pliega division por cero, INT_MIN / -1 ni resultados fuera de i32.
+    """
     valores = {}
     salida = []
     cambios = 0
     for l in lineas:
-        m = re.match(r'\s*(%t\d+) = (\S+) (-?\d+), (-?\d+)\s*$', l)
+        s = l.strip()
+        if s.startswith('fn ') or s == '}' or s.endswith(':'):
+            valores.clear()
+            salida.append(l)
+            continue
+        m = re.match(r'\s*(%t\d+)\s*=\s*const\s+(-?\d+)\s*$', l)
         if m:
-            destino, op, a, b = m.group(1), m.group(2), int(m.group(3)), int(m.group(4))
-            if op == 'add':
-                valores[destino] = a + b
-            elif op == 'sub':
-                valores[destino] = a - b
-            elif op == 'mul':
-                valores[destino] = a * b
-            elif op == 'div' and b != 0:
-                valores[destino] = a // b
-            if destino in valores:
-                salida.append('    %s = const %d' % (destino, valores[destino]))
+            v = int(m.group(2))
+            if _cabe_i32(v):
+                valores[m.group(1)] = v
+            salida.append(l)
+            continue
+        m = re.match(r'\s*(%t\d+)\s*=\s*-\s*(%t\d+)\s*$', l)
+        if m:
+            v = valores.get(m.group(2))
+            if v is not None and _cabe_i32(-v):
+                valores[m.group(1)] = -v
+                salida.append('    %s = const %d' % (m.group(1), -v))
+                cambios += 1
+            else:
+                salida.append(l)
+            continue
+        m = re.match(r'\s*(%t\d+)\s*=\s*(\S+)\s+(-?\d+|%t\d+)\s*,\s*(-?\d+|%t\d+)\s*$', l)
+        if m:
+            destino, op, ta, tb = m.groups()
+            a = int(ta) if re.match(r'^-?\d+$', ta) else valores.get(ta)
+            b = int(tb) if re.match(r'^-?\d+$', tb) else valores.get(tb)
+            res = None
+            if a is not None and b is not None:
+                if op in ('+', 'add'):
+                    res = a + b
+                elif op in ('-', 'sub'):
+                    res = a - b
+                elif op in ('*', 'mul'):
+                    res = a * b
+                elif op in ('/', 'div') and b != 0 and not (a == I32_MIN and b == -1):
+                    res = _div_entera(a, b)
+                elif op in ('%', 'mod') and b != 0 and not (a == I32_MIN and b == -1):
+                    res = a - _div_entera(a, b) * b
+            if res is not None and _cabe_i32(res):
+                valores[destino] = res
+                salida.append('    %s = const %d' % (destino, res))
                 cambios += 1
                 continue
         salida.append(l)
@@ -34,16 +82,19 @@ def pliega_constantes(lineas):
 
 
 def elimina_muertos(lineas):
-    """Quita definiciones %tN que nadie usa (sin efectos secundarios)."""
+    """Quita definiciones %tN que nadie usa y que no tienen efectos."""
     usados = set()
     for l in lineas:
-        for u in re.findall(r'%t\d+', l.split('=')[-1] if '=' in l else l):
+        s = l.strip()
+        m = re.match(r'%t\d+\s*=\s*(.*)', s)
+        for u in re.findall(r'%t\d+', m.group(1) if m else s):
             usados.add(u)
+    efectos = ('call', 'println', 'printf', 'lee', 'getindex')
     salida = []
     cambios = 0
     for l in lineas:
         m = re.match(r'\s*(%t\d+) = (\S+)', l)
-        if m and m.group(1) not in usados and m.group(2) not in ('call', 'println'):
+        if m and m.group(1) not in usados and m.group(2) not in efectos:
             cambios += 1
             continue
         salida.append(l)
@@ -51,19 +102,32 @@ def elimina_muertos(lineas):
 
 
 def propaga_copias(lineas):
-    """store %x, %v ... %t = load %x  ->  %t = alias %v  (sin stores en medio)."""
+    """store %x, %v ... %t = load %x  ->  %t = alias %v.
+
+    Es conservador: olvida el ultimo valor en etiquetas, cambios de funcion y
+    terminadores de bloque; no propaga a traves de control de flujo.
+    """
     ultimo = {}
+    slots_fn = set()
     salida = []
     cambios = 0
     for l in lineas:
         s = l.strip()
-        if s.endswith(':') or s.startswith('fn ') or s == '}':
-            ultimo.clear()  # conservador: en saltos/etiquetas se olvida
+        if s.startswith('fn ') or s == '}':
+            ultimo.clear()
+            slots_fn.clear()
+        elif (s.endswith(':')
+                or re.match(r'^(call |jump |brfalse |ret\b|panic |assert |%t\d+ = call )', s)):
+            ultimo.clear()
+        m = re.match(r'slot fn %(\w+)', s)
+        if m:
+            slots_fn.add(m.group(1))
         m = re.match(r'store %(\w+), (.+)', s)
         if m:
             ultimo[m.group(1)] = m.group(2).strip()
         m = re.match(r'(%t\d+) = load %(\w+)', s)
-        if m and m.group(2) in ultimo:
+        # los temporales fn necesitan firma en los backends; no se copian como alias
+        if m and m.group(2) in ultimo and m.group(2) not in slots_fn:
             salida.append('    %s = alias %s' % (m.group(1), ultimo[m.group(2)]))
             cambios += 1
             continue
@@ -76,29 +140,38 @@ def optimiza(ir_texto):
     salida = []
     i = 0
     cambios = 0
+    cabecera_fn = ''
     while i < len(lineas):
         l = lineas[i]
+        if l.strip().startswith('fn '):
+            cabecera_fn = l.strip()
         m = re.match(r'\s*slot (\w+) %p_(\w+)\s*$', l)
         if m and i + 1 < len(lineas):
             tipo, nombre = m.group(1), m.group(2)
             siguiente = lineas[i + 1]
-            ms = re.match(r'\s*store %%p_%s, %%(\w+)\s*$' % nombre, siguiente)
-            if ms:
+            ms = re.match(r'\s*store %%p_%s, %%(\w+)\s*$' % re.escape(nombre), siguiente)
+            es_param = re.search(r'(?:\(|,)\s*%s\s*:' % re.escape(nombre), cabecera_fn)
+            if ms and es_param and ms.group(1) == nombre and tipo != 'fn':
                 origen = ms.group(1)
-                # ¿se vuelve a escribir ese slot en el resto de la funcion?
-                resto = lineas[i + 2:]
                 # solo miramos hasta el final de la funcion
+                resto = lineas[i + 2:]
                 fin = len(resto)
                 for j, r in enumerate(resto):
                     if r.strip() == '}':
                         fin = j
                         break
                 cuerpo = resto[:fin]
-                reescrito = any(re.match(r'\s*store %%p_%s,' % nombre, r) for r in cuerpo)
-                if not reescrito:
+                patron_p = re.compile(r'%%p_%s\b' % re.escape(nombre))
+                permitido = re.compile(r'^\s*%%t\d+ = load %%p_%s\s*$' % re.escape(nombre))
+                reescrito = any(re.match(r'\s*store %%p_%s,' % re.escape(nombre), r) for r in cuerpo)
+                # cualquier otro uso directo del slot impediria promocionarlo
+                otro_uso = any(patron_p.search(r) and not permitido.match(r) for r in cuerpo)
+                if not reescrito and not otro_uso:
                     salida.append('    ; SSA: %s (param) -> %%%s' % (nombre, origen))
                     for r in cuerpo:
-                        r = re.sub(r'load %%p_%s\b' % nombre, '%%' + origen, r)
+                        if re.match(r'\s*firma_fn p_%s:' % re.escape(nombre), r):
+                            continue
+                        r = re.sub(r'load %%p_%s\b' % re.escape(nombre), 'alias %' + origen, r)
                         salida.append(r)
                     i += 2 + fin
                     cambios += 1

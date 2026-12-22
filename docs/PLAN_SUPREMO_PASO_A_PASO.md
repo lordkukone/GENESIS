@@ -1,7 +1,7 @@
 # GENESIS SUPREMO - PLAN PASO A PASO
 
 > El plan operativo del SUPREME, fase por fase, con estado real (22/12/2026).
-> [x] hecho y probado en este estado (rama buffy/p1-supreme) · [~] parcial o cifra
+> [x] hecho y probado en este estado (rama feat/p0-p1-genesis) · [~] parcial o cifra
 > historica no re-medida · [ ] pendiente
 > Detalle de lo medido y de lo que falta: docs/ESTADO_REAL.md
 
@@ -11,9 +11,12 @@
 [x] Tipos: i32, str, bool, void, structs, arrays
 [x] Funciones (bloque y forma corta), if/else-if, for, while, let/mut, println, lee
 [x] Errores de tipos con mensaje claro
-[x] 52 ficheros (46 ejecutables + `lib.gen` saltado + 5 tests de error) = 52/52 en C y LLVM (medido)
+[x] 74 ficheros `.gen` (56 validos compilados, incl. `lib.gen` saltado, + 18 tests de error) = 74/74 en C y LLVM (medido)
 [x] Módulos locales: `use` carga `modulo.gen` del mismo directorio (con detección de ciclos)
 [x] Lambdas sin captura y `argv(i)` integrados y medidos (LLVM, SSA y diferencial)
+[x] Funciones como valor en parametros y variables locales `fn` (firma explicita o inferida)
+[x] Limites de arrays: rechazo en compilacion de indices constantes fuera de rango y panico en ejecucion (C/LLVM/SSA)
+[x] Validacion semantica de `break`/`continue` fuera de bucle y `return` incompatible con el retorno
 [~] Paquetes, biblioteca estándar y enlazado general entre módulos: pendientes
 [~] Genéricos simples y traits/impl básicos con resolución estática; sin inferencia global ni monomorfización
 
@@ -22,12 +25,12 @@
 [x] Verificación básica (tipos antes de bajar)
 [x] Optimizaciones: SSA de parámetros, plegado de constantes, propagación de copias, DCE
 [x] Backend nativo 1: C (gcc)
-[x] Backend nativo 2: LLVM IR (clang) - 52/52 tests (f32 y f64, 0 no soportados) + 7/7 regresiones LLVM
+[x] Backend nativo 2: LLVM IR (clang) - 74/74 tests (f32 y f64, 0 no soportados) + 7/7 regresiones LLVM
 [x] IR tipada: i32/f32/f64/bool/str/struct/array + casts explicitos `as`
-[x] Verificador de invariantes de la IR (47/47 IR validas, 21 casos invalidos rechazados, 4 regresiones CFG)
+[x] Verificador de invariantes de la IR (56/56 IR validas, 33 casos invalidos rechazados, 4 regresiones CFG)
 [x] CFG, dominadores, fronteras de dominancia (gen_cfg.py)
-[x] SSA con nodos phi (gen_ssa.py) - 52/52 por SSA+LLVM, 28 phis, 4/4 regresiones SSA
-[x] Suite diferencial C vs LLVM vs SSA+LLVM - 52/52 con mismo codigo y salida
+[x] SSA con nodos phi (gen_ssa.py) - 74/74 por SSA+LLVM, 30 phis, 4/4 regresiones SSA
+[x] Suite diferencial C vs LLVM vs SSA+LLVM - 74/74 con mismo codigo y salida
 [~] E-graphs, superoptimizador, STOKE e IA verificada: prototipos aislados, no integrados ni medidos
 [ ] MLIR de verdad (necesita LLVM dev; aparcado)
 [ ] Polyhedral (Polly)

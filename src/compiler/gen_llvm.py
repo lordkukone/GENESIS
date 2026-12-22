@@ -104,9 +104,58 @@ def llvm_de_ir(ir_texto):
             args_fn = [tipo_llvm(p.strip()) for p in mfs.group(3).split(',') if p.strip()]
             firmas_fn[(actual, mfs.group(1))] = (tipo_llvm(mfs.group(2)), args_fn)
 
+    def _msg(nombre, texto):
+        datos = (texto + chr(10)).encode('utf-8') + b'\x00'
+        esc = ''.join(chr(92) + '%02X' % b for b in datos)
+        return '@%s = private constant [%d x i8] c"%s"' % (nombre, len(datos), esc)
+
+    msg_bounds = 'PANIC: indice fuera de limites' + chr(10)
+    datos_bounds = msg_bounds.encode('utf-8') + b'\x00'
+    esc_bounds = ''.join(chr(92) + '%02X' % b for b in datos_bounds)
     cabecera = ['; generado por GENESIS', 'declare i32 @printf(ptr, ...)',
-                'declare void @abort()', 'declare i32 @getchar()',
+                'declare void @abort()', 'declare void @exit(i32)', 'declare i32 @getchar()',
                 'declare i32 @atoi(ptr)',
+                '@.msg_bounds = private constant [%d x i8] c"%s"' % (len(datos_bounds), esc_bounds),
+                _msg('.msg_div_cero', 'PANIC: division por cero'),
+                _msg('.msg_mod_cero', 'PANIC: modulo por cero'),
+                _msg('.msg_div_over', 'PANIC: desbordamiento en division'),
+                _msg('.msg_mod_over', 'PANIC: desbordamiento en modulo'),
+                'define void @__genesis_check_bounds(i32 %idx, i32 %len) {',
+                'entry:',
+                '  %ok = icmp ult i32 %idx, %len',
+                '  br i1 %ok, label %cont, label %bad',
+                'bad:',
+                '  %%p = getelementptr [%d x i8], ptr @.msg_bounds, i64 0, i64 0' % len(datos_bounds),
+                '  %r = call i32 (ptr, ...) @printf(ptr %p)',
+                '  call void @exit(i32 1)',
+                '  unreachable',
+                'cont:',
+                '  ret void',
+                '}',
+                'define void @__genesis_check_div(i32 %a, i32 %b, i32 %es_mod) {',
+                'entry:',
+                '  %cero = icmp eq i32 %b, 0',
+                '  br i1 %cero, label %div_cero, label %no_cero',
+                'div_cero:',
+                '  %m0 = icmp ne i32 %es_mod, 0',
+                '  %msg0 = select i1 %m0, ptr @.msg_mod_cero, ptr @.msg_div_cero',
+                '  %r0 = call i32 (ptr, ...) @printf(ptr %msg0)',
+                '  call void @exit(i32 1)',
+                '  unreachable',
+                'no_cero:',
+                '  %min = icmp eq i32 %a, -2147483648',
+                '  %menos_uno = icmp eq i32 %b, -1',
+                '  %over = and i1 %min, %menos_uno',
+                '  br i1 %over, label %desborda, label %ok',
+                'desborda:',
+                '  %m1 = icmp ne i32 %es_mod, 0',
+                '  %msg1 = select i1 %m1, ptr @.msg_mod_over, ptr @.msg_div_over',
+                '  %r1 = call i32 (ptr, ...) @printf(ptr %msg1)',
+                '  call void @exit(i32 1)',
+                '  unreachable',
+                'ok:',
+                '  ret void',
+                '}',
                 '@__gen_argc = internal global i32 0',
                 '@__gen_argv = internal global ptr null',
                 '@__gen_argi = internal global i32 0',
@@ -157,6 +206,8 @@ def llvm_de_ir(ir_texto):
     tipos_temp = {}
     ret_actual = 'i32'
     terminado = False
+    allocas = []
+    punto_allocas = 0
 
     def tipo_valor(v):
         v = v.strip()
@@ -214,6 +265,8 @@ def llvm_de_ir(ir_texto):
             params_fn = set()
             tipos_temp = {}
             terminado = False
+            allocas = []
+            punto_allocas = 0
             plist = []
             if params.strip():
                 for p in params.split(','):
@@ -230,8 +283,14 @@ def llvm_de_ir(ir_texto):
             if es_main:
                 out.append('  store i32 %__gen_argc_in, ptr @__gen_argc')
                 out.append('  store ptr %__gen_argv_in, ptr @__gen_argv')
+            punto_allocas = len(out)
             continue
         if s == '}':
+            # Todos los alloca van al bloque entry; si se emiten dentro de un
+            # bucle, -O0 reserva pila en cada iteracion hasta desbordarla.
+            if allocas:
+                out[punto_allocas:punto_allocas] = allocas
+                allocas = []
             if not terminado:
                 out.append('  ret void' if ret_actual == 'void' else '  unreachable')
             out.append('}')
@@ -268,14 +327,14 @@ def llvm_de_ir(ir_texto):
         if m:
             tipo = '[%s x %s]' % (m.group(2), tipo_llvm(m.group(1)))
             slots[m.group(3)] = tipo
-            out.append('  %%%s = alloca %s' % (m.group(3), tipo))
+            allocas.append('  %%%s = alloca %s' % (m.group(3), tipo))
             continue
         m = re.match(r'slot (\w+) %(\w+)', s)
         if m:
             tipo_ir, nombre = m.group(1), m.group(2)
             tipo = tipo_llvm(tipo_ir)
             slots[nombre] = tipo
-            out.append('  %%%s = alloca %s' % (nombre, tipo))
+            allocas.append('  %%%s = alloca %s' % (nombre, tipo))
             continue
 
         m = re.match(r'store %(\w+), (.+)', s)
@@ -293,7 +352,7 @@ def llvm_de_ir(ir_texto):
             elif nombre in params_fn:
                 tipo = params_tipo.get(nombre, 'i32')
                 tmp = nuevo('sc')
-                out.append('  %%%s = alloca %s' % (tmp, tipo))
+                allocas.append('  %%%s = alloca %s' % (tmp, tipo))
                 out.append('  store %s %%%s, ptr %%%s' % (tipo, nombre, tmp))
                 out.append('  %s = load %s, ptr %%%s' % (destino, tipo, tmp))
                 tipos_temp[destino] = tipo
@@ -321,6 +380,8 @@ def llvm_de_ir(ir_texto):
             tipo_arr = slots.get(base, '[1 x i32]')
             me = re.match(r'\[(\d+) x (.+)\]', tipo_arr)
             elem = me.group(2) if me else 'i32'
+            if me:
+                out.append('  call void @__genesis_check_bounds(i32 %s, i32 %s)' % (idx, me.group(1)))
             gep = nuevo('g')
             out.append('  %%%s = getelementptr %s, ptr %%%s, i32 0, i32 %s' % (gep, tipo_arr, base, idx))
             out.append('  %s = load %s, ptr %%%s' % (destino, elem, gep))
@@ -335,7 +396,7 @@ def llvm_de_ir(ir_texto):
             if base in params_fn and ('p_' + base) not in slots:
                 # parametro struct sin alloca: copiar a un slot local y modificar
                 ref = 'p_' + base
-                out.append('  %%%s = alloca %s' % (ref, tb))
+                allocas.append('  %%%s = alloca %s' % (ref, tb))
                 out.append('  store %s %%%s, ptr %%%s' % (tb, base, ref))
                 slots[ref] = tb
                 base_ptr = '%' + ref
@@ -502,6 +563,9 @@ def llvm_de_ir(ir_texto):
             tb = tipos_temp.get(b, 'i32')
             if op in BIN_INT:
                 t = ta if ta in ('i8', 'i16', 'i32', 'i64') else 'i32'
+                if op in ('/', '%') and t == 'i32':
+                    out.append('  call void @__genesis_check_div(i32 %s, i32 %s, i32 %d)' % (
+                        a, b, 1 if op == '%' else 0))
                 out.append('  %s = %s %s %s, %s' % (destino, BIN_INT[op], t, a, b))
                 tipos_temp[destino] = t
             elif op in ('&&', '||'):

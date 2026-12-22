@@ -26,6 +26,28 @@ from gen_cfg import construir_cfg, es_etiqueta  # noqa: E402
 PRIMITIVOS = ('i32', 'f32', 'f64', 'bool', 'str', 'void', 'fn')
 CONST_INT = re.compile(r'^-?\d+$')
 CONST_FLT = re.compile(r'^-?\d+\.\d+([eE][+-]?\d+)?$')
+I32_MIN = -2147483648
+I32_MAX = 2147483647
+
+
+def _cabe_i32(v):
+    return I32_MIN <= v <= I32_MAX
+
+
+def _div_entera(a, b):
+    q = abs(a) // abs(b)
+    return -q if (a < 0) != (b < 0) else q
+
+
+def _longitud_array(tipo):
+    partes = tipo.split(':')
+    if len(partes) >= 3 and partes[2].isdigit():
+        return int(partes[2])
+    return None
+
+
+def _texto_firma(firma):
+    return '%s(%s)' % (firma[0], ', '.join(firma[1]))
 
 
 class Diagnostico:
@@ -169,7 +191,8 @@ def _clasificar(s):
     mc = re.match(r'^const (".*"|-?\d+)$', resto)
     if mc:
         val = mc.group(1)
-        return {'op': 'const', 'dest': dest, 'tipo': 'str' if val.startswith('"') else 'i32', 'args': []}
+        return {'op': 'const', 'dest': dest, 'tipo': 'str' if val.startswith('"') else 'i32',
+                'valor': val, 'args': []}
     mc = re.match(r'^(fconst|dconst) (.+)$', resto)
     if mc:
         return {'op': 'const', 'dest': dest, 'tipo': 'f32' if mc.group(1) == 'fconst' else 'f64',
@@ -306,10 +329,25 @@ def verificar_ir(texto, exigir_ssa=False):
         cuerpo = [s for _, s in f['cuerpo']]
         nums = [n for n, _ in f['cuerpo']]
         firmas_fn = {}
-        for s in cuerpo:
+        for nro, s in zip(nums, cuerpo):
             c = _clasificar(s)
-            if c and c['op'] == 'firma_fn':
-                firmas_fn[c['nombre']] = {'ret': c['ret'], 'params': c['params'], 'gen': set()}
+            if not c or c['op'] != 'firma_fn':
+                continue
+            nombre_fn = c['nombre']
+            ret_fn, params_fn = c['ret'], c['params']
+            if not conocido(ret_fn):
+                diagnosticos.append(Diagnostico(nro, 'IR097',
+                    'firma_fn %s: tipo de retorno invalido: %s' % (nombre_fn, ret_fn)))
+            for i, pt in enumerate(params_fn):
+                if pt == 'void' or not conocido(pt):
+                    diagnosticos.append(Diagnostico(nro, 'IR097',
+                        'firma_fn %s: tipo invalido en parametro %d: %s' % (nombre_fn, i + 1, pt)))
+            if nombre_fn in firmas_fn:
+                diagnosticos.append(Diagnostico(nro, 'IR096',
+                    'firma_fn duplicada: %s' % nombre_fn))
+                continue
+            firmas_fn[nombre_fn] = {'ret': ret_fn, 'params': params_fn, 'gen': set(),
+                                     'firma': (ret_fn, tuple(params_fn))}
         etiquetas = set()
         if cuerpo and not es_etiqueta(cuerpo[0]):
             etiquetas.add('entry')
@@ -364,6 +402,40 @@ def verificar_ir(texto, exigir_ssa=False):
                         diagnosticos.append(Diagnostico(nro, 'IR044', 'temporal redefinido: %s' % dest))
                     else:
                         defs[dest] = (b.nombre, None, idx, nro)
+
+        # ---- firmas de valores fn (global/load/alias/phi) para contrastar firma_fn
+        firmas_valor = {}
+        for pn, pt in f['params']:
+            if pt == 'fn' and pn in firmas_fn:
+                firmas_valor['%' + pn] = firmas_fn[pn]['firma']
+        cambiado = True
+        while cambiado:
+            cambiado = False
+            for b in cfg.bloques:
+                for s in b.lineas:
+                    c = _clasificar(s)
+                    if not c or not c.get('dest'):
+                        continue
+                    dest = c['dest']
+                    sig = None
+                    if c['op'] == 'global':
+                        fs = firmas.get(c['fn'])
+                        if fs and not fs['gen']:
+                            sig = (fs['ret'], tuple(fs['params']))
+                    elif c['op'] == 'alias':
+                        sig = firmas_valor.get(c['args'][0].strip())
+                    elif c['op'] == 'load':
+                        if slots.get(c['base']) == 'fn':
+                            ff = firmas_fn.get(c['base'])
+                            if ff:
+                                sig = ff['firma']
+                    elif c['op'] == 'phi' and c['tipo'] == 'fn':
+                        vals = [firmas_valor.get(v.strip()) for _, v in c['preds']]
+                        if vals and all(x is not None for x in vals) and len(set(vals)) == 1:
+                            sig = vals[0]
+                    if sig is not None and firmas_valor.get(dest) != sig:
+                        firmas_valor[dest] = sig
+                        cambiado = True
 
         # ---- inferencia de tipos (punto fijo)
         def tipo_de(v):
@@ -458,6 +530,58 @@ def verificar_ir(texto, exigir_ssa=False):
                         defs[dest] = (defs[dest][0], tipo, defs[dest][2], defs[dest][3])
                         cambiado = True
 
+        # ---- valores constantes i32 (para indices y division/resto)
+        valores_const = {}
+        for b in cfg.bloques:
+            for s in b.lineas:
+                c = _clasificar(s)
+                if (c and c['op'] == 'const' and c.get('tipo') == 'i32'
+                        and CONST_INT.match(c.get('valor', ''))):
+                    valores_const[c['dest']] = int(c['valor'])
+
+        def valor_constante(v):
+            v = v.strip()
+            if CONST_INT.match(v):
+                return int(v)
+            return valores_const.get(v)
+
+        for _ in range(len(cfg.bloques) * 8 + 8):
+            cambio = False
+            for b in cfg.bloques:
+                for s in b.lineas:
+                    c = _clasificar(s)
+                    if not c or not c.get('dest'):
+                        continue
+                    dest = c['dest']
+                    if dest in valores_const:
+                        continue
+                    res = None
+                    if c['op'] == 'unop' and c['simbolo'] == '-':
+                        v = valor_constante(c['args'][0])
+                        if v is not None and _cabe_i32(-v):
+                            res = -v
+                    elif c['op'] == 'binop' and c['simbolo'] in ('+', '-', '*', '/', '%'):
+                        a = valor_constante(c['args'][0])
+                        b = valor_constante(c['args'][1])
+                        if a is not None and b is not None:
+                            sim = c['simbolo']
+                            if sim in ('/', '%') and (b == 0 or (a == I32_MIN and b == -1)):
+                                res = None
+                            elif sim == '+':
+                                res = a + b
+                            elif sim == '-':
+                                res = a - b
+                            elif sim == '*':
+                                res = a * b
+                            else:
+                                q = _div_entera(a, b)
+                                res = q if sim == '/' else a - q * b
+                    if res is not None and _cabe_i32(res):
+                        valores_const[dest] = res
+                        cambio = True
+            if not cambio:
+                break
+
         # ---- comprobaciones de instrucciones
         for b in cfg.bloques:
             bnums = b.numeros
@@ -467,7 +591,12 @@ def verificar_ir(texto, exigir_ssa=False):
                 if c is None:
                     continue
                 op = c['op']
-                if op in ('label', 'slot', 'firma_fn'):
+                if op in ('label', 'slot'):
+                    continue
+                if op == 'firma_fn':
+                    if slots.get(c['nombre']) != 'fn':
+                        diagnosticos.append(Diagnostico(nro, 'IR098',
+                            'firma_fn %s: no hay slot o parametro fn con ese nombre' % c['nombre']))
                     continue
 
                 def comprueba_arg(v, esperado, ctx):
@@ -522,6 +651,13 @@ def verificar_ir(texto, exigir_ssa=False):
                             pass
                         else:
                             comprueba_arg(v, st, 'store %%%s' % base)
+                        if st == 'fn' and base in firmas_fn:
+                            sig = firmas_valor.get(v.strip())
+                            if sig is not None and sig != firmas_fn[base]['firma']:
+                                diagnosticos.append(Diagnostico(nro, 'IR099',
+                                    'store %%%s: firma %s no coincide con firma_fn %s: %s' % (
+                                        base, _texto_firma(sig), base,
+                                        _texto_firma(firmas_fn[base]['firma']))))
                     continue
                 if op == 'setindex':
                     base = c['base']
@@ -529,6 +665,11 @@ def verificar_ir(texto, exigir_ssa=False):
                     if not st or not st.startswith('array:'):
                         diagnosticos.append(Diagnostico(nro, 'IR061', 'setindex sobre algo que no es array: %%%s' % base))
                     else:
+                        idx = int(c['indice'])
+                        n = _longitud_array(st)
+                        if n is not None and idx >= n:
+                            diagnosticos.append(Diagnostico(nro, 'IR094',
+                                'setindex %%%s: indice %d fuera de limites para array[%d]' % (base, idx, n)))
                         comprueba_arg(c['args'][0], st.split(':')[1], 'setindex %%%s' % base)
                     continue
                 if op == 'setfield':
@@ -578,6 +719,13 @@ def verificar_ir(texto, exigir_ssa=False):
                     ft = c['tipo']
                     if not conocido(ft):
                         diagnosticos.append(Diagnostico(nro, 'IR068', 'phi con tipo desconocido: %s' % ft))
+                    if ft == 'fn':
+                        firmas_phi = {firmas_valor.get(val.strip()) for _, val in c['preds']}
+                        firmas_phi.discard(None)
+                        if len(firmas_phi) > 1:
+                            diagnosticos.append(Diagnostico(nro, 'IR100',
+                                'phi %s: firmas fn incompatibles: %s' % (
+                                    c['dest'], ', '.join(sorted(_texto_firma(x) for x in firmas_phi)))))
                     if exigir_ssa:
                         # phi debe ir al inicio del bloque
                         for k in range(idx):
@@ -673,6 +821,17 @@ def verificar_ir(texto, exigir_ssa=False):
                     st = slots.get(c['base'])
                     if not st or not st.startswith('array:'):
                         diagnosticos.append(Diagnostico(nro, 'IR079', 'getindex sobre algo que no es array: %%%s' % c['base']))
+                    else:
+                        idx_txt = c['args'][0].strip()
+                        n = _longitud_array(st)
+                        if exigir_ssa:
+                            idx = int(idx_txt) if CONST_INT.match(idx_txt) else None
+                        else:
+                            idx = valor_constante(idx_txt)
+                        if n is not None and idx is not None:
+                            if idx < 0 or idx >= n:
+                                diagnosticos.append(Diagnostico(nro, 'IR095',
+                                    'getindex %%%s: indice %d fuera de limites para array[%d]' % (c['base'], idx, n)))
                     comprueba_arg(c['args'][0], 'i32', 'getindex')
                     continue
                 if op == 'getfield':
@@ -717,6 +876,11 @@ def verificar_ir(texto, exigir_ssa=False):
                         comprueba_arg(c['args'][0], 'i32', '~')
                     else:
                         comprueba_arg(c['args'][0], 'i32', '-')
+                        if not exigir_ssa:
+                            v = valor_constante(c['args'][0])
+                            if v is not None and not _cabe_i32(-v):
+                                diagnosticos.append(Diagnostico(nro, 'IR103',
+                                    'desbordamiento aritmetico constante: -(%d)' % v))
                     continue
                 if op == 'binop':
                     sim = c['simbolo']
@@ -724,6 +888,26 @@ def verificar_ir(texto, exigir_ssa=False):
                     if sim in ('+', '-', '*', '/', '%', '<<', '>>', '&', '|', '^'):
                         ta = comprueba_arg(va, 'i32', 'operacion %s' % sim)
                         comprueba_arg(vb, 'i32', 'operacion %s' % sim)
+                        if not exigir_ssa:
+                            ca, cb = valor_constante(va), valor_constante(vb)
+                            if sim in ('/', '%'):
+                                nombre_op = 'division' if sim == '/' else 'modulo'
+                                if cb == 0:
+                                    diagnosticos.append(Diagnostico(nro, 'IR101',
+                                        '%s por cero constante' % nombre_op))
+                                elif ca is not None and cb is not None and ca == I32_MIN and cb == -1:
+                                    diagnosticos.append(Diagnostico(nro, 'IR102',
+                                        'desbordamiento en %s constante' % nombre_op))
+                            elif sim in ('+', '-', '*') and ca is not None and cb is not None:
+                                if sim == '+':
+                                    r = ca + cb
+                                elif sim == '-':
+                                    r = ca - cb
+                                else:
+                                    r = ca * cb
+                                if not _cabe_i32(r):
+                                    diagnosticos.append(Diagnostico(nro, 'IR103',
+                                        'desbordamiento aritmetico constante: %d %s %d' % (ca, sim, cb)))
                     elif sim in ('&&', '||'):
                         comprueba_arg(va, 'bool', 'operacion %s' % sim)
                         comprueba_arg(vb, 'bool', 'operacion %s' % sim)

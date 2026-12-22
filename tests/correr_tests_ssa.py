@@ -93,9 +93,14 @@ def esperado(texto):
     m = re.search(r'//\s*esperado:\s*(-?\d+)', texto)
     if m:
         return ('valor', int(m.group(1)))
-    m = re.search(r'//\s*error:\s*(\w+)', texto)
+    m = re.search(r'//\s*error:\s*(\w+)(?:\s+linea\s+(\d+)\s+columna\s+(\d+))?', texto)
     if m:
-        return ('error', m.group(1))
+        linea = int(m.group(2)) if m.group(2) else None
+        columna = int(m.group(3)) if m.group(3) else None
+        return ('error', (m.group(1), linea, columna))
+    m = re.search(r'//\s*panico:\s*(.+)', texto)
+    if m:
+        return ('panico', m.group(1).strip())
     return (None, None)
 
 
@@ -108,10 +113,14 @@ def corre_uno(ruta):
     texto = open(ruta, encoding='utf-8').read()
     tipo, valor = esperado(texto)
     if tipo == 'error':
+        codigo, linea, columna = valor
         try:
             analiza(parsear(texto))
-            return 'FALLO', 'debia fallar y no fallo', 0
+            return 'FALLO', 'debia fallar y no fallo (%s)' % codigo, 0
         except ErrorTipos as e:
+            if linea is not None and (e.linea != linea or e.columna != columna):
+                return 'FALLO', 'error en %s:%s, esperaba %s:%s (%s)' % (
+                    e.linea, e.columna, linea, columna, str(e)[:80]), 0
             return 'OK', 'fallo correcto: ' + str(e)[:60], 0
     try:
         ast = parsear_archivo(ruta)
@@ -138,6 +147,11 @@ def corre_uno(ruta):
         motivo = [l for l in (r.stderr or '').splitlines() if 'error' in l]
         return 'FALLO', 'clang: ' + (motivo[0] if motivo else (r.stderr or 'fallo')[:100]), nphis
     r = subprocess.run([exe] + argumentos(texto), capture_output=True, text=True)
+    if tipo == 'panico':
+        salida = (r.stdout or '') + (r.stderr or '')
+        if r.returncode == 0 or valor not in salida:
+            return 'FALLO', 'no hubo panico esperado (rc=%s, salida=%r)' % (r.returncode, salida[:120]), nphis
+        return 'OK', 'panico correcto: ' + valor, nphis
     if r.returncode != valor:
         return 'FALLO', 'devolvio %s, esperaba %d' % (r.returncode, valor), nphis
     return 'OK', 'devuelve %d' % r.returncode, nphis

@@ -1,0 +1,19 @@
+// Benchmark de ejecucion: bucle entero con argv(1) iteraciones.
+// El script benchmarks/bench_ejecucion.py pasa las iteraciones como argumento 1.
+module bench_bucle;
+
+fn main() -> i32 {
+    mut n = argv(1);
+    if n <= 0 {
+        n = 1000000;
+    }
+    mut i = 0;
+    mut acc = 7;
+    while i < n {
+        let x = (i * 3 + acc) % 1009;
+        acc = (acc + x) % 1000003;
+        i += 1;
+    }
+    println("{}", acc);
+    return 0;
+}

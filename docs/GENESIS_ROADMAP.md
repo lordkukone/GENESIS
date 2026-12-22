@@ -54,16 +54,16 @@ Orden decidido con Kuki para hacer GENESIS "el mejor":
 5. Polyhedral (Polly) .............. optimizar bucles anidados
 6. IA verificada (autopilot) ....... la IA propone, el compilador verifica
 
-## P1 - estado real (22/12/2026, rama buffy/p1-supreme)
-Medido: 52 ficheros (46 ejecutables + `lib.gen` saltado + 5 tests de error) = 52/52 en C
-y 52/52 en LLVM con 7/7 regresiones LLVM; 52/52 por SSA+LLVM con 28 nodos phi y
-4/4 regresiones SSA; 52/52 en la suite diferencial C vs LLVM vs SSA; verificador con
-47/47 IR validas, 21 casos invalidos rechazados y 4 regresiones CFG.
+## P1 - estado real (22/12/2026, rama feat/p0-p1-genesis)
+Medido: 74 ficheros `.gen` (56 validos compilados, incl. `lib.gen` saltado, + 18 tests de error) = 74/74 en C
+y 74/74 en LLVM con 7/7 regresiones LLVM; 74/74 por SSA+LLVM con 30 nodos phi y
+4/4 regresiones SSA; 74/74 en la suite diferencial C vs LLVM vs SSA; verificador con
+56/56 IR validas, 33 casos invalidos rechazados y 4 regresiones CFG.
 Implementado: IR tipada (i32/f32/f64/bool/str/struct/array), casts `as`, CFG,
 dominadores, SSA con phi (gen_ssa.py), verificador de invariantes (gen_verificador.py),
-modulos locales (`use` carga `modulo.gen` del mismo directorio), lambdas sin captura
-y `argv(i)`.
+modulos locales (`use` carga `modulo.gen` del mismo directorio), lambdas sin captura,
+funciones como valor en parametros y variables locales `fn`, limites de arrays comprobados en compilacion/verificador/ejecucion, validacion de `break`/`continue`/`return`, `argv(i)` y benchmark de ejecucion/memoria C vs LLVM vs SSA+LLVM (`benchmarks/bench_ejecucion.py`).
 Pendiente (no implementado): MLIR, prestamos/ownership, Option/Result, async/await,
-paquetes/biblioteca estandar/enlazado general, enums, closures, funciones como valor,
-GPU/Tensor/RT en la IR.
+paquetes/biblioteca estandar/enlazado general, enums, closures, retorno de tipo `fn`,
+tipos `fn` anidados o en arrays/structs, GPU/Tensor/RT en la IR, optimizacion SSA y comparacion de ejecucion frente a C/Rust nativos.
 Ver docs/ESTADO_REAL.md.

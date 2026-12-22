@@ -1,4 +1,4 @@
-// error: tipos
+// error: tipos linea 5 columna 5
 module t;
 fn main() -> i32 {
     let x = 1;

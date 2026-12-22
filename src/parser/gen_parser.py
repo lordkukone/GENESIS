@@ -26,30 +26,39 @@ def lex(texto):
     salida = []
     pos = 0
     linea = 1
+    columna = 1
     for m in re.finditer(pieza, texto):
         if m.start() != pos:
-            raise SyntaxError('caracter inesperado en la linea %d: %r' % (linea, texto[pos:m.start()]))
+            raise SyntaxError('caracter inesperado en la linea %d, columna %d: %r' % (
+                linea, columna, texto[pos:m.start()]))
         tipo = m.lastgroup
         valor = m.group()
         pos = m.end()
         if tipo == 'WS':
-            linea += valor.count('\n')
+            if '\n' in valor:
+                linea += valor.count('\n')
+                columna = len(valor.rsplit('\n', 1)[1]) + 1
+            else:
+                columna += len(valor)
             continue
         if tipo == 'COMMENT':
+            columna += len(valor)
             continue
-        salida.append((tipo, valor, linea))
-    salida.append(('EOF', '', linea))
+        salida.append((tipo, valor, linea, columna))
+        columna += len(valor)
+    salida.append(('EOF', '', linea, columna))
     return salida
 
 
 # ------------------------------------------------------------------- AST
 class Nodo:
-    def __init__(self, kind, **attrs):
+    def __init__(self, kind, span=None, **attrs):
         self.kind = kind
+        self.span = span
         self.attrs = attrs
 
     def to_dict(self):
-        d = {'kind': self.kind}
+        d = {'kind': self.kind, 'span': dict(self.span) if self.span else None}
         for k, v in self.attrs.items():
             if isinstance(v, Nodo):
                 d[k] = v.to_dict()
@@ -69,12 +78,31 @@ class Parser:
     def mira(self, k=0):
         return self.t[self.i + k]
 
+    def _span(self, ini, fin=None):
+        if isinstance(ini, tuple) and len(ini) >= 4:
+            li, ci = ini[2], ini[3]
+        else:
+            li, ci = ini
+        if fin is None:
+            tok = self.t[self.i - 1] if self.i > 0 else self.t[0]
+            lf, cf = tok[2], tok[3] + len(tok[1])
+        elif isinstance(fin, tuple) and len(fin) >= 4:
+            lf, cf = fin[2], fin[3] + len(fin[1])
+        else:
+            lf, cf = fin
+        return {'linea': li, 'columna': ci, 'linea_fin': lf, 'columna_fin': cf}
+
+    def _nodo(self, kind, pos, **attrs):
+        return Nodo(kind, span=self._span(pos), **attrs)
+
     def come(self, valor=None, tipo=None):
         tok = self.t[self.i]
         if valor is not None and tok[1] != valor:
-            raise SyntaxError('esperaba %r en la linea %d, vi %r' % (valor, tok[2], tok[1]))
+            raise SyntaxError('esperaba %r en la linea %d, columna %d, vi %r' % (
+                valor, tok[2], tok[3], tok[1]))
         if tipo is not None and tok[0] != tipo:
-            raise SyntaxError('esperaba %s en la linea %d, vi %r' % (tipo, tok[2], tok[1]))
+            raise SyntaxError('esperaba %s en la linea %d, columna %d, vi %r' % (
+                tipo, tok[2], tok[3], tok[1]))
         self.i += 1
         return tok
 
@@ -84,12 +112,14 @@ class Parser:
     # programa := (modulo | fn)*
     def programa(self):
         decls = []
+        ini_prog = self.mira()
         while self.mira()[0] != 'EOF':
+            ini = self.mira()
             if self.es('module'):
                 self.come('module')
                 nombre = self.come(tipo='ID')[1]
                 self.come(';')
-                decls.append(Nodo('module', nombre=nombre))
+                decls.append(self._nodo('module', ini, nombre=nombre))
             elif self.es('use'):
                 self.come('use')
                 partes = [self.come(tipo='ID')[1]]
@@ -97,7 +127,7 @@ class Parser:
                     self.come()
                     partes.append(self.come(tipo='ID')[1])
                 self.come(';')
-                decls.append(Nodo('use', ruta='::'.join(partes)))
+                decls.append(self._nodo('use', ini, ruta='::'.join(partes)))
             elif self.es('fn'):
                 decls.append(self.fn())
             elif self.es('trait'):
@@ -108,7 +138,7 @@ class Parser:
                 while not self.es('}'):
                     metodos.append(self.fn())
                 self.come('}')
-                decls.append(Nodo('trait', nombre=nombre, metodos=metodos))
+                decls.append(self._nodo('trait', ini, nombre=nombre, metodos=metodos))
             elif self.es('impl'):
                 self.come('impl')
                 primero = self.come(tipo='ID')[1]
@@ -124,7 +154,7 @@ class Parser:
                 while not self.es('}'):
                     metodos.append(self.fn())
                 self.come('}')
-                decls.append(Nodo('impl', rasgo=rasgo, tipo=tipo, metodos=metodos))
+                decls.append(self._nodo('impl', ini, rasgo=rasgo, tipo=tipo, metodos=metodos))
             elif self.es('struct'):
                 self.come('struct')
                 nombre = self.come(tipo='ID')[1]
@@ -138,13 +168,15 @@ class Parser:
                     if self.es(','):
                         self.come(',')
                 self.come('}')
-                decls.append(Nodo('struct', nombre=nombre, campos=campos))
+                decls.append(self._nodo('struct', ini, nombre=nombre, campos=campos))
             else:
-                raise SyntaxError('se esperaba module o fn en la linea %d, vi %r' % (self.mira()[2], self.mira()[1]))
-        return Nodo('programa', decls=decls)
+                raise SyntaxError('se esperaba module o fn en la linea %d, columna %d, vi %r' % (
+                    self.mira()[2], self.mira()[3], self.mira()[1]))
+        return Nodo('programa', span=self._span(ini_prog), decls=decls)
 
     # fn := 'fn' ID ('.' ID)? '(' params? ')' ('->' tipo)? ('=' expr | bloque)
     def fn(self):
+        ini = self.mira()
         self.come('fn')
         nombre = self.come(tipo='ID')[1]
         receptor = None
@@ -166,13 +198,15 @@ class Parser:
         if not self.es(')'):
             while True:
                 if self.mira()[0] == 'ID' and self.mira()[1] == 'self' and self.mira(1)[1] in (',', ')'):
+                    tok_p = self.mira()
                     self.come()
-                    params.append(Nodo('param', nombre='self', tipo=receptor))
+                    params.append(self._nodo('param', tok_p, nombre='self', tipo=receptor))
                 else:
+                    tok_p = self.mira()
                     pn = self.come(tipo='ID')[1]
                     self.come(':')
                     pt = self.tipo()
-                    params.append(Nodo('param', nombre=pn, tipo=pt))
+                    params.append(self._nodo('param', tok_p, nombre=pn, tipo=pt))
                 if not self.es(','):
                     break
                 self.come(',')
@@ -183,13 +217,13 @@ class Parser:
             ret = self.tipo()
         if self.es(';'):
             self.come(';')
-            return Nodo('fn', nombre=nombre, receptor=receptor, genericos=genericos, params=params, ret=ret, cuerpo=None)
+            return self._nodo('fn', ini, nombre=nombre, receptor=receptor, genericos=genericos, params=params, ret=ret, cuerpo=None)
         if self.es('='):
             self.come('=')
             cuerpo = self.expr()
         else:
             cuerpo = self.bloque()
-        return Nodo('fn', nombre=nombre, receptor=receptor, genericos=genericos, params=params, ret=ret, cuerpo=cuerpo)
+        return self._nodo('fn', ini, nombre=nombre, receptor=receptor, genericos=genericos, params=params, ret=ret, cuerpo=cuerpo)
 
     def tipo(self):
         if self.es('fn') and self.mira(1)[1] == '(':
@@ -222,6 +256,7 @@ class Parser:
 
     # bloque := '{' (sentencia)* '}'
     def _if_encadenado(self):
+        ini = self.mira()
         self.come('if')
         cond = self.expr()
         si = self.bloque()
@@ -229,20 +264,23 @@ class Parser:
         if self.es('else'):
             self.come('else')
             if self.es('if'):
-                no = Nodo('bloque', sentencias=[self._if_encadenado()])
+                hijo = self._if_encadenado()
+                no = Nodo('bloque', span=hijo.span, sentencias=[hijo])
             else:
                 no = self.bloque()
-        return Nodo('if', cond=cond, si=si, no=no)
+        return self._nodo('if', ini, cond=cond, si=si, no=no)
 
     def bloque(self):
+        ini = self.mira()
         self.come('{')
         sents = []
         while not self.es('}'):
             sents.append(self.sentencia())
         self.come('}')
-        return Nodo('bloque', sentencias=sents)
+        return self._nodo('bloque', ini, sentencias=sents)
 
     def sentencia(self):
+        ini = self.mira()
         if self.es('let') or self.es('mut'):
             mut = False
             if self.es('mut'):
@@ -258,7 +296,7 @@ class Parser:
             self.come('=')
             v = self.expr()
             self.come(';')
-            return Nodo('let', nombre=nombre, mutable=mut, tipo=anotacion, valor=v)
+            return self._nodo('let', ini, nombre=nombre, mutable=mut, tipo=anotacion, valor=v)
         if self.es('if'):
             self.come('if')
             cond = self.expr()
@@ -267,34 +305,35 @@ class Parser:
             if self.es('else'):
                 self.come('else')
                 if self.es('if'):
-                    no = Nodo('bloque', sentencias=[self._if_encadenado()])
+                    hijo = self._if_encadenado()
+                    no = Nodo('bloque', span=hijo.span, sentencias=[hijo])
                 else:
                     no = self.bloque()
-            return Nodo('if', cond=cond, si=si, no=no)
+            return self._nodo('if', ini, cond=cond, si=si, no=no)
         if self.es('while'):
             self.come('while')
             cond = self.expr()
-            return Nodo('while', cond=cond, cuerpo=self.bloque())
+            return self._nodo('while', ini, cond=cond, cuerpo=self.bloque())
         if self.es('for'):
             self.come('for')
             v = self.come(tipo='ID')[1]
             self.come('in')
-            ini = self.expr()
+            valor_ini = self.expr()
             self.come('..')
             fin = self.expr()
-            return Nodo('for', var=v, ini=ini, fin=fin, cuerpo=self.bloque())
+            return self._nodo('for', ini, var=v, ini=valor_ini, fin=fin, cuerpo=self.bloque())
         if self.es('assert'):
             self.come('assert')
             c = self.expr()
             self.come(';')
-            return Nodo('assert', cond=c)
+            return self._nodo('assert', ini, cond=c)
         if self.es('panic'):
             self.come('panic')
             self.come('(')
             msg = self.expr()
             self.come(')')
             self.come(';')
-            return Nodo('panic', msg=msg)
+            return self._nodo('panic', ini, msg=msg)
         if self.es('match'):
             self.come('match')
             valor = self.expr()
@@ -309,38 +348,41 @@ class Parser:
                     self.come()
                     patron = tok[1]
                 else:
-                    raise SyntaxError('patron inesperado en la linea %d: %r' % (tok[2], tok[1]))
+                    raise SyntaxError('patron inesperado en la linea %d, columna %d: %r' % (
+                        tok[2], tok[3], tok[1]))
                 self.come('=>')
                 if self.es('{'):
                     cuerpo = self.bloque()
                 elif self.es('return'):
+                    tok_arm = self.mira()
                     self.come('return')
                     v = self.expr()
                     if self.es(';') or self.es(','):
                         self.come()
-                    cuerpo = Nodo('return', valor=v)
+                    cuerpo = self._nodo('return', tok_arm, valor=v)
                 elif self.es('break') or self.es('continue'):
                     cuerpo = self.sentencia()
                 else:
-                    cuerpo = Nodo('exprstmt', expr=self.expr())
+                    tok_arm = self.mira()
+                    cuerpo = self._nodo('exprstmt', tok_arm, expr=self.expr())
                 brazos.append((patron, cuerpo))
                 if self.es(','):
                     self.come(',')
             self.come('}')
-            return Nodo('match', valor=valor, brazos=brazos)
+            return self._nodo('match', ini, valor=valor, brazos=brazos)
         if self.es('break'):
             self.come('break')
             self.come(';')
-            return Nodo('break')
+            return self._nodo('break', ini)
         if self.es('continue'):
             self.come('continue')
             self.come(';')
-            return Nodo('continue')
+            return self._nodo('continue', ini)
         if self.es('return'):
             self.come('return')
             v = None if self.es(';') else self.expr()
             self.come(';')
-            return Nodo('return', valor=v)
+            return self._nodo('return', ini, valor=v)
         if self.es('gpu') or self.es('rt'):
             clase = self.come()[1]
             if clase == 'gpu':
@@ -349,95 +391,106 @@ class Parser:
                 self.come(')')
             else:
                 unidad = 'rt'
-            return Nodo('gpu', unidad=unidad, cuerpo=self.bloque())
+            return self._nodo('gpu', ini, unidad=unidad, cuerpo=self.bloque())
         e = self.expr()
         if self.es('=') or self.es('+=') or self.es('-=') or self.es('*=') or self.es('/=') or self.es('%='):
             op = self.come()[1]
             v = self.expr()
             self.come(';')
-            return Nodo('assign', target=e, op=op, valor=v)
+            return self._nodo('assign', ini, target=e, op=op, valor=v)
         self.come(';')
-        return Nodo('exprstmt', expr=e)
+        return self._nodo('exprstmt', ini, expr=e)
 
     # expresiones con precedencia
     def expr(self):
         return self.o_logico()
 
     def o_logico(self):
+        ini = self.mira()
         n = self.y_logico()
         while self.es('||'):
             self.come('||')
-            n = Nodo('binop', op='||', izq=n, der=self.y_logico())
+            n = self._nodo('binop', ini, op='||', izq=n, der=self.y_logico())
         return n
 
     def y_logico(self):
+        ini = self.mira()
         n = self.o_bits()
         while self.es('&&'):
             self.come('&&')
-            n = Nodo('binop', op='&&', izq=n, der=self.o_bits())
+            n = self._nodo('binop', ini, op='&&', izq=n, der=self.o_bits())
         return n
 
     def o_bits(self):
+        ini = self.mira()
         n = self.xor_bits()
         while self.es('|'):
             self.come('|')
-            n = Nodo('binop', op='|', izq=n, der=self.xor_bits())
+            n = self._nodo('binop', ini, op='|', izq=n, der=self.xor_bits())
         return n
 
     def xor_bits(self):
+        ini = self.mira()
         n = self.y_bits()
         while self.es('^'):
             self.come('^')
-            n = Nodo('binop', op='^', izq=n, der=self.y_bits())
+            n = self._nodo('binop', ini, op='^', izq=n, der=self.y_bits())
         return n
 
     def y_bits(self):
+        ini = self.mira()
         n = self.comparacion()
         while self.es('&'):
             self.come('&')
-            n = Nodo('binop', op='&', izq=n, der=self.comparacion())
+            n = self._nodo('binop', ini, op='&', izq=n, der=self.comparacion())
         return n
 
     def comparacion(self):
+        ini = self.mira()
         n = self.suma()
         while self.mira()[1] in ('==', '!=', '<', '>', '<=', '>='):
             op = self.come()[1]
-            n = Nodo('binop', op=op, izq=n, der=self.suma())
+            n = self._nodo('binop', ini, op=op, izq=n, der=self.suma())
         return n
 
     def suma(self):
+        ini = self.mira()
         n = self.desplazamiento()
         while self.mira()[1] in ('+', '-'):
             op = self.come()[1]
-            n = Nodo('binop', op=op, izq=n, der=self.desplazamiento())
+            n = self._nodo('binop', ini, op=op, izq=n, der=self.desplazamiento())
         return n
 
     def desplazamiento(self):
+        ini = self.mira()
         n = self.producto()
         while self.mira()[1] in ('<<', '>>'):
             op = self.come()[1]
-            n = Nodo('binop', op=op, izq=n, der=self.producto())
+            n = self._nodo('binop', ini, op=op, izq=n, der=self.producto())
         return n
 
     def producto(self):
+        ini = self.mira()
         n = self.unario()
         while self.mira()[1] in ('*', '/', '@', '%'):
             op = self.come()[1]
-            n = Nodo('binop', op=op, izq=n, der=self.unario())
+            n = self._nodo('binop', ini, op=op, izq=n, der=self.unario())
         return n
 
     def unario(self):
+        ini = self.mira()
         if self.mira()[1] in ('-', '!', '~'):
             op = self.come()[1]
-            n = Nodo('unop', op=op, valor=self.unario())
+            n = self._nodo('unop', ini, op=op, valor=self.unario())
         else:
             n = self.llamada()
         while self.es('as'):
             self.come('as')
-            n = Nodo('cast', valor=n, tipo=self.tipo())
+            n = self._nodo('cast', ini, valor=n, tipo=self.tipo())
         return n
 
     def llamada(self):
+        ini = self.mira()
         n = self.primario()
         while True:
             if self.es('('):
@@ -449,16 +502,16 @@ class Parser:
                         self.come(',')
                         args.append(self.expr())
                 self.come(')')
-                n = Nodo('llamada', fn=n, args=args)
+                n = self._nodo('llamada', ini, fn=n, args=args)
             elif self.es('.'):
                 self.come('.')
                 campo = self.come(tipo='ID')[1]
-                n = Nodo('campo', base=n, nombre=campo)
+                n = self._nodo('campo', ini, base=n, nombre=campo)
             elif self.es('['):
                 self.come('[')
                 indice = self.expr()
                 self.come(']')
-                n = Nodo('index', base=n, indice=indice)
+                n = self._nodo('index', ini, base=n, indice=indice)
             elif self.es('{'):
                 # literal de struct: Nombre { campo: valor, ... }
                 if self.mira(1)[0] == 'ID' and self.mira(2)[1] == ':':
@@ -471,7 +524,7 @@ class Parser:
                         if self.es(','):
                             self.come(',')
                     self.come('}')
-                    n = Nodo('structlit', tipo=n, campos=campos)
+                    n = self._nodo('structlit', ini, tipo=n, campos=campos)
                 else:
                     break
             else:
@@ -482,7 +535,7 @@ class Parser:
         tok = self.t[self.i]
         if tok[0] == 'NUM':
             self.come()
-            return Nodo('num', valor=int(tok[1]))
+            return self._nodo('num', tok, valor=int(tok[1]))
         if tok[0] == 'FLOAT':
             self.come()
             texto = tok[1]
@@ -492,32 +545,33 @@ class Parser:
                 texto = texto[:-3]
             elif texto.endswith('f32'):
                 texto = texto[:-3]
-            return Nodo('float', valor=float(texto), tipo=tipo)
+            return self._nodo('float', tok, valor=float(texto), tipo=tipo)
         if tok[0] == 'STRING':
             self.come()
-            return Nodo('str', valor=tok[1][1:-1])
+            return self._nodo('str', tok, valor=tok[1][1:-1])
         if tok[0] == 'ID':
             self.come()
             if tok[1] == 'true':
-                return Nodo('bool', valor=1)
+                return self._nodo('bool', tok, valor=1)
             if tok[1] == 'false':
-                return Nodo('bool', valor=0)
-            return Nodo('id', nombre=tok[1])
+                return self._nodo('bool', tok, valor=0)
+            return self._nodo('id', tok, nombre=tok[1])
         if tok[1] == '|':
             self.come('|')
             params = []
             if not self.es('|'):
                 while True:
+                    tok_p = self.mira()
                     pn = self.come(tipo='ID')[1]
                     self.come(':')
                     pt = self.tipo()
-                    params.append(Nodo('param', nombre=pn, tipo=pt))
+                    params.append(self._nodo('param', tok_p, nombre=pn, tipo=pt))
                     if not self.es(','):
                         break
                     self.come(',')
             self.come('|')
             cuerpo = self.expr()
-            return Nodo('lambda', params=params, cuerpo=cuerpo)
+            return self._nodo('lambda', tok, params=params, cuerpo=cuerpo)
         if tok[1] == '[':
             self.come('[')
             items = [self.expr()]
@@ -525,13 +579,14 @@ class Parser:
                 self.come(',')
                 items.append(self.expr())
             self.come(']')
-            return Nodo('arraylit', items=items)
+            return self._nodo('arraylit', tok, items=items)
         if tok[1] == '(':
             self.come('(')
             e = self.expr()
             self.come(')')
             return e
-        raise SyntaxError('expresion inesperada en la linea %d: %r' % (tok[2], tok[1]))
+        raise SyntaxError('expresion inesperada en la linea %d, columna %d: %r' % (
+            tok[2], tok[3], tok[1]))
 
 
 def parsear(texto):
@@ -549,7 +604,7 @@ def parsear_archivo(ruta, _vistos=None, _cargados=None):
     if ruta in _vistos:
         raise SyntaxError('import circular: ' + ruta)
     if ruta in _cargados:
-        return Nodo('programa', decls=[])
+        return Nodo('programa', span={'linea': 1, 'columna': 1, 'linea_fin': 1, 'columna_fin': 1}, decls=[])
     _vistos.add(ruta)
     _cargados.add(ruta)
     with open(ruta, encoding='utf-8') as f:
@@ -603,7 +658,7 @@ def _extrae_lambdas(bloque, salida, mapa, dueno, usados):
                     n += 1
             usados.add(nombre)
             mapa[original] = nombre
-            salida.append(Nodo('fn', nombre=nombre, receptor=None, genericos=[],
+            salida.append(Nodo('fn', span=lam.span or s.span, nombre=nombre, receptor=None, genericos=[],
                                params=lam.attrs['params'], ret=None, cuerpo=lam.attrs['cuerpo']))
             continue
         if s.kind == 'if':
