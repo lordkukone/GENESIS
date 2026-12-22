@@ -28,13 +28,16 @@ def llvm_de_ir(ir_texto):
            '@__gen_argc = internal global i32 0',
            '@__gen_argv = internal global ptr null',
            '@__gen_argi = internal global i32 0',
-           'define internal i32 @__gen_readarg(ptr %argv, i32 %argc, i32 %idx) {',
+           'define internal i32 @__gen_readarg() {',
            'entry:',
+           '  %idx = load i32, ptr @__gen_argi',
+           '  %argc = load i32, ptr @__gen_argc',
            '  %lo = icmp sge i32 %idx, 0',
            '  %hi = icmp slt i32 %idx, %argc',
            '  %ok = and i1 %lo, %hi',
            '  br i1 %ok, label %val, label %nada',
            'val:',
+           '  %argv = load ptr, ptr @__gen_argv',
            '  %p = getelementptr ptr, ptr %argv, i32 %idx',
            '  %s = load ptr, ptr %p',
            '  %v = call i32 @atoi(ptr %s)',
@@ -260,16 +263,7 @@ def llvm_de_ir(ir_texto):
             continue
         m = re.match(r'(%t\d+) = loadarg', s)
         if m:
-            destino = m.group(1)
-            contador[0] += 1
-            p_argc = 'argc%d' % contador[0]
-            p_argv = 'argv%d' % contador[0]
-            p_argi = 'argi%d' % contador[0]
-            out.append('  %%%s = load i32, ptr @__gen_argc' % p_argc)
-            out.append('  %%%s = load ptr, ptr @__gen_argv' % p_argv)
-            out.append('  %%%s = load i32, ptr @__gen_argi' % p_argi)
-            out.append('  %s = call i32 @__gen_readarg(ptr %%%s, i32 %%%s, i32 %%%s)' % (
-                destino, p_argv, p_argc, p_argi))
+            out.append('  %s = call i32 @__gen_readarg()' % m.group(1))
             continue
         m = re.match(r'(%t\d+) = fconst (.+)', s)
         if m:

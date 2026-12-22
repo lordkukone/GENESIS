@@ -8,6 +8,7 @@ Solo NotImplementedError se cuenta como NO-SOPORTADO, y tambien hace fallar la b
 """
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -37,10 +38,35 @@ def esperado(texto):
     return (None, None)
 
 
+def argumentos(texto):
+    m = re.search(r'//\s*argv:\s*(.*)', texto)
+    return m.group(1).split() if m else []
+
+
+def tiene_main(ast):
+    return any(d.kind == 'fn' and d.attrs['nombre'] == 'main' for d in ast.attrs['decls'])
+
+
+def ejecuta_llvm(ll, prefijo, args=()):
+    d = tempfile.mkdtemp(prefix=prefijo)
+    try:
+        src = os.path.join(d, 'p.ll')
+        exe = os.path.join(d, 'p.exe')
+        open(src, 'w', encoding='utf-8').write(ll)
+        env = dict(os.environ)
+        env['PATH'] = r'C:\Program Files\LLVM\bin;' + env.get('PATH', '')
+        r = subprocess.run([CLANG, src, '-o', exe], capture_output=True, text=True, env=env)
+        if r.returncode != 0:
+            motivo = [l for l in (r.stderr or '').splitlines() if 'error' in l]
+            return None, 'clang: ' + (motivo[0] if motivo else (r.stderr or 'fallo')[:100])
+        r = subprocess.run([exe] + list(args), capture_output=True, text=True)
+        return r.returncode, None
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def corre_uno(ruta):
     texto = open(ruta, encoding='utf-8').read()
-    if 'fn main' not in texto:
-        return 'OK', 'biblioteca (sin main): se salta'
     tipo, valor = esperado(texto)
     if tipo == 'error':
         try:
@@ -52,27 +78,20 @@ def corre_uno(ruta):
             return 'FALLO', 'excepcion inesperada: ' + str(e)[:60]
     try:
         ast = parsear_archivo(ruta)
+        if not tiene_main(ast):
+            return 'OK', 'biblioteca (sin main): se salta'
         analiza(ast)
         ll = llvm_de_ir(a_ir(ast))
     except NotImplementedError as e:
         return 'NO-SOPORTADO', str(e)[:80]
     except Exception as e:
         return 'FALLO', 'generacion: ' + type(e).__name__ + ': ' + str(e)[:80]
-    d = tempfile.mkdtemp(prefix='genesis_llvm_')
-    src = os.path.join(d, 'p.ll')
-    exe = os.path.join(d, 'p.exe')
-    open(src, 'w', encoding='utf-8').write(ll)
-    env = dict(os.environ)
-    env['PATH'] = r'C:\Program Files\LLVM\bin;' + env.get('PATH', '')
-    r = subprocess.run([CLANG, src, '-o', exe], capture_output=True, text=True, env=env)
-    if r.returncode != 0:
-        motivo = (r.stderr or '').splitlines()
-        motivo = [l for l in motivo if 'error' in l]
-        return 'FALLO', 'clang: ' + (motivo[0] if motivo else (r.stderr or 'fallo')[:90])
-    r = subprocess.run([exe], capture_output=True, text=True)
-    if r.returncode != valor:
-        return 'FALLO', 'devolvio %s, esperaba %d' % (r.returncode, valor)
-    return 'OK', 'devuelve %d' % r.returncode
+    rc, error = ejecuta_llvm(ll, 'genesis_llvm_', argumentos(texto))
+    if error:
+        return 'FALLO', error
+    if rc != valor:
+        return 'FALLO', 'devolvio %s, esperaba %d' % (rc, valor)
+    return 'OK', 'devuelve %d' % rc
 
 
 def main():
