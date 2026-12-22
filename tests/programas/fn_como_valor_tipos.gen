@@ -1,0 +1,15 @@
+// esperado: 1
+module t;
+fn positivo(x: f32) -> bool = x > 0.0
+fn aplicar_bool(f: fn, x: f32) -> bool = f(x)
+fn mitad(x: f32) -> f32 = x / 2.0
+fn aplicar_f32(f: fn, x: f32) -> f32 = f(x)
+fn main() -> i32 {
+    if aplicar_bool(positivo, 2.5) {
+        let y = aplicar_f32(mitad, 10.0);
+        if y == 5.0 {
+            return 1;
+        }
+    }
+    return 0;
+}

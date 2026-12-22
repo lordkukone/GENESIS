@@ -47,6 +47,42 @@ def argumentos(texto):
     return m.group(1).split() if m else []
 
 
+ARGV_REAL = '''module t;
+fn leer(i: i32) -> i32 = argv(i)
+fn main() -> i32 {
+    let a = argv(1);
+    let b = leer(2);
+    let s = a + b;
+    println("{}", s);
+    return s;
+}
+'''
+
+
+def regresion_argv_real(env):
+    d = tempfile.mkdtemp(prefix='genesis_diff_argv_')
+    try:
+        try:
+            ast = parsear(ARGV_REAL)
+            analiza(ast)
+            ir = a_ir(ast)
+            args = ['20', '22']
+            r_c = compila_y_ejecuta(GCC, c_de_ir(ir), 'argv_c', '.c', d, env, args)
+            r_ll = compila_y_ejecuta(CLANG, llvm_de_ir(ir), 'argv_ll', '.ll', d, env, args)
+            r_ssa = compila_y_ejecuta(CLANG, llvm_de_ir(a_ssa(ir)), 'argv_ssa', '.ll', d, env, args)
+        except Exception as e:
+            print('FALLO  regresion %-24s %s' % ('argv_real', str(e)[:140]))
+            return 1
+        ok = r_c == r_ll == r_ssa and r_c == (42, '42\n')
+        if ok:
+            print('OK     regresion %-24s codigo=%d salida=%r' % ('argv_real', r_c[0], r_c[1]))
+            return 0
+        print('FALLO  regresion %-24s C=%r LLVM=%r SSA=%r' % ('argv_real', r_c, r_ll, r_ssa))
+        return 1
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def main():
     env = dict(os.environ)
     env['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;' + env.get('PATH', ''))
@@ -95,9 +131,12 @@ def main():
                 print('FALLO  %-26s C=%r LLVM=%r SSA=%r' % (n, r_c, r_ll, r_ssa))
     finally:
         shutil.rmtree(d, ignore_errors=True)
+    fallos_reg = regresion_argv_real(env)
+    fallos += fallos_reg
     print()
     print('Diferencial: %d/%d programas iguales en C, LLVM y SSA+LLVM · %d fallos' % (
         iguales, total, fallos))
+    print('Regresion argv real: %d/%d OK' % (1 - fallos_reg, 1))
     return 1 if fallos else 0
 
 

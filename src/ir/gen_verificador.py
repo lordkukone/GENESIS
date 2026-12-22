@@ -305,6 +305,14 @@ def verificar_ir(texto, exigir_ssa=False):
 
         cuerpo = [s for _, s in f['cuerpo']]
         nums = [n for n, _ in f['cuerpo']]
+        firmas_fn = {}
+        for s in cuerpo:
+            mfs = re.match(r'^firma_fn (\w+): (\w+)\((.*)\)$', s)
+            if mfs:
+                firmas_fn[mfs.group(1)] = {
+                    'ret': mfs.group(2),
+                    'params': [x.strip() for x in mfs.group(3).split(',') if x.strip()]
+                }
         etiquetas = set()
         if cuerpo and not es_etiqueta(cuerpo[0]):
             etiquetas.add('entry')
@@ -434,7 +442,9 @@ def verificar_ir(texto, exigir_ssa=False):
                             rt = fs['ret']
                             tipo = rt if rt not in fs['gen'] else binds.get(rt)
                         elif slots.get(c['fn']) == 'fn':
-                            tipo = 'i32'
+                            fs_fn = firmas_fn.get(c['fn'])
+                            rt = fs_fn['ret'] if fs_fn else None
+                            tipo = rt if rt and rt != 'void' else None
                         else:
                             tipo = None
                     elif op == 'global':
@@ -607,13 +617,30 @@ def verificar_ir(texto, exigir_ssa=False):
                     fs = firmas.get(c['fn'])
                     if not fs:
                         if slots.get(c['fn']) == 'fn':
-                            for a in c['args']:
-                                comprueba_arg(a, None, 'call %s' % c['fn'])
-                            if c.get('dest'):
-                                info = defs.get(c['dest'])
-                                if info and info[1] and info[1] != 'i32':
-                                    diagnosticos.append(Diagnostico(nro, 'IR076',
-                                        'call %s devuelve i32, asignado a %s (%s)' % (c['fn'], c['dest'], info[1])))
+                            fs_fn = firmas_fn.get(c['fn'])
+                            if not fs_fn:
+                                for a in c['args']:
+                                    comprueba_arg(a, None, 'call %s' % c['fn'])
+                                diagnosticos.append(Diagnostico(nro, 'IR093',
+                                    'call indirecto %s sin firma_fn' % c['fn']))
+                            else:
+                                if c.get('dest') and fs_fn['ret'] == 'void':
+                                    diagnosticos.append(Diagnostico(nro, 'IR088',
+                                        'call %s devuelve void, no se puede asignar a %s' % (c['fn'], c['dest'])))
+                                if len(c['args']) != len(fs_fn['params']):
+                                    diagnosticos.append(Diagnostico(nro, 'IR074',
+                                        '%s espera %d argumentos, recibe %d' % (c['fn'], len(fs_fn['params']), len(c['args']))))
+                                for i, a in enumerate(c['args']):
+                                    if i < len(fs_fn['params']):
+                                        comprueba_arg(a, fs_fn['params'][i], 'call %s arg %d' % (c['fn'], i + 1))
+                                    else:
+                                        comprueba_arg(a, None, 'call %s' % c['fn'])
+                                rt = fs_fn['ret']
+                                if c.get('dest') and rt and rt != 'void':
+                                    info = defs.get(c['dest'])
+                                    if info and info[1] and info[1] != rt:
+                                        diagnosticos.append(Diagnostico(nro, 'IR076',
+                                            'call %s devuelve %s, asignado a %s (%s)' % (c['fn'], rt, c['dest'], info[1])))
                         else:
                             diagnosticos.append(Diagnostico(nro, 'IR073', 'funcion no declarada: %s' % c['fn']))
                     else:
