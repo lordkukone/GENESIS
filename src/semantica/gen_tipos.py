@@ -66,7 +66,7 @@ def _compatible(esperado, real):
 
 def _nombre_tipo(t):
     if isinstance(t, tuple) and len(t) == 3 and t[0] == 'fn':
-        return 'fn(%s) -> %s' % (', '.join(str(p) for p in t[2]), t[1])
+        return 'fn(%s) -> %s' % (', '.join(_nombre_tipo(p) for p in t[2]), _nombre_tipo(t[1]))
     return str(t)
 
 
@@ -81,6 +81,7 @@ def _firmas_parametros_fn(ast):
     firmas_fn = {}
     alias_fn = {}
     params_idx = {}
+    param_tipos = {}
     funciones = []
     for d in ast.attrs['decls']:
         if d.kind == 'fn':
@@ -92,6 +93,7 @@ def _firmas_parametros_fn(ast):
         params_idx[nombre] = {}
         for i, p in enumerate(d.attrs['params']):
             params_idx[nombre][p.attrs['nombre']] = i
+            param_tipos[(nombre, p.attrs['nombre'])] = p.attrs['tipo']
 
     def nodos(valor):
         if isinstance(valor, (list, tuple)):
@@ -110,6 +112,9 @@ def _firmas_parametros_fn(ast):
             return _tipo_fn(ret, params)
         if (fn_actual, nombre) in alias_fn:
             return alias_fn[(fn_actual, nombre)]
+        tipo_param = param_tipos.get((fn_actual, nombre))
+        if _es_tipo_fn(tipo_param):
+            return tipo_param
         idx = params_idx.get(fn_actual, {}).get(nombre)
         if idx is not None:
             return firmas_fn.get((fn_actual, idx))
@@ -229,9 +234,12 @@ def comprueba_expr(n, amb):
                 for i, a in enumerate(args):
                     ta = comprueba_expr(a, amb)
                     esperado = params_fn[i]
-                    if esperado == 'fn':
-                        if not _es_tipo_fn(ta):
-                            raise ErrorTipos('%s arg %d: esperaba fn, das %s' % (nombre, i + 1, _nombre_tipo(ta)))
+                    if _es_tipo_fn(esperado):
+                        if esperado == 'fn':
+                            if not _es_tipo_fn(ta):
+                                raise ErrorTipos('%s arg %d: esperaba fn, das %s' % (nombre, i + 1, _nombre_tipo(ta)))
+                        elif ta != esperado:
+                            raise ErrorTipos('%s arg %d: esperaba %s, das %s' % (nombre, i + 1, _nombre_tipo(esperado), _nombre_tipo(ta)))
                     elif ta != esperado:
                         raise ErrorTipos('%s arg %d: esperaba %s, das %s' % (nombre, i + 1, esperado, _nombre_tipo(ta)))
                 ret_final = ret_fn or 'void'
@@ -253,10 +261,13 @@ def comprueba_expr(n, amb):
         enlaces = {}
         for i, a in enumerate(args):
             esperado = params[i]
-            if esperado == 'fn':
+            if _es_tipo_fn(esperado):
                 ta = comprueba_expr(a, amb)
-                if not _es_tipo_fn(ta):
-                    raise ErrorTipos('%s arg %d: esperaba fn, das %s' % (nombre, i + 1, _nombre_tipo(ta)))
+                if esperado == 'fn':
+                    if not _es_tipo_fn(ta):
+                        raise ErrorTipos('%s arg %d: esperaba fn, das %s' % (nombre, i + 1, _nombre_tipo(ta)))
+                elif ta != esperado:
+                    raise ErrorTipos('%s arg %d: esperaba %s, das %s' % (nombre, i + 1, _nombre_tipo(esperado), _nombre_tipo(ta)))
                 continue
             ta = comprueba_expr(a, amb)
             if esperado.startswith('$'):
@@ -265,7 +276,7 @@ def comprueba_expr(n, amb):
                 enlaces[esperado] = ta
             elif ta != esperado:
                 raise ErrorTipos('%s arg %d: esperaba %s, das %s' % (nombre, i + 1, esperado, _nombre_tipo(ta)))
-        if ret and ret.startswith('$'):
+        if isinstance(ret, str) and ret.startswith('$'):
             ret_final = enlaces.get(ret, 'i32')
         else:
             ret_final = ret or 'void'
@@ -347,7 +358,7 @@ def comprueba_sentencia(s, amb, tipo_ret):
         t = comprueba_expr(s.attrs['valor'], amb)
         anot = s.attrs.get('tipo')
         if anot is not None and not _compatible(anot, t):
-            raise ErrorTipos('let %s: anotado %s, recibe %s' % (s.attrs['nombre'], anot, _nombre_tipo(t)))
+            raise ErrorTipos('let %s: anotado %s, recibe %s' % (s.attrs['nombre'], _nombre_tipo(anot), _nombre_tipo(t)))
         firma = _firma_concreta(t)
         if firma is not None:
             s.attrs['firma_fn'] = firma
@@ -428,7 +439,7 @@ def comprueba_sentencia(s, amb, tipo_ret):
         if s.attrs['valor'] is not None:
             t = comprueba_expr(s.attrs['valor'], amb)
             if tipo_ret and t != tipo_ret:
-                raise ErrorTipos('return %s en funcion %s' % (t, tipo_ret))
+                raise ErrorTipos('return %s en funcion %s' % (_nombre_tipo(t), _nombre_tipo(tipo_ret)))
         return True
     raise ErrorTipos('sentencia desconocida: ' + k)
 
@@ -460,6 +471,8 @@ def analiza(ast):
             mapa = {g: '$T%d' % i for i, g in enumerate(gen)}
             params = [mapa.get(p.attrs['tipo'], p.attrs['tipo']) for p in d.attrs['params']]
             ret = d.attrs['ret']
+            if _es_tipo_fn(ret) or ret == 'fn':
+                raise ErrorTipos('%s: retorno de tipo fn no soportado' % d.attrs['nombre'])
             if ret is None and d.attrs['cuerpo'] is not None and d.attrs['cuerpo'].kind != 'bloque':
                 ret = '$INF'
             if ret in mapa:
@@ -506,6 +519,8 @@ def analiza(ast):
                 if sig is not None:
                     p.attrs['firma_fn'] = _firma_concreta(sig)
                     tipo_p = sig
+            elif _es_tipo_fn(tipo_p):
+                p.attrs['firma_fn'] = _firma_concreta(tipo_p)
             amb.declara(p.attrs['nombre'], tipo_p)
         ret = d.attrs['ret']
         cuerpo = d.attrs['cuerpo']

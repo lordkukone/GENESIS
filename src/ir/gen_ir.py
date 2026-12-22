@@ -56,6 +56,8 @@ class Baja:
     def _tipo_ast(self, tipo):
         if isinstance(tipo, dict):
             return 'i32'
+        if isinstance(tipo, tuple) and len(tipo) == 3 and tipo[0] == 'fn':
+            return 'fn'
         return tipo or 'i32'
 
     def _cero(self, tipo):

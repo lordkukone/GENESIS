@@ -1,0 +1,7 @@
+// error: tipos
+module t;
+fn resta(a: i32, b: i32) -> i32 = a - b
+fn main() -> i32 {
+    let f: fn(i32) -> i32 = resta;
+    return 0;
+}

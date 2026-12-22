@@ -192,6 +192,22 @@ class Parser:
         return Nodo('fn', nombre=nombre, receptor=receptor, genericos=genericos, params=params, ret=ret, cuerpo=cuerpo)
 
     def tipo(self):
+        if self.es('fn') and self.mira(1)[1] == '(':
+            self.come('fn')
+            self.come('(')
+            params = []
+            if not self.es(')'):
+                while True:
+                    params.append(self.tipo())
+                    if not self.es(','):
+                        break
+                    self.come(',')
+            self.come(')')
+            ret = 'void'
+            if self.es('->'):
+                self.come('->')
+                ret = self.tipo()
+            return ('fn', ret, tuple(params))
         nombre = self.come(tipo='ID')[1]
         # genericos simples: tensor<f16>[1024, 1024]
         if self.es('<'):
