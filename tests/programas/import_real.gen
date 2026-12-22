@@ -1,0 +1,6 @@
+// esperado: 12
+module t;
+use lib::triple;
+fn main() -> i32 {
+    return triple(4);
+}

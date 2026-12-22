@@ -4,6 +4,7 @@ Sin dependencias: solo Python estandar.
 Uso:  python gen_parser.py archivo.gen   -> imprime el AST en JSON
 """
 import json
+import os
 import re
 import sys
 
@@ -508,6 +509,31 @@ class Parser:
 def parsear(texto):
     ast = Parser(lex(texto)).programa()
     return desugar_lambdas(ast)
+
+
+def parsear_archivo(ruta, _vistos=None):
+    """Parsea un .gen resolviendo los `use modulo::nombre;` como modulo.gen
+    del mismo directorio (merge de declaraciones). Detecta ciclos."""
+    _vistos = _vistos or set()
+    ruta = os.path.abspath(ruta)
+    if ruta in _vistos:
+        raise SyntaxError('import circular: ' + ruta)
+    _vistos.add(ruta)
+    texto = open(ruta, encoding='utf-8').read()
+    ast = parsear(texto)
+    base = os.path.dirname(ruta)
+    decls = []
+    for d in ast.attrs['decls']:
+        if d.kind == 'use':
+            modulo = d.attrs['ruta'].split('::')[0]
+            candidato = os.path.join(base, modulo + '.gen')
+            if os.path.isfile(candidato):
+                hijo = parsear_archivo(candidato, _vistos)
+                decls.extend(x for x in hijo.attrs['decls'] if x.kind not in ('module', 'use'))
+            continue
+        decls.append(d)
+    ast.attrs['decls'] = decls
+    return ast
 
 
 def desugar_lambdas(ast):
