@@ -333,18 +333,18 @@ def c_de_ir(ir_texto):
         if m:
             out.append('    printf("%%s\\n", %s);' % _ref(m.group(1)))
             continue
-        m = re.match(r'brfalse (.+), (\.L\d+)', s)
+        m = re.match(r'brfalse (.+), (\.\w+)', s)
         if m:
             out.append('    if (!(%s)) goto %s;' % (_ref(m.group(1)), m.group(2).lstrip('.')))
             continue
-        m = re.match(r'jump (\.L\d+)', s)
+        m = re.match(r'jump (\.\w+)', s)
         if m:
             out.append('    goto %s;' % m.group(1).lstrip('.'))
             continue
-        m = re.match(r'ret (.+)', s)
+        m = re.match(r'ret(?:\s+(.+))?$', s)
         if m:
-            v = m.group(1).strip()
-            out.append('    return;' if v == 'void' else '    return %s;' % _ref(v))
+            v = (m.group(1) or '').strip()
+            out.append('    return;' if v in ('', 'void') else '    return %s;' % _ref(v))
             continue
         out.append('    /* no bajado: %s */' % s)
     return '\n'.join(out)

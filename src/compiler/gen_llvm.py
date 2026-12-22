@@ -20,12 +20,18 @@ TIPO = {'i32': 'i32', 'void': 'void', 'bool': 'i1', 'str': 'ptr', 'f32': 'float'
 BIN_INT = {'+': 'add', '-': 'sub', '*': 'mul', '/': 'sdiv', '%': 'srem',
            '<<': 'shl', '>>': 'ashr', '&': 'and', '|': 'or', '^': 'xor'}
 CMP_INT = {'<': 'slt', '>': 'sgt', '==': 'eq', '!=': 'ne', '<=': 'sle', '>=': 'sge'}
-CMP_FLT = {'lt': 'olt', 'gt': 'ogt', 'eq': 'oeq', 'ne': 'one', 'le': 'ole', 'ge': 'oge'}
+CMP_PTR = {'<': 'ult', '>': 'ugt', '==': 'eq', '!=': 'ne', '<=': 'ule', '>=': 'uge'}
+CMP_FLT = {'lt': 'olt', 'gt': 'ogt', 'eq': 'oeq', 'ne': 'une', 'le': 'ole', 'ge': 'oge'}
 
 
 def _fmt_float(v):
     t = str(v)
-    if '.' not in t and 'e' not in t and 'E' not in t:
+    if 'e' in t or 'E' in t:
+        mant, exp = re.split('[eE]', t, 1)
+        if '.' not in mant:
+            mant += '.0'
+        return mant + 'e' + exp
+    if '.' not in t:
         t += '.0'
     return t
 
@@ -84,7 +90,7 @@ def llvm_de_ir(ir_texto):
         v = v.strip()
         if v.startswith('%'):
             return v
-        if v in ('true', 'false'):
+        if v in ('true', 'false', 'null'):
             return v
         if re.match(r'^-?\d+(\.\d+)?([eE][+-]?\d+)?$', v):
             return v
@@ -97,7 +103,6 @@ def llvm_de_ir(ir_texto):
     tipos_temp = {}
     ret_actual = 'i32'
     terminado = False
-    etiqueta_actual = 'entry'
 
     def tipo_valor(v):
         v = v.strip()
@@ -121,8 +126,6 @@ def llvm_de_ir(ir_texto):
     def ptr_base(base):
         if base in params_fn and ('p_' + base) in slots:
             return '%p_' + base
-        if base in params_fn and base not in slots:
-            return '%' + base
         return '%' + base
 
     def busca_campo(base, campo):
@@ -137,7 +140,7 @@ def llvm_de_ir(ir_texto):
         j = i + 1
         while j < len(lineas):
             sj = lineas[j].strip()
-            if sj:
+            if sj and not sj.startswith((';', '#')):
                 return sj
             j += 1
         return ''
@@ -159,7 +162,6 @@ def llvm_de_ir(ir_texto):
             params_fn = set()
             tipos_temp = {}
             terminado = False
-            etiqueta_actual = 'entry'
             plist = []
             if params.strip():
                 for p in params.split(','):
@@ -171,6 +173,8 @@ def llvm_de_ir(ir_texto):
             out.append('entry:')
             continue
         if s == '}':
+            if not terminado:
+                out.append('  ret void' if ret_actual == 'void' else '  unreachable')
             out.append('}')
             out.append('')
             continue
@@ -179,7 +183,6 @@ def llvm_de_ir(ir_texto):
             if not terminado:
                 out.append('  br label %%%s' % etiqueta)
             out.append(etiqueta + ':')
-            etiqueta_actual = etiqueta
             terminado = False
             continue
         if terminado:
@@ -226,6 +229,14 @@ def llvm_de_ir(ir_texto):
             if nombre in params_fn and ('p_' + nombre) in slots:
                 ref = '%p_' + nombre
                 tipo = slots['p_' + nombre]
+            elif nombre in params_fn:
+                tipo = params_tipo.get(nombre, 'i32')
+                tmp = nuevo('sc')
+                out.append('  %%%s = alloca %s' % (tmp, tipo))
+                out.append('  store %s %%%s, ptr %%%s' % (tipo, nombre, tmp))
+                out.append('  %s = load %s, ptr %%%s' % (destino, tipo, tmp))
+                tipos_temp[destino] = tipo
+                continue
             else:
                 ref = '%' + nombre
                 tipo = slots.get(nombre) or params_tipo.get(nombre, 'i32')
@@ -261,12 +272,12 @@ def llvm_de_ir(ir_texto):
             idx, _ = busca_campo(base, campo)
             nombre_struct = tb.lstrip('%')
             if base in params_fn and ('p_' + base) not in slots:
-                # parametro struct sin alloca: copiar a una temporal y modificar
-                tmp = nuevo('sc')
-                out.append('  %%%s = alloca %s' % (tmp, tb))
-                out.append('  store %s %%%s, ptr %%%s' % (tb, base, tmp))
-                slots['p_' + base] = tb
-                base_ptr = tmp
+                # parametro struct sin alloca: copiar a un slot local y modificar
+                ref = 'p_' + base
+                out.append('  %%%s = alloca %s' % (ref, tb))
+                out.append('  store %s %%%s, ptr %%%s' % (tb, base, ref))
+                slots[ref] = tb
+                base_ptr = '%' + ref
             else:
                 base_ptr = ptr_base(base)
             gep = nuevo('g')
@@ -366,7 +377,15 @@ def llvm_de_ir(ir_texto):
                 out.append('  %s = fptrunc double %s to float' % (destino, v)); tipos_temp[destino] = 'float'
             else:
                 t = tipo_valor(m.group(3))
-                out.append('  %s = add %s 0, %s' % (destino, t, v) if t in ('i32', 'i1') else '  %s = fadd %s 0.0, %s' % (destino, t, v))
+                if t in ('i32', 'i1'):
+                    out.append('  %s = add %s 0, %s' % (destino, t, v))
+                elif t in ('float', 'double'):
+                    out.append('  %s = fadd %s 0.0, %s' % (destino, t, v))
+                elif t == 'ptr':
+                    out.append('  %s = getelementptr i8, ptr %s, i64 0' % (destino, v))
+                else:
+                    out.append('  ; bitcast no bajado: ' + s)
+                    continue
                 tipos_temp[destino] = t
             continue
         m = re.match(r'(%t\d+) = alias (.+)', s)
@@ -427,6 +446,9 @@ def llvm_de_ir(ir_texto):
             elif ta in ('float', 'double') or tb in ('float', 'double'):
                 t = ta if ta in ('float', 'double') else tb
                 out.append('  %s = fcmp %s %s %s, %s' % (destino, CMP_FLT.get(op, 'oeq'), t, a, b))
+                tipos_temp[destino] = 'i1'
+            elif ta == 'ptr' or tb == 'ptr':
+                out.append('  %s = icmp %s ptr %s, %s' % (destino, CMP_PTR.get(op, 'eq'), a, b))
                 tipos_temp[destino] = 'i1'
             elif ta == 'i1' or tb == 'i1':
                 out.append('  %s = icmp %s i1 %s, %s' % (destino, CMP_INT.get(op, 'eq'), a, b))
@@ -504,15 +526,14 @@ def llvm_de_ir(ir_texto):
         m = re.match(r'assert (.+)', s)
         if m:
             v = val_llvm(m.group(1))
-            ok = nuevo('OK')
-            fallo = nuevo('FALLO')
+            ok = nuevo('__gen_ok')
+            fallo = nuevo('__gen_fallo')
             out.append('  br i1 %s, label %%%s, label %%%s' % (v, ok, fallo))
             out.append('%s:' % fallo)
             out.append('  call void @abort()')
             out.append('  unreachable')
             out.append('%s:' % ok)
             terminado = False
-            etiqueta_actual = ok
             continue
         m = re.match(r'panic (.+)', s)
         if m:
@@ -520,7 +541,7 @@ def llvm_de_ir(ir_texto):
             out.append('  unreachable')
             terminado = True
             continue
-        m = re.match(r'brfalse (.+), (\.L\d+)', s)
+        m = re.match(r'brfalse (.+), (\.\w+)', s)
         if m:
             cond = val_llvm(m.group(1))
             destino = m.group(2)[1:]
@@ -530,21 +551,20 @@ def llvm_de_ir(ir_texto):
                 fall = ml.group(1)
                 out.append('  br i1 %s, label %%%s, label %%%s' % (cond, fall, destino))
             else:
-                fall = nuevo('B')
+                fall = nuevo('__gen_bt')
                 out.append('  br i1 %s, label %%%s, label %%%s' % (cond, fall, destino))
                 out.append('%s:' % fall)
-                etiqueta_actual = fall
             terminado = True if ml else False
             continue
-        m = re.match(r'jump (\.L\d+)', s)
+        m = re.match(r'jump (\.\w+)', s)
         if m:
             out.append('  br label %%%s' % m.group(1)[1:])
             terminado = True
             continue
-        m = re.match(r'ret (.+)', s)
+        m = re.match(r'ret(?:\s+(.+))?$', s)
         if m:
-            v = m.group(1).strip()
-            if v == 'void':
+            v = (m.group(1) or '').strip()
+            if v in ('', 'void'):
                 out.append('  ret void')
             else:
                 out.append('  ret %s %s' % (ret_actual, val_llvm(v)))

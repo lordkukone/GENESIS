@@ -5,7 +5,7 @@ Modulo sin dependencias, usado por el verificador de IR y por la construccion SS
 
 import re
 
-RE_ETIQUETA = re.compile(r'^[\w.]+:$')
+RE_ETIQUETA = re.compile(r'^(?:\.[A-Za-z_]\w*|[A-Za-z_]\w*):$')
 RE_JUMP = re.compile(r'^jump (\.\w+)$')
 RE_BRFALSE = re.compile(r'^brfalse (.+), (\.\w+)$')
 RE_RET = re.compile(r'^ret(\s|$)')
@@ -13,7 +13,7 @@ RE_PANIC = re.compile(r'^panic(\s|$)')
 
 
 def es_etiqueta(s):
-    return bool(RE_ETIQUETA.match(s)) and ' ' not in s
+    return bool(RE_ETIQUETA.match(s))
 
 
 def es_terminador(s):
@@ -143,24 +143,34 @@ def construir_cfg(cuerpo, numeros=None):
             leaders.add(i + 1)
     leaders = sorted(leaders)
     bloques = []
+    nombres_usados = set()
     for bi, ini in enumerate(leaders):
         fin = leaders[bi + 1] if bi + 1 < len(leaders) else n
         seg = lineas[ini:fin]
         seg_nums = nums[ini:fin]
         if seg and RE_ETIQUETA.match(seg[0]):
             nombre = seg[0][:-1]
+            if nombre in nombres_usados:
+                raise ValueError('etiqueta duplicada: %s' % nombre)
+            nombres_usados.add(nombre)
             explicita = True
             seg = seg[1:]
             seg_nums = seg_nums[1:]
         else:
             nombre = 'entry' if ini == 0 else None
             explicita = False
+            if nombre is not None:
+                nombres_usados.add(nombre)
         bloques.append(Bloque(nombre, seg, explicita, ini, seg_nums))
+    usados = set(nombres_usados)
     cont = 0
     for b in bloques:
         if b.nombre is None:
             cont += 1
+            while '.B%d' % cont in usados:
+                cont += 1
             b.nombre = '.B%d' % cont
+            usados.add(b.nombre)
             b.explicita = True
     cfg = CFG(bloques)
     for idx, b in enumerate(bloques):

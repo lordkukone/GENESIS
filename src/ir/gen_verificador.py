@@ -145,8 +145,14 @@ def _clasificar(s):
     mphi = re.match(r'^phi (\S+) (.+)$', resto)
     if mphi:
         preds = []
-        for par in re.findall(r'([\w.]+):\s*([^,]+)', mphi.group(2)):
-            preds.append((par[0].strip(), par[1].strip()))
+        for par in mphi.group(2).split(','):
+            if ':' not in par:
+                return None
+            pred, val = par.split(':', 1)
+            pred, val = pred.strip(), val.strip()
+            if not pred or not val or not re.match(r'^[\w.]+$', pred):
+                return None
+            preds.append((pred, val))
         return {'op': 'phi', 'dest': dest, 'tipo': mphi.group(1), 'preds': preds,
                 'args': [v for _, v in preds]}
     mc = re.match(r'^call (\w+)\((.*)\)$', resto)
@@ -190,7 +196,8 @@ def _clasificar(s):
     mc = re.match(r'^([fd])cmp_(\w+) (.+), (.+)$', resto)
     if mc:
         tipo = 'f32' if mc.group(1) == 'f' else 'f64'
-        return {'op': 'cmp_f', 'dest': dest, 'tipo': tipo, 'args': [mc.group(3).strip(), mc.group(4).strip()]}
+        return {'op': 'cmp_f', 'dest': dest, 'tipo': tipo, 'pred': mc.group(2),
+                'args': [mc.group(3).strip(), mc.group(4).strip()]}
     mc = re.match(r'^(sitofp_f32|sitofp_f64|fptosi_f32|fptosi_f64|fpext|fptrunc|bitcast) (.+)$', resto)
     if mc:
         mapa = {'sitofp_f32': ('i32', 'f32'), 'sitofp_f64': ('i32', 'f64'),
@@ -219,7 +226,9 @@ def _tipo_literal(v):
     if CONST_INT.match(v):
         return 'i32'
     if CONST_FLT.match(v):
-        return 'f64' if 'f' in v else 'f32'
+        return 'f32'
+    if v == 'null':
+        return 'str'
     return None
 
 
@@ -241,14 +250,6 @@ def verificar_ir(texto, exigir_ssa=False):
             if ct not in PRIMITIVOS and ct not in structs:
                 diagnosticos.append(Diagnostico(linea, 'IR012',
                                                 'struct %s: tipo desconocido %s en %s' % (nombre, ct, cn)))
-
-    def es_tipo_conocido(t):
-        if t in PRIMITIVOS or t in structs:
-            return True
-        if isinstance(t, str) and t.startswith('array:'):
-            partes = t.split(':')
-            return len(partes) == 3 and partes[1] in PRIMITIVOS and partes[2].isdigit()
-        return t in genericos
 
     nombres_fn = {}
     for f in programa['funcs']:
@@ -273,8 +274,12 @@ def verificar_ir(texto, exigir_ssa=False):
         genericos = set(firmas[nombre]['gen'])
 
         def conocido(t):
-            return (t in PRIMITIVOS or t in structs or t in genericos
-                    or (isinstance(t, str) and t.startswith('array:')))
+            if isinstance(t, str) and t.startswith('array:'):
+                partes = t.split(':')
+                return (len(partes) == 3 and partes[2].isdigit()
+                        and (partes[1] in PRIMITIVOS or partes[1] in structs
+                             or partes[1] in genericos))
+            return t in PRIMITIVOS or t in structs or t in genericos
 
         # ---- firma
         vistos_p = set()
@@ -290,35 +295,31 @@ def verificar_ir(texto, exigir_ssa=False):
         cuerpo_pares = [(nro, s) for nro, s in f['cuerpo'] if s.strip() and not s.strip().startswith((';', '#'))]
         cuerpo = [s for _, s in cuerpo_pares]
         nums = [n for n, _ in cuerpo_pares]
+        etiquetas = set()
+        if cuerpo and not es_etiqueta(cuerpo[0]):
+            etiquetas.add('entry')
+        duplicadas = False
+        for idx, s in enumerate(cuerpo):
+            if es_etiqueta(s):
+                nom_et = s[:-1]
+                if nom_et in etiquetas:
+                    duplicadas = True
+                    diagnosticos.append(Diagnostico(nums[idx] if idx < len(nums) else f['linea'],
+                                                    'IR087', 'etiqueta duplicada: %s' % nom_et))
+                etiquetas.add(nom_et)
+        if duplicadas:
+            continue
         try:
             cfg = construir_cfg(cuerpo, nums)
         except Exception as e:  # pragma: no cover
             diagnosticos.append(Diagnostico(f['linea'], 'IR030', 'no se pudo construir CFG: %s' % e))
             continue
+        if not cfg.bloques:
+            diagnosticos.append(Diagnostico(f['linea'], 'IR084', 'funcion %s sin bloques' % nombre))
+            continue
         alcanzables = set(cfg.alcanzables())
         dom = cfg.dominadores(alcanzables)
         mapa_bloques = cfg.mapa
-
-        # numeros por bloque: lineas y numeros originales
-        # (reconstruir mapa instruccion -> numero usando el indice de bloque)
-        def nums_bloque(b):
-            # localizar el bloque en la lista limpia
-            res = []
-            pos = b.inicio
-            # la etiqueta consume una linea si es explicita y no es entry
-            if b.nombre == 'entry':
-                inicio = 0
-            else:
-                inicio = b.inicio
-                # buscar la etiqueta real
-                if inicio < len(cuerpo) and es_etiqueta(cuerpo[inicio]):
-                    inicio += 1
-                elif b.nombre.startswith('.B'):
-                    inicio = b.inicio
-            for k in range(len(b.lineas)):
-                idx = inicio + k
-                res.append(nums[idx] if idx < len(nums) else 0)
-            return res
 
         # ---- slots y definiciones (pasada de recogida)
         slots = {}
@@ -328,7 +329,7 @@ def verificar_ir(texto, exigir_ssa=False):
             slots[pn] = pt   # los parametros se leen como slots implicito (load %param)
         errores_antes = len(diagnosticos)
         for b in cfg.bloques:
-            bnums = nums_bloque(b)
+            bnums = b.numeros
             for idx, s in enumerate(b.lineas):
                 nro = bnums[idx] if idx < len(bnums) else f['linea']
                 c = _clasificar(s)
@@ -341,7 +342,7 @@ def verificar_ir(texto, exigir_ssa=False):
                     nom, tipo = c['nombre'], c['tipo']
                     if nom in slots:
                         diagnosticos.append(Diagnostico(nro, 'IR041', 'slot duplicado: %%%s' % nom))
-                    if not conocido(tipo.split(':')[1] if tipo.startswith('array:') else tipo):
+                    if not conocido(tipo):
                         diagnosticos.append(Diagnostico(nro, 'IR042', 'tipo de slot desconocido: %s' % tipo))
                     slots[nom] = tipo
                     if tipo.startswith('array:'):
@@ -349,16 +350,16 @@ def verificar_ir(texto, exigir_ssa=False):
                         pass
                     continue
                 dest = c.get('dest')
-                if dest and not dest.startswith('%t') and not dest.startswith('%phi'):
-                    diagnosticos.append(Diagnostico(nro, 'IR043', 'temporal con nombre reservado: %s' % dest))
+                if dest and not re.match(r'^%t\d+$', dest):
+                    diagnosticos.append(Diagnostico(nro, 'IR043', 'temporal con nombre reservado o invalido: %s' % dest))
                 if dest:
-                    if dest in defs and dest not in () :
+                    if dest in defs:
                         diagnosticos.append(Diagnostico(nro, 'IR044', 'temporal redefinido: %s' % dest))
                     else:
                         defs[dest] = (b.nombre, None, idx, nro)
 
         # ---- inferencia de tipos (punto fijo)
-        def tipo_de(v, local_defs):
+        def tipo_de(v):
             v = v.strip()
             if v.startswith('%'):
                 info = defs.get(v)
@@ -368,12 +369,15 @@ def verificar_ir(texto, exigir_ssa=False):
             return _tipo_literal(v)
 
         cambiado = True
-        vueltas = 0
-        while cambiado and vueltas < 20:
+        vistos_tipos = set()
+        while cambiado:
             cambiado = False
-            vueltas += 1
+            firma_tipos = tuple(sorted((k, v[1]) for k, v in defs.items() if v[1] is not None))
+            if firma_tipos in vistos_tipos:
+                break
+            vistos_tipos.add(firma_tipos)
             for b in cfg.bloques:
-                bnums = nums_bloque(b)
+                bnums = b.numeros
                 for idx, s in enumerate(b.lineas):
                     c = _clasificar(s)
                     if not c or not c.get('dest'):
@@ -400,7 +404,7 @@ def verificar_ir(texto, exigir_ssa=False):
                     elif op == 'unop':
                         tipo = 'bool' if c['simbolo'] == '!' else 'i32'
                     elif op == 'cast':
-                        tipo = c['tipo'][1] if c['cast_op'] != 'bitcast' else tipo_de(c['args'][0], defs)
+                        tipo = c['tipo'][1] if c['cast_op'] != 'bitcast' else tipo_de(c['args'][0])
                     elif op == 'load':
                         if c['base'] not in slots:
                             tipo = None
@@ -422,7 +426,7 @@ def verificar_ir(texto, exigir_ssa=False):
                                 if i >= len(fs['params']):
                                     break
                                 pt = fs['params'][i]
-                                ta = tipo_de(a, defs)
+                                ta = tipo_de(a)
                                 if pt in fs['gen'] and ta:
                                     binds.setdefault(pt, ta)
                             rt = fs['ret']
@@ -432,7 +436,7 @@ def verificar_ir(texto, exigir_ssa=False):
                     elif op == 'lee':
                         tipo = 'i32'
                     elif op == 'alias':
-                        tipo = tipo_de(c['args'][0], defs)
+                        tipo = tipo_de(c['args'][0])
                     elif op == 'phi':
                         tipo = c['tipo'] if c['tipo'] != 'array' else None
                     if tipo and tipo != tipo_prev:
@@ -441,8 +445,7 @@ def verificar_ir(texto, exigir_ssa=False):
 
         # ---- comprobaciones de instrucciones
         for b in cfg.bloques:
-            bnums = nums_bloque(b)
-            es_alcanzable = b.nombre in alcanzables
+            bnums = b.numeros
             for idx, s in enumerate(b.lineas):
                 nro = bnums[idx] if idx < len(bnums) else f['linea']
                 c = _clasificar(s)
@@ -452,46 +455,43 @@ def verificar_ir(texto, exigir_ssa=False):
                 if op in ('label', 'slot'):
                     continue
 
-                def tipo_arg(v):
+                def comprueba_arg(v, esperado, ctx):
                     v = v.strip()
-                    if v.startswith('%') or v.startswith('"') or CONST_INT.match(v) or CONST_FLT.match(v) or v in ('true', 'false'):
-                        t = tipo_de(v, defs)
-                        if t is None or t is None:
-                            return None
-                        return t
-                    return None
-
-                def comprueba_arg(v, esperado, ctx, permitir_lit_cero=False):
-                    v = v.strip()
+                    es_flt = False
                     if v.startswith('%'):
                         if v not in defs or defs[v][1] is None:
-                            if v in defs and defs[v][1] is None:
+                            if v in defs:
                                 diagnosticos.append(Diagnostico(nro, 'IR050', '%s: tipo desconocido de %s' % (ctx, v)))
-                            elif v not in defs:
+                            else:
                                 diagnosticos.append(Diagnostico(nro, 'IR051', '%s: valor no definido %s' % (ctx, v)))
                             return None
                         t = defs[v][1]
                     elif v.startswith('"'):
+                        t = 'str'
+                    elif v == 'null':
                         t = 'str'
                     elif v in ('true', 'false'):
                         t = 'bool'
                     elif CONST_INT.match(v):
                         t = 'i32'
                     elif CONST_FLT.match(v):
-                        t = 'f64' if 'f' in v else 'f32'
+                        t = 'f32'
+                        es_flt = True
                     else:
                         diagnosticos.append(Diagnostico(nro, 'IR052', '%s: operando invalido %r' % (ctx, v)))
                         return None
                     if esperado is None:
                         return t
                     if isinstance(esperado, tuple):
-                        ok = t in esperado or (permitir_lit_cero and CONST_INT.match(v))
+                        ok = t in esperado or (es_flt and ('f32' in esperado or 'f64' in esperado))
                     elif esperado in genericos:
                         ok = True
                     elif esperado.startswith('array:'):
                         ok = t == esperado
+                    elif es_flt and esperado in ('f32', 'f64'):
+                        ok = True
                     else:
-                        ok = (t == esperado) or (permitir_lit_cero and CONST_INT.match(v) and esperado == 'bool')
+                        ok = (t == esperado)
                     if not ok:
                         diagnosticos.append(Diagnostico(nro, 'IR053', '%s: esperaba %s, recibe %s' % (ctx, esperado, t)))
                     return t
@@ -587,6 +587,9 @@ def verificar_ir(texto, exigir_ssa=False):
                                 if db != pred_n and db not in dom.get(pred_n, set()):
                                     diagnosticos.append(Diagnostico(nro, 'IR071',
                                         'phi %s: %s no domina al predecesor %s' % (c['dest'], val, pred)))
+                        if len(preds_ir) != len(set(preds_ir)):
+                            diagnosticos.append(Diagnostico(nro, 'IR090',
+                                'phi %s: predecesor duplicado' % c['dest']))
                         preds_reales = set(p for p in mapa_bloques[b.nombre].pred if p in alcanzables) if b.nombre in mapa_bloques else set()
                         if set(preds_ir) != preds_reales:
                             diagnosticos.append(Diagnostico(nro, 'IR072',
@@ -602,15 +605,18 @@ def verificar_ir(texto, exigir_ssa=False):
                     if not fs:
                         diagnosticos.append(Diagnostico(nro, 'IR073', 'funcion no declarada: %s' % c['fn']))
                     else:
+                        if c.get('dest') and fs['ret'] == 'void':
+                            diagnosticos.append(Diagnostico(nro, 'IR088',
+                                'call %s devuelve void, no se puede asignar a %s' % (c['fn'], c['dest'])))
                         if len(c['args']) != len(fs['params']):
                             diagnosticos.append(Diagnostico(nro, 'IR074',
                                 '%s espera %d argumentos, recibe %d' % (c['fn'], len(fs['params']), len(c['args']))))
                         binds = {}
                         for i, a in enumerate(c['args']):
-                            if i >= len(fs['params']):
-                                break
-                            pt = fs['params'][i]
                             ta = comprueba_arg(a, None, 'call %s' % c['fn'])
+                            if i >= len(fs['params']):
+                                continue
+                            pt = fs['params'][i]
                             if not ta:
                                 continue
                             if pt in fs['gen']:
@@ -671,6 +677,9 @@ def verificar_ir(texto, exigir_ssa=False):
                     comprueba_arg(c['args'][0], c['tipo'], 'negacion')
                     continue
                 if op == 'cmp_f':
+                    if c['pred'] not in ('lt', 'gt', 'eq', 'ne', 'le', 'ge'):
+                        diagnosticos.append(Diagnostico(nro, 'IR089',
+                            'predicado de comparacion flotante invalido: %s' % c['pred']))
                     for a in c['args']:
                         comprueba_arg(a, c['tipo'], 'comparacion')
                     continue
@@ -705,17 +714,20 @@ def verificar_ir(texto, exigir_ssa=False):
                     continue
 
             # ---- terminador / retorno
-            if es_alcanzable:
-                ti, term = b.terminador()
-                if term is None and b.succ == []:
-                    diagnosticos.append(Diagnostico(bnums[-1] if bnums else f['linea'], 'IR084',
-                                                    'bloque %s sin terminador' % b.nombre))
+            _, term = b.terminador()
+            if term is None and b.succ == []:
+                diagnosticos.append(Diagnostico(bnums[-1] if bnums else f['linea'], 'IR084',
+                                                'bloque %s sin terminador' % b.nombre))
+            elif (term and re.match(r'^brfalse ', term)
+                  and b is cfg.bloques[-1]):
+                diagnosticos.append(Diagnostico(bnums[-1] if bnums else f['linea'], 'IR091',
+                                                'brfalse sin bloque de caida en %s' % b.nombre))
 
         # ---- dominancia de usos
         for b in cfg.bloques:
             if b.nombre not in alcanzables:
                 continue
-            bnums = nums_bloque(b)
+            bnums = b.numeros
             for idx, s in enumerate(b.lineas):
                 nro = bnums[idx] if idx < len(bnums) else f['linea']
                 c = _clasificar(s)
@@ -738,9 +750,9 @@ def verificar_ir(texto, exigir_ssa=False):
                     elif db not in dom.get(b.nombre, set()):
                         diagnosticos.append(Diagnostico(nro, 'IR083',
                             'definicion de %s (%s) no domina su uso en %s' % (a, db, b.nombre)))
-        # ret presente en funciones no void
+        # ret (o panic) presente en funciones no void
         if f['ret'] != 'void':
-            hay_ret = any(any(re.match(r'^ret\s+', s) for s in b.lineas)
+            hay_ret = any(any(re.match(r'^(?:ret\s+|panic\s+)', s) for s in b.lineas)
                           for b in cfg.bloques if b.nombre in alcanzables)
             if not hay_ret:
                 diagnosticos.append(Diagnostico(f['linea'], 'IR085',
@@ -749,7 +761,7 @@ def verificar_ir(texto, exigir_ssa=False):
         for b in cfg.bloques:
             for s in b.succ:
                 if s not in mapa_bloques:
-                    nro = nums_bloque(b)[-1] if b.lineas else f['linea']
+                    nro = b.numeros[-1] if b.numeros else f['linea']
                     diagnosticos.append(Diagnostico(nro, 'IR086', 'sucesor inexistente %s' % s))
     return diagnosticos
 

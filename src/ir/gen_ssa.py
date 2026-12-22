@@ -25,7 +25,7 @@ RE_SLOT_ARRAY = re.compile(r'^slot array (\w+)\[(\d+)\] %(\w+)$')
 RE_SLOT = re.compile(r'^slot (\w+) %(\w+)$')
 RE_STORE = re.compile(r'^store %(\w+), (.+)$')
 RE_LOAD = re.compile(r'^(%t\d+) = load %(\w+)$')
-RE_TEMP = re.compile(r'%t(\d+)')
+RE_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|(%t\d+)')
 
 
 def _valor_cero(tipo):
@@ -33,6 +33,8 @@ def _valor_cero(tipo):
         return '0.0'
     if tipo == 'str':
         return 'null'
+    if tipo == 'bool':
+        return 'false'
     return '0'
 
 
@@ -45,7 +47,7 @@ def _ssa_func(header, cuerpo, structs):
             pn, pt = [x.strip() for x in p.split(':', 1)]
             params.append((pn, pt))
     lineas = [s.strip() for s in cuerpo if s.strip() and not s.strip().startswith((';', '#'))]
-    if lineas and es_etiqueta(lineas[0]):
+    if lineas and es_etiqueta(lineas[0]) and lineas[0].startswith('.'):
         # bloque de entrada = cabecera de bucle: crear preheader explicito
         lineas = ['jump ' + lineas[0][:-1]] + lineas
     cfg = construir_cfg(lineas)
@@ -64,12 +66,12 @@ def _ssa_func(header, cuerpo, structs):
             if tipo not in structs:
                 scalars[nom] = tipo
     params_nombres = {pn for pn, _ in params}
-    tipo_param = dict(params)
 
     # numeracion nueva de temporales
     max_t = 0
-    for mt in RE_TEMP.finditer('\n'.join(lineas)):
-        max_t = max(max_t, int(mt.group(1)))
+    for mt in RE_TOKEN.finditer('\n'.join(lineas)):
+        if mt.group(1):
+            max_t = max(max_t, int(mt.group(1)[2:]))
     contador = [max_t]
 
     def nuevo_temp():
@@ -111,8 +113,6 @@ def _ssa_func(header, cuerpo, structs):
     for slot, tipo in scalars.items():
         stacks[slot] = [_valor_cero(tipo)]
     for pn, pt in params:
-        if pn in scalars:
-            del stacks[pn]
         stacks[pn] = ['%' + pn]
     sustitucion = {}
 
@@ -125,7 +125,7 @@ def _ssa_func(header, cuerpo, structs):
         return v
 
     def sustituir(linea):
-        return RE_TEMP.sub(lambda m: resolver(m.group(0)), linea)
+        return RE_TOKEN.sub(lambda m: m.group(0) if m.group(1) is None else resolver(m.group(1)), linea)
 
     salida_bloques = {}
 
