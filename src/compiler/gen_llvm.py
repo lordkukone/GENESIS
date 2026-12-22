@@ -11,7 +11,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ir'))
-from gen_parser import parsear  # noqa: E402
+from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 
@@ -23,7 +23,25 @@ LLVM_OP = {'add': 'add', 'lt': 'icmp slt', 'gt': 'icmp sgt', 'le': 'icmp sle', '
 
 
 def llvm_de_ir(ir_texto):
-    out = ['; generado por GENESIS', 'declare i32 @printf(ptr, ...)', 'declare void @abort()']
+    out = ['; generado por GENESIS', 'declare i32 @printf(ptr, ...)', 'declare void @abort()',
+           'declare i32 @atoi(ptr)',
+           '@__gen_argc = internal global i32 0',
+           '@__gen_argv = internal global ptr null',
+           '@__gen_argi = internal global i32 0',
+           'define internal i32 @__gen_readarg(ptr %argv, i32 %argc, i32 %idx) {',
+           'entry:',
+           '  %lo = icmp sge i32 %idx, 0',
+           '  %hi = icmp slt i32 %idx, %argc',
+           '  %ok = and i1 %lo, %hi',
+           '  br i1 %ok, label %val, label %nada',
+           'val:',
+           '  %p = getelementptr ptr, ptr %argv, i32 %idx',
+           '  %s = load ptr, ptr %p',
+           '  %v = call i32 @atoi(ptr %s)',
+           '  ret i32 %v',
+           'nada:',
+           '  ret i32 0',
+           '}']
     cadenas = []
     contador = [0]
     ret_actual = 'i32'
@@ -72,8 +90,15 @@ def llvm_de_ir(ir_texto):
                     params_fn.add(pn)
                     params_tipo[pn] = tipo_llvm(pt)
                     plist.append('%s %%%s' % (tipo_llvm(pt), pn))
-            out.append('define %s @%s(%s) {' % (tipo_llvm(ret), nombre_fn, ', '.join(plist) or ''))
+            es_main = nombre_fn == 'main' and not plist
+            if es_main:
+                out.append('define %s @main(i32 %%__gen_argc_in, ptr %%__gen_argv_in) {' % tipo_llvm(ret))
+            else:
+                out.append('define %s @%s(%s) {' % (tipo_llvm(ret), nombre_fn, ', '.join(plist) or ''))
             out.append('entry:')
+            if es_main:
+                out.append('  store i32 %__gen_argc_in, ptr @__gen_argc')
+                out.append('  store ptr %__gen_argv_in, ptr @__gen_argv')
             en_fn = True
             continue
         if s == '}':
@@ -226,6 +251,26 @@ def llvm_de_ir(ir_texto):
             else:
                 out.append('  %s = call %s @%s(%s)' % (m.group(1), tipo_ret, m.group(2), ', '.join(args)))
             continue
+        m = re.match(r'argv (.+)', s)
+        if m:
+            v = m.group(1).strip()
+            if not v.startswith('%') and not v.isdigit():
+                v = '%' + v
+            out.append('  store i32 %s, ptr @__gen_argi' % v)
+            continue
+        m = re.match(r'(%t\d+) = loadarg', s)
+        if m:
+            destino = m.group(1)
+            contador[0] += 1
+            p_argc = 'argc%d' % contador[0]
+            p_argv = 'argv%d' % contador[0]
+            p_argi = 'argi%d' % contador[0]
+            out.append('  %%%s = load i32, ptr @__gen_argc' % p_argc)
+            out.append('  %%%s = load ptr, ptr @__gen_argv' % p_argv)
+            out.append('  %%%s = load i32, ptr @__gen_argi' % p_argi)
+            out.append('  %s = call i32 @__gen_readarg(ptr %%%s, i32 %%%s, i32 %%%s)' % (
+                destino, p_argv, p_argc, p_argi))
+            continue
         m = re.match(r'(%t\d+) = fconst (.+)', s)
         if m:
             out.append('  %s = fadd float 0.0, %s' % (m.group(1), m.group(2)))
@@ -315,7 +360,6 @@ fn main() -> i32 {
 '''
 
 if __name__ == '__main__':
-    texto = open(sys.argv[1], encoding='utf-8').read() if len(sys.argv) > 1 else PROGRAMA
-    ast = parsear(texto)
+    ast = parsear_archivo(sys.argv[1]) if len(sys.argv) > 1 else parsear(PROGRAMA)
     analiza(ast)
     print(llvm_de_ir(a_ir(ast)))
