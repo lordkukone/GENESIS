@@ -59,7 +59,7 @@ def tipo_de_numero():
 def comprueba_expr(n, amb):
     k = n.kind
     if k == 'float':
-        return 'f32'
+        return n.attrs.get('tipo') or 'f32'
     if k == 'bool':
         return 'bool'
     if k == 'num':
@@ -73,8 +73,8 @@ def comprueba_expr(n, amb):
         td = comprueba_expr(n.attrs['der'], amb)
         op = n.attrs['op']
         if op in ('+', '-', '*', '/', '%', '<<', '>>', '&', '|', '^'):
-            if ti == 'f32' and td == 'f32' and op in ('+', '-', '*', '/'):
-                return 'f32'
+            if op in ('+', '-', '*', '/') and ti == td and ti in ('f32', 'f64'):
+                return ti
             if ti != 'i32' or td != 'i32':
                 raise ErrorTipos('operacion %s entre %s y %s' % (op, ti, td))
             return 'i32'
@@ -89,7 +89,7 @@ def comprueba_expr(n, amb):
         raise ErrorTipos('operador desconocido ' + op)
     if k == 'unop':
         t = comprueba_expr(n.attrs['valor'], amb)
-        if n.attrs['op'] == '-' and t not in ('i32', 'f32'):
+        if n.attrs['op'] == '-' and t not in ('i32', 'f32', 'f64'):
             raise ErrorTipos('negacion de ' + t)
         if n.attrs['op'] == '!' and t != 'bool':
             raise ErrorTipos('! de ' + t)
@@ -161,6 +161,14 @@ def comprueba_expr(n, amb):
         if not isinstance(tb, dict) or 'array' not in tb:
             raise ErrorTipos('indexar algo que no es array: %s' % (tb,))
         return tb['array']
+    if k == 'cast':
+        t = comprueba_expr(n.attrs['valor'], amb)
+        destino = n.attrs['tipo']
+        if not isinstance(destino, str) or destino not in ('i32', 'f32', 'f64'):
+            raise ErrorTipos('cast a tipo no numerico: %s' % (destino,))
+        if t not in ('i32', 'f32', 'f64'):
+            raise ErrorTipos('cast de %s a %s' % (t, destino))
+        return destino
     if k == 'campo':
         tb = comprueba_expr(n.attrs['base'], amb)
         nombre = n.attrs['nombre']

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""GENESIS - generador de codigo C desde la IR (FASE 5, prototipo).
+"""GENESIS - generador de codigo C desde la IR tipada.
 Cadena completa: texto GENESIS -> AST -> tipos -> IR -> C -> gcc -> ejecutable.
 
 Uso:
@@ -20,213 +20,334 @@ from gen_tipos import analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_opt import optimiza  # noqa: E402
 
-OPS = {
-    'add': '+', '+': '+', 'sub': '-', '-': '-', 'mul': '*', '*': '*', 'div': '/', '/': '/',
-    'lt': '<', '<': '<', 'gt': '>', '>': '>', 'le': '<=', '<=': '<=', 'ge': '>=', '>=': '>=',
-    'eq': '==', '==': '==', 'ne': '!=', '!=': '!=',
-    '&&': '&&', '||': '||',
-    '%': '%', '<<': '<<', '>>': '>>', '&': '&', '|': '|', '^': '^', '~': '~',
-    'srem': '%', 'shl': '<<', 'ashr': '>>', 'and': '&', 'or': '|', 'xor': '^',
-}
+TIPO_C = {'i32': 'int32_t', 'void': 'void', 'str': 'const char*', 'bool': 'bool',
+          'f32': 'float', 'f64': 'double'}
+CMP_OPS = ('==', '!=', '<', '>', '<=', '>=', '&&', '||')
 
-TIPO_C = {'i32': 'int32_t', 'void': 'void', 'str': 'const char*', 'bool': 'bool', 'f32': 'float'}
+
+def _lit_float(valor, sufijo='f'):
+    txt = str(valor)
+    if '.' not in txt and 'e' not in txt and 'E' not in txt:
+        txt += '.0'
+    return txt + sufijo
+
+
+def _ref(x):
+    return x.replace('%', '')
 
 
 def c_de_ir(ir_texto):
-    lineas_c = ['#include <stdint.h>', '#include <stdbool.h>', '#include <stdio.h>', '#include <stdlib.h>', '']
-    declaradas = set()
-    flotantes = set()
-    cadenas_c = set()
-    tipos_slot = {}
-    nombres_struct = set()
-    en_fn = False
-    for linea in ir_texto.splitlines():
+    lineas = ir_texto.splitlines()
+    structs = {}
+    orden_structs = []
+    fns = []
+    for linea in lineas:
         s = linea.strip()
-        if not s:
+        m = re.match(r'struct (\w+) \{ (.*) \}$', s)
+        if m:
+            campos = []
+            for par in m.group(2).split(','):
+                if ':' in par:
+                    cn, ct = [x.strip() for x in par.split(':', 1)]
+                    campos.append((cn, ct))
+            structs[m.group(1)] = campos
+            orden_structs.append(m.group(1))
             continue
-        m = re.match(r'fn (\w+)\((.*?)\) -> (\w+) \{', s)
+        m = re.match(r'fn (\w+)\((.*?)\) -> ([^\s{]+) \{', s)
+        if m:
+            params = []
+            if m.group(2).strip():
+                for p in m.group(2).split(','):
+                    pn, pt = [x.strip() for x in p.split(':', 1)]
+                    params.append((pn, pt))
+            fns.append((m.group(1), m.group(3), params))
+
+    def tc(tipo):
+        if tipo in TIPO_C:
+            return TIPO_C[tipo]
+        if tipo in structs:
+            return tipo
+        return 'int32_t'
+
+    firmas_ret = {n: tc(r) for n, r, _ in fns}
+
+    out = ['#include <stdint.h>', '#include <stdbool.h>', '#include <stdio.h>',
+           '#include <stdlib.h>', '']
+    for nombre in orden_structs:
+        out.append('typedef struct {')
+        for cn, ct in structs[nombre]:
+            out.append('    %s %s;' % (tc(ct), cn))
+        out.append('} %s;' % nombre)
+        out.append('')
+    for nombre, ret, params in fns:
+        plist = ', '.join('%s %s' % (tc(pt), pn) for pn, pt in params) or 'void'
+        out.append('%s %s(%s);' % (tc(ret), nombre, plist))
+    out.append('')
+
+    en_fn = False
+    tipos_temp = {}       # '%tN' -> tipo C
+    tipos_slot = {}       # slot -> tipo C
+    tipos_param = {}      # parametro -> tipo C
+    array_elem = {}
+
+    for linea in lineas:
+        s = linea.strip()
+        if not s or s.startswith(';') or s.startswith('#'):
+            continue
+        if re.match(r'struct \w+ \{', s):
+            continue
+        m = re.match(r'fn (\w+)\((.*?)\) -> ([^\s{]+) \{', s)
         if m:
             nombre, params, ret = m.group(1), m.group(2), m.group(3)
             plist = []
+            tipos_param = {}
             if params.strip():
                 for p in params.split(','):
-                    pn, pt = [x.strip() for x in p.split(':')]
-                    plist.append('%s %s' % (TIPO_C.get(pt, pt if pt in nombres_struct else 'int32_t'), pn))
-            declaradas.add(nombre)
-            lineas_c.append('%s %s(%s) {' % (TIPO_C.get(ret, 'int32_t'), nombre, ', '.join(plist) or 'void'))
+                    pn, pt = [x.strip() for x in p.split(':', 1)]
+                    plist.append('%s %s' % (tc(pt), pn))
+                    tipos_param[pn] = tc(pt)
+            out.append('%s %s(%s) {' % (tc(ret), nombre, ', '.join(plist) or 'void'))
             en_fn = True
+            tipos_temp.clear()
+            tipos_slot.clear()
+            array_elem.clear()
             continue
         if s == '}':
             if en_fn:
-                lineas_c.append('}')
-                lineas_c.append('')
+                out.append('}')
+                out.append('')
             en_fn = False
             continue
         if s.endswith(':') and s.startswith('.'):
-            lineas_c.append(s[:-1].lstrip('.') + ':;')
+            out.append(s[:-1].lstrip('.') + ':;')
             continue
+
+        # --- constantes y flotantes
         m = re.match(r'(%t\d+) = fconst (.+)', s)
         if m:
-            nombre = m.group(1).replace('%', '')
-            flotantes.add(nombre)
-            lineas_c.append('    float %s = %sf;' % (nombre, m.group(2)))
+            nombre = _ref(m.group(1))
+            out.append('    float %s = %s;' % (nombre, _lit_float(m.group(2), 'f')))
+            tipos_temp[m.group(1)] = 'float'
             continue
-        m = re.match(r'(%t\d+) = f(add|sub|mul|div) (.+), (.+)', s)
+        m = re.match(r'(%t\d+) = dconst (.+)', s)
         if m:
-            op = {'add': '+', 'sub': '-', 'mul': '*', 'div': '/'}[m.group(2)]
-            a = m.group(3).replace('%t', 't').replace('%', '')
-            b = m.group(4).replace('%t', 't').replace('%', '')
-            nombre = m.group(1).replace('%', '')
-            flotantes.add(nombre)
-            lineas_c.append('    float %s = %s %s %s;' % (nombre, a, op, b))
+            nombre = _ref(m.group(1))
+            out.append('    double %s = %s;' % (nombre, _lit_float(m.group(2), '')))
+            tipos_temp[m.group(1)] = 'double'
             continue
-        m = re.match(r'(%t\d+) = fcmp_(\w+) (.+), (.+)', s)
+        m = re.match(r'(%t\d+) = ([fd])(add|sub|mul|div) (.+), (.+)', s)
         if m:
-            op = {'lt': '<', 'gt': '>', 'eq': '==', 'ne': '!=', 'le': '<=', 'ge': '>='}.get(m.group(2), '==')
-            a = m.group(3).replace('%t', 't').replace('%', '')
-            b = m.group(4).replace('%t', 't').replace('%', '')
-            lineas_c.append('    bool %s = %s %s %s;' % (m.group(1).replace('%', ''), a, op, b))
+            tipo = 'float' if m.group(2) == 'f' else 'double'
+            op = {'add': '+', 'sub': '-', 'mul': '*', 'div': '/'}[m.group(3)]
+            destino = _ref(m.group(1))
+            out.append('    %s %s = %s %s %s;' % (tipo, destino, _ref(m.group(4)), op, _ref(m.group(5))))
+            tipos_temp[m.group(1)] = tipo
+            continue
+        m = re.match(r'(%t\d+) = (fneg|dneg) (%\w+)', s)
+        if m:
+            tipo = 'float' if m.group(2) == 'fneg' else 'double'
+            destino = _ref(m.group(1))
+            out.append('    %s %s = -(%s);' % (tipo, destino, _ref(m.group(3))))
+            tipos_temp[m.group(1)] = tipo
+            continue
+        m = re.match(r'(%t\d+) = ([fd])cmp_(\w+) (.+), (.+)', s)
+        if m:
+            op = {'lt': '<', 'gt': '>', 'eq': '==', 'ne': '!=', 'le': '<=', 'ge': '>='}.get(m.group(3), '==')
+            destino = _ref(m.group(1))
+            out.append('    bool %s = %s %s %s;' % (destino, _ref(m.group(4)), op, _ref(m.group(5))))
+            tipos_temp[m.group(1)] = 'bool'
             continue
         m = re.match(r'(%t\d+) = boolconst ([01])', s)
         if m:
-            lineas_c.append('    bool %s = %s;' % (m.group(1).replace('%', ''), 'true' if m.group(2) == '1' else 'false'))
+            nombre = _ref(m.group(1))
+            out.append('    bool %s = %s;' % (nombre, 'true' if m.group(2) == '1' else 'false'))
+            tipos_temp[m.group(1)] = 'bool'
             continue
-        m = re.match(r'(%t\d+) = (!|-|~)(%\w+)', s)
+        m = re.match(r'(%t\d+) = const (".*"|-?\d+)\s*$', s)
         if m:
-            v = m.group(3).replace('%t', 't').replace('%', '')
-            lineas_c.append('    int32_t %s = %s%s;' % (m.group(1).replace('%', ''), m.group(2), v))
+            val = m.group(2)
+            nombre = _ref(m.group(1))
+            if val.startswith('"'):
+                out.append('    const char* %s = %s;' % (nombre, val))
+                tipos_temp[m.group(1)] = 'const char*'
+            else:
+                out.append('    int32_t %s = %s;' % (nombre, val))
+                tipos_temp[m.group(1)] = 'int32_t'
+            continue
+
+        # --- conversiones
+        m = re.match(r'(%t\d+) = (sitofp_f32|sitofp_f64|fptosi_f32|fptosi_f64|fpext|fptrunc|bitcast) (.+)', s)
+        if m:
+            op = m.group(2)
+            destino = _ref(m.group(1))
+            v = _ref(m.group(3).strip())
+            if op == 'sitofp_f32':
+                tipo, expr = 'float', '(float)(%s)' % v
+            elif op == 'sitofp_f64':
+                tipo, expr = 'double', '(double)(%s)' % v
+            elif op in ('fptosi_f32', 'fptosi_f64'):
+                tipo, expr = 'int32_t', '(int32_t)(%s)' % v
+            elif op == 'fpext':
+                tipo, expr = 'double', '(double)(%s)' % v
+            elif op == 'fptrunc':
+                tipo, expr = 'float', '(float)(%s)' % v
+            else:
+                tipo, expr = tipos_temp.get(m.group(3).strip(), 'int32_t'), v
+            out.append('    %s %s = %s;' % (tipo, destino, expr))
+            tipos_temp[m.group(1)] = tipo
             continue
         m = re.match(r'(%t\d+) = alias (.+)', s)
         if m:
-            v = m.group(2).replace('%t', 't').replace('%', '')
-            if v in flotantes:
-                tipo = 'float'
-                flotantes.add(nombre)
-            elif v in cadenas_c:
-                tipo = 'const char*'
-                cadenas_c.add(nombre)
-            else:
-                tipo = 'int32_t'
-            nombre = m.group(1).replace('%', '')
-            lineas_c.append('    %s %s = %s;' % (tipo, nombre, v))
+            fuente = m.group(2).strip()
+            v = _ref(fuente)
+            tipo = tipos_temp.get(fuente, 'int32_t')
+            destino = _ref(m.group(1))
+            out.append('    %s %s = %s;' % (tipo, destino, v))
+            tipos_temp[m.group(1)] = tipo
             continue
+
+        # --- arrays y structs
         m = re.match(r'slot array (\w+)\[(\d+)\] %(\w+)', s)
         if m:
-            lineas_c.append('    %s %s[%s] = {0};' % (TIPO_C.get(m.group(1), 'int32_t'), m.group(3), m.group(2)))
+            elem = tc(m.group(1))
+            array_elem[m.group(3)] = elem
+            out.append('    %s %s[%s] = {0};' % (elem, m.group(3), m.group(2)))
             continue
         m = re.match(r'setindex %(\w+), (\d+), (.+)', s)
         if m:
-            v = m.group(3).replace('%t', 't').replace('%', '')
-            lineas_c.append('    %s[%s] = %s;' % (m.group(1), m.group(2), v))
+            out.append('    %s[%s] = %s;' % (m.group(1), m.group(2), _ref(m.group(3).strip())))
             continue
         m = re.match(r'(%t\d+) = getindex %(\w+), (.+)', s)
         if m:
-            idx = m.group(3).replace('%t', 't').replace('%', '')
-            lineas_c.append('    int32_t %s = %s[%s];' % (m.group(1).replace('%', ''), m.group(2), idx))
-            continue
-        m = re.match(r'struct (\w+) \{ (.*) \}$', s)
-        if m:
-            nombre, campos = m.group(1), m.group(2)
-            nombres_struct.add(nombre)
-            lineas_c.append('typedef struct {')
-            for campo in campos.split(','):
-                cn, ct = [x.strip() for x in campo.split(':')]
-                lineas_c.append('    %s %s;' % (TIPO_C.get(ct, 'int32_t'), cn))
-            lineas_c.append('} %s;' % nombre)
-            lineas_c.append('')
+            base = m.group(2)
+            elem = array_elem.get(base, 'int32_t')
+            destino = _ref(m.group(1))
+            out.append('    %s %s = %s[%s];' % (elem, destino, base, _ref(m.group(3).strip())))
+            tipos_temp[m.group(1)] = elem
             continue
         m = re.match(r'setfield %(\w+), (\w+), (.+)', s)
         if m:
-            v = m.group(3).replace('%t', 't').replace('%', '')
-            lineas_c.append('    %s.%s = %s;' % (m.group(1), m.group(2), v))
+            out.append('    %s.%s = %s;' % (m.group(1), m.group(2), _ref(m.group(3).strip())))
             continue
         m = re.match(r'(%t\d+) = getfield %(\w+), (\w+)', s)
         if m:
-            lineas_c.append('    int32_t %s = %s.%s;' % (m.group(1).replace('%', ''), m.group(2), m.group(3)))
+            base, campo = m.group(2), m.group(3)
+            tipo_base = tipos_slot.get(base) or tipos_param.get(base, 'int32_t')
+            ft = 'int32_t'
+            for n, campos in structs.items():
+                if tipo_base == n:
+                    ft = tc(dict(campos).get(campo, 'i32'))
+                    break
+            destino = _ref(m.group(1))
+            out.append('    %s %s = %s.%s;' % (ft, destino, base, campo))
+            tipos_temp[m.group(1)] = ft
             continue
+
+        # --- slots, load y store
         m = re.match(r'slot (\w+) %(\w+)', s)
         if m:
             tipo, nombre = m.group(1), m.group(2)
-            tipos_slot[nombre] = TIPO_C.get(tipo, tipo if tipo in nombres_struct else 'int32_t')
+            ctype = tc(tipo)
+            tipos_slot[nombre] = ctype
             if tipo in TIPO_C:
-                lineas_c.append('    %s %s = 0;' % (TIPO_C[tipo], nombre))
+                out.append('    %s %s = 0;' % (ctype, nombre))
             else:
-                lineas_c.append('    %s %s = {0};' % (tipo if tipo in nombres_struct else 'int32_t', nombre))
+                out.append('    %s %s = {0};' % (ctype, nombre))
             continue
         m = re.match(r'store %(\w+), (.+)', s)
         if m:
-            linea = '    %s = %s;' % (m.group(1), m.group(2))
-            lineas_c.append(linea.replace('%t', 't').replace('%p_', 'p_').replace('%', ''))
+            out.append('    %s = %s;' % (m.group(1), _ref(m.group(2).strip())))
             continue
         m = re.match(r'(%t\d+) = load %(\w+)', s)
         if m:
             nombre = m.group(2)
-            tipo = tipos_slot.get(nombre, 'int32_t')
-            destino = m.group(1).replace('%', '')
-            if tipo == 'float':
-                flotantes.add(destino)
-            lineas_c.append('    %s %s = %s;' % (tipo, destino, nombre))
+            ctype = tipos_slot.get(nombre) or tipos_param.get(nombre, 'int32_t')
+            destino = _ref(m.group(1))
+            out.append('    %s %s = %s;' % (ctype, destino, nombre))
+            tipos_temp[m.group(1)] = ctype
             continue
-        m = re.match(r'(%t\d+) = const (".*"|\d+)$', s)
+
+        # --- unarios y binarios enteros
+        m = re.match(r'(%t\d+) = (!|~|-)(%\w+)', s)
         if m:
-            val = m.group(2)
-            tipo = 'const char*' if val.startswith('"') else 'int32_t'
-            nombre = m.group(1).replace('%', '')
-            if val.startswith('"'):
-                cadenas_c.add(nombre)
-            lineas_c.append('    %s %s = %s;' % (tipo, nombre, val))
+            destino = _ref(m.group(1))
+            v = _ref(m.group(3))
+            if m.group(2) == '!':
+                out.append('    bool %s = !(%s);' % (destino, v))
+                tipos_temp[m.group(1)] = 'bool'
+            else:
+                out.append('    int32_t %s = %s%s;' % (destino, m.group(2), v))
+                tipos_temp[m.group(1)] = 'int32_t'
             continue
         m = re.match(r'(%t\d+) = (\S+) (.+)$', s)
-        if m and m.group(2) in OPS:
-            destino, op, args = m.group(1).replace('%', ''), OPS[m.group(2)], m.group(3)
-            args = args.replace('%t', 't').replace('%', '')
-            lineas_c.append('    int32_t %s = %s %s;' % (destino, args.rsplit(',', 1)[0] if ',' in args else args.split()[0], op) if False else
-                            '    int32_t %s = %s;' % (destino, args.replace(', ', ' %s ' % op)))
+        if m and m.group(2) in ('+', '-', '*', '/', '%', '<<', '>>', '&', '|', '^',
+                                '==', '!=', '<', '>', '<=', '>=', '&&', '||'):
+            op = m.group(2)
+            destino = _ref(m.group(1))
+            args = m.group(3)
+            if ',' in args:
+                a, b = [x.strip() for x in args.split(',', 1)]
+                expr = '%s %s %s' % (_ref(a), op, _ref(b))
+            else:
+                expr = args
+            if op in CMP_OPS:
+                out.append('    bool %s = %s;' % (destino, expr))
+                tipos_temp[m.group(1)] = 'bool'
+            else:
+                out.append('    int32_t %s = %s;' % (destino, expr))
+                tipos_temp[m.group(1)] = 'int32_t'
             continue
+
+        # --- llamadas e IO
         m = re.match(r'(%t\d+) = call (\w+)\((.*)\)', s)
         if m:
-            lineas_c.append('    int32_t %s = %s(%s);' % (m.group(1).replace('%', ''), m.group(2),
-                                                         m.group(3).replace('%t', 't').replace('%', '')))
+            nombre = m.group(2)
+            args = _ref(m.group(3))
+            ret = firmas_ret.get(nombre, 'int32_t')
+            out.append('    %s %s = %s(%s);' % (ret, _ref(m.group(1)), nombre, args))
+            tipos_temp[m.group(1)] = ret
+            continue
+        m = re.match(r'call (\w+)\((.*)\)', s)
+        if m:
+            out.append('    %s(%s);' % (m.group(1), _ref(m.group(2))))
             continue
         m = re.match(r'(%t\d+) = lee', s)
         if m:
-            lineas_c.append('    int32_t %s = getchar();' % m.group(1).replace('%', ''))
+            out.append('    int32_t %s = getchar();' % _ref(m.group(1)))
+            tipos_temp[m.group(1)] = 'int32_t'
             continue
         m = re.match(r'assert (.+)', s)
         if m:
-            v = m.group(1).replace('%t', 't').replace('%', '')
-            lineas_c.append('    if (!(%s)) { printf("ASSERT FALLIDO\\n"); exit(1); }' % v)
+            out.append('    if (!(%s)) { printf("ASSERT FALLIDO\\n"); exit(1); }' % _ref(m.group(1)))
             continue
         m = re.match(r'panic (.+)', s)
         if m:
-            v = m.group(1).replace('%t', 't').replace('%', '')
-            lineas_c.append('    printf("PANIC: %%s\\n", %s); exit(1);' % v)
+            out.append('    printf("PANIC: %%s\\n", %s); exit(1);' % _ref(m.group(1)))
             continue
         m = re.match(r'printf (.+)', s)
         if m:
-            args = m.group(1).replace('%t', 't').replace('%', '')
-            lineas_c.append('    printf(%s);' % args)
+            args = re.sub(r'%(\w+)', r'\1', m.group(1))
+            out.append('    printf(%s);' % args)
             continue
         m = re.match(r'println (.+)', s)
         if m:
-            v = m.group(1).replace('%t', 't').replace('%', '')
-            lineas_c.append('    printf("%%s\\n", %s);' % v)
+            out.append('    printf("%%s\\n", %s);' % _ref(m.group(1)))
             continue
         m = re.match(r'brfalse (.+), (\.L\d+)', s)
         if m:
-            lineas_c.append('    if (!(%s)) goto %s;' % (m.group(1).replace('%t', 't').replace('%', ''), m.group(2).lstrip('.')))
+            out.append('    if (!(%s)) goto %s;' % (_ref(m.group(1)), m.group(2).lstrip('.')))
             continue
         m = re.match(r'jump (\.L\d+)', s)
         if m:
-            lineas_c.append('    goto %s;' % m.group(1).lstrip('.'))
+            out.append('    goto %s;' % m.group(1).lstrip('.'))
             continue
         m = re.match(r'ret (.+)', s)
         if m:
-            v = m.group(1).replace('%t', 't').replace('%', '')
-            lineas_c.append('    return %s;' % v if v != 'void' else '    return;')
+            v = m.group(1).strip()
+            out.append('    return;' if v == 'void' else '    return %s;' % _ref(v))
             continue
-        lineas_c.append('    /* no bajado: %s */' % s)
-    return '\n'.join(lineas_c)
+        out.append('    /* no bajado: %s */' % s)
+    return '\n'.join(out)
 
 
 PROGRAMA = '''
@@ -266,4 +387,3 @@ if __name__ == '__main__':
         r = subprocess.run([exe], capture_output=True, text=True)
         print()
         print('EJECUTADO -> codigo de salida: %d   (salida: %r)' % (r.returncode, r.stdout[:200]))
-
