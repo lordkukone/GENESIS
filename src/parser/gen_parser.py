@@ -474,6 +474,21 @@ class Parser:
             if tok[1] == 'false':
                 return Nodo('bool', valor=0)
             return Nodo('id', nombre=tok[1])
+        if tok[1] == '|':
+            self.come('|')
+            params = []
+            if not self.es('|'):
+                while True:
+                    pn = self.come(tipo='ID')[1]
+                    self.come(':')
+                    pt = self.tipo()
+                    params.append(Nodo('param', nombre=pn, tipo=pt))
+                    if not self.es(','):
+                        break
+                    self.come(',')
+            self.come('|')
+            cuerpo = self.expr()
+            return Nodo('lambda', params=params, cuerpo=cuerpo)
         if tok[1] == '[':
             self.come('[')
             items = [self.expr()]
@@ -491,7 +506,28 @@ class Parser:
 
 
 def parsear(texto):
-    return Parser(lex(texto)).programa()
+    ast = Parser(lex(texto)).programa()
+    return desugar_lambdas(ast)
+
+
+def desugar_lambdas(ast):
+    """let f = |x: i32| ...  ->  fn f(x: i32) = ...  (lambdas sin captura)
+    La funcion generada se inserta ANTES de la que la usa."""
+    finales = []
+    for d in ast.attrs['decls']:
+        if d.kind == 'fn' and d.attrs['cuerpo'] is not None and d.attrs['cuerpo'].kind == 'bloque':
+            quedan = []
+            for s in d.attrs['cuerpo'].attrs['sentencias']:
+                if s.kind == 'let' and s.attrs['valor'].kind == 'lambda':
+                    lam = s.attrs['valor']
+                    finales.append(Nodo('fn', nombre=s.attrs['nombre'], receptor=None, genericos=[],
+                                        params=lam.attrs['params'], ret=None, cuerpo=lam.attrs['cuerpo']))
+                    continue
+                quedan.append(s)
+            d.attrs['cuerpo'].attrs['sentencias'] = quedan
+        finales.append(d)
+    ast.attrs['decls'] = finales
+    return ast
 
 
 PROGRAMA_EJEMPLO = '''
