@@ -295,11 +295,8 @@ def c_de_ir(ir_texto):
             op = m.group(2)
             destino = _ref(m.group(1))
             args = m.group(3)
-            if ',' in args:
-                a, b = [x.strip() for x in args.split(',', 1)]
-                expr = '%s %s %s' % (_ref(a), op, _ref(b))
-            else:
-                expr = args
+            a, b = [x.strip() for x in args.split(',', 1)]
+            expr = '%s %s %s' % (_ref(a), op, _ref(b))
             if op in CMP_OPS:
                 out.append('    bool %s = %s;' % (destino, expr))
                 tipos_temp[m.group(1)] = 'bool'

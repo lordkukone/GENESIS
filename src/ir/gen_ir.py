@@ -32,10 +32,7 @@ class Baja:
         self.t = 0
         self.etiquetas = 0
         self.slots = []
-        self.floats = set()    # temporales f32 (compatibilidad)
-        self.bools = set()     # temporales bool (compatibilidad)
         self.pila_bucles = []
-        self.cadenas = set()
         self.tipos = {}        # '%t1' -> tipo genesis
         self.tipos_slot = {}   # 'x' -> tipo genesis (o 'array:<tipo>:<n>')
         self.structs = {}      # nombre -> {campo: tipo}
@@ -54,11 +51,7 @@ class Baja:
         self.lineas.append('    ' + s)
 
     def tip(self, valor):
-        if valor in self.tipos:
-            return self.tipos[valor]
-        if valor.startswith('%'):
-            return self.tipos.get(valor, 'i32')
-        return 'i32'
+        return self.tipos.get(valor, 'i32')
 
     def _tipo_ast(self, tipo):
         if isinstance(tipo, dict):
@@ -103,8 +96,6 @@ class Baja:
             if i >= len(tipos_args):
                 break
             if pt in gen:
-                if pt in mapa and mapa[pt] != tipos_args[i]:
-                    pass  # la semantica ya valida los genericos
                 mapa.setdefault(pt, tipos_args[i])
         if ret in mapa:
             return mapa[ret]
@@ -142,15 +133,11 @@ class Baja:
             if l.strip():
                 ultimo = l.strip()
                 break
-        if ret == 'void' and not ultimo.startswith('ret'):
-            self.emite('ret void')
-        elif ret != 'void' and not ultimo.startswith('ret'):
-            if ret in PRIMITIVOS:
-                v = self._cero(ret)
-                self.emite('ret %s' % v)
+        if not ultimo.startswith('ret'):
+            if ret == 'void':
+                self.emite('ret void')
             else:
-                v = self._cero('i32')
-                self.emite('ret %s' % v)
+                self.emite('ret %s' % self._cero(ret if ret in PRIMITIVOS else 'i32'))
         self.lineas.append('}')
         self.lineas.append('')
 
@@ -194,8 +181,6 @@ class Baja:
                 return
             v = self.baja_expr(valor)
             tipo = self._tipo_ast(s.attrs.get('tipo')) if s.attrs.get('tipo') else self.tip(v)
-            if v == 'undef':
-                tipo = self._tipo_ast(s.attrs.get('tipo')) if s.attrs.get('tipo') else 'i32'
             self.slots.append(nombre)
             self.tipos_slot[nombre] = tipo
             self.emite('slot %s %%%s' % (tipo, nombre))
@@ -334,8 +319,6 @@ class Baja:
                 tipo = 'f32'
                 self.emite('%s = fconst %s' % (t, n.attrs['valor']))
             self.tipos[t] = tipo
-            if tipo == 'f32':
-                self.floats.add(t)
             return t
         if k == 'num':
             t = self.temp()
@@ -346,13 +329,11 @@ class Baja:
             t = self.temp()
             self.emite('%s = boolconst %d' % (t, n.attrs['valor']))
             self.tipos[t] = 'bool'
-            self.bools.add(t)
             return t
         if k == 'str':
             t = self.temp()
             self.emite('%s = const "%s"' % (t, n.attrs['valor']))
             self.tipos[t] = 'str'
-            self.cadenas.add(t)
             return t
         if k == 'id':
             nombre = n.attrs['nombre']
@@ -398,7 +379,6 @@ class Baja:
             if op == '!':
                 self.emite('%s = !%s' % (t, v))
                 self.tipos[t] = 'bool'
-                self.bools.add(t)
             elif op == '~':
                 self.emite('%s = ~%s' % (t, v))
                 self.tipos[t] = 'i32'
@@ -406,7 +386,6 @@ class Baja:
                 if tv == 'f32':
                     self.emite('%s = fneg %s' % (t, v))
                     self.tipos[t] = 'f32'
-                    self.floats.add(t)
                 elif tv == 'f64':
                     self.emite('%s = dneg %s' % (t, v))
                     self.tipos[t] = 'f64'
@@ -426,7 +405,6 @@ class Baja:
                 cero = self.temp()
                 self.emite('%s = boolconst 0' % cero)
                 self.tipos[cero] = 'bool'
-                self.bools.add(cero)
                 self.emite('store %%%s, %s' % (slot, cero))
                 l_fin = self.etiqueta()
                 if op == '&&':
@@ -439,7 +417,6 @@ class Baja:
                     uno = self.temp()
                     self.emite('%s = boolconst 1' % uno)
                     self.tipos[uno] = 'bool'
-                    self.bools.add(uno)
                     self.emite('store %%%s, %s' % (slot, uno))
                     self.emite('jump ' + l_fin)
                     self.lineas.append(l_eval + ':')
@@ -449,7 +426,6 @@ class Baja:
                 t = self.temp()
                 self.emite('%s = load %%%s' % (t, slot))
                 self.tipos[t] = 'bool'
-                self.bools.add(t)
                 return t
             a = self.baja_expr(n.attrs['izq'])
             b = self.baja_expr(n.attrs['der'])
@@ -463,18 +439,14 @@ class Baja:
                     opmap = {'+': 'add', '-': 'sub', '*': 'mul', '/': 'div'}
                     self.emite('%s = %s%s %s, %s' % (t, pref, opmap[op], a, b))
                     self.tipos[t] = ft
-                    if ft == 'f32':
-                        self.floats.add(t)
                 else:
                     cmpmap = {'<': 'lt', '>': 'gt', '==': 'eq', '!=': 'ne', '<=': 'le', '>=': 'ge'}
                     self.emite('%s = %scmp_%s %s, %s' % (t, pref, cmpmap.get(op, 'eq'), a, b))
                     self.tipos[t] = 'bool'
-                    self.bools.add(t)
             else:
                 self.emite('%s = %s %s, %s' % (t, op, a, b))
                 if op in ('==', '!=', '<', '>', '<=', '>=', '&&', '||'):
                     self.tipos[t] = 'bool'
-                    self.bools.add(t)
                 else:
                     self.tipos[t] = 'i32'
             return t
@@ -569,7 +541,6 @@ class Baja:
             t = self.temp()
             self.emite('%s = const ""' % t)
             self.tipos[t] = 'str'
-            self.cadenas.add(t)
             self.emite('println %s' % t)
             return ''
         if len(nodos) == 1:
@@ -589,7 +560,6 @@ class Baja:
             fmt = self.temp()
             self.emite('%s = const "%s"' % (fmt, texto))
             self.tipos[fmt] = 'str'
-            self.cadenas.add(fmt)
         else:
             fmt = self.baja_expr(primero)
         self.emite('printf %s, %s' % (fmt, ', '.join(temps)))

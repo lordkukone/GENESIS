@@ -21,7 +21,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gen_cfg import construir_cfg, es_etiqueta  # noqa: E402
 
 RE_FN = re.compile(r'^fn (\w+)\((.*?)\) -> ([^\s{]+) \{$')
-RE_SLOT_ARRAY = re.compile(r'^slot array (\w+)\[(\d+)\] %(\w+)$')
 RE_SLOT = re.compile(r'^slot (\w+) %(\w+)$')
 RE_STORE = re.compile(r'^store %(\w+), (.+)$')
 RE_LOAD = re.compile(r'^(%t\d+) = load %(\w+)$')
@@ -40,7 +39,6 @@ def _valor_cero(tipo):
 
 def _ssa_func(header, cuerpo, structs):
     mf = RE_FN.match(header.strip())
-    nombre = mf.group(1)
     params = []
     if mf.group(2).strip():
         for p in mf.group(2).split(','):
@@ -148,7 +146,7 @@ def _ssa_func(header, cuerpo, structs):
                 undo.append((destino, sustitucion.get(destino)))
                 sustitucion[destino] = resolver(stacks[slot][-1])
                 continue
-            if ml and ml.group(2) in params_nombres and ml.group(2) not in scalars:
+            if ml and ml.group(2) in params_nombres:
                 destino, pn = ml.group(1), ml.group(2)
                 undo.append((destino, sustitucion.get(destino)))
                 sustitucion[destino] = resolver(stacks[pn][-1])
@@ -187,8 +185,6 @@ def _ssa_func(header, cuerpo, structs):
         if b.nombre != 'entry':
             out.append(b.nombre + ':')
         for phi in phis.get(b.nombre, []):
-            if not phi['entradas']:
-                continue
             entradas = ', '.join('%s: %s' % (pred, val) for pred, val in phi['entradas'])
             out.append('    %s = phi %s %s' % (phi['dest'], phi['tipo'], entradas))
         for ln in salida_bloques.get(b.nombre, []):

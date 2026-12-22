@@ -21,7 +21,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gen_cfg import Bloque, CFG, construir_cfg, es_etiqueta, es_terminador  # noqa: E402
+from gen_cfg import construir_cfg, es_etiqueta  # noqa: E402
 
 PRIMITIVOS = ('i32', 'f32', 'f64', 'bool', 'str', 'void')
 CONST_INT = re.compile(r'^-?\d+$')
@@ -182,11 +182,9 @@ def _clasificar(s):
     mc = re.match(r'^getfield %(\w+), (\w+)$', resto)
     if mc:
         return {'op': 'getfield', 'dest': dest, 'base': mc.group(1), 'campo': mc.group(2), 'args': []}
-    mc = re.match(r'^lee$', resto)
-    if mc:
+    if resto == 'lee':
         return {'op': 'lee', 'dest': dest, 'args': []}
-    mc = re.match(r'^loadarg$', resto)
-    if mc:
+    if resto == 'loadarg':
         return {'op': 'loadarg', 'dest': dest, 'args': []}
     mc = re.match(r'^alias (.+)$', resto)
     if mc:
@@ -257,11 +255,11 @@ def verificar_ir(texto, exigir_ssa=False):
                 diagnosticos.append(Diagnostico(linea, 'IR012',
                                                 'struct %s: tipo desconocido %s en %s' % (nombre, ct, cn)))
 
-    nombres_fn = {}
+    nombres_fn = set()
     for f in programa['funcs']:
         if f['nombre'] in nombres_fn:
             diagnosticos.append(Diagnostico(f['linea'], 'IR020', 'funcion duplicada: %s' % f['nombre']))
-        nombres_fn[f['nombre']] = f
+        nombres_fn.add(f['nombre'])
 
     # definiciones de funciones: primero recoger genericos (tipos no conocidos en la firma)
     firmas = {}
@@ -298,9 +296,8 @@ def verificar_ir(texto, exigir_ssa=False):
         if f['ret'] != 'void' and not conocido(f['ret']):
             diagnosticos.append(Diagnostico(f['linea'], 'IR023', 'tipo de retorno desconocido: %s' % f['ret']))
 
-        cuerpo_pares = [(nro, s) for nro, s in f['cuerpo'] if s.strip() and not s.strip().startswith((';', '#'))]
-        cuerpo = [s for _, s in cuerpo_pares]
-        nums = [n for n, _ in cuerpo_pares]
+        cuerpo = [s for _, s in f['cuerpo']]
+        nums = [n for n, _ in f['cuerpo']]
         etiquetas = set()
         if cuerpo and not es_etiqueta(cuerpo[0]):
             etiquetas.add('entry')
@@ -315,11 +312,7 @@ def verificar_ir(texto, exigir_ssa=False):
                 etiquetas.add(nom_et)
         if duplicadas:
             continue
-        try:
-            cfg = construir_cfg(cuerpo, nums)
-        except Exception as e:  # pragma: no cover
-            diagnosticos.append(Diagnostico(f['linea'], 'IR030', 'no se pudo construir CFG: %s' % e))
-            continue
+        cfg = construir_cfg(cuerpo, nums)
         if not cfg.bloques:
             diagnosticos.append(Diagnostico(f['linea'], 'IR084', 'funcion %s sin bloques' % nombre))
             continue
@@ -333,7 +326,6 @@ def verificar_ir(texto, exigir_ssa=False):
         for pn, pt in f['params']:
             defs['%' + pn] = (cfg.entrada, pt, -1, f['linea'])
             slots[pn] = pt   # los parametros se leen como slots implicito (load %param)
-        errores_antes = len(diagnosticos)
         for b in cfg.bloques:
             bnums = b.numeros
             for idx, s in enumerate(b.lineas):
@@ -351,9 +343,6 @@ def verificar_ir(texto, exigir_ssa=False):
                     if not conocido(tipo):
                         diagnosticos.append(Diagnostico(nro, 'IR042', 'tipo de slot desconocido: %s' % tipo))
                     slots[nom] = tipo
-                    if tipo.startswith('array:'):
-                        # un slot array no redefine un temporal; sirve para slotdecl puro
-                        pass
                     continue
                 dest = c.get('dest')
                 if dest and not re.match(r'^%t\d+$', dest):
@@ -580,25 +569,20 @@ def verificar_ir(texto, exigir_ssa=False):
                                 break
                         preds_ir = []
                         for pred, val in c['preds']:
-                            pred_n = pred if pred.startswith('.') else pred
-                            if pred == 'entry':
-                                pred_n = 'entry'
-                            if pred_n not in mapa_bloques:
+                            if pred not in mapa_bloques:
                                 diagnosticos.append(Diagnostico(nro, 'IR070', 'phi con predecesor inexistente: %s' % pred))
                                 continue
-                            preds_ir.append(pred_n)
+                            preds_ir.append(pred)
                             comprueba_arg(val, ft, 'phi %s' % c['dest'])
                             # el valor debe dominar el final del predecesor
                             info = defs.get(val.strip())
-                            if info:
-                                db, dt, didx, dl = info
-                                if db != pred_n and db not in dom.get(pred_n, set()):
-                                    diagnosticos.append(Diagnostico(nro, 'IR071',
-                                        'phi %s: %s no domina al predecesor %s' % (c['dest'], val, pred)))
+                            if info and info[0] != pred and info[0] not in dom.get(pred, set()):
+                                diagnosticos.append(Diagnostico(nro, 'IR071',
+                                    'phi %s: %s no domina al predecesor %s' % (c['dest'], val, pred)))
                         if len(preds_ir) != len(set(preds_ir)):
                             diagnosticos.append(Diagnostico(nro, 'IR090',
                                 'phi %s: predecesor duplicado' % c['dest']))
-                        preds_reales = set(p for p in mapa_bloques[b.nombre].pred if p in alcanzables) if b.nombre in mapa_bloques else set()
+                        preds_reales = {p for p in b.pred if p in alcanzables}
                         if set(preds_ir) != preds_reales:
                             diagnosticos.append(Diagnostico(nro, 'IR072',
                                 'phi %s: predecesores %s no coinciden con el CFG %s' % (
@@ -632,10 +616,6 @@ def verificar_ir(texto, exigir_ssa=False):
                                     diagnosticos.append(Diagnostico(nro, 'IR075',
                                         'generico %s inconsistente en %s (%s vs %s)' % (pt, c['fn'], binds[pt], ta)))
                                 binds[pt] = ta
-                            elif pt.startswith('array:'):
-                                if ta != pt:
-                                    diagnosticos.append(Diagnostico(nro, 'IR053',
-                                        'call %s: esperaba %s, recibe %s' % (c['fn'], pt, ta)))
                             elif ta != pt:
                                 diagnosticos.append(Diagnostico(nro, 'IR053',
                                     'call %s arg %d: esperaba %s, recibe %s' % (c['fn'], i + 1, pt, ta)))
@@ -670,14 +650,10 @@ def verificar_ir(texto, exigir_ssa=False):
                     elif c['campo'] not in structs[st]:
                         diagnosticos.append(Diagnostico(nro, 'IR081', '%s no tiene el campo %s' % (st, c['campo'])))
                     continue
-                if op == 'const':
-                    continue
-                if op == 'lee':
+                if op in ('const', 'lee', 'loadarg'):
                     continue
                 if op == 'argv':
                     comprueba_arg(c['args'][0], 'i32', 'argv')
-                    continue
-                if op == 'loadarg':
                     continue
                 if op == 'alias':
                     comprueba_arg(c['args'][0], None, 'alias')
@@ -697,7 +673,7 @@ def verificar_ir(texto, exigir_ssa=False):
                         comprueba_arg(a, c['tipo'], 'comparacion')
                     continue
                 if op == 'cast':
-                    src, dst = c['tipo']
+                    src = c['tipo'][0]
                     if c['cast_op'] == 'bitcast':
                         src = None
                     comprueba_arg(c['args'][0], src, 'cast %s' % c['cast_op'])
@@ -723,7 +699,7 @@ def verificar_ir(texto, exigir_ssa=False):
                         ta = comprueba_arg(va, None, 'comparacion %s' % sim)
                         if ta is None:
                             continue
-                        tb = comprueba_arg(vb, ta, 'comparacion %s' % sim)
+                        comprueba_arg(vb, ta, 'comparacion %s' % sim)
                     continue
 
             # ---- terminador / retorno
@@ -753,7 +729,7 @@ def verificar_ir(texto, exigir_ssa=False):
                     info = defs.get(a)
                     if not info or info[1] is None:
                         continue
-                    db, dt, didx, dl = info
+                    db, didx = info[0], info[2]
                     if c['op'] == 'phi':
                         continue  # comprobado por predecesor
                     if db == b.nombre:

@@ -21,11 +21,9 @@ def es_terminador(s):
 
 
 class Bloque:
-    def __init__(self, nombre, lineas, explicita, inicio, numeros=None):
+    def __init__(self, nombre, lineas, numeros=None):
         self.nombre = nombre
         self.lineas = lineas          # instrucciones sin etiqueta
-        self.explicita = explicita    # True si lleva etiqueta propia en la IR
-        self.inicio = inicio          # indice en la lista de lineas limpias
         self.numeros = numeros or []
         self.succ = []
         self.pred = []
@@ -153,15 +151,13 @@ def construir_cfg(cuerpo, numeros=None):
             if nombre in nombres_usados:
                 raise ValueError('etiqueta duplicada: %s' % nombre)
             nombres_usados.add(nombre)
-            explicita = True
             seg = seg[1:]
             seg_nums = seg_nums[1:]
         else:
             nombre = 'entry' if ini == 0 else None
-            explicita = False
             if nombre is not None:
                 nombres_usados.add(nombre)
-        bloques.append(Bloque(nombre, seg, explicita, ini, seg_nums))
+        bloques.append(Bloque(nombre, seg, seg_nums))
     usados = set(nombres_usados)
     cont = 0
     for b in bloques:
@@ -171,7 +167,6 @@ def construir_cfg(cuerpo, numeros=None):
                 cont += 1
             b.nombre = '.B%d' % cont
             usados.add(b.nombre)
-            b.explicita = True
     cfg = CFG(bloques)
     for idx, b in enumerate(bloques):
         if not b.lineas:
@@ -179,7 +174,7 @@ def construir_cfg(cuerpo, numeros=None):
             if idx + 1 < len(bloques):
                 b.succ = [bloques[idx + 1].nombre]
             continue
-        ti, term = b.terminador()
+        _, term = b.terminador()
         mj = RE_JUMP.match(term) if term else None
         mb = RE_BRFALSE.match(term) if term else None
         if mj:

@@ -57,7 +57,6 @@ def llvm_de_ir(ir_texto):
     structs = {}       # nombre -> [(campo, tipo genesis)]
     orden_structs = []
     firmas = {}        # nombre -> tipo llvm retorno
-    firmas_args = {}   # nombre -> [tipos llvm de parametros]
     for linea in lineas:
         s = linea.strip()
         ms = re.match(r'struct (\w+) \{ (.*) \}$', s)
@@ -142,8 +141,6 @@ def llvm_de_ir(ir_texto):
         v = v.strip()
         if v in tipos_temp:
             return tipos_temp[v]
-        if v.startswith('%'):
-            return tipos_temp.get(v, 'i32')
         if v in ('true', 'false'):
             return 'i1'
         if re.match(r'^-?\d+\.\d+', v):
@@ -470,10 +467,7 @@ def llvm_de_ir(ir_texto):
         m = re.match(r'(%t\d+) = (\S+) (.+)$', s)
         if m and (m.group(2) in BIN_INT or m.group(2) in CMP_INT or m.group(2) in ('&&', '||')):
             destino, op, args = m.group(1), m.group(2), m.group(3)
-            if ',' in args:
-                a, b = [x.strip() for x in args.split(',', 1)]
-            else:
-                a, b = args.strip(), '0'
+            a, b = [x.strip() for x in args.split(',', 1)]
             a, b = val_llvm(a), val_llvm(b)
             ta = tipos_temp.get(a, 'i32')
             tb = tipos_temp.get(b, 'i32')
@@ -508,8 +502,6 @@ def llvm_de_ir(ir_texto):
             piezas = []
             for k, x in enumerate(args):
                 tt = tipo_llvm(tipos_args[k]) if k < len(tipos_args) else tipo_valor(x)
-                if tt == 'i32' and not x.startswith('%'):
-                    pass
                 piezas.append('%s %s' % (tt, val_llvm(x)))
             if tipo_ret == 'void':
                 out.append('  call void @%s(%s)' % (nombre, ', '.join(piezas)))

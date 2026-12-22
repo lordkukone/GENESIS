@@ -64,11 +64,29 @@ Los 5 tests de error son: `error_mut.gen`, `error_tipo_let.gen`, `error_tipos.ge
 - **e-graphs, superoptimizador, STOKE, IA verificada**: prototipos aislados, no
   integrados en el compilador ni medidos.
 
+## Benchmark del compilador (medido)
+
+Medido el 22/12/2026 en la rama `buffy/p1-supreme` (sobre `ad3c26d`, con
+`benchmarks/bench_compilador.py` ajustado para medir esta rama y cargar módulos).
+Entorno: Intel Core i9-10900K (10 núcleos, 20 hilos lógicos), Windows 11 Pro
+10.0.26300, Python 3.12.9.
+Comando: `PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_compilador.py`
+(5 ejecuciones; el script calcula mediana y rango).
+Alcance: pipeline C (parser, tipos, IR, optimizador y generación de C) sobre los
+50 ficheros `.gen` de `tests/programas`; no incluye gcc ni clang.
+
+| Métrica | Mediana | Mín–máx (5 ejecuciones) |
+|---|---:|---:|
+| Programas compilados | 50 (475 líneas GENESIS) | — |
+| Tiempo total | 33,2 ms | 32,5–37,5 ms |
+| Velocidad | 1.506 programas/s · 14.308 líneas/s | 1.334–1.539 programas/s · 12.670–14.621 líneas/s |
+
 ## Cifras no medidas en este estado
 
-Las cifras de velocidad de compilación, rendimiento de bucles, GFLOPS de Tensor
-Cores, aceleración CUDA, suma multi-GPU y tamaño de binario que aparecen en
-documentos antiguos son históricas del proyecto y no se han re-medido aquí.
+Las cifras de rendimiento de bucles, GFLOPS de Tensor Cores, aceleración CUDA,
+suma multi-GPU y tamaño de binario que aparecen en documentos antiguos son
+históricas del proyecto y no se han re-medido aquí. La única cifra de rendimiento
+re-medida es el benchmark del compilador de la sección anterior.
 
 ## Regresión
 

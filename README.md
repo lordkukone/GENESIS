@@ -51,6 +51,9 @@ Medido el 22/12/2026 en la rama `buffy/p1-supreme` (base `7c06e7c`, integrada co
 | IR SSA + LLVM | 50/50 tests · 28 nodos `phi` |
 | Diferencial C vs LLVM vs SSA+LLVM | 50/50 programas con el mismo código de salida y la misma salida impresa |
 | Verificador de IR | 45/45 IR válidas (normal y optimizada) + 10 casos inválidos rechazados |
+| Compilación (C, 50 ficheros, 475 líneas) | mediana 33,2 ms · 1.506 programas/s · 14.308 líneas/s (5 ejecuciones; rango 12.670–14.621 líneas/s) |
+
+Benchmark de compilación medido en Intel Core i9-10900K (10 núcleos/20 hilos), Windows 11 Pro y Python 3.12.9, con `PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_compilador.py` (5 ejecuciones, mediana y rango). Mide parser, tipos, IR, optimizador y generación de C; no incluye gcc ni clang.
 
 Comandos que producen estos resultados:
 
@@ -60,9 +63,10 @@ python tests/correr_tests_llvm.py   # LLVM: 50 OK · 0 FALLO · 0 no soportados
 python tests/correr_tests_ssa.py    # SSA+LLVM: 50 OK · 28 phis
 python tests/correr_verificador.py  # verificador de invariantes
 python tests/correr_diferencial.py  # C == LLVM == SSA+LLVM
+python benchmarks/bench_compilador.py  # compilación: 5 ejecuciones, mediana y rango
 ```
 
-No se han re-medido en este estado las cifras de rendimiento (velocidad de compilación, bucles, GPU, Tensor Cores, RT, multi-GPU ni tamaño de binario). No se presentan como medidas.
+La única cifra de rendimiento re-medida en este estado es la del benchmark del compilador de la tabla anterior. Las cifras de bucles, GPU, Tensor Cores, RT, multi-GPU y tamaño de binario no se han re-medido y no se presentan como medidas.
 
 ## Lo que realmente falta (no implementado)
 
@@ -90,7 +94,7 @@ src/backends      cuda, tensor y rt: prototipos separados del pipeline
 tests             programas .gen y runners C, LLVM, SSA+LLVM, verificador y diferencial
 docs              diseño, estado real y resultados medidos
 dataset           ejemplos para entrenar una LoRA del lenguaje
-benchmarks        scripts de medida (cifras no re-medidas en este estado)
+benchmarks        bench_compilador.py (medida reproducible de compilación); bench_4gpu.ps1 sin re-medir
 ```
 
 ## Requisitos
