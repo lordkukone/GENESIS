@@ -9,6 +9,7 @@ Opcodes:
     %t = fneg/dneg (float unario)           %t = <op> a, b (enteros/comparaciones)
     %t = sitofp_f32/sitofp_f64/fptosi_f32/fptosi_f64/fpext/fptrunc
     slot <tipo> %x / slot array <tipo>[N] %a
+    firma_fn f: i32(i32)  firma real de un parametro o local fn
     store %x, v / %t = load %x
     %t = call fn(args) / printf fmt, args... / println v
     brfalse cond, .L / jump .L / ret v / ret void
@@ -20,7 +21,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
 from gen_parser import parsear, parsear_archivo  # noqa: E402
-from gen_tipos import analiza  # noqa: E402
+from gen_tipos import analiza, FUNCIONES  # noqa: E402
 
 PRIMITIVOS = ('i32', 'f32', 'f64', 'bool', 'str', 'void')
 CONV_FORMATO = {'str': '%s', 'f32': '%f', 'f64': '%f', 'bool': '%d'}
@@ -36,8 +37,6 @@ class Baja:
         self.tipos = {}        # '%t1' -> tipo genesis
         self.tipos_slot = {}   # 'x' -> tipo genesis (o 'array:<tipo>:<n>')
         self.structs = {}      # nombre -> {campo: tipo}
-        self.firmas = {}       # nombre -> {'ret': tipo, 'params': [tipos], 'gen': [nombres]}
-        self.fn_sigs = {}      # nombre local/param -> (ret, [tipos])
 
     # ------------------------------------------------------------ utilidades
     def temp(self):
@@ -85,29 +84,11 @@ class Baja:
         self.tipos[v] = 'i32'
         return v
 
-    def _emite_firma_fn(self, nombre, sig):
+    def _declara_firma_fn(self, nombre, sig):
         if sig is None:
             return
         ret, params = sig
         self.emite('firma_fn %s: %s(%s)' % (nombre, ret, ', '.join(params)))
-
-    def _tipo_ret_llamada(self, nombre, tipos_args):
-        f = self.firmas.get(nombre)
-        if not f:
-            sig = self.fn_sigs.get(nombre)
-            return sig[0] if sig else 'i32'
-        ret = f['ret']
-        params = f['params']
-        gen = f.get('gen') or []
-        mapa = {}
-        for i, pt in enumerate(params):
-            if i >= len(tipos_args):
-                break
-            if pt in gen:
-                mapa.setdefault(pt, tipos_args[i])
-        if ret in mapa:
-            return mapa[ret]
-        return ret or 'void'
 
     # ------------------------------------------------------------ funciones
     def baja_fn(self, fn):
@@ -117,7 +98,6 @@ class Baja:
         self.tipos = {}
         self.tipos_slot = {}
         self.slots = []
-        self.fn_sigs = {}
         plist = []
         for p in params:
             pt = self._tipo_ast(p.attrs['tipo'])
@@ -132,8 +112,9 @@ class Baja:
             self.emite('slot %s %%p_%s' % (pt, pn))
             self.emite('store %%p_%s, %%%s' % (pn, pn))
             if pt == 'fn' and p.attrs.get('firma_fn') is not None:
-                self.fn_sigs[pn] = p.attrs['firma_fn']
-                self._emite_firma_fn(pn, p.attrs['firma_fn'])
+                firma = p.attrs['firma_fn']
+                self._declara_firma_fn(pn, firma)
+                self._declara_firma_fn('p_' + pn, firma)
         cuerpo = fn.attrs['cuerpo']
         if cuerpo.kind == 'bloque':
             self.baja_bloque(cuerpo)
@@ -198,17 +179,7 @@ class Baja:
             self.emite('slot %s %%%s' % (tipo, nombre))
             self.emite('store %%%s, %s' % (nombre, v))
             if tipo == 'fn':
-                sig = None
-                if valor.kind == 'id':
-                    origen = valor.attrs['nombre']
-                    if origen in self.firmas:
-                        f = self.firmas[origen]
-                        sig = (f['ret'] or 'void', tuple(f['params']))
-                    else:
-                        sig = self.fn_sigs.get(origen)
-                if sig is not None:
-                    self.fn_sigs[nombre] = sig
-                self._emite_firma_fn(nombre, sig)
+                self._declara_firma_fn(nombre, s.attrs.get('firma_fn'))
         elif k == 'assign':
             destino = s.attrs['target'].attrs['nombre']
             op = s.attrs['op']
@@ -368,7 +339,7 @@ class Baja:
                 return t
             t = self.temp()
             self.emite('%s = global %%%s' % (t, nombre))
-            self.tipos[t] = 'fn' if nombre in self.firmas else 'i32'
+            self.tipos[t] = 'fn' if nombre in FUNCIONES else 'i32'
             return t
         if k == 'cast':
             v = self.baja_expr(n.attrs['valor'])
@@ -509,13 +480,10 @@ class Baja:
                 base = fn.attrs['base']
                 nombre = fn.attrs['nombre']
                 base_t = self.baja_expr(base)
-                tipos_args = [self.tip(base_t)]
                 temps = [base_t]
                 for a in n.attrs['args']:
-                    tv = self.baja_expr(a)
-                    temps.append(tv)
-                    tipos_args.append(self.tip(tv))
-                ret = self._tipo_ret_llamada(nombre, tipos_args)
+                    temps.append(self.baja_expr(a))
+                ret = n.attrs['tipo_ret']
                 if ret == 'void':
                     self.emite('call %s(%s)' % (nombre, ', '.join(temps)))
                     return ''
@@ -544,12 +512,9 @@ class Baja:
                 self.tipos[t] = 'i32'
                 return t
             temps = []
-            tipos_args = []
             for a in n.attrs['args']:
-                tv = self.baja_expr(a)
-                temps.append(tv)
-                tipos_args.append(self.tip(tv))
-            ret = self._tipo_ret_llamada(nombre, tipos_args)
+                temps.append(self.baja_expr(a))
+            ret = n.attrs['tipo_ret']
             if ret == 'void':
                 self.emite('call %s(%s)' % (nombre, ', '.join(temps)))
                 return ''
@@ -592,27 +557,12 @@ class Baja:
 
 def a_ir(ast):
     b = Baja()
-    # structs y firmas primero (para tipar campos y llamadas)
     for d in ast.attrs['decls']:
         if d.kind == 'struct':
             campos = {}
             for c, t in d.attrs['campos']:
                 campos[c] = t if isinstance(t, str) else 'i32'
             b.structs[d.attrs['nombre']] = campos
-    for d in ast.attrs['decls']:
-        metodos = []
-        if d.kind == 'fn':
-            metodos = [d]
-        elif d.kind == 'impl':
-            metodos = d.attrs['metodos']
-        for m in metodos:
-            gen = m.attrs.get('genericos') or []
-            params = [p.attrs['tipo'] if isinstance(p.attrs['tipo'], str) else 'i32'
-                      for p in m.attrs['params']]
-            ret = m.attrs['ret'] if isinstance(m.attrs['ret'], str) else None
-            b.firmas[m.attrs['nombre']] = {'ret': ret, 'params': params, 'gen': list(gen)}
-    b.firmas['println'] = {'ret': 'void', 'params': ['str'], 'gen': []}
-    b.firmas['lee'] = {'ret': 'i32', 'params': [], 'gen': []}
     for d in ast.attrs['decls']:
         if d.kind == 'struct':
             b.lineas.append('struct %s { %s }' % (

@@ -61,19 +61,19 @@ def _tipo_fn(ret, params):
 
 
 def _compatible(esperado, real):
-    if esperado == real:
-        return True
-    if esperado == 'fn' and _es_tipo_fn(real):
-        return True
-    if _es_tipo_fn(esperado) and real == 'fn':
-        return True
-    return False
+    return esperado == real or (esperado == 'fn' and _es_tipo_fn(real))
 
 
 def _nombre_tipo(t):
     if isinstance(t, tuple) and len(t) == 3 and t[0] == 'fn':
-        return 'fn(%s) -> %s' % (', '.join(_nombre_tipo(p) for p in t[2]), t[1])
+        return 'fn(%s) -> %s' % (', '.join(str(p) for p in t[2]), t[1])
     return str(t)
+
+
+def _firma_concreta(t):
+    if isinstance(t, tuple) and len(t) == 3 and t[0] == 'fn':
+        return (t[1], tuple(t[2]))
+    return None
 
 
 def _firmas_parametros_fn(ast):
@@ -209,6 +209,7 @@ def comprueba_expr(n, amb):
             ret = comprueba_expr(fn, amb)
             for a in n.attrs['args']:
                 comprueba_expr(a, amb)
+            n.attrs['tipo_ret'] = ret or 'void'
             return ret
         if fn.kind != 'id':
             raise ErrorTipos('solo se llaman funciones por nombre')
@@ -225,22 +226,17 @@ def comprueba_expr(n, amb):
                 args = n.attrs['args']
                 if len(args) != len(params_fn):
                     raise ErrorTipos('%s espera %d argumentos, le das %d' % (nombre, len(params_fn), len(args)))
-                enlaces = {}
                 for i, a in enumerate(args):
                     ta = comprueba_expr(a, amb)
                     esperado = params_fn[i]
                     if esperado == 'fn':
                         if not _es_tipo_fn(ta):
                             raise ErrorTipos('%s arg %d: esperaba fn, das %s' % (nombre, i + 1, _nombre_tipo(ta)))
-                    elif esperado.startswith('$'):
-                        if esperado in enlaces and enlaces[esperado] != ta:
-                            raise ErrorTipos('%s: el generico %s no cuadra (%s vs %s)' % (nombre, esperado, _nombre_tipo(enlaces[esperado]), _nombre_tipo(ta)))
-                        enlaces[esperado] = ta
                     elif ta != esperado:
                         raise ErrorTipos('%s arg %d: esperaba %s, das %s' % (nombre, i + 1, esperado, _nombre_tipo(ta)))
-                if ret_fn and ret_fn.startswith('$'):
-                    return enlaces.get(ret_fn, 'i32')
-                return ret_fn or 'void'
+                ret_final = ret_fn or 'void'
+                n.attrs['tipo_ret'] = ret_final
+                return ret_final
             raise ErrorTipos('funcion no declarada: ' + nombre)
         if nombre == 'println':
             args = n.attrs['args']
@@ -248,6 +244,7 @@ def comprueba_expr(n, amb):
                 raise ErrorTipos('println necesita un str primero')
             for a in args[1:]:
                 comprueba_expr(a, amb)
+            n.attrs['tipo_ret'] = 'void'
             return 'void'
         ret, params = FUNCIONES[nombre]
         args = n.attrs['args']
@@ -269,8 +266,11 @@ def comprueba_expr(n, amb):
             elif ta != esperado:
                 raise ErrorTipos('%s arg %d: esperaba %s, das %s' % (nombre, i + 1, esperado, _nombre_tipo(ta)))
         if ret and ret.startswith('$'):
-            return enlaces.get(ret, 'i32')
-        return ret or 'void'
+            ret_final = enlaces.get(ret, 'i32')
+        else:
+            ret_final = ret or 'void'
+        n.attrs['tipo_ret'] = ret_final
+        return ret_final
     if k == 'structlit':
         tipo = n.attrs['tipo'].attrs['nombre']
         if tipo not in ESTRUCTURAS:
@@ -348,6 +348,9 @@ def comprueba_sentencia(s, amb, tipo_ret):
         anot = s.attrs.get('tipo')
         if anot is not None and not _compatible(anot, t):
             raise ErrorTipos('let %s: anotado %s, recibe %s' % (s.attrs['nombre'], anot, _nombre_tipo(t)))
+        firma = _firma_concreta(t)
+        if firma is not None:
+            s.attrs['firma_fn'] = firma
         amb.declara(s.attrs['nombre'], t, s.attrs.get('mutable', False))
         return False
     if k == 'assign':
@@ -495,7 +498,7 @@ def analiza(ast):
             if tipo_p == 'fn':
                 sig = firmas_fn.get((fn_nombre, i))
                 if sig is not None:
-                    p.attrs['firma_fn'] = (sig[1], sig[2])
+                    p.attrs['firma_fn'] = _firma_concreta(sig)
                     tipo_p = sig
             amb.declara(p.attrs['nombre'], tipo_p)
         ret = d.attrs['ret']

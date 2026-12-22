@@ -69,7 +69,6 @@ def c_de_ir(ir_texto):
             return tipo
         return 'int32_t'
 
-    firmas_ret = {n: tc(r) for n, r, _ in fns}
     firmas_c = {n: (tc(r), [tc(pt) for _, pt in ps]) for n, r, ps in fns}
     firmas_fn = {}
     actual = None
@@ -94,10 +93,7 @@ def c_de_ir(ir_texto):
         return '%s (*%s)(%s)' % (ret_c, nombre, ', '.join(params_c) or 'void')
 
     def firma_local(nombre):
-        sig = firmas_fn.get((fn_actual, nombre))
-        if sig is None and nombre.startswith('p_'):
-            sig = firmas_fn.get((fn_actual, nombre[2:]))
-        return sig
+        return firmas_fn.get((fn_actual, nombre))
 
     out = ['#include <stdint.h>', '#include <stdbool.h>', '#include <stdio.h>',
            '#include <stdlib.h>', '',
@@ -363,8 +359,9 @@ def c_de_ir(ir_texto):
         if m:
             nombre = m.group(2)
             args = _ref(m.group(3))
-            ret = firmas_ret.get(nombre)
-            if ret is None:
+            if nombre in firmas_c:
+                ret = firmas_c[nombre][0]
+            else:
                 sig_actual = firma_local(nombre)
                 if sig_actual is None:
                     raise NotImplementedError('falta la firma de fn %s en %s' % (nombre, fn_actual))

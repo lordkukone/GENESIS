@@ -59,25 +59,28 @@ fn main() -> i32 {
 '''
 
 
+def compara_vias(ir, d, env, prefijo, args=()):
+    return (
+        compila_y_ejecuta(GCC, c_de_ir(ir), prefijo + '_c', '.c', d, env, args),
+        compila_y_ejecuta(CLANG, llvm_de_ir(ir), prefijo + '_ll', '.ll', d, env, args),
+        compila_y_ejecuta(CLANG, llvm_de_ir(a_ssa(ir)), prefijo + '_ssa', '.ll', d, env, args),
+    )
+
+
 def regresion_argv_real(env):
     d = tempfile.mkdtemp(prefix='genesis_diff_argv_')
     try:
-        try:
-            ast = parsear(ARGV_REAL)
-            analiza(ast)
-            ir = a_ir(ast)
-            args = ['20', '22']
-            r_c = compila_y_ejecuta(GCC, c_de_ir(ir), 'argv_c', '.c', d, env, args)
-            r_ll = compila_y_ejecuta(CLANG, llvm_de_ir(ir), 'argv_ll', '.ll', d, env, args)
-            r_ssa = compila_y_ejecuta(CLANG, llvm_de_ir(a_ssa(ir)), 'argv_ssa', '.ll', d, env, args)
-        except Exception as e:
-            print('FALLO  regresion %-24s %s' % ('argv_real', str(e)[:140]))
-            return 1
+        ast = parsear(ARGV_REAL)
+        analiza(ast)
+        r_c, r_ll, r_ssa = compara_vias(a_ir(ast), d, env, 'argv', ['20', '22'])
         ok = r_c == r_ll == r_ssa and r_c == (42, '42\n')
         if ok:
             print('OK     regresion %-24s codigo=%d salida=%r' % ('argv_real', r_c[0], r_c[1]))
             return 0
         print('FALLO  regresion %-24s C=%r LLVM=%r SSA=%r' % ('argv_real', r_c, r_ll, r_ssa))
+        return 1
+    except Exception as e:
+        print('FALLO  regresion %-24s %s' % ('argv_real', str(e)[:140]))
         return 1
     finally:
         shutil.rmtree(d, ignore_errors=True)
@@ -115,10 +118,7 @@ def main():
                     continue
                 analiza(ast)
                 ir = a_ir(ast)
-                args = argumentos(texto)
-                r_c = compila_y_ejecuta(GCC, c_de_ir(ir), 'c_' + n[:-4], '.c', d, env, args)
-                r_ll = compila_y_ejecuta(CLANG, llvm_de_ir(ir), 'll_' + n[:-4], '.ll', d, env, args)
-                r_ssa = compila_y_ejecuta(CLANG, llvm_de_ir(a_ssa(ir)), 'ssa_' + n[:-4], '.ll', d, env, args)
+                r_c, r_ll, r_ssa = compara_vias(ir, d, env, n[:-4], argumentos(texto))
             except Exception as e:
                 fallos += 1
                 print('FALLO  %-26s %s' % (n, str(e)[:140]))

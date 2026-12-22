@@ -307,12 +307,9 @@ def verificar_ir(texto, exigir_ssa=False):
         nums = [n for n, _ in f['cuerpo']]
         firmas_fn = {}
         for s in cuerpo:
-            mfs = re.match(r'^firma_fn (\w+): (\w+)\((.*)\)$', s)
-            if mfs:
-                firmas_fn[mfs.group(1)] = {
-                    'ret': mfs.group(2),
-                    'params': [x.strip() for x in mfs.group(3).split(',') if x.strip()]
-                }
+            c = _clasificar(s)
+            if c and c['op'] == 'firma_fn':
+                firmas_fn[c['nombre']] = {'ret': c['ret'], 'params': c['params'], 'gen': set()}
         etiquetas = set()
         if cuerpo and not es_etiqueta(cuerpo[0]):
             etiquetas.add('entry')
@@ -616,64 +613,46 @@ def verificar_ir(texto, exigir_ssa=False):
                 if op == 'call':
                     fs = firmas.get(c['fn'])
                     if not fs:
-                        if slots.get(c['fn']) == 'fn':
-                            fs_fn = firmas_fn.get(c['fn'])
-                            if not fs_fn:
-                                for a in c['args']:
-                                    comprueba_arg(a, None, 'call %s' % c['fn'])
-                                diagnosticos.append(Diagnostico(nro, 'IR093',
-                                    'call indirecto %s sin firma_fn' % c['fn']))
-                            else:
-                                if c.get('dest') and fs_fn['ret'] == 'void':
-                                    diagnosticos.append(Diagnostico(nro, 'IR088',
-                                        'call %s devuelve void, no se puede asignar a %s' % (c['fn'], c['dest'])))
-                                if len(c['args']) != len(fs_fn['params']):
-                                    diagnosticos.append(Diagnostico(nro, 'IR074',
-                                        '%s espera %d argumentos, recibe %d' % (c['fn'], len(fs_fn['params']), len(c['args']))))
-                                for i, a in enumerate(c['args']):
-                                    if i < len(fs_fn['params']):
-                                        comprueba_arg(a, fs_fn['params'][i], 'call %s arg %d' % (c['fn'], i + 1))
-                                    else:
-                                        comprueba_arg(a, None, 'call %s' % c['fn'])
-                                rt = fs_fn['ret']
-                                if c.get('dest') and rt and rt != 'void':
-                                    info = defs.get(c['dest'])
-                                    if info and info[1] and info[1] != rt:
-                                        diagnosticos.append(Diagnostico(nro, 'IR076',
-                                            'call %s devuelve %s, asignado a %s (%s)' % (c['fn'], rt, c['dest'], info[1])))
-                        else:
+                        if slots.get(c['fn']) != 'fn':
                             diagnosticos.append(Diagnostico(nro, 'IR073', 'funcion no declarada: %s' % c['fn']))
-                    else:
-                        if c.get('dest') and fs['ret'] == 'void':
-                            diagnosticos.append(Diagnostico(nro, 'IR088',
-                                'call %s devuelve void, no se puede asignar a %s' % (c['fn'], c['dest'])))
-                        if len(c['args']) != len(fs['params']):
-                            diagnosticos.append(Diagnostico(nro, 'IR074',
-                                '%s espera %d argumentos, recibe %d' % (c['fn'], len(fs['params']), len(c['args']))))
-                        binds = {}
-                        for i, a in enumerate(c['args']):
-                            ta = comprueba_arg(a, None, 'call %s' % c['fn'])
-                            if i >= len(fs['params']):
-                                continue
-                            pt = fs['params'][i]
-                            if not ta:
-                                continue
-                            if pt in fs['gen']:
-                                if pt in binds and binds[pt] != ta:
-                                    diagnosticos.append(Diagnostico(nro, 'IR075',
-                                        'generico %s inconsistente en %s (%s vs %s)' % (pt, c['fn'], binds[pt], ta)))
-                                binds[pt] = ta
-                            elif ta != pt:
-                                diagnosticos.append(Diagnostico(nro, 'IR053',
-                                    'call %s arg %d: esperaba %s, recibe %s' % (c['fn'], i + 1, pt, ta)))
-                        rt = fs['ret']
-                        if rt in fs['gen']:
-                            rt = binds.get(rt)
-                        if c.get('dest') and rt and rt != 'void':
-                            info = defs.get(c['dest'])
-                            if info and info[1] and info[1] != rt:
-                                diagnosticos.append(Diagnostico(nro, 'IR076',
-                                    'call %s devuelve %s, asignado a %s (%s)' % (c['fn'], rt, c['dest'], info[1])))
+                            continue
+                        fs = firmas_fn.get(c['fn'])
+                        if not fs:
+                            for a in c['args']:
+                                comprueba_arg(a, None, 'call %s' % c['fn'])
+                            diagnosticos.append(Diagnostico(nro, 'IR093',
+                                'call indirecto %s sin firma_fn' % c['fn']))
+                            continue
+                    if c.get('dest') and fs['ret'] == 'void':
+                        diagnosticos.append(Diagnostico(nro, 'IR088',
+                            'call %s devuelve void, no se puede asignar a %s' % (c['fn'], c['dest'])))
+                    if len(c['args']) != len(fs['params']):
+                        diagnosticos.append(Diagnostico(nro, 'IR074',
+                            '%s espera %d argumentos, recibe %d' % (c['fn'], len(fs['params']), len(c['args']))))
+                    binds = {}
+                    for i, a in enumerate(c['args']):
+                        ta = comprueba_arg(a, None, 'call %s' % c['fn'])
+                        if i >= len(fs['params']):
+                            continue
+                        pt = fs['params'][i]
+                        if not ta:
+                            continue
+                        if pt in fs['gen']:
+                            if pt in binds and binds[pt] != ta:
+                                diagnosticos.append(Diagnostico(nro, 'IR075',
+                                    'generico %s inconsistente en %s (%s vs %s)' % (pt, c['fn'], binds[pt], ta)))
+                            binds[pt] = ta
+                        elif ta != pt:
+                            diagnosticos.append(Diagnostico(nro, 'IR053',
+                                'call %s arg %d: esperaba %s, recibe %s' % (c['fn'], i + 1, pt, ta)))
+                    rt = fs['ret']
+                    if rt in fs['gen']:
+                        rt = binds.get(rt)
+                    if c.get('dest') and rt and rt != 'void':
+                        info = defs.get(c['dest'])
+                        if info and info[1] and info[1] != rt:
+                            diagnosticos.append(Diagnostico(nro, 'IR076',
+                                'call %s devuelve %s, asignado a %s (%s)' % (c['fn'], rt, c['dest'], info[1])))
                     continue
                 if op == 'global':
                     if c['fn'] not in firmas:
@@ -685,6 +664,7 @@ def verificar_ir(texto, exigir_ssa=False):
                         diagnosticos.append(Diagnostico(nro, 'IR077', 'load de slot no declarado: %%%s' % c['base']))
                     elif exigir_ssa:
                         st = slots[c['base']]
+                        # arrays, structs y fn quedan en memoria y admiten load en SSA
                         if not st.startswith('array:') and st not in structs and st != 'fn':
                             diagnosticos.append(Diagnostico(nro, 'IR078',
                                 'load escalar %%%s prohibido en modo SSA' % c['base']))

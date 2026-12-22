@@ -86,7 +86,6 @@ def llvm_de_ir(ir_texto):
             return '%' + t
         return 'i32'
 
-    firmas_ll = {n: (tipo_llvm(r), [tipo_llvm(p) for p in ps]) for n, (r, ps) in firmas.items()}
     firmas_fn = {}
     actual = None
     for linea in lineas:
@@ -527,10 +526,10 @@ def llvm_de_ir(ir_texto):
             destino, nombre, args_txt = m.group(1), m.group(2), m.group(3)
             args = [x.strip() for x in args_txt.split(',') if x.strip()]
             if nombre in firmas:
-                tipo_ret, tipos_args = firmas.get(nombre, ('i32', []))
+                tipo_ret, tipos_args = firmas[nombre]
                 piezas = []
                 for k, x in enumerate(args):
-                    tt = tipo_llvm(tipos_args[k]) if k < len(tipos_args) else tipo_valor(x)
+                    tt = tipo_llvm(tipos_args[k])
                     piezas.append('%s %s' % (tt, val_llvm(x)))
                 if tipo_ret == 'void':
                     out.append('  call void @%s(%s)' % (nombre, ', '.join(piezas)))
@@ -544,13 +543,11 @@ def llvm_de_ir(ir_texto):
                 tipo_ret_ll, tipos_args_ll = sig
                 piezas = []
                 for k, x in enumerate(args):
-                    tt = tipos_args_ll[k] if k < len(tipos_args_ll) else tipo_valor(x)
+                    tt = tipos_args_ll[k]
                     piezas.append('%s %s' % (tt, val_llvm(x)))
-                operando = '%' + nombre
-                if slots.get(nombre) == 'ptr':
-                    ptr_fn = nuevo('fp')
-                    out.append('  %%%s = load ptr, ptr %%%s' % (ptr_fn, nombre))
-                    operando = '%' + ptr_fn
+                ptr_fn = nuevo('fp')
+                out.append('  %%%s = load ptr, ptr %s' % (ptr_fn, ptr_base(nombre)))
+                operando = '%' + ptr_fn
                 if tipo_ret_ll == 'void':
                     out.append('  call void %s(%s)' % (operando, ', '.join(piezas)))
                 else:
@@ -561,10 +558,10 @@ def llvm_de_ir(ir_texto):
         if m:
             nombre, args_txt = m.group(1), m.group(2)
             args = [x.strip() for x in args_txt.split(',') if x.strip()]
-            tipo_ret, tipos_args = firmas.get(nombre, ('void', []))
+            tipo_ret, tipos_args = firmas[nombre]
             piezas = []
             for k, x in enumerate(args):
-                tt = tipo_llvm(tipos_args[k]) if k < len(tipos_args) else tipo_valor(x)
+                tt = tipo_llvm(tipos_args[k])
                 piezas.append('%s %s' % (tt, val_llvm(x)))
             out.append('  call %s @%s(%s)' % (tipo_llvm(tipo_ret), nombre, ', '.join(piezas)))
             continue

@@ -7,7 +7,7 @@ Pipeline:
   3) insercion de phi en las fronteras de cada slot escalar
   4) renombrado sobre el arbol dominador (Cytron)
   5) salida: IR SSA con nodos `%tN = phi <tipo> .L1: %v1, .L2: %v2`
-     y sin load/store de slots escalares (structs/arrays siguen en memoria)
+     y sin load/store de slots escalares (structs, arrays y fn siguen en memoria)
 
 API:
     ssa = a_ssa(ir_texto)
@@ -55,7 +55,7 @@ def _ssa_func(header, cuerpo, structs):
     df = cfg.fronteras(dom, idom)
     hijos = cfg.arbol_dominador(dom, idom)
 
-    # --- slots escalares promovibles
+    # --- slots escalares promovibles (los fn quedan en memoria como punteros)
     scalars = {}
     for s in lineas:
         ms = RE_SLOT.match(s)
