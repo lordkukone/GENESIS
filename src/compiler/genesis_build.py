@@ -70,7 +70,12 @@ def main():
     else:
         print('== sin GPU: genero C y compilo con gcc ==')
         from gen_c import c_de_ir
-        c = c_de_ir(optimiza(a_ir(ast)))
+        from gen_verificador import exige_ir_valida
+        ir = a_ir(ast)
+        exige_ir_valida(ir)
+        ir = optimiza(ir)
+        exige_ir_valida(ir)
+        c = c_de_ir(ir)
         fuente = os.path.join(d, 'prog.c')
         exe = os.path.join(d, 'prog.exe')
         open(fuente, 'w', encoding='utf-8').write(c)

@@ -5,8 +5,9 @@ fn escala(v: f32, k: f32) -> f32 = v * k
 fn main() -> i32 {
     let v = Vec { x: 1.5, y: -2.5 };
     let arr = [1.0, 2.0, 3.5];
-    let a = escala(v.x, 2.0) + v.y + arr[2];
-    if a >= 4.0 && a < 5.0 {
+    mut a = escala(v.x, 2.0) + v.y + arr[2];
+    a += 0.5;
+    if a >= 4.5 && a < 5.5 {
         return 7;
     }
     return 0;

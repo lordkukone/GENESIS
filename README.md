@@ -38,8 +38,11 @@ gpu(tensor) { c = a @ b; }                            // Tensor Cores (wmma)
 
 | Área | Resultado |
 |---|---|
-| Backend C (gcc) | 37/37 tests |
-| Backend LLVM (clang) | 37/37 tests (estricto: 0 no soportados) |
+| Backend C (gcc) | 46/46 tests |
+| Backend LLVM (clang) | 46/46 tests (f32 y f64; estricto: 0 no soportados) |
+| IR SSA + LLVM (clang) | 46/46 tests · 28 nodos phi |
+| Diferencial C vs LLVM vs SSA | 46/46 programas con mismo código y salida |
+| Verificador de IR | 41/41 IR válidas + 10 casos inválidos rechazados |
 | Compilación | ~15.700 líneas/s |
 | Bucle 50M (-O3 -march=native) | 9 ms (Rust: 8 ms) |
 | Tensor Cores (wmma 1024²) | 11.282 GFLOPS (7,3× sobre CUDA clásico) |
@@ -47,17 +50,22 @@ gpu(tensor) { c = a @ b; }                            // Tensor Cores (wmma)
 | Suma entre 4 GPUs (2 PCs) | resultado exacto |
 | Binario | 31,6 KB (Rust: 121 KB) |
 
+Nota: las filas de rendimiento (compilación, bucle 50M, GPU, binario) son cifras
+históricas del proyecto; en la fase P1 solo se re-midieron las pruebas de corrección.
+
 ## Componentes
 
 ```
 src/parser        lexer, parser y AST canonico
 src/semantica     tipos, structs, arrays, errores
-src/ir            IR de tres direcciones + optimizaciones (SSA, plegado, copias)
-                  + e-graphs + superoptimizador + optimizacion estocastica
-                  + bucle de IA verificada
-src/compiler      backend C (gcc) y backend LLVM (clang)
+src/ir            IR tipada de tres direcciones (gen_ir), verificador de invariantes
+                  (gen_verificador), CFG y dominancia (gen_cfg), SSA con phi (gen_ssa)
+                  + optimizaciones (plegado, copias), e-graphs, superoptimizador,
+                  optimizacion estocastica y bucle de IA verificada
+src/compiler      backend C (gcc) y backend LLVM (clang, f32/f64 y phi)
 src/backends      cuda (kernel generado), tensor (wmma), rt (OptiX)
-tests             programas .gen con resultado esperado y runners (C y LLVM)
+tests             programas .gen con resultado esperado; runners C, LLVM, SSA+LLVM,
+                  verificador y diferencial C vs LLVM vs SSA
 docs              20 documentos de diseño
 dataset           ejemplos para entrenar una LoRA del lenguaje
 benchmarks        medidas reproducibles
@@ -76,13 +84,20 @@ benchmarks        medidas reproducibles
 # compilar y ejecutar un programa
 python src/compiler/gen_c.py programa.gen --run
 
-# por la via LLVM
+# por la via LLVM (verifica la IR; --ssa pasa por CFG + SSA con phi)
 python src/compiler/gen_llvm.py programa.gen > programa.ll
+python src/compiler/gen_llvm.py programa.gen --ssa > programa.ll
 clang programa.ll -o programa.exe
+
+# verificar la IR de un fichero .ll/.ir
+python src/ir/gen_verificador.py programa.ll --ssa
 
 # tests
 python tests/correr_tests.py        # backend C
 python tests/correr_tests_llvm.py   # backend LLVM
+python tests/correr_tests_ssa.py    # SSA con phi + LLVM
+python tests/correr_verificador.py  # invariantes de la IR
+python tests/correr_diferencial.py  # C vs LLVM vs SSA: mismo resultado y salida
 
 # kernel CUDA desde GENESIS
 python src/backends/cuda/gen_cuda.py programa.gen > kernel.cu

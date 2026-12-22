@@ -367,9 +367,17 @@ if __name__ == '__main__':
         texto = open(sys.argv[1], encoding='utf-8').read()
     else:
         texto = PROGRAMA
+    from gen_verificador import ErrorIR, exige_ir_valida
     ast = parsear(texto)
     analiza(ast)
-    ir = optimiza(a_ir(ast))
+    ir = a_ir(ast)
+    try:
+        exige_ir_valida(ir)
+        ir = optimiza(ir)
+        exige_ir_valida(ir)
+    except ErrorIR as e:
+        print('IR INVALIDA:', e, file=sys.stderr)
+        raise SystemExit(2)
     c = c_de_ir(ir)
     print(c)
     if '--run' in sys.argv:

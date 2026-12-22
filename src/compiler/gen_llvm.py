@@ -272,7 +272,9 @@ def llvm_de_ir(ir_texto):
             gep = nuevo('g')
             out.append('  %%%s = getelementptr %%%s, ptr %s, i32 0, i32 %d' % (
                 gep, nombre_struct, base_ptr, idx))
-            out.append('  store %s %s, ptr %%%s' % (tipo_llvm(dict(structs.get(nombre_struct, []))[campo]), v, gep) if campo in dict(structs.get(nombre_struct, [])) else '  store i32 %s, ptr %%%s' % (v, gep))
+            campos_struct = dict(structs.get(nombre_struct, []))
+            ft = tipo_llvm(campos_struct[campo]) if campo in campos_struct else 'i32'
+            out.append('  store %s %s, ptr %%%s' % (ft, v, gep))
             continue
         m = re.match(r'(%t\d+) = getfield %(\w+), (\w+)', s)
         if m:
@@ -571,7 +573,20 @@ fn main() -> i32 {
 '''
 
 if __name__ == '__main__':
-    texto = open(sys.argv[1], encoding='utf-8').read() if len(sys.argv) > 1 else PROGRAMA
+    from gen_ssa import a_ssa
+    from gen_verificador import ErrorIR, exige_ir_valida
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    texto = open(args[0], encoding='utf-8').read() if args else PROGRAMA
     ast = parsear(texto)
     analiza(ast)
-    print(llvm_de_ir(a_ir(ast)))
+    ir = a_ir(ast)
+    try:
+        if '--ssa' in sys.argv:
+            ir = a_ssa(ir)
+            exige_ir_valida(ir, exigir_ssa=True)
+        else:
+            exige_ir_valida(ir)
+    except ErrorIR as e:
+        print('IR INVALIDA:', e, file=sys.stderr)
+        raise SystemExit(2)
+    print(llvm_de_ir(ir))

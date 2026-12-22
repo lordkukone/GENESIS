@@ -18,7 +18,12 @@
 [x] Verificación básica (tipos antes de bajar)
 [x] Optimizaciones: SSA de parámetros, plegado de constantes, propagación de copias, DCE
 [x] Backend nativo 1: C (gcc)
-[x] Backend nativo 2: LLVM IR (clang) - 24/24 tests
+[x] Backend nativo 2: LLVM IR (clang) - 46/46 tests (f32 y f64, 0 no soportados)
+[x] IR tipada: i32/f32/f64/bool/str/struct/array + casts explicitos `as`
+[x] Verificador de invariantes de la IR (41/41 IR validas, 10 casos invalidos rechazados)
+[x] CFG, dominadores, fronteras de dominancia (gen_cfg.py)
+[x] SSA con nodos phi (gen_ssa.py) - 46/46 por SSA+LLVM, 28 phis
+[x] Suite diferencial C vs LLVM vs SSA+LLVM - 46/46 con mismo codigo y salida
 [x] E-graphs, superoptimizador exhaustivo, optimizador estocástico (STOKE)
 [x] Bucle de IA verificada (propone -> verifica)
 [ ] MLIR de verdad (necesita LLVM dev; aparcado)
