@@ -1,0 +1,10 @@
+// error: tipos
+module t;
+fn doble(x: i32) -> i32 = x * 2
+fn resta(a: i32, b: i32) -> i32 = a - b
+fn usar(f: fn, x: i32) -> i32 = f(x)
+fn main() -> i32 {
+    let a = usar(doble, 5);
+    let b = usar(resta, 5);
+    return a + b;
+}

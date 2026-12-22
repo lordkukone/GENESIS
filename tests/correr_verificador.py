@@ -164,6 +164,24 @@ fn main() -> i32 {
     %t2 = call f(%t1, %t99)
     ret %t2
 }''', 'IR051'),
+    ('call_indirecto_sin_firma', '''fn main() -> void {
+    slot fn %f
+    call f()
+    ret void
+}''', 'IR093'),
+    ('call_indirecto_aridad', '''fn main() -> i32 {
+    slot fn %f
+    firma_fn f: i32(i32)
+    %t1 = call f()
+    ret %t1
+}''', 'IR074'),
+    ('call_indirecto_tipos', '''fn main() -> i32 {
+    slot fn %f
+    firma_fn f: i32(i32)
+    %t1 = boolconst 1
+    %t2 = call f(%t1)
+    ret %t2
+}''', 'IR053'),
 ]
 
 

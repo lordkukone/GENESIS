@@ -1,0 +1,9 @@
+// error: tipos
+module t;
+fn doble(x: i32) -> i32 = x * 2
+fn resta(a: i32, b: i32) -> i32 = a - b
+fn main() -> i32 {
+    mut f = doble;
+    f = resta;
+    return 0;
+}
