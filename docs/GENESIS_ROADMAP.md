@@ -56,8 +56,9 @@ Orden decidido con Kuki para hacer GENESIS "el mejor":
 
 ## P1 - estado real (22/12/2026, rama buffy/p1-supreme)
 Medido: 50 ficheros (44 ejecutables + `lib.gen` saltado + 5 tests de error) = 50/50 en C
-y 50/50 en LLVM; 50/50 por SSA+LLVM con 28 nodos phi; 50/50 en la suite diferencial
-C vs LLVM vs SSA; verificador con 45/45 IR validas y 10 casos invalidos rechazados.
+y 50/50 en LLVM con 7/7 regresiones LLVM; 50/50 por SSA+LLVM con 28 nodos phi y
+4/4 regresiones SSA; 50/50 en la suite diferencial C vs LLVM vs SSA; verificador con
+45/45 IR validas, 21 casos invalidos rechazados y 4 regresiones CFG.
 Implementado: IR tipada (i32/f32/f64/bool/str/struct/array), casts `as`, CFG,
 dominadores, SSA con phi (gen_ssa.py), verificador de invariantes (gen_verificador.py),
 modulos locales (`use` carga `modulo.gen` del mismo directorio), lambdas sin captura

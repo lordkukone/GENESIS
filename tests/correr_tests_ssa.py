@@ -6,6 +6,7 @@ Uso: python correr_tests_ssa.py
 """
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,67 @@ from gen_llvm import llvm_de_ir  # noqa: E402
 
 CLANG = r'C:\Program Files\LLVM\bin\clang.exe'
 CARPETA = os.path.join(RAIZ, 'programas')
+
+REGRESIONES = [
+    {'nombre': 'ssa_token_en_cadena',
+     'ir': '''fn main() -> i32 {
+    slot i32 %i
+    %t1 = const 0
+    store %i, %t1
+.L1:
+    %t2 = load %i
+    %t3 = const 3
+    %t4 = < %t2, %t3
+    brfalse %t4, .L2
+    %t5 = load %i
+    %t6 = const 1
+    %t7 = + %t5, %t6
+    store %i, %t7
+    %t8 = const "%t999"
+    println %t8
+    jump .L1
+.L2:
+    %t9 = load %i
+    ret %t9
+}''',
+     'rc': 3, 'contiene': ['const "%t999"', '= phi i32'], 'no_contiene': ['%t1000'],
+     'salida': '%t999'},
+    {'nombre': 'ssa_bool_cero_false',
+     'ir': '''fn main() -> i32 {
+    slot bool %b
+    %t1 = boolconst 1
+    brfalse %t1, .L2
+.L1:
+    %t2 = boolconst 1
+    store %b, %t2
+    jump .L3
+.L2:
+    jump .L3
+.L3:
+    %t3 = load %b
+    brfalse %t3, .L4
+    %t4 = const 1
+    ret %t4
+.L4:
+    %t5 = const 0
+    ret %t5
+}''',
+     'rc': 1, 'contiene': ['= phi bool', 'false'], 'no_contiene': []},
+    {'nombre': 'ssa_preheader',
+     'ir': '''fn main() -> i32 {
+.L1:
+    %t1 = const 5
+    ret %t1
+}''',
+     'rc': 5, 'contiene': ['jump .L1', '.L1:'], 'no_contiene': []},
+    {'nombre': 'ssa_entry_explicito',
+     'ir': '''fn main() -> i32 {
+entry:
+    %t1 = const 6
+    ret %t1
+}''',
+     'rc': 6, 'contiene': ['ret %t1'], 'no_contiene': ['jump entry']},
+]
 
 
 def esperado(texto):
@@ -76,6 +138,42 @@ def corre_uno(ruta):
     return 'OK', 'devuelve %d' % r.returncode, nphis
 
 
+def corre_regresion(caso):
+    try:
+        ssa = a_ssa(caso['ir'])
+        diags = verificar_ir(ssa, exigir_ssa=True)
+        if diags:
+            return 'FALLO', 'IR SSA invalida: ' + str(diags[0])[:120]
+        for texto in caso.get('contiene', []):
+            if texto not in ssa:
+                return 'FALLO', 'falta en SSA: ' + texto
+        for texto in caso.get('no_contiene', []):
+            if texto in ssa:
+                return 'FALLO', 'no deberia estar en SSA: ' + texto
+        ll = llvm_de_ir(ssa)
+        d = tempfile.mkdtemp(prefix='genesis_ssa_reg_')
+        try:
+            src = os.path.join(d, 'p.ll')
+            exe = os.path.join(d, 'p.exe')
+            open(src, 'w', encoding='utf-8').write(ll)
+            env = dict(os.environ)
+            env['PATH'] = r'C:\Program Files\LLVM\bin;' + env.get('PATH', '')
+            r = subprocess.run([CLANG, src, '-o', exe], capture_output=True, text=True, env=env)
+            if r.returncode != 0:
+                motivo = [l for l in (r.stderr or '').splitlines() if 'error' in l]
+                return 'FALLO', 'clang: ' + (motivo[0] if motivo else (r.stderr or 'fallo')[:100])
+            r = subprocess.run([exe], capture_output=True, text=True)
+            if r.returncode != caso['rc']:
+                return 'FALLO', 'devolvio %s, esperaba %d' % (r.returncode, caso['rc'])
+            if caso.get('salida') is not None and caso['salida'] not in r.stdout:
+                return 'FALLO', 'salida sin %r: %r' % (caso['salida'], r.stdout[:80])
+            return 'OK', 'devuelve %d' % r.returncode
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+    except Exception as e:
+        return 'FALLO', 'generacion: ' + type(e).__name__ + ': ' + str(e)[:100]
+
+
 def main():
     fallos = 0
     total = 0
@@ -89,9 +187,17 @@ def main():
         if estado != 'OK':
             fallos += 1
         print('%-13s %-26s %s%s' % (estado, n, detalle, ('  [%d phi]' % nphi) if nphi else ''))
+    fallos_reg = 0
+    print()
+    for caso in REGRESIONES:
+        estado, detalle = corre_regresion(caso)
+        if estado != 'OK':
+            fallos_reg += 1
+        print('%-13s regresion %-24s %s' % (estado, caso['nombre'], detalle))
     print()
     print('SSA+LLVM: %d OK · %d FALLO · %d nodos phi generados' % (total - fallos, fallos, phis))
-    return 1 if fallos else 0
+    print('Regresiones SSA: %d/%d OK' % (len(REGRESIONES) - fallos_reg, len(REGRESIONES)))
+    return 1 if (fallos or fallos_reg) else 0
 
 
 if __name__ == '__main__':

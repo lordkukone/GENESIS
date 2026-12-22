@@ -17,6 +17,7 @@ from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import ErrorTipos, analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_opt import optimiza  # noqa: E402
+from gen_cfg import construir_cfg, es_etiqueta  # noqa: E402
 from gen_verificador import ErrorIR, exige_ir_valida, verificar_ir  # noqa: E402
 
 CARPETA = os.path.join(RAIZ, 'programas')
@@ -90,7 +91,137 @@ MALOS = [
     %t5 = phi i32 .L2: %t2
     ret %t5
 }''', 'IR072'),
+    ('instruccion_invalida', '''fn main() -> i32 {
+    instruccion_rara
+    %t1 = const 0
+    ret %t1
+}''', 'IR040'),
+    ('temporal_reservado', '''fn main() -> i32 {
+    %x1 = const 1
+    ret %x1
+}''', 'IR043'),
+    ('funcion_sin_bloques', '''fn vacia() -> void {
+}''', 'IR084'),
+    ('bloque_sin_terminador', '''fn main() -> i32 {
+    %t1 = const 1
+    %t2 = const 0
+    ret %t2
+    %t3 = const 3
+}''', 'IR084'),
+    ('etiqueta_duplicada', '''fn main() -> i32 {
+    jump .L1
+.L1:
+    %t1 = const 0
+    ret %t1
+.L1:
+    %t2 = const 1
+    ret %t2
+}''', 'IR087'),
+    ('call_void_asignado', '''fn nada() -> void {
+    ret void
+}
+fn main() -> i32 {
+    %t1 = call nada()
+    %t2 = const 0
+    ret %t2
+}''', 'IR088'),
+    ('fcmp_predicado_malo', '''fn main() -> i32 {
+    %t1 = fconst 1.0
+    %t2 = fconst 2.0
+    %t3 = fcmp_malo %t1, %t2
+    %t4 = const 0
+    ret %t4
+}''', 'IR089'),
+    ('ssa_phi_pred_duplicado', '''fn main() -> i32 {
+    %t1 = boolconst 1
+    brfalse %t1, .L1
+.L2:
+    %t2 = const 2
+    jump .L3
+.L1:
+    %t3 = const 3
+    jump .L3
+.L3:
+    %t4 = phi i32 .L2: %t2, .L2: %t3
+    ret %t4
+}''', 'IR090'),
+    ('brfalse_sin_caida', '''fn main() -> i32 {
+    jump .L1
+.L1:
+    %t1 = boolconst 1
+    brfalse %t1, .L1
+}''', 'IR091'),
+    ('phi_mal_formado', '''fn main() -> i32 {
+    %t1 = const 0
+    %t2 = phi i32 .L1 %t1
+    ret %t2
+}''', 'IR040'),
+    ('llamada_arg_extra', '''fn f(x: i32) -> i32 {
+    ret %x
+}
+fn main() -> i32 {
+    %t1 = const 1
+    %t2 = call f(%t1, %t99)
+    ret %t2
+}''', 'IR051'),
 ]
+
+
+def regresiones_cfg():
+    """Casos limite de CFG y verificador sin programa .gen equivalente."""
+    pruebas = []
+
+    etiquetas = [('123:', False), ('con espacio:', False), ('.bucle_1:', True),
+                 ('entry:', True), ('.L1:', True)]
+    ok = all(es_etiqueta(s) is esperado for s, esperado in etiquetas)
+    pruebas.append(('etiquetas_cfg', ok, 'validacion de nombres de etiqueta'))
+
+    ir_b1 = '''fn main() -> i32 {
+    %t1 = const 0
+    jump .B1
+.B1:
+    ret %t1
+    %t2 = const 1
+    ret %t2
+}'''
+    cfg = construir_cfg(ir_b1.splitlines()[1:-1])
+    nombres = [b.nombre for b in cfg.bloques]
+    ds = verificar_ir(ir_b1)
+    pruebas.append(('cfg_sin_colision_B1', not ds and nombres == ['entry', '.B1', '.B2'],
+                    'bloques=%r' % nombres))
+
+    ir_panic = '''fn falla() -> i32 {
+    panic "fin"
+}'''
+    ds = verificar_ir(ir_panic)
+    pruebas.append(('panic_como_terminador', not ds,
+                    'panic cuenta como terminador en funcion no void'))
+
+    ir_etiquetas = '''fn main() -> i32 {
+    %t1 = boolconst 1
+    brfalse %t1, .sino
+.caida:
+    %t2 = const 3
+    jump .hecho
+.sino:
+    %t3 = const 4
+    jump .hecho
+.hecho:
+    %t4 = phi i32 .caida: %t2, .sino: %t3
+    ret %t4
+}'''
+    ds = verificar_ir(ir_etiquetas)
+    pruebas.append(('etiquetas_personalizadas', not ds,
+                    'etiquetas .caida/.sino/.hecho y phi' if not ds else str(ds[0])))
+
+    fallos = 0
+    for nombre, ok, detalle in pruebas:
+        if ok:
+            print('OK     regresion %-22s %s' % (nombre, detalle))
+        else:
+            fallos += 1
+            print('FALLO  regresion %-22s %s' % (nombre, detalle))
+    return fallos, len(pruebas)
 
 
 def main():
@@ -138,7 +269,11 @@ def main():
     except ErrorIR:
         pass
     print()
-    print('Verificador: %d IR validas de %d · %d fallos' % (validos, total, fallos))
+    fallos_reg, total_reg = regresiones_cfg()
+    fallos += fallos_reg
+    print()
+    print('Verificador: %d IR validas de %d · %d negativos · %d regresiones CFG · %d fallos' % (
+        validos, total, len(MALOS), total_reg, fallos))
     return 1 if fallos else 0
 
 

@@ -47,10 +47,10 @@ Medido el 22/12/2026 en la rama `buffy/p1-supreme` (base `7c06e7c`, integrada co
 |---|---|
 | Programas de prueba | 44 ejecutables + 1 biblioteca (`lib.gen`, se salta) + 5 tests de error = 50 ficheros |
 | Tests totales en C | 50/50 (0 fallos) |
-| Tests totales en LLVM | 50 OK · 0 FALLO · 0 no soportados |
-| IR SSA + LLVM | 50/50 tests · 28 nodos `phi` |
+| Tests totales en LLVM | 50 OK · 0 FALLO · 0 no soportados · 7/7 regresiones LLVM |
+| IR SSA + LLVM | 50/50 tests · 28 nodos `phi` · 4/4 regresiones SSA |
 | Diferencial C vs LLVM vs SSA+LLVM | 50/50 programas con el mismo código de salida y la misma salida impresa |
-| Verificador de IR | 45/45 IR válidas (normal y optimizada) + 10 casos inválidos rechazados |
+| Verificador de IR | 45/45 IR válidas (normal y optimizada) + 21 casos inválidos rechazados + 4 regresiones CFG |
 | Compilación (C, 50 ficheros, 475 líneas) | mediana 33,2 ms · 1.506 programas/s · 14.308 líneas/s (5 ejecuciones; rango 12.670–14.621 líneas/s) |
 
 Benchmark de compilación medido en Intel Core i9-10900K (10 núcleos/20 hilos), Windows 11 Pro y Python 3.12.9, con `PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_compilador.py` (5 ejecuciones, mediana y rango). Mide parser, tipos, IR, optimizador y generación de C; no incluye gcc ni clang.
@@ -59,9 +59,9 @@ Comandos que producen estos resultados:
 
 ```bash
 python tests/correr_tests.py        # C: 50 tests · 0 fallos
-python tests/correr_tests_llvm.py   # LLVM: 50 OK · 0 FALLO · 0 no soportados
-python tests/correr_tests_ssa.py    # SSA+LLVM: 50 OK · 28 phis
-python tests/correr_verificador.py  # verificador de invariantes
+python tests/correr_tests_llvm.py   # LLVM: 50 OK · 0 FALLO · 7/7 regresiones
+python tests/correr_tests_ssa.py    # SSA+LLVM: 50 OK · 28 phis · 4/4 regresiones
+python tests/correr_verificador.py  # verificador: 21 negativos + 4 regresiones CFG
 python tests/correr_diferencial.py  # C == LLVM == SSA+LLVM
 python benchmarks/bench_compilador.py  # compilación: 5 ejecuciones, mediana y rango
 ```

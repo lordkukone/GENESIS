@@ -13,13 +13,17 @@ etc.) describen objetivos; no son características implementadas.
 | Prueba | Resultado |
 |---|---|
 | Ficheros de prueba en C (`tests/correr_tests.py`) | 50/50 (44 ejecutables + 1 biblioteca `lib.gen` que se salta + 5 tests de error) |
-| Ficheros de prueba en LLVM (`tests/correr_tests_llvm.py`) | 50 OK · 0 fallos · 0 no soportados (igual recuento, `lib.gen` se salta) |
-| SSA + LLVM (`tests/correr_tests_ssa.py`) | 50/50 · 28 nodos `phi` |
+| Ficheros de prueba en LLVM (`tests/correr_tests_llvm.py`) | 50 OK · 0 fallos · 0 no soportados · 7/7 regresiones LLVM |
+| SSA + LLVM (`tests/correr_tests_ssa.py`) | 50/50 · 28 nodos `phi` · 4/4 regresiones SSA |
 | Diferencial C vs LLVM vs SSA+LLVM (`tests/correr_diferencial.py`) | 50/50 con mismo código de salida y misma salida impresa |
-| Verificador de IR (`tests/correr_verificador.py`) | 45/45 IR válidas (normal y optimizada) + 10 casos inválidos rechazados |
+| Verificador de IR (`tests/correr_verificador.py`) | 45/45 IR válidas (normal y optimizada) + 21 casos inválidos rechazados + 4 regresiones CFG |
 
 Los 5 tests de error son: `error_mut.gen`, `error_tipo_let.gen`, `error_tipos.gen`,
 `error_cast.gen` y `error_mezcla.gen`.
+
+Las regresiones cubren los diagnósticos IR040, IR043, IR084, IR087 a IR091 y los
+casos límite corregidos de CFG, SSA y LLVM (etiquetas, bloques `.B`, `phi` con
+predecesores duplicados, cadenas con `%t`, `null`, exponentes y terminadores).
 
 ## Implementado y probado
 
