@@ -1289,6 +1289,8 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
             todos_terminan = True
             for patron, cuerpo in s.attrs['brazos']:
                 amb_arm = Ambito(amb)
+                if hay_comodin:
+                    raise ErrorTipos('rama despues del comodin _ en match', nodo=s)
                 if patron == '_':
                     hay_comodin = True
                 elif isinstance(patron, tuple) and len(patron) == 2:

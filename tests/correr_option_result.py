@@ -91,6 +91,46 @@ SALIDA_BASICO = (
 )
 
 
+PROG_COMODIN = '''module t;
+fn main() -> i32 {
+    let a: Option<i32> = Some(12);
+    match a {
+        Some(v) => println("opt some {}", v),
+        _ => println("opt otro"),
+    }
+    let b: Option<i32> = None;
+    match b {
+        Some(v) => println("opt some {}", v),
+        _ => println("opt otro"),
+    }
+    let c: Option<i32> = Some(3);
+    match c {
+        _ => println("opt solo comodin"),
+    }
+    let ok: Result<i32, str> = Ok(8);
+    match ok {
+        Ok(v) => println("res ok {}", v),
+        _ => println("res otro"),
+    }
+    let err: Result<i32, str> = Err("fallo");
+    match err {
+        Err(e) => println("res err {}", e),
+        _ => println("res otro"),
+    }
+    let r: Result<i32, str> = Err("x");
+    match r {
+        _ => println("res solo comodin"),
+    }
+    return 0;
+}
+'''
+
+SALIDA_COMODIN = (
+    'opt some 12\nopt otro\nopt solo comodin\n'
+    'res ok 8\nres err fallo\nres solo comodin\n'
+)
+
+
 PROG_PROPAGAR = '''module t;
 fn mitad(n: i32) -> Option<i32> {
     if n % 2 == 0 {
@@ -559,6 +599,28 @@ fn main() -> i32 {
     return 0;
 }
 ''', 'patron Some no corresponde a Result'),
+    ('match Option con rama tras comodin',
+     '''module t;
+fn main() -> i32 {
+    let a: Option<i32> = Some(1);
+    match a {
+        _ => println("default"),
+        Some(v) => println("{}", v),
+    }
+    return 0;
+}
+''', 'rama despues del comodin _ en match'),
+    ('match Result con rama tras comodin',
+     '''module t;
+fn main() -> i32 {
+    let r: Result<i32, str> = Ok(1);
+    match r {
+        _ => println("default"),
+        Ok(v) => println("{}", v),
+    }
+    return 0;
+}
+''', 'rama despues del comodin _ en match'),
     ('match i32 sin comodin',
      '''module t;
 fn main() -> i32 {
@@ -711,6 +773,9 @@ def main():
     pruebas.append(('IR Result__i32__str', 'struct Result__i32__str {' in ir_basico, 'struct en IR'))
     pruebas.append(('ejecucion basica', not probar_triple(PROG_BASICO, 0, SALIDA_BASICO),
                     'C/LLVM/SSA match Some/None/Ok/Err'))
+    pruebas.append(('ejecucion comodin Option/Result',
+                    not probar_triple(PROG_COMODIN, 0, SALIDA_COMODIN),
+                    'C/LLVM/SSA comodin _ en Option y Result'))
 
     pruebas.append(('ejecucion propagacion ?', not probar_triple(PROG_PROPAGAR, 0, SALIDA_PROPAGAR),
                     'C/LLVM/SSA Option y Result con ?'))

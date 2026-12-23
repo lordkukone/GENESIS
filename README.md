@@ -60,7 +60,7 @@ Medido el 22/12/2026 en `feat/p0-p1-genesis` (base `a7564d2` + ciclos de límite
 | Optimizador (`tests/correr_optimizador.py`) | 33/33 pruebas · división negativa truncada hacia cero, DCE seguro y propagación conservadora |
 | Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 45/45 pruebas · 0 fallos · semántica, IR095/IR101–IR103 y pánico runtime C/LLVM/SSA |
 | Monomorfización (`tests/correr_genericos.py`) | 85/85 pruebas · funciones y métodos genéricos (impl/traits) especializados por tipos concretos en C/LLVM/SSA; IR sin marcadores `$T`/`T` |
-| `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 47/47 pruebas · constructores, `match` exhaustivo, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
+| `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 50/50 pruebas · constructores, `match` exhaustivo con rechazo de ramas tras `_`, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
 | Ejecución `arrays_bucle` (2M iter, -O2, mediana) | C 15,89 ms · LLVM 16,91 ms · SSA+LLVM 17,03 ms; working set pico 3,67 / 3,85 / 3,85 MiB |
 | Ejecución `bucle_entero` (2M iter, -O2, mediana) | C 21,55 ms · LLVM 21,41 ms · SSA+LLVM 21,85 ms; working set pico 3,67 / 3,85 / 3,85 MiB |
 | Compilación C (56 ficheros válidos, 549 líneas) | mediana 42,1 ms · 1.332 programas/s · 13.054 líneas/s (5 ejecuciones; rango 41,6–47,2 ms) |
@@ -81,7 +81,7 @@ python tests/correr_verificador.py  # verificador: 56 IR válidas + 33 negativos
 python tests/correr_optimizador.py  # optimizador: 33 pruebas · 0 fallos
 python tests/correr_constantes.py    # constantes/división: 45 pruebas · 0 fallos
 python tests/correr_genericos.py      # monomorfización: 85 pruebas · 0 fallos
-python tests/correr_option_result.py  # Option/Result y ?: 47 pruebas · 0 fallos
+python tests/correr_option_result.py  # Option/Result y ?: 50 pruebas · 0 fallos
 python tests/correr_diferencial.py  # C == LLVM == SSA+LLVM
 python benchmarks/bench_compilador.py  # C, LLVM y SSA+LLVM: 5 ejecuciones, mediana y rango
 python benchmarks/bench_ejecucion.py  # ejecución C/LLVM/SSA+LLVM: tiempo y memoria (5 ejecuciones)
