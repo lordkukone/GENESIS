@@ -22,10 +22,12 @@ from gen_tipos import ErrorTipos, analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_ssa import a_ssa  # noqa: E402
 from gen_verificador import verificar_ir  # noqa: E402
+from gen_c import c_de_ir  # noqa: E402
 from gen_llvm import llvm_de_ir  # noqa: E402
 from arnes import argumentos, esperado, panico_correcto, ubicacion_correcta  # noqa: E402
 
 CLANG = r'C:\Program Files\LLVM\bin\clang.exe'
+GCC = r'C:\msys64\mingw64\bin\gcc.exe'
 CARPETA = os.path.join(RAIZ, 'programas')
 
 REGRESIONES = [
@@ -154,8 +156,8 @@ fn main() -> i32 {
     return p.x;
 }
 ''',
-     'rc': 7, 'contiene': ['slot P %p', 'setfield %p, x', 'getfield %p, x'],
-     'no_contiene': ['phi P']},
+     'rc': 7, 'contiene': ['zero P', '= setfield ', '= getfield '],
+     'no_contiene': ['slot ', 'load ', 'store ', 'setfield %p', 'getfield %p']},
     {'nombre': 'ssa_array_memoria',
      'fuente': '''module t;
 fn main() -> i32 {
@@ -164,8 +166,8 @@ fn main() -> i32 {
     return a[0];
 }
 ''',
-     'rc': 7, 'contiene': ['slot array i32[2] %a', 'setindex %a,', 'getindex %a,'],
-     'no_contiene': ['phi array']},
+     'rc': 7, 'contiene': ['zero array__i32__2', '= setindex ', '= getindex '],
+     'no_contiene': ['slot ', 'load ', 'store ', 'setindex %a', 'getindex %a']},
     {'nombre': 'ssa_fn_llamada_memoria',
      'fuente': '''module t;
 fn doble(x: i32) -> i32 = x * 2
@@ -174,8 +176,59 @@ fn main() -> i32 {
     return f(5);
 }
 ''',
-     'rc': 10, 'contiene': ['slot fn %f', 'call f('],
-     'no_contiene': ['phi fn']},
+     'rc': 10, 'contiene': ['firma_fn t', '= call %t'],
+     'no_contiene': ['slot ', 'firma_fn f:', 'call f(']},
+    {'nombre': 'ssa_struct_mutacion_phi',
+     'fuente': '''module t;
+struct P { x: i32, y: i32 }
+fn main() -> i32 {
+    mut p = P { x: 1, y: 2 };
+    let q = p;
+    if q.x == 1 {
+        p.x = 7;
+    }
+    p.y = 9;
+    return p.x + p.y;
+}
+''',
+     'rc': 16, 'contiene': ['phi P', 'zero P', '= setfield ', '= getfield '],
+     'no_contiene': ['slot ', 'load ', 'store ']},
+    {'nombre': 'ssa_array_dinamico',
+     'fuente': '''module t;
+fn main() -> i32 {
+    mut a = [1, 2, 3];
+    for i in 0..3 {
+        a[i] = i * 2;
+    }
+    let k = 2;
+    return a[k] + a[0] + a[1];
+}
+''',
+     'rc': 6, 'contiene': ['phi array__i32__3', 'zero array__i32__3',
+                           '= setindex ', '= getindex '],
+     'no_contiene': ['slot ', 'load ', 'store ']},
+    {'nombre': 'ssa_fn_llamada_indirecta_phi',
+     'fuente': '''module t;
+fn uno(x: i32) -> i32 = x + 1
+fn diez(x: i32) -> i32 = x + 10
+fn main() -> i32 {
+    mut f = uno;
+    if f(0) == 1 {
+        f = diez;
+    }
+    return f(5);
+}
+''',
+     'rc': 15, 'contiene': ['phi fn', '= call %', 'firma_fn t'],
+     'no_contiene': ['slot ', 'load ', 'store ', 'call f(']},
+    {'nombre': 'ssa_fn_parametro_llamada',
+     'fuente': '''module t;
+fn doble(x: i32) -> i32 = x * 2
+fn aplicar(f: fn, x: i32) -> i32 = f(x)
+fn main() -> i32 = aplicar(doble, 6)
+''',
+     'rc': 12, 'contiene': ['call %f('],
+     'no_contiene': ['slot ', 'load ', 'store ', 'firma_fn p_f']},
 ]
 
 
@@ -183,7 +236,8 @@ def corre_fuente(caso):
     try:
         ast = parsear(caso['fuente'])
         analiza(ast)
-        ssa = a_ssa(a_ir(ast))
+        ir = a_ir(ast)
+        ssa = a_ssa(ir)
         diags = verificar_ir(ssa, exigir_ssa=True)
         if diags:
             return 'FALLO', 'IR SSA invalida: ' + str(diags[0])[:120]
@@ -193,22 +247,27 @@ def corre_fuente(caso):
         for texto in caso.get('no_contiene', []):
             if texto in ssa:
                 return 'FALLO', 'no deberia estar en SSA: ' + texto
-        ll = llvm_de_ir(ssa)
+        vias = [
+            ('C', GCC, c_de_ir(ir), '.c', r'C:\msys64\mingw64\bin;'),
+            ('LLVM', CLANG, llvm_de_ir(ir), '.ll', r'C:\Program Files\LLVM\bin;'),
+            ('SSA+LLVM', CLANG, llvm_de_ir(ssa), '.ll', r'C:\Program Files\LLVM\bin;'),
+        ]
         d = tempfile.mkdtemp(prefix='genesis_ssa_val_')
         try:
-            src = os.path.join(d, 'p.ll')
-            exe = os.path.join(d, 'p.exe')
-            open(src, 'w', encoding='utf-8').write(ll)
-            env = dict(os.environ)
-            env['PATH'] = r'C:\Program Files\LLVM\bin;' + env.get('PATH', '')
-            r = subprocess.run([CLANG, src, '-o', exe], capture_output=True, text=True, env=env)
-            if r.returncode != 0:
-                motivo = [l for l in (r.stderr or '').splitlines() if 'error' in l]
-                return 'FALLO', 'clang: ' + (motivo[0] if motivo else (r.stderr or 'fallo')[:100])
-            r = subprocess.run([exe], capture_output=True, text=True)
-            if r.returncode != caso['rc']:
-                return 'FALLO', 'devolvio %s, esperaba %d' % (r.returncode, caso['rc'])
-            return 'OK', 'devuelve %d' % r.returncode
+            for nombre, compilador, codigo, ext, ruta_path in vias:
+                src = os.path.join(d, 'p_' + nombre.replace('+', '_') + ext)
+                exe = os.path.join(d, 'p_' + nombre.replace('+', '_') + '.exe')
+                open(src, 'w', encoding='utf-8').write(codigo)
+                env = dict(os.environ)
+                env['PATH'] = ruta_path + env.get('PATH', '')
+                r = subprocess.run([compilador, src, '-o', exe], capture_output=True, text=True, env=env)
+                if r.returncode != 0:
+                    motivo = [l for l in (r.stderr or '').splitlines() if 'error' in l]
+                    return 'FALLO', nombre + ': ' + (motivo[0] if motivo else (r.stderr or 'fallo')[:100])
+                r = subprocess.run([exe], capture_output=True, text=True)
+                if r.returncode != caso['rc']:
+                    return 'FALLO', '%s devolvio %s, esperaba %d' % (nombre, r.returncode, caso['rc'])
+            return 'OK', 'C/LLVM/SSA devuelven %d' % caso['rc']
         finally:
             shutil.rmtree(d, ignore_errors=True)
     except Exception as e:

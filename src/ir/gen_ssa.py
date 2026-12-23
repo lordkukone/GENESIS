@@ -4,12 +4,12 @@
 Pipeline:
   1) CFG de la funcion (gen_cfg)
   2) dominadores, idom y fronteras de dominancia
-  3) insercion de phi en las fronteras de cada slot escalar
+  3) insercion de phi en las fronteras de cada slot promovido
   4) renombrado sobre el arbol dominador (Cytron)
-  5) salida: IR SSA con nodos `%tN = phi <tipo> .L1: %v1, .L2: %v2`
-     y sin load/store de slots escalares. Los slots de valor de structs,
-     arrays y fn (sin acceso por campos/indices ni llamada indirecta directa)
-     tambien se promueven; los agregados mutados en memoria siguen con slots
+  5) salida: IR SSA sin slots, load ni store. Los agregados (structs y arrays)
+     se actualizan con setfield/setindex funcionales que devuelven un valor SSA;
+     los valores fn se llaman indirectamente con `call %valor(...)`; los
+     valores sin inicializar se materializan con `%t = zero <tipo>`.
 
 API:
     ssa = a_ssa(ir_texto)
@@ -21,13 +21,21 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gen_cfg import construir_cfg, es_etiqueta  # noqa: E402
+from gen_tipos_ir import info_array_ir  # noqa: E402
 
 RE_FN = re.compile(r'^fn (\w+)\((.*?)\) -> ([^\s{]+) \{$')
 RE_SLOT = re.compile(r'^slot (\w+) %(\w+)$')
+RE_SLOT_ARRAY = re.compile(r'^slot array (\w+)\[(\d+)\] %(\w+)$')
 RE_STORE = re.compile(r'^store %(\w+), (.+)$')
 RE_LOAD = re.compile(r'^(%t\d+) = load %(\w+)$')
 RE_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|(%t\d+)')
 RE_FIRMA_FN = re.compile(r'^firma_fn (\w+):')
+RE_FIRMA_FN_SIG = re.compile(r'^firma_fn (\w+): (.+)$')
+RE_GETFIELD = re.compile(r'^(%t\d+) = getfield %(\w+), (\w+)$')
+RE_GETINDEX = re.compile(r'^(%t\d+) = getindex %(\w+), (.+)$')
+RE_SETFIELD = re.compile(r'^(?:(%t\d+) = )?setfield %(\w+), (\w+), (.+)$')
+RE_SETINDEX = re.compile(r'^(?:(%t\d+) = )?setindex %(\w+), ([^,]+), (.+)$')
+RE_CALL = re.compile(r'^(?:(%t\d+) = )?call (\w+)\((.*)\)$')
 
 
 def _valor_cero(tipo):
@@ -40,13 +48,15 @@ def _valor_cero(tipo):
     return '0'
 
 
-def _ssa_func(header, cuerpo, structs):
+def _ssa_func(header, cuerpo, structs, funciones):
     mf = RE_FN.match(header.strip())
     params = []
     if mf.group(2).strip():
         for p in mf.group(2).split(','):
             pn, pt = [x.strip() for x in p.split(':', 1)]
             params.append((pn, pt))
+    params_tipo = {pn: pt for pn, pt in params}
+    params_nombres = set(params_tipo)
     lineas = [s.strip() for s in cuerpo if s.strip() and not s.strip().startswith((';', '#'))]
     if lineas and es_etiqueta(lineas[0]) and lineas[0].startswith('.'):
         # bloque de entrada = cabecera de bucle: crear preheader explicito
@@ -58,45 +68,21 @@ def _ssa_func(header, cuerpo, structs):
     df = cfg.fronteras(dom, idom)
     hijos = cfg.arbol_dominador(dom, idom)
 
-    # --- slots escalares promovibles
-    params_nombres = {pn for pn, _ in params}
+    # --- declaraciones de slots y firmas de valores fn
     slots_decl = {}
     for s in lineas:
+        ms = RE_SLOT_ARRAY.match(s)
+        if ms:
+            slots_decl[ms.group(3)] = 'array__%s__%s' % (ms.group(1), ms.group(2))
+            continue
         ms = RE_SLOT.match(s)
         if ms:
             slots_decl[ms.group(2)] = ms.group(1)
-
-    # Usos que obligan a mantener el slot en memoria: base de campo/indice,
-    # destino de llamada indirecta o slot interno p_<param>.
-    no_promovibles = {'p_' + pn for pn in params_nombres}
+    firmas_slots = {}
     for s in lineas:
-        mb = re.match(r'^(?:%t\d+ = )?(?:getindex|setindex|getfield|setfield) %(\w+)', s)
-        if mb:
-            no_promovibles.add(mb.group(1))
-        mc = re.match(r'^(?:%t\d+ = )?call (\w+)\(', s)
-        if mc:
-            no_promovibles.add(mc.group(1))
-
-    # Un slot de valor agregado/fn debe inicializarse en la entrada antes de
-    # cualquier load; si no, permanece en memoria como hasta ahora.
-    pos_store = {}
-    pos_load = {}
-    for idx, s in enumerate(cfg.mapa[cfg.entrada].lineas):
-        ms = RE_STORE.match(s)
-        if ms:
-            pos_store.setdefault(ms.group(1), idx)
-        ml = RE_LOAD.match(s)
-        if ml:
-            pos_load.setdefault(ml.group(2), idx)
-
-    scalars = {}
-    for nom, tipo in slots_decl.items():
-        if tipo not in structs and tipo != 'fn':
-            scalars[nom] = tipo
-        elif (nom not in no_promovibles and nom in pos_store
-              and pos_load.get(nom, len(cfg.mapa[cfg.entrada].lineas) + 1)
-              > pos_store[nom]):
-            scalars[nom] = tipo
+        mfs = RE_FIRMA_FN_SIG.match(s)
+        if mfs:
+            firmas_slots[mfs.group(1)] = mfs.group(2).strip()
 
     # numeracion nueva de temporales
     max_t = 0
@@ -109,18 +95,32 @@ def _ssa_func(header, cuerpo, structs):
         contador[0] += 1
         return '%%t%d' % contador[0]
 
-    # --- bloques que definen cada slot
-    def_blocks = {s: set() for s in scalars}
+    def es_agregado(tipo):
+        return bool(tipo) and (tipo in structs or bool(info_array_ir(tipo)))
+
+    def tipo_campo(tbase, campo):
+        return structs.get(tbase, {}).get(campo, 'i32')
+
+    def tipo_elem(tbase):
+        info = info_array_ir(tbase)
+        return info[0] if info else 'i32'
+
+    # --- bloques que definen cada slot (store y mutaciones de agregados)
+    def_blocks = {s: set() for s in slots_decl}
     for b in cfg.bloques:
         for s in b.lineas:
             ms = RE_STORE.match(s)
             if ms and ms.group(1) in def_blocks:
                 def_blocks[ms.group(1)].add(b.nombre)
+                continue
+            mfset = re.match(r'^(?:%t\d+ = )?(?:setfield|setindex) %(\w+)', s)
+            if mfset and mfset.group(1) in def_blocks:
+                def_blocks[mfset.group(1)].add(b.nombre)
 
     # --- insercion de phis (Cytron)
     phis = {}   # bloque -> lista de dict {dest, tipo, slot, entradas}
-    for slot in scalars:
-        defs = set(db for db in def_blocks[slot] if db in alcanzables)
+    for slot in slots_decl:
+        defs = {db for db in def_blocks[slot] if db in alcanzables}
         if not defs:
             continue
         has_phi = set()
@@ -135,17 +135,30 @@ def _ssa_func(header, cuerpo, structs):
                     continue
                 has_phi.add(d)
                 phis.setdefault(d, []).append({
-                    'dest': nuevo_temp(), 'tipo': scalars[slot], 'slot': slot, 'entradas': []})
+                    'dest': nuevo_temp(), 'tipo': slots_decl[slot],
+                    'slot': slot, 'entradas': []})
                 if d not in defs:
                     work.add(d)
 
     # --- renombrado sobre el arbol dominador
-    stacks = {}
-    for slot, tipo in scalars.items():
-        stacks[slot] = [_valor_cero(tipo)]
-    for pn, pt in params:
-        stacks[pn] = ['%' + pn]
+    tipos_val = {'%' + pn: pt for pn, pt in params}
+    ceros = {}
+    zeros_lineas = []
+    firmas_generadas = {}
+    stacks = {slot: [None] for slot in slots_decl}
     sustitucion = {}
+
+    def inicial(slot):
+        if slot in ceros:
+            return ceros[slot]
+        tipo = slots_decl[slot]
+        if es_agregado(tipo) or tipo == 'fn':
+            t = nuevo_temp()
+            ceros[slot] = t
+            zeros_lineas.append((t, tipo))
+            tipos_val[t] = tipo
+            return t
+        return _valor_cero(tipo)
 
     def resolver(v):
         v = v.strip()
@@ -158,6 +171,35 @@ def _ssa_func(header, cuerpo, structs):
     def sustituir(linea):
         return RE_TOKEN.sub(lambda m: m.group(0) if m.group(1) is None else resolver(m.group(1)), linea)
 
+    def tipo_de_base(base):
+        if base in slots_decl:
+            return slots_decl[base]
+        if base in params_tipo:
+            return params_tipo[base]
+        v = '%' + base
+        if v in tipos_val:
+            return tipos_val[v]
+        if v in sustitucion:
+            t = resolver(v)
+            return tipos_val.get(t)
+        return None
+
+    def valor_actual(base):
+        if base in slots_decl:
+            v = stacks[base][-1]
+            if v is None:
+                v = inicial(base)
+            return v
+        if base in params_nombres:
+            return '%' + base
+        return resolver('%' + base)
+
+    def resuelve_idx(txt):
+        txt = txt.strip()
+        if txt.startswith('%') or (txt.startswith('%t') and re.match(r'^%t\d+$', txt)):
+            return resolver(txt)
+        return txt
+
     salida_bloques = {}
 
     def renombra(bnombre):
@@ -168,27 +210,119 @@ def _ssa_func(header, cuerpo, structs):
             stacks[phi['slot']].append(phi['dest'])
         emitidas = []
         for s in b.lineas:
-            ms = RE_STORE.match(s)
-            if ms and ms.group(1) in scalars:
-                val = resolver(ms.group(2).strip())
-                stacks[ms.group(1)].append(val)
-                continue
-            ml = RE_LOAD.match(s)
-            if ml and ml.group(2) in scalars:
-                destino, slot = ml.group(1), ml.group(2)
-                undo.append((destino, sustitucion.get(destino)))
-                sustitucion[destino] = resolver(stacks[slot][-1])
-                continue
-            if ml and ml.group(2) in params_nombres:
-                destino, pn = ml.group(1), ml.group(2)
-                undo.append((destino, sustitucion.get(destino)))
-                sustitucion[destino] = resolver(stacks[pn][-1])
-                continue
-            mslot = RE_SLOT.match(s)
-            if mslot and mslot.group(2) in scalars:
+            if RE_SLOT.match(s) or RE_SLOT_ARRAY.match(s):
                 continue
             mff = RE_FIRMA_FN.match(s)
-            if mff and mff.group(1) in scalars:
+            if mff:
+                if mff.group(1) in slots_decl:
+                    continue
+                emitidas.append(s)
+                continue
+            ms = RE_STORE.match(s)
+            if ms:
+                slot = ms.group(1)
+                if slot in slots_decl:
+                    val = resolver(ms.group(2).strip())
+                    stacks[slot].append(val)
+                    continue
+                emitidas.append(sustituir(s))
+                continue
+            ml = RE_LOAD.match(s)
+            if ml:
+                destino, base = ml.group(1), ml.group(2)
+                if base in slots_decl:
+                    undo.append((destino, sustitucion.get(destino)))
+                    sustitucion[destino] = resolver(valor_actual(base))
+                    continue
+                if base in params_nombres:
+                    undo.append((destino, sustitucion.get(destino)))
+                    sustitucion[destino] = '%' + base
+                    continue
+                emitidas.append(sustituir(s))
+                continue
+            mfset = RE_SETFIELD.match(s)
+            if mfset:
+                dest_orig = mfset.group(1)
+                base, campo, val_txt = mfset.group(2), mfset.group(3), mfset.group(4)
+                val = resolver(val_txt.strip())
+                if base in slots_decl:
+                    base_val = valor_actual(base)
+                    new = nuevo_temp()
+                    emitidas.append('%s = setfield %s, %s, %s' % (new, base_val, campo, val))
+                    tipos_val[new] = slots_decl[base]
+                    stacks[base].append(new)
+                    continue
+                base_val = valor_actual(base)
+                bt = tipo_de_base(base)
+                if dest_orig:
+                    emitidas.append('%s = setfield %s, %s, %s' % (dest_orig, base_val, campo, val))
+                    if bt:
+                        tipos_val[dest_orig] = bt
+                else:
+                    new = nuevo_temp()
+                    emitidas.append('%s = setfield %s, %s, %s' % (new, base_val, campo, val))
+                    if bt:
+                        tipos_val[new] = bt
+                continue
+            miset = RE_SETINDEX.match(s)
+            if miset:
+                dest_orig = miset.group(1)
+                base, idx_txt, val_txt = miset.group(2), miset.group(3), miset.group(4)
+                idx = resuelve_idx(idx_txt)
+                val = resolver(val_txt.strip())
+                if base in slots_decl:
+                    base_val = valor_actual(base)
+                    new = nuevo_temp()
+                    emitidas.append('%s = setindex %s, %s, %s' % (new, base_val, idx, val))
+                    tipos_val[new] = slots_decl[base]
+                    stacks[base].append(new)
+                    continue
+                base_val = valor_actual(base)
+                bt = tipo_de_base(base)
+                if dest_orig:
+                    emitidas.append('%s = setindex %s, %s, %s' % (dest_orig, base_val, idx, val))
+                    if bt:
+                        tipos_val[dest_orig] = bt
+                else:
+                    new = nuevo_temp()
+                    emitidas.append('%s = setindex %s, %s, %s' % (new, base_val, idx, val))
+                    if bt:
+                        tipos_val[new] = bt
+                continue
+            mgf = RE_GETFIELD.match(s)
+            if mgf:
+                destino, base, campo = mgf.group(1), mgf.group(2), mgf.group(3)
+                base_val = valor_actual(base)
+                emitidas.append('%s = getfield %s, %s' % (destino, base_val, campo))
+                bt = tipo_de_base(base)
+                if bt:
+                    tipos_val[destino] = tipo_campo(bt, campo)
+                continue
+            mgi = RE_GETINDEX.match(s)
+            if mgi:
+                destino, base, idx_txt = mgi.group(1), mgi.group(2), mgi.group(3)
+                base_val = valor_actual(base)
+                idx = resuelve_idx(idx_txt)
+                emitidas.append('%s = getindex %s, %s' % (destino, base_val, idx))
+                bt = tipo_de_base(base)
+                if bt:
+                    tipos_val[destino] = tipo_elem(bt)
+                continue
+            mc = RE_CALL.match(s)
+            if mc:
+                destino, target, args_txt = mc.group(1), mc.group(2), mc.group(3)
+                args = [resolver(a.strip()) for a in args_txt.split(',') if a.strip()]
+                target_emit = target
+                if target not in funciones and target in slots_decl:
+                    target_emit = valor_actual(target)
+                    sig = firmas_slots.get(target)
+                    nombre_val = target_emit.lstrip('%')
+                    if sig and re.match(r'^t\d+$', nombre_val):
+                        firmas_generadas[nombre_val] = sig
+                elif target not in funciones and target in params_nombres:
+                    target_emit = '%' + target
+                pref = ('%s = ' % destino) if destino else ''
+                emitidas.append('%scall %s(%s)' % (pref, target_emit, ', '.join(args)))
                 continue
             emitidas.append(sustituir(s))
         # operandos de phi en los sucesores (estado al final del bloque)
@@ -196,8 +330,10 @@ def _ssa_func(header, cuerpo, structs):
             if succ not in cfg.mapa or succ not in alcanzables:
                 continue
             for phi in phis.get(succ, []):
-                val = resolver(stacks[phi['slot']][-1])
-                phi['entradas'].append((bnombre, val))
+                val = stacks[phi['slot']][-1]
+                if val is None:
+                    val = inicial(phi['slot'])
+                phi['entradas'].append((bnombre, resolver(val)))
         salida_bloques[bnombre] = emitidas
         for succ in hijos.get(bnombre, []):
             renombra(succ)
@@ -223,6 +359,11 @@ def _ssa_func(header, cuerpo, structs):
         for phi in phis.get(b.nombre, []):
             entradas = ', '.join('%s: %s' % (pred, val) for pred, val in phi['entradas'])
             out.append('    %s = phi %s %s' % (phi['dest'], phi['tipo'], entradas))
+        if b.nombre == cfg.entrada:
+            for t, tipo in zeros_lineas:
+                out.append('    %s = zero %s' % (t, tipo))
+            for nombre_f, sig in firmas_generadas.items():
+                out.append('    firma_fn %s: %s' % (nombre_f, sig))
         for ln in salida_bloques.get(b.nombre, []):
             out.append('    ' + ln)
     out.append('}')
@@ -231,8 +372,22 @@ def _ssa_func(header, cuerpo, structs):
 
 
 def a_ssa(ir_texto):
-    structs = set(re.findall(r'^struct (\w+)', ir_texto, re.M))
-    structs.update(re.findall(r'\barray__\w+', ir_texto))
+    structs = {}
+    funciones = set()
+    for raw in ir_texto.splitlines():
+        s = raw.strip()
+        ms = re.match(r'^struct (\w+) \{ (.*) \}$', s)
+        if ms:
+            campos = {}
+            if ms.group(2).strip():
+                for par in ms.group(2).split(','):
+                    if ':' in par:
+                        cn, ct = [x.strip() for x in par.split(':', 1)]
+                        campos[cn] = ct
+            structs[ms.group(1)] = campos
+        mf = re.match(r'^fn (\w+)\(', s)
+        if mf:
+            funciones.add(mf.group(1))
     lineas = ir_texto.splitlines()
     out = []
     i = 0
@@ -245,7 +400,7 @@ def a_ssa(ir_texto):
             while j < len(lineas) and lineas[j].strip() != '}':
                 cuerpo.append(lineas[j])
                 j += 1
-            out.extend(_ssa_func(header, cuerpo, structs))
+            out.extend(_ssa_func(header, cuerpo, structs, funciones))
             i = j + 1
             continue
         out.append(lineas[i])

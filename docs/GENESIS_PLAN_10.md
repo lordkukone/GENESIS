@@ -1,6 +1,6 @@
 # GENESIS — Auditoría y plan de arquitectura 10/10
 
-Fecha: 23/12/2026 · Rama de trabajo: `feat/genesis-arquitectura-10`
+Fecha: 23/12/2026 · Rama de trabajo: `buffy/p0-ssa-completa` (base `feat/genesis-arquitectura-10`)
 
 Este documento registra la auditoría real, las decisiones técnicas y el plan
 incremental. No presenta como implementado nada que no esté en el código y en
@@ -18,9 +18,9 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 |---|---|
 | C (`correr_tests.py`) | 83 tests · 0 fallos |
 | LLVM (`correr_tests_llvm.py`) | 83 OK · 0 fallos · 0 no soportados · regresiones 7/7 |
-| SSA+LLVM (`correr_tests_ssa.py`) | 83 OK · 0 fallos · 30 `phi` · regresiones 4/4 · valores 7/7 |
+| SSA+LLVM (`correr_tests_ssa.py`) | 83 OK · 0 fallos · 30 `phi` · regresiones 4/4 · valores 11/11 |
 | Diferencial (`correr_diferencial.py`) | 83/83 C vs LLVM vs SSA+LLVM · argv 1/1 |
-| Verificador (`correr_verificador.py`) | 61/61 IR válidas normal y optimizada · 33 negativos · 4 regresiones CFG |
+| Verificador (`correr_verificador.py`) | 61/61 IR válidas normal y optimizada · 38 negativos · 4 regresiones CFG |
 | Optimizador (`correr_optimizador.py`) | 39/39 · DCE asistido por efectos y compatibilidad sin efectos |
 | Constantes (`correr_constantes.py`) | 85/85 · incluye IR104, bordes 0/31 de `<<`/`>>`, desbordamiento/negativos definidos sin UB y pánicos de desplazamientos y casts flotante→i32 |
 | Genéricos y structs genéricos (`correr_genericos.py`) | 111/111 |
@@ -32,7 +32,7 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 | Tipos IR (`correr_tipos_ir.py`) | 9/9 · golden 60/60 |
 | Span del AST (`correr_span.py`) | OK |
 | Buffering GPU (`correr_gpu_buffering.py`) | 38/38 |
-| Gráficos Vulkan (`correr_graphics_vulkan.py`) | 18/18 |
+| Gráficos Vulkan (`correr_graphics_vulkan.py`) | 20/20 en la corrida del 23/12/2026 |
 | Efectos y paralelismo (`correr_efectos.py`) | 56/56 (etapa 1 de este plan) |
 | Memoria mutable y ownership mínimo (`correr_memoria.py`) | 22/22 (etapa 2 de este plan) |
 
@@ -55,11 +55,11 @@ hizo commit ni push.
 | Efectos y alias | `src/semantica/gen_efectos.py` | 551 | Análisis estático de pureza, IO, entorno, pánico explícito, pánico aritmético, GPU, llamadas directas/indirectas, lecturas/escrituras por raíz y seguridad conservadora de bucles; API JSON y CLI |
 | IR tipada | `src/ir/gen_ir.py` | 1015 | IR textual de tres direcciones con slots, etiquetas, saltos, llamadas, structs, arrays, `getfield`/`setfield`, `getindex`/`setindex`, `global`/`firma_fn`, `printf`, `phi` |
 | CFG y dominancia | `src/ir/gen_cfg.py` | 209 | Bloques, aristas, dominadores, `idom`, fronteras de dominancia |
-| SSA | `src/ir/gen_ssa.py` | 265 | Cytron con `phi` para escalares y slots de valor de structs, arrays y `fn`; los agregados accedidos por campos/índices y los `fn` llamados indirectamente directo siguen en memoria |
-| Verificador | `src/ir/gen_verificador.py` | 1018 | Invariantes de IR, tipos, dominancia, llamadas, `firma_fn`, límites de arrays y constantes, reglas SSA; acepta arrays canónicos y heredados `array:` |
+| SSA | `src/ir/gen_ssa.py` | 420 | Cytron con `phi` para todos los slots (escalares, structs, arrays y `fn`); `zero`, `setfield`/`setindex` funcionales, `getfield`/`getindex` SSA, llamadas `call %valor` y `firma_fn`; sin `slot`/`load`/`store` |
+| Verificador | `src/ir/gen_verificador.py` | 1100 | Invariantes de IR, tipos, dominancia, llamadas, `firma_fn`, límites de arrays y constantes, reglas SSA estrictas (IR078/IR105–IR107), `zero` y bases/índices SSA; acepta arrays canónicos y heredados `array:` |
 | Optimizador | `src/ir/gen_opt.py` | 261 | Promoción conservadora de parámetros, plegado i32 sin overflow, propagación de copias conservadora y DCE seguro; DCE opcional con pureza/escrituras de `gen_efectos`; helpers i32 comunes |
 | Backend C | `src/compiler/gen_c.py` | 617 | Traduce IR a C; comprobaciones de límites, división/resto y overflow en ejecución; compila con gcc; mapa `TIPO_C` común |
-| Backend LLVM | `src/compiler/gen_llvm.py` | 933 | Genera LLVM IR textual; `phi`, helpers de pánico, `alloca` en `entry`; compila con clang; mapa `TIPO_LLVM` común |
+| Backend LLVM | `src/compiler/gen_llvm.py` | 1043 | Genera LLVM IR textual; `phi`, `zero` como `freeze`, `insertvalue`/`extractvalue`, `alloca` en `entry` para índices dinámicos, llamadas indirectas SSA, helpers de pánico; compila con clang; mapa `TIPO_LLVM` común |
 | Build/runtime | `src/compiler/genesis_build.py`, `src/runtime/gen_runtime.py` | 201 | Build directo y reparto con rutas fijas de Windows/WinRM; no es un runtime paralelo ni portátil |
 | GPU CUDA | `src/backends/cuda/` | 338 + C++ | `gpu(cuda)` directo con biblioteca de buffering; `gpu(tensor)` con plantilla `wmma` separada; no baja a la IR principal |
 | Gráficos Vulkan | `src/backends/vulkan/` | C++/Python | Backend gráfico independiente: ventana Win32, swapchain, shaders SPIR-V, timings, entrada sintética; no integrado al lenguaje |
@@ -251,11 +251,10 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   `constructor`, rechaza columnas 0 y spans no dict, y elimina 6 pruebas
   redundantes.
 - Resultado: 27 pruebas nuevas, 0 fallos; las suites previas siguen en verde.
-- Queda pendiente de Fase B: SSA completa para agregados accedidos por
-  campos/índices y `fn` usados como destino de llamada directa, más fuzzing
-  prolongado, property-based testing de más pases y validación con
-  herramientas externas si están disponibles. Avance actual: promoción de
-  slots de valor struct/array/fn con `phi` (7/7 regresiones SSA de valores).
+- El pendiente de SSA completa para agregados accedidos por campos/índices y
+  `fn` usados como destino de llamada directa queda resuelto en el Avance 6.
+  Siguen pendientes el fuzzing prolongado, el property-based testing de más
+  pases y la validación con herramientas externas si están disponibles.
 
 ## Fase B — Avance 2: unificación de mapas y helpers de tipos
 
@@ -285,7 +284,7 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   eliminadas; golden 60/60 y diferencial 83/83 sin cambios.
 - Resultado medido actual (19 suites): ver tabla de estado base al inicio;
   incluye tipos comunes 31/31, constantes 85/85, Option/Result 53/53, enums
-  65/65, memoria y ownership 22/22, Vulkan 18/18 y tipos IR 9/9 (golden 60/60).
+  65/65, memoria y ownership 22/22, Vulkan 20/20 en la corrida del 23/12/2026 y tipos IR 9/9 (golden 60/60).
 
 ## Fase B — Avance 3: mapas de tipos en la IR y golden de salidas
 
@@ -347,9 +346,45 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   4/4 regresiones SSA y 7/7 regresiones SSA de valores; diferencial
   C/LLVM/SSA y resto de suites en verde.
 
+## Fase B — Avance 6: SSA completa de valores (P0.1)
+
+Fecha: 23/12/2026. Rama: `buffy/p0-ssa-completa` (base `feat/genesis-arquitectura-10`).
+Estado: implementado, probado y medido; informe completo en
+`docs/INFORME_P0_SSA_COMPLETA.md`.
+
+- `gen_ssa.py` promueve todos los slots: escalares, structs, arrays y `fn`.
+  Emite `zero` para valores sin inicializar, `setfield`/`setindex` funcionales,
+  `getfield`/`getindex` sobre valores SSA, `phi P`/`phi array__...`/`phi fn` y
+  llamadas indirectas `call %valor(...)` con `firma_fn` para temporales. La IR
+  SSA no contiene `slot`, `store` ni `load`.
+- `gen_verificador.py` añade IR105 (`slot` prohibido), IR106 (`store`
+  prohibido), IR107 (`setfield`/`setindex` sin destino), IR078 (`load`
+  prohibido) y valida `zero`, bases/índices SSA y target `%valor`.
+- `gen_llvm.py` baja `zero` a `freeze`/`zeroinitializer`, `setfield`/`getfield`
+  a `insertvalue`/`extractvalue`, `setindex`/`getindex` constantes a
+  `insertvalue`/`extractvalue`, índices dinámicos a `alloca` en `entry` con
+  GEP/load/store y llamadas indirectas sobre valores SSA.
+- Pruebas: SSA+LLVM 83/83, 30 `phi`, 4/4 regresiones SSA, 11/11 regresiones SSA
+  de valores (cada una en C/LLVM/SSA); verificador 61/61 + 38 negativos + 4
+  regresiones CFG; todas las suites no-Vulkan en verde y Vulkan 20/20 en la
+  corrida. Barrido de los 60 programas con `main`: 0 con `slot`/`store`/`load`,
+  9 con `setfield` funcional, 6 con `setindex` funcional, 2 con `firma_fn`
+  para temporales, 0 inválidos SSA.
+- Benchmarks (mismas condiciones antes/después, con ruido de máquina; no se
+  afirma mejora): SSA+LLVM en ejecución pasó de 10.24 a 7.66 ms en
+  `arrays_bucle` y de 10.17 a 9.09 ms en `bucle_entero` (200k iteraciones, 3
+  corridas); compilación SSA+LLVM de 78.0 a 74.1 ms (61 ficheros, 667 líneas, 5
+  corridas). C y LLVM también variaron sin cambios en sus pipelines.
+- Limitaciones: C sigue usando IR de slots; no hay optimizador SSA, Memory SSA,
+  alias/escape ni fuzzing específico de SSA. Riesgo: los agregados SSA se pasan
+  por valor en LLVM y el `alloca` de índices dinámicos vive en `entry`.
+
 ## Registro de decisiones de este ciclo
 
-- Se trabaja en `feat/genesis-arquitectura-10` con backup temporal previo.
+- Se trabaja en `buffy/p0-ssa-completa` (base `feat/genesis-arquitectura-10`),
+  con checkpoint `c0cc04c` para el trabajo previo y sin push.
+- P0.1 se eligió porque SSA completa era el pendiente explícito de
+  `docs/GENESIS_TODO.md`; C y la IR de slots no se tocaron.
 - `pura` significa sin IO, entorno, pánico explícito, GPU ni llamadas
   impuras; el pánico aritmético potencial se informa aparte
   (`panico_aritmetico`) para no bloquear todos los bucles aritméticos.

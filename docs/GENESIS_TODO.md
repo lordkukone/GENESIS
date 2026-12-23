@@ -3,7 +3,7 @@
 [x] lexer parser AST canonico tipos IR 3 direcciones optimizaciones
 [x] backend C (gcc) · backend LLVM (clang) · CUDA (nvcc)
 [x] plegado const · copias · DCE · e-graphs · superopt · STOKE · IA verificada · auto-tuning
-[~] SSA completa (phi propio para escalares y slots de valor struct/array/fn; falta memoria SSA para agregados accedidos por campos/indices y fn como destino indirecto directo)
+[x] SSA completa de valores (todos los slots promovidos; struct/array/fn con `zero`, `setfield`/`setindex` funcionales, `phi P`/`phi array__...`/`phi fn` y `call %valor`; sin `slot`/`load`/`store`; verificador IR105–IR107 y 11/11 regresiones SSA de valores)
 [ ] verificador formal de IR · alias analysis · memory SSA
 [ ] PGO (intento fallido, pendiente) · vectorizacion propia · polyhedral (Polly)
 [ ] MLIR de verdad (necesita LLVM dev)

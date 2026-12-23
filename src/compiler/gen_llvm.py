@@ -345,6 +345,20 @@ def llvm_de_ir(ir_texto):
             return slots[base]
         return 'i32'
 
+    def tipo_valor_base(base):
+        if base in params_tipo:
+            return params_tipo[base]
+        clave = '%' + base
+        if clave in tipos_temp:
+            return tipos_temp[clave]
+        if base in slots:
+            return slots[base]
+        return 'i32'
+
+    def es_base_ssa(base):
+        return ('%' + base) in tipos_temp or (
+            base in params_fn and ('p_' + base) not in slots)
+
     def ptr_base(base):
         if base in params_fn and ('p_' + base) in slots:
             return '%p_' + base
@@ -362,13 +376,15 @@ def llvm_de_ir(ir_texto):
             return n, tipo_llvm(elem)
         return None, 'i32'
 
-    def busca_campo(base, campo):
-        tb = tipo_slot_base(base).lstrip('%')
-        campos = structs.get(tb, [])
+    def info_campo(tb, campo):
+        campos = structs.get(tb.lstrip('%'), [])
         for i, (cn, ct) in enumerate(campos):
             if cn == campo:
                 return i, tipo_llvm(ct)
         return 0, 'i32'
+
+    def busca_campo(base, campo):
+        return info_campo(tipo_slot_base(base), campo)
 
     def indice_siguiente(i):
         j = i + 1
@@ -454,6 +470,59 @@ def llvm_de_ir(ir_texto):
             tipos_temp[destino] = tl
             continue
 
+        # --- SSA funcional de agregados
+        m = re.match(r'(%t\d+) = zero (\S+)', s)
+        if m:
+            destino, t_ir = m.group(1), m.group(2)
+            tl = tipo_llvm(t_ir)
+            if tl == 'ptr' or t_ir == 'fn':
+                z = 'null'
+            elif t_ir in structs or t_ir in arrays or t_ir.startswith('array__'):
+                z = 'zeroinitializer'
+            elif tl == 'i1':
+                z = 'false'
+            elif tl in ('float', 'double'):
+                z = '0.0'
+            else:
+                z = '0'
+            out.append('  %s = freeze %s %s' % (destino, tl, z))
+            tipos_temp[destino] = tl
+            continue
+        m = re.match(r'(%t\d+) = setfield %(\w+), (\w+), (.+)', s)
+        if m:
+            destino, base, campo, v = m.group(1), m.group(2), m.group(3), val_llvm(m.group(4))
+            tb = tipo_valor_base(base)
+            idx, ft = info_campo(tb, campo)
+            out.append('  %s = insertvalue %s %%%s, %s %s, %d' % (
+                destino, tb, base, ft, v, idx))
+            tipos_temp[destino] = tb
+            continue
+        m = re.match(r'(%t\d+) = setindex %(\w+), ([^,]+), (.+)', s)
+        if m:
+            destino, base = m.group(1), m.group(2)
+            idx_txt = m.group(3).strip()
+            val = val_llvm(m.group(4))
+            tl = tipo_valor_base(base)
+            n, elem = datos_array(tl)
+            lit = '[%d x %s]' % (n, elem) if n is not None else tl
+            if re.match(r'^\d+$', idx_txt):
+                out.append('  %s = insertvalue %s %%%s, %s %s, %s' % (
+                    destino, tl, base, elem, val, idx_txt))
+            else:
+                idx_ll = val_llvm(idx_txt)
+                if n is not None:
+                    out.append('  call void @__genesis_check_bounds(i32 %s, i32 %d)' % (idx_ll, n))
+                tmp = nuevo('ai')
+                allocas.append('  %%%s = alloca %s' % (tmp, tl))
+                out.append('  store %s %%%s, ptr %%%s' % (tl, base, tmp))
+                gep = nuevo('g')
+                out.append('  %%%s = getelementptr %s, ptr %%%s, i32 0, i32 %s' % (
+                    gep, lit, tmp, idx_ll))
+                out.append('  store %s %s, ptr %%%s' % (elem, val, gep))
+                out.append('  %s = load %s, ptr %%%s' % (destino, tl, tmp))
+            tipos_temp[destino] = tl
+            continue
+
         m = re.match(r'slot array (\w+)\[(\d+)\] %(\w+)', s)
         if m:
             canon = registra_array('array__%s__%s' % (m.group(1), m.group(2)))
@@ -520,7 +589,29 @@ def llvm_de_ir(ir_texto):
             continue
         m = re.match(r'(%t\d+) = getindex %(\w+), (.+)', s)
         if m:
-            destino, base, idx = m.group(1), m.group(2), val_llvm(m.group(3))
+            destino, base = m.group(1), m.group(2)
+            idx_txt = m.group(3).strip()
+            if es_base_ssa(base):
+                tl = tipo_valor_base(base)
+                n, elem = datos_array(tl)
+                lit = '[%d x %s]' % (n, elem) if n is not None else tl
+                if re.match(r'^\d+$', idx_txt):
+                    out.append('  %s = extractvalue %s %%%s, %s' % (
+                        destino, tl, base, idx_txt))
+                else:
+                    idx = val_llvm(idx_txt)
+                    if n is not None:
+                        out.append('  call void @__genesis_check_bounds(i32 %s, i32 %d)' % (idx, n))
+                    tmp = nuevo('ai')
+                    allocas.append('  %%%s = alloca %s' % (tmp, tl))
+                    out.append('  store %s %%%s, ptr %%%s' % (tl, base, tmp))
+                    gep = nuevo('g')
+                    out.append('  %%%s = getelementptr %s, ptr %%%s, i32 0, i32 %s' % (
+                        gep, lit, tmp, idx))
+                    out.append('  %s = load %s, ptr %%%s' % (destino, elem, gep))
+                tipos_temp[destino] = elem
+                continue
+            idx = val_llvm(idx_txt)
             ptr_arr, tipo_arr = info_base_array(base)
             n, elem = datos_array(tipo_arr)
             lit = '[%d x %s]' % (n, elem) if n is not None else tipo_arr
@@ -556,13 +647,15 @@ def llvm_de_ir(ir_texto):
         m = re.match(r'(%t\d+) = getfield %(\w+), (\w+)', s)
         if m:
             destino, base, campo = m.group(1), m.group(2), m.group(3)
-            tb = tipo_slot_base(base)
-            idx, ft = busca_campo(base, campo)
-            nombre_struct = tb.lstrip('%')
-            if tb.startswith('%') and base in params_fn and ('p_' + base) not in slots:
+            if es_base_ssa(base):
+                tb = tipo_valor_base(base)
+                idx, ft = info_campo(tb, campo)
                 out.append('  %s = extractvalue %s %%%s, %d' % (destino, tb, base, idx))
                 tipos_temp[destino] = ft
                 continue
+            tb = tipo_slot_base(base)
+            idx, ft = busca_campo(base, campo)
+            nombre_struct = tb.lstrip('%')
             gep = nuevo('g')
             out.append('  %%%s = getelementptr %%%s, ptr %s, i32 0, i32 %d' % (
                 gep, nombre_struct, ptr_base(base), idx))
@@ -746,11 +839,11 @@ def llvm_de_ir(ir_texto):
             continue
 
         # --- llamadas e IO
-        m = re.match(r'(%t\d+) = call (\w+)\((.*)\)', s)
+        m = re.match(r'(%t\d+) = call (%?\w+)\((.*)\)', s)
         if m:
             destino, nombre, args_txt = m.group(1), m.group(2), m.group(3)
             args = [x.strip() for x in args_txt.split(',') if x.strip()]
-            if nombre in firmas:
+            if not nombre.startswith('%') and nombre in firmas:
                 tipo_ret, tipos_args = firmas[nombre]
                 piezas = []
                 for k, x in enumerate(args):
@@ -762,7 +855,8 @@ def llvm_de_ir(ir_texto):
                     out.append('  %s = call %s @%s(%s)' % (destino, tipo_llvm(tipo_ret), nombre, ', '.join(piezas)))
                     tipos_temp[destino] = tipo_llvm(tipo_ret)
             else:
-                sig = firmas_fn.get((nombre_fn, nombre))
+                clave = nombre.lstrip('%') if nombre.startswith('%') else nombre
+                sig = firmas_fn.get((nombre_fn, clave))
                 if sig is None:
                     raise NotImplementedError('falta la firma de fn %s en %s' % (nombre, nombre_fn))
                 tipo_ret_ll, tipos_args_ll = sig
@@ -770,25 +864,46 @@ def llvm_de_ir(ir_texto):
                 for k, x in enumerate(args):
                     tt = tipos_args_ll[k]
                     piezas.append('%s %s' % (tt, val_llvm(x)))
-                ptr_fn = nuevo('fp')
-                out.append('  %%%s = load ptr, ptr %s' % (ptr_fn, ptr_base(nombre)))
-                operando = '%' + ptr_fn
+                if nombre.startswith('%'):
+                    operando = nombre
+                else:
+                    ptr_fn = nuevo('fp')
+                    out.append('  %%%s = load ptr, ptr %s' % (ptr_fn, ptr_base(nombre)))
+                    operando = '%' + ptr_fn
                 if tipo_ret_ll == 'void':
                     out.append('  call void %s(%s)' % (operando, ', '.join(piezas)))
                 else:
                     out.append('  %s = call %s %s(%s)' % (destino, tipo_ret_ll, operando, ', '.join(piezas)))
                     tipos_temp[destino] = tipo_ret_ll
             continue
-        m = re.match(r'call (\w+)\((.*)\)', s)
+        m = re.match(r'call (%?\w+)\((.*)\)', s)
         if m:
             nombre, args_txt = m.group(1), m.group(2)
             args = [x.strip() for x in args_txt.split(',') if x.strip()]
-            tipo_ret, tipos_args = firmas[nombre]
-            piezas = []
-            for k, x in enumerate(args):
-                tt = tipo_llvm(tipos_args[k])
-                piezas.append('%s %s' % (tt, val_llvm(x)))
-            out.append('  call %s @%s(%s)' % (tipo_llvm(tipo_ret), nombre, ', '.join(piezas)))
+            if not nombre.startswith('%') and nombre in firmas:
+                tipo_ret, tipos_args = firmas[nombre]
+                piezas = []
+                for k, x in enumerate(args):
+                    tt = tipo_llvm(tipos_args[k])
+                    piezas.append('%s %s' % (tt, val_llvm(x)))
+                out.append('  call %s @%s(%s)' % (tipo_llvm(tipo_ret), nombre, ', '.join(piezas)))
+            else:
+                clave = nombre.lstrip('%') if nombre.startswith('%') else nombre
+                sig = firmas_fn.get((nombre_fn, clave))
+                if sig is None:
+                    raise NotImplementedError('falta la firma de fn %s en %s' % (nombre, nombre_fn))
+                tipo_ret_ll, tipos_args_ll = sig
+                piezas = []
+                for k, x in enumerate(args):
+                    tt = tipos_args_ll[k]
+                    piezas.append('%s %s' % (tt, val_llvm(x)))
+                if nombre.startswith('%'):
+                    operando = nombre
+                else:
+                    ptr_fn = nuevo('fp')
+                    out.append('  %%%s = load ptr, ptr %s' % (ptr_fn, ptr_base(nombre)))
+                    operando = '%' + ptr_fn
+                out.append('  call %s %s(%s)' % (tipo_ret_ll, operando, ', '.join(piezas)))
             continue
         m = re.match(r'argv (.+)', s)
         if m:

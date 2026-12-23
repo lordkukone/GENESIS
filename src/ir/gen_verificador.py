@@ -166,7 +166,7 @@ def _clasificar(s):
     m = re.match(r'^store %(\w+), (.+)$', s)
     if m:
         return {'op': 'store', 'base': m.group(1), 'args': [m.group(2).strip()]}
-    m = re.match(r'^call (\w+)\((.*)\)$', s)
+    m = re.match(r'^call (%?\w+)\((.*)\)$', s)
     if m:
         return {'op': 'call', 'fn': m.group(1), 'dest': None,
                 'args': [x.strip() for x in m.group(2).split(',') if x.strip()]}
@@ -187,7 +187,7 @@ def _clasificar(s):
             preds.append((pred, val))
         return {'op': 'phi', 'dest': dest, 'tipo': mphi.group(1), 'preds': preds,
                 'args': [v for _, v in preds]}
-    mc = re.match(r'^call (\w+)\((.*)\)$', resto)
+    mc = re.match(r'^call (%?\w+)\((.*)\)$', resto)
     if mc:
         return {'op': 'call', 'fn': mc.group(1), 'dest': dest,
                 'args': [x.strip() for x in mc.group(2).split(',') if x.strip()]}
@@ -212,6 +212,21 @@ def _clasificar(s):
     mc = re.match(r'^getfield %(\w+), (\w+)$', resto)
     if mc:
         return {'op': 'getfield', 'dest': dest, 'base': mc.group(1), 'campo': mc.group(2), 'args': []}
+    mc = re.match(r'^setindex %(\w+), ([^,]+), (.+)$', resto)
+    if mc:
+        idx = mc.group(2).strip()
+        if re.match(r'^-?\d+$', idx):
+            return {'op': 'setindex', 'dest': dest, 'base': mc.group(1), 'indice': idx,
+                    'idx_arg': None, 'args': [mc.group(3).strip()]}
+        return {'op': 'setindex', 'dest': dest, 'base': mc.group(1), 'indice': None,
+                'idx_arg': idx, 'args': [mc.group(3).strip()]}
+    mc = re.match(r'^setfield %(\w+), (\w+), (.+)$', resto)
+    if mc:
+        return {'op': 'setfield', 'dest': dest, 'base': mc.group(1),
+                'campo': mc.group(2), 'args': [mc.group(3).strip()]}
+    mc = re.match(r'^zero (\S+)$', resto)
+    if mc:
+        return {'op': 'zero', 'dest': dest, 'tipo': mc.group(1), 'args': []}
     if resto == 'lee':
         return {'op': 'lee', 'dest': dest, 'args': []}
     if resto == 'loadarg':
@@ -404,6 +419,9 @@ def verificar_ir(texto, exigir_ssa=False):
                         diagnosticos.append(Diagnostico(nro, 'IR041', 'slot duplicado: %%%s' % nom))
                     if not conocido(tipo):
                         diagnosticos.append(Diagnostico(nro, 'IR042', 'tipo de slot desconocido: %s' % tipo))
+                    if exigir_ssa:
+                        diagnosticos.append(Diagnostico(nro, 'IR105',
+                            'slot %%%s prohibido en modo SSA' % nom))
                     slots[nom] = tipo
                     continue
                 dest = c.get('dest')
@@ -459,6 +477,13 @@ def verificar_ir(texto, exigir_ssa=False):
                 return 'str'
             return _tipo_literal(v)
 
+        def tipo_base(base):
+            if base in slots:
+                return slots[base]
+            v = '%' + base
+            info = defs.get(v)
+            return info[1] if info else None
+
         cambiado = True
         vistos_tipos = set()
         while cambiado:
@@ -502,13 +527,23 @@ def verificar_ir(texto, exigir_ssa=False):
                         else:
                             tipo = slots[c['base']]
                     elif op == 'getindex':
-                        st = slots.get(c['base'])
+                        st = tipo_base(c['base'])
                         if _info_array_tipo(st):
                             tipo = _elem_array(st)
                     elif op == 'getfield':
-                        st = slots.get(c['base'])
+                        st = tipo_base(c['base'])
                         if st in structs and c['campo'] in structs[st]:
                             tipo = structs[st][c['campo']]
+                    elif op == 'setindex':
+                        st = tipo_base(c['base'])
+                        if _info_array_tipo(st):
+                            tipo = st
+                    elif op == 'setfield':
+                        st = tipo_base(c['base'])
+                        if st in structs and c['campo'] in structs[st]:
+                            tipo = st
+                    elif op == 'zero':
+                        tipo = c['tipo'] if conocido(c['tipo']) else None
                     elif op == 'call':
                         fs = firmas.get(c['fn'])
                         if fs:
@@ -522,6 +557,10 @@ def verificar_ir(texto, exigir_ssa=False):
                                     binds.setdefault(pt, ta)
                             rt = fs['ret']
                             tipo = rt if rt not in fs['gen'] else binds.get(rt)
+                        elif c['fn'].startswith('%'):
+                            sig = firmas_valor.get(c['fn'])
+                            rt = sig[0] if sig else None
+                            tipo = rt if rt and rt != 'void' else None
                         elif slots.get(c['fn']) == 'fn':
                             fs_fn = firmas_fn.get(c['fn'])
                             rt = fs_fn['ret'] if fs_fn else None
@@ -609,9 +648,13 @@ def verificar_ir(texto, exigir_ssa=False):
                 if op in ('label', 'slot'):
                     continue
                 if op == 'firma_fn':
-                    if slots.get(c['nombre']) != 'fn':
+                    nom_f = c['nombre']
+                    es_slot_fn = slots.get(nom_f) == 'fn'
+                    vf = '%' + nom_f
+                    es_valor_fn = (vf in defs and defs[vf][1] == 'fn')
+                    if not es_slot_fn and not es_valor_fn:
                         diagnosticos.append(Diagnostico(nro, 'IR098',
-                            'firma_fn %s: no hay slot o parametro fn con ese nombre' % c['nombre']))
+                            'firma_fn %s: no hay slot o parametro fn con ese nombre' % nom_f))
                     continue
 
                 def comprueba_arg(v, esperado, ctx):
@@ -657,6 +700,10 @@ def verificar_ir(texto, exigir_ssa=False):
 
                 if op == 'store':
                     base = c['base']
+                    if exigir_ssa:
+                        diagnosticos.append(Diagnostico(nro, 'IR106',
+                            'store %%%s prohibido en modo SSA' % base))
+                        continue
                     if base not in slots:
                         diagnosticos.append(Diagnostico(nro, 'IR060', 'store sobre slot no declarado: %%%s' % base))
                     else:
@@ -676,7 +723,11 @@ def verificar_ir(texto, exigir_ssa=False):
                     continue
                 if op == 'setindex':
                     base = c['base']
-                    st = slots.get(base)
+                    if exigir_ssa and not c.get('dest'):
+                        diagnosticos.append(Diagnostico(nro, 'IR107',
+                            'setindex en memoria prohibido en modo SSA: %%%s' % base))
+                        continue
+                    st = tipo_base(base)
                     if not _info_array_tipo(st):
                         diagnosticos.append(Diagnostico(nro, 'IR061', 'setindex sobre algo que no es array: %%%s' % base))
                     else:
@@ -698,7 +749,11 @@ def verificar_ir(texto, exigir_ssa=False):
                     continue
                 if op == 'setfield':
                     base, campo = c['base'], c['campo']
-                    st = slots.get(base)
+                    if exigir_ssa and not c.get('dest'):
+                        diagnosticos.append(Diagnostico(nro, 'IR107',
+                            'setfield en memoria prohibido en modo SSA: %%%s' % base))
+                        continue
+                    st = tipo_base(base)
                     if st not in structs:
                         diagnosticos.append(Diagnostico(nro, 'IR062', 'setfield sobre algo que no es struct: %%%s' % base))
                     elif campo not in structs[st]:
@@ -784,6 +839,26 @@ def verificar_ir(texto, exigir_ssa=False):
 
                 if op == 'call':
                     fs = firmas.get(c['fn'])
+                    if not fs and c['fn'].startswith('%'):
+                        info = defs.get(c['fn'])
+                        if info is None:
+                            diagnosticos.append(Diagnostico(nro, 'IR051',
+                                'call %s: valor no definido' % c['fn']))
+                            continue
+                        if info[1] != 'fn':
+                            diagnosticos.append(Diagnostico(nro, 'IR093',
+                                'call indirecto %s no es un valor fn' % c['fn']))
+                            continue
+                        sig = firmas_valor.get(c['fn'])
+                        if sig:
+                            fs = {'ret': sig[0], 'params': list(sig[1]), 'gen': set(),
+                                  'firma': sig}
+                        else:
+                            for a in c['args']:
+                                comprueba_arg(a, None, 'call %s' % c['fn'])
+                            diagnosticos.append(Diagnostico(nro, 'IR093',
+                                'call indirecto %s sin firma_fn' % c['fn']))
+                            continue
                     if not fs:
                         if slots.get(c['fn']) != 'fn':
                             diagnosticos.append(Diagnostico(nro, 'IR073', 'funcion no declarada: %s' % c['fn']))
@@ -835,14 +910,11 @@ def verificar_ir(texto, exigir_ssa=False):
                     if c['base'] not in slots:
                         diagnosticos.append(Diagnostico(nro, 'IR077', 'load de slot no declarado: %%%s' % c['base']))
                     elif exigir_ssa:
-                        st = slots[c['base']]
-                        # arrays, structs y fn quedan en memoria y admiten load en SSA
-                        if not _info_array_tipo(st) and st not in structs and st != 'fn':
-                            diagnosticos.append(Diagnostico(nro, 'IR078',
-                                'load escalar %%%s prohibido en modo SSA' % c['base']))
+                        diagnosticos.append(Diagnostico(nro, 'IR078',
+                            'load %%%s prohibido en modo SSA' % c['base']))
                     continue
                 if op == 'getindex':
-                    st = slots.get(c['base'])
+                    st = tipo_base(c['base'])
                     if not _info_array_tipo(st):
                         diagnosticos.append(Diagnostico(nro, 'IR079', 'getindex sobre algo que no es array: %%%s' % c['base']))
                     else:
@@ -859,11 +931,16 @@ def verificar_ir(texto, exigir_ssa=False):
                     comprueba_arg(c['args'][0], 'i32', 'getindex')
                     continue
                 if op == 'getfield':
-                    st = slots.get(c['base'])
+                    st = tipo_base(c['base'])
                     if st not in structs:
                         diagnosticos.append(Diagnostico(nro, 'IR080', 'getfield sobre algo que no es struct: %%%s' % c['base']))
                     elif c['campo'] not in structs[st]:
                         diagnosticos.append(Diagnostico(nro, 'IR081', '%s no tiene el campo %s' % (st, c['campo'])))
+                    continue
+                if op == 'zero':
+                    if not conocido(c['tipo']):
+                        diagnosticos.append(Diagnostico(nro, 'IR068',
+                            'zero con tipo desconocido: %s' % c['tipo']))
                     continue
                 if op in ('const', 'lee', 'loadarg'):
                     continue
@@ -966,7 +1043,12 @@ def verificar_ir(texto, exigir_ssa=False):
                 c = _clasificar(s)
                 if not c:
                     continue
-                for a in c.get('args', []):
+                usados = list(c.get('args', []))
+                if c['op'] in ('getfield', 'getindex', 'setfield', 'setindex'):
+                    usados.append('%' + c['base'])
+                if c['op'] == 'call' and c['fn'].startswith('%'):
+                    usados.append(c['fn'])
+                for a in usados:
                     a = a.strip()
                     if not a.startswith('%'):
                         continue

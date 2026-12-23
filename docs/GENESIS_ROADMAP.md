@@ -54,14 +54,14 @@ Orden decidido con Kuki para hacer GENESIS "el mejor":
 5. Polyhedral (Polly) .............. optimizar bucles anidados
 6. IA verificada (autopilot) ....... la IA propone, el compilador verifica
 
-## P1 - estado real (23/12/2026, rama feat/genesis-arquitectura-10)
+## P1 - estado real (23/12/2026, rama buffy/p0-ssa-completa, base feat/genesis-arquitectura-10)
 Medido en 19 suites, todas en verde: 83 ficheros `.gen` (61 validos, incl. `lib.gen` saltado,
 + 22 tests de error) = 83/83 en C y 83/83 en LLVM con 7/7 regresiones LLVM; 83/83 por
-SSA+LLVM con 30 nodos phi, 4/4 regresiones SSA y 7/7 regresiones SSA de valores (structs, arrays y fn); 83/83 en diferencial C vs LLVM vs SSA;
-verificador 61/61 IR validas, 33 casos invalidos rechazados y 4 regresiones CFG;
+SSA+LLVM con 30 nodos phi, 4/4 regresiones SSA y 11/11 regresiones SSA de valores (structs, arrays y fn; sin `slot`/`load`/`store`); 83/83 en diferencial C vs LLVM vs SSA;
+verificador 61/61 IR validas, 38 casos invalidos rechazados y 4 regresiones CFG;
 optimizador 39/39 (DCE con efectos, compatible sin efectos); constantes 85/85;
 genericos y structs genericos 111/111;
-`Option`/`Result` 53/53; enums 65/65; efectos 56/56; memoria y ownership 22/22; buffering GPU 38/38; Vulkan 18/18;
+`Option`/`Result` 53/53; enums 65/65; efectos 56/56; memoria y ownership 22/22; buffering GPU 38/38; Vulkan 20/20 en la corrida del 23/12/2026;
 verificador AST 17/17; fuzzing 10/10; tipos comunes 31/31; tipos IR 9/9 (golden 60/60);
 span OK. Constantes incluye IR104, desplazamientos sin UB y panicos de desplazamientos y
 casts flotante→i32 en C/LLVM/SSA.

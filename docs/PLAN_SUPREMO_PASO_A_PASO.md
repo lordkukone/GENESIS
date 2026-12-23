@@ -1,7 +1,7 @@
 # GENESIS SUPREMO - PLAN PASO A PASO
 
 > El plan operativo del SUPREME, fase por fase, con estado real (23/12/2026).
-> [x] hecho y probado en este estado (rama feat/genesis-arquitectura-10) · [~] parcial o cifra
+> [x] hecho y probado en este estado (rama buffy/p0-ssa-completa, base feat/genesis-arquitectura-10) · [~] parcial o cifra
 > historica no re-medida · [ ] pendiente
 > Detalle de lo medido y de lo que falta: docs/ESTADO_REAL.md
 
@@ -32,9 +32,9 @@
 [x] Backend nativo 1: C (gcc)
 [x] Backend nativo 2: LLVM IR (clang) - 83/83 tests (f32 y f64, 0 no soportados) + 7/7 regresiones LLVM
 [x] IR tipada: i32/f32/f64/bool/str/struct/array + casts explicitos `as`
-[x] Verificador de invariantes de la IR (61/61 IR validas, 33 casos invalidos rechazados, 4 regresiones CFG, IR101–IR104)
+[x] Verificador de invariantes de la IR (61/61 IR validas, 38 casos invalidos rechazados, 4 regresiones CFG, IR101–IR107)
 [x] CFG, dominadores, fronteras de dominancia (gen_cfg.py)
-[x] SSA con nodos phi (gen_ssa.py) - 83/83 por SSA+LLVM, 30 phis, 4/4 regresiones SSA y 7/7 regresiones SSA de valores (structs, arrays y fn)
+[x] SSA completa con nodos phi (gen_ssa.py) - 83/83 por SSA+LLVM, 30 phis, 4/4 regresiones SSA y 11/11 regresiones SSA de valores (structs, arrays y fn; sin `slot`/`load`/`store`)
 [x] Suite diferencial C vs LLVM vs SSA+LLVM - 83/83 con mismo codigo y salida
 [~] E-graphs, superoptimizador, STOKE e IA verificada: prototipos aislados, no integrados ni medidos
 [ ] MLIR de verdad (necesita LLVM dev; aparcado)
@@ -46,7 +46,7 @@
 [~] RT: demo optixTriangle separada; no integrada en el lenguaje
 [~] Deteccion de capacidades GPU: prototipo; no verificado en este estado
 [~] Benchmarks CPU vs GPU vs Tensor: cifras historicas, no re-medidas
-[~] Backend gráfico Vulkan independiente (fase 2 inicial): ventana Win32, swapchain, shaders, timings y entrada sintética (`tests/correr_graphics_vulkan.py` 18/18); no integrado en el lenguaje ni es motor
+[~] Backend gráfico Vulkan independiente (fase 2 inicial): ventana Win32, swapchain, shaders, timings y entrada sintética (`tests/correr_graphics_vulkan.py` 20/20 en la corrida del 23/12/2026); no integrado en el lenguaje ni es motor
 [ ] Integrar rt { } en el lenguaje
 [ ] Scheduler heterogéneo completo
 
@@ -74,7 +74,7 @@
 [ ] Interfaces gráficas
 
 ## FASE 8 - AAA
-[~] Demos gráficas: optixTriangle (RT hardware) y backend Vulkan independiente con ventana/swapchain (18/18 pruebas); motor gráfico pendiente
+[~] Demos gráficas: optixTriangle (RT hardware) y backend Vulkan independiente con ventana/swapchain (20/20 pruebas en la corrida actual); motor gráfico pendiente
 [ ] Motor gráfico propio, física, animación, audio
 
 ## FASE 9 - SELF-EVOLVING

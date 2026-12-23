@@ -261,6 +261,37 @@ fn main() -> i32 {
     %t5 = const 0
     ret %t5
 }''', 'IR100'),
+    ('ssa_slot_prohibido', '''fn main() -> i32 {
+    slot i32 %x
+    %t1 = const 0
+    ret %t1
+}''', 'IR105'),
+    ('ssa_store_prohibido', '''fn main() -> i32 {
+    slot i32 %x
+    %t1 = const 0
+    store %x, %t1
+    ret %t1
+}''', 'IR106'),
+    ('ssa_setfield_memoria', '''struct P { x: i32 }
+fn main() -> i32 {
+    slot P %p
+    %t1 = const 1
+    setfield %p, x, %t1
+    ret %t1
+}''', 'IR107'),
+    ('ssa_setindex_memoria', '''fn main() -> i32 {
+    slot array i32[2] %a
+    %t1 = const 1
+    setindex %a, 0, %t1
+    ret %t1
+}''', 'IR107'),
+    ('ssa_load_agregado', '''struct P { x: i32 }
+fn main() -> i32 {
+    slot P %p
+    %t1 = load %p
+    %t2 = getfield %t1, x
+    ret %t2
+}''', 'IR078'),
 ]
 
 

@@ -159,8 +159,9 @@ Comprueba, por función:
   constante fuera de `0..31` (en IR normal; en modo SSA se omite el plegado de
   constantes para no rechazar ramas muertas de cortocircuito y se conserva la
   comprobación literal);
-- en modo SSA: `phi` al inicio, predecesores coincidentes con CFG, dominancia y
-  prohibición de `load`/`store` de slots escalares.
+- en modo SSA: `phi` al inicio, predecesores coincidentes con CFG, dominancia,
+  prohibición de `slot` (IR105), `store` (IR106), `load` (IR078) y
+  `setfield`/`setindex` sin destino (IR107); bases/índices SSA y `zero`.
 
 `firma_fn` se valida con IR096–IR100: duplicados, tipos válidos, slot/valor
 asociado y coincidencia de firma con `global`, `store` y `phi`.
@@ -169,11 +170,10 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
 
 - CFG con bloques `entry`, etiquetas `.L*` y `.B*`; dominadores iterativos,
   `idom`, fronteras de dominancia y árbol dominador.
-- Renombrado Cytron con `phi` para slots escalares y para slots de valor de
-  structs, arrays y `fn` inicializados en la entrada (sin acceso por campos o
-  índices ni llamada indirecta directa). Genera `phi P`, `phi array__...` y
-  `phi fn`; los agregados mutados en memoria y los `fn` usados como destino de
-  llamada directa siguen en slots.
+- Renombrado Cytron con `phi` para todos los slots: escalares, structs,
+  arrays y `fn`. Genera `phi P`, `phi array__...` y `phi fn`, usa `zero` y
+  `setfield`/`setindex` funcionales, y llamadas indirectas `call %valor(...)`;
+  la IR SSA no contiene `slot`/`store`/`load`.
 - El backend C consume IR de slots; SSA se consume por la vía LLVM.
 
 ### Optimizador (`src/ir/gen_opt.py`)

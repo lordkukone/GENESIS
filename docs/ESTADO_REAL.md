@@ -1,18 +1,18 @@
 # GENESIS - ESTADO REAL (medido)
 
 Fecha: 23/12/2026
-Rama: `feat/genesis-arquitectura-10` (incluye límites de arrays, control de flujo, optimizador seguro, constantes, división y desplazamientos seguros, genéricos, Option/Result, enums, efectos, memoria mutable y ownership mínimo, buffering GPU, tipos IR y tipos comunes)
+Rama: `buffy/p0-ssa-completa` (base `feat/genesis-arquitectura-10`; incluye límites de arrays, control de flujo, optimizador seguro, constantes, división y desplazamientos seguros, genéricos, Option/Result, enums, efectos, memoria mutable y ownership mínimo, buffering GPU, tipos IR, tipos comunes y SSA completa de valores)
 
 Este documento es la referencia de lo que existe y lo que falta. Los documentos
 de diseño (`GENESIS_ARCHITECTURE.md`, `GENESIS_LANGUAGE_SPEC.md`,
 `GENESIS_IR_SPEC.md`, etc.) describen objetivos; no son características
 implementadas. La auditoría y el plan actualizados están en
 `docs/GENESIS_PLAN_10.md`; las 19 suites están en verde. Estado más reciente: C 83/83,
-LLVM 83/83 + 7/7 regresiones, SSA+LLVM 83/83 + 4/4 regresiones, diferencial
-83/83, verificador 61/61 + 33 negativos, optimizador 39/39, constantes 85/85,
+LLVM 83/83 + 7/7 regresiones, SSA+LLVM 83/83 + 4/4 regresiones + 11/11 valores SSA, diferencial
+83/83, verificador 61/61 + 38 negativos, optimizador 39/39, constantes 85/85,
 genéricos 111/111, Option/Result 53/53, enums 65/65, efectos 56/56,
 memoria mutable y ownership 22/22, buffering GPU 38/38 y
-Vulkan 18/18; verificador AST 17/17, fuzzing/propiedades 10/10 (83 programas
+Vulkan 20/20 en la corrida del 23/12/2026; verificador AST 17/17, fuzzing/propiedades 10/10 (83 programas
 `.gen` revisados; 2×320 entradas de fuzzing frontend y 500 mutaciones de IR) y
 tipos comunes 31/31, tipos IR 9/9 (golden de IR/C/LLVM para 60 programas) y span del AST OK.
 
@@ -23,9 +23,9 @@ tipos comunes 31/31, tipos IR 9/9 (golden de IR/C/LLVM para 60 programas) y span
 | Ficheros `.gen` | 83 totales: 61 válidos (60 con `main` compilados y `lib.gen`, que se salta) + 22 tests de error |
 | Ficheros de prueba en C (`tests/correr_tests.py`) | 83/83 (0 fallos) |
 | Ficheros de prueba en LLVM (`tests/correr_tests_llvm.py`) | 83 OK · 0 fallos · 0 no soportados · 7/7 regresiones LLVM |
-| SSA + LLVM (`tests/correr_tests_ssa.py`) | 83/83 · 30 nodos `phi` · 4/4 regresiones SSA · 7/7 regresiones SSA de valores (structs, arrays y fn) |
+| SSA + LLVM (`tests/correr_tests_ssa.py`) | 83/83 · 30 nodos `phi` · 4/4 regresiones SSA · 11/11 regresiones SSA de valores (structs, arrays y fn; sin `slot`/`load`/`store`) |
 | Diferencial C vs LLVM vs SSA+LLVM (`tests/correr_diferencial.py`) | 83/83 con mismo código de salida y misma salida impresa; argv real 1/1 |
-| Verificador de IR (`tests/correr_verificador.py`) | 61/61 IR válidas (normal y optimizada) + 33 casos inválidos rechazados + 4 regresiones CFG (IR094/IR095 e IR101–IR104) |
+| Verificador de IR (`tests/correr_verificador.py`) | 61/61 IR válidas (normal y optimizada) + 38 casos inválidos rechazados + 4 regresiones CFG (IR094/IR095, IR101–IR107) |
 | Optimizador (`tests/correr_optimizador.py`) | 39/39 pruebas · 0 fallos · DCE con efectos (pureza/escrituras), compatibilidad sin efectos, plegado, copias, promoción y C optimizado |
 | Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 85/85 pruebas · 0 fallos · semántica, IR095/IR101–IR104, casts flotante→i32, desplazamientos definidos sin UB y pánico runtime C/LLVM/SSA |
 | Monomorfización (`tests/correr_genericos.py`) | 111/111 pruebas · C/LLVM/SSA con funciones/métodos genéricos (impl/traits), i32/f32/f64/bool/str, structs, arrays y errores explícitos |
@@ -35,7 +35,7 @@ tipos comunes 31/31, tipos IR 9/9 (golden de IR/C/LLVM para 60 programas) y span
 | Memoria mutable y ownership mínimo (`tests/correr_memoria.py`) | 22/22 pruebas · asignación indexada y campos anidados, límites en compilación/ejecución, raíz `mut` explícita, sin alias mutables (copia por valor) y diferencial C/LLVM/SSA |
 | Buffering GPU fase 1 (`tests/correr_gpu_buffering.py`) | 38/38 pruebas · biblioteca CUDA de buffering y backend directo |
 | Medición de buffering (`benchmarks/bench_buffering.py`) | 25 corridas en RTX 5070 y RTX 5060 Ti (SM 12.0): single/double/triple, 3 políticas adaptive + reeval, 60/144/240 Hz simulados, 0 errores de comprobación, fuga 0 bytes; revisión de cierre corrigió drift cronológico e histéresis de reeval; detalle en `docs/OMEGA_BUFFERING.md` |
-| Gráficos Vulkan fase 2 inicial (`tests/correr_graphics_vulkan.py`) | 18/18 pruebas: compilación de shaders, ventana/swapchain real, FIFO 60, ritmo 45, IMMEDIATE, entrada sintética y modo inválido; detalle en `docs/OMEGA_GRAPHICS.md` |
+| Gráficos Vulkan fase 2 inicial (`tests/correr_graphics_vulkan.py`) | 20/20 pruebas en la corrida del 23/12/2026: compilación de shaders, ventana/swapchain real, FIFO 60, ritmo 45, IMMEDIATE, entrada sintética y modo inválido; detalle en `docs/OMEGA_GRAPHICS.md` |
 | Verificador AST (`tests/correr_verificador_ast.py`) | 17/17 pruebas · nodos, atributos, spans, ciclos y JSON |
 | Fuzzing y propiedades (`tests/correr_fuzz.py`) | 10/10 pruebas · 83 programas `.gen`, 2×320 entradas de frontend y 500 mutaciones de IR |
 | Tipos comunes (`tests/correr_tipos_comun.py`) | 31/31 pruebas · mapas, helpers i32 y reexportaciones |
@@ -158,9 +158,11 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 - IR tipada de tres direcciones (`gen_ir.py`).
 - Verificador de invariantes (`gen_verificador.py`): slots, definición única,
   tipos, dominancia, saltos, terminadores, llamadas, `firma_fn` en llamadas
-  indirectas y reglas SSA.
+  indirectas y reglas SSA estrictas (IR105 `slot` prohibido, IR106 `store`
+  prohibido, IR107 `setfield`/`setindex` sin destino, IR078 `load` prohibido,
+  `zero` y dominancia de bases/índices SSA).
 - CFG, dominadores, `idom`, fronteras de dominancia (`gen_cfg.py`).
-- SSA con nodos `phi` por renombrado en el árbol dominador (`gen_ssa.py`); promueve escalares y slots de valor de structs, arrays y `fn`, mientras los agregados accedidos por campos/índices y los `fn` llamados de forma indirecta directa siguen en memoria.
+- SSA completa de valores con nodos `phi` por renombrado en el árbol dominador (`gen_ssa.py`); promueve todos los slots: escalares, structs, arrays y `fn`. Usa `zero` para valores sin inicializar, `setfield`/`setindex` funcionales con destino, `getfield`/`getindex` sobre valores SSA, `phi P`/`phi array__...`/`phi fn`, y llamadas indirectas `call %valor(...)` con `firma_fn`. No quedan `slot`/`store`/`load` en la IR SSA.
 - Optimizador (`gen_opt.py`): plegado de constantes enteras con división/resto
   truncados hacia cero (no pliega división por cero, `INT_MIN / -1` ni
   resultados fuera de i32); DCE conserva `lee`, `getindex`, `println`, `printf`
@@ -198,7 +200,7 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 - Sin anotación, un parámetro `fn` infiere su firma solo desde llamadas directas cuyo argumento sea un identificador; si no hay llamada o llegan firmas distintas, da error. La anotación `fn(...) -> ...` fija la firma exacta.
 - Una variable `mut` de tipo `fn` solo se puede reasignar a otra función con la misma firma.
 - Las lambdas sin captura solo se admiten como `let nombre = |...| ...;` y se convierten en funciones con nombre; no se pueden pasar directamente como argumento.
-- En SSA los slots de valor `fn` inicializados en la entrada se promueven a `phi fn` si no se llaman como `call f(...)`; los demas siguen en memoria.
+- En SSA todos los valores `fn` (incluidos los llamados indirectamente) se promueven: `firma_fn` se emite para temporales y la llamada usa `call %valor(...)`.
 - El verificador comprueba `firma_fn` en llamadas indirectas (presencia, aridad y tipos) y valida duplicados, tipos y consistencia de firma con `global`/`store`/`phi` (IR096–IR100).
 - Las funciones y métodos genéricos se monomorfizan por tipos concretos; usar una función o método genérico como valor no está soportado todavía.
 

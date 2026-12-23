@@ -47,16 +47,16 @@ fn main() -> i32 {
 
 ## Estado (lo medido)
 
-Medido el 23/12/2026 en `feat/genesis-arquitectura-10`:
+Medido el 23/12/2026 en `buffy/p0-ssa-completa` (base `feat/genesis-arquitectura-10`):
 
 | Área | Resultado |
 |---|---|
 | Ficheros `.gen` | 83 en total: 61 válidos (60 con `main` compilados y `lib.gen`, que se salta) + 22 tests de error |
 | Tests totales en C | 83/83 (0 fallos) |
 | Tests totales en LLVM | 83 OK · 0 FALLO · 0 no soportados · 7/7 regresiones LLVM |
-| IR SSA + LLVM | 83/83 tests · 30 nodos `phi` · 4/4 regresiones SSA · 7/7 regresiones SSA de valores (structs, arrays y fn) |
+| IR SSA + LLVM | 83/83 tests · 30 nodos `phi` · 4/4 regresiones SSA · 11/11 regresiones SSA de valores (structs, arrays y fn; sin `slot`/`load`/`store`) |
 | Diferencial C vs LLVM vs SSA+LLVM | 83/83 programas con el mismo código de salida y la misma salida impresa; argv real 1/1 |
-| Verificador de IR | 61/61 IR válidas (normal y optimizada) + 33 casos inválidos rechazados + 4 regresiones CFG (IR094/IR095, IR101–IR104) |
+| Verificador de IR | 61/61 IR válidas (normal y optimizada) + 38 casos inválidos rechazados + 4 regresiones CFG (IR094/IR095, IR101–IR107) |
 | Optimizador (`tests/correr_optimizador.py`) | 39/39 pruebas · división negativa truncada hacia cero, DCE seguro asistido por efectos (pureza y escrituras), propagación conservadora y compatibilidad sin efectos |
 | Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 85/85 pruebas · 0 fallos · semántica, IR095/IR101–IR104, casts flotante→i32, desplazamientos sin UB y pánico runtime C/LLVM/SSA en desplazamientos y casts |
 | Monomorfización (`tests/correr_genericos.py`) | 111/111 pruebas · funciones y métodos genéricos (impl/traits) especializados por tipos concretos en C/LLVM/SSA; IR sin marcadores `$T`/`T` |
@@ -65,7 +65,7 @@ Medido el 23/12/2026 en `feat/genesis-arquitectura-10`:
 | Efectos y paralelismo (`tests/correr_efectos.py`) | 56/56 pruebas · pureza, IO, entorno, pánico, GPU, alias por raíz, seguridad de bucles y motivos de rechazo conservadores |
 | Memoria mutable y ownership mínimo (`tests/correr_memoria.py`) | 22/22 pruebas · asignación indexada y campos anidados, límites en compilación/ejecución, raíz `mut` explícita, sin alias mutables (copia por valor) y diferencial C/LLVM/SSA |
 | Buffering GPU (`tests/correr_gpu_buffering.py`) | 38/38 pruebas · biblioteca CUDA de buffering y backend directo |
-| Gráficos Vulkan (`tests/correr_graphics_vulkan.py`) | 18/18 pruebas · shaders, ventana/swapchain, FIFO, IMMEDIATE, entrada sintética y modo inválido |
+| Gráficos Vulkan (`tests/correr_graphics_vulkan.py`) | 20/20 pruebas en la corrida del 23/12/2026 · shaders, ventana/swapchain, FIFO, IMMEDIATE, entrada sintética y modo inválido |
 | Verificador AST (`tests/correr_verificador_ast.py`) | 17/17 pruebas · nodos, atributos, spans, ciclos y JSON |
 | Fuzzing y propiedades (`tests/correr_fuzz.py`) | 10/10 pruebas · 83 programas `.gen`, 2×320 entradas de frontend y 500 mutaciones de IR |
 | Tipos comunes (`tests/correr_tipos_comun.py`) | 31/31 pruebas · mapas, helpers i32 y reexportaciones |
@@ -79,15 +79,15 @@ Medido el 23/12/2026 en `feat/genesis-arquitectura-10`:
 
 Benchmark de compilación medido en Intel Core i9-10900K (10 núcleos/20 hilos), Windows 11 Pro 10.0.26300, Python 3.12.9, gcc de MSYS2 y clang 23.1.7, con `PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_compilador.py` (5 ejecuciones, mediana y rango). Mide tres pipelines sobre los `.gen` que pasan semántica e IR: C (parser, tipos, IR, optimizador y generación de C), LLVM (parser, tipos, IR y generación de LLVM) y SSA+LLVM (parser, tipos, IR, SSA y generación de LLVM); no incluye gcc, clang ni la verificación de IR. El baseline anterior (54 válidos, 535 líneas) y la advertencia de comparación están en `BENCHMARKS_BASELINE.md`.
 
-Benchmark de ejecución medido con `PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_ejecucion.py` (2 workloads, 2.000.000 iteraciones, `-O2`, validación de salida, 2 calentamientos y 5 ejecuciones cronometradas). Mide tiempo de pared y memoria pico del proceso completo; C usa gcc y LLVM/SSA+LLVM usan clang, así que las cifras incluyen arranque, runtime y diferencias de compilador. No se concluye mejora ni regresión: el detalle, los rangos y las advertencias están en `BENCHMARKS_BASELINE.md`. Las cifras de compilación y ejecución de las tablas se midieron el 22/12/2026 tras los cambios de constantes, división y overflow aritmético en ejecución; el conjunto de 56 ficheros válidos no cambió.
+Benchmark de ejecución medido con `PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_ejecucion.py` (2 workloads, 2.000.000 iteraciones, `-O2`, validación de salida, 2 calentamientos y 5 ejecuciones cronometradas). Mide tiempo de pared y memoria pico del proceso completo; C usa gcc y LLVM/SSA+LLVM usan clang, así que las cifras incluyen arranque, runtime y diferencias de compilador. No se concluye mejora ni regresión: el detalle, los rangos y las advertencias están en `BENCHMARKS_BASELINE.md`. Las cifras de compilación y ejecución de las tablas se midieron el 22/12/2026 tras los cambios de constantes, división y overflow aritmético en ejecución; el conjunto de 56 ficheros válidos no cambió. La fase P0 SSA (23/12/2026) tiene mediciones propias antes/después en `docs/INFORME_P0_SSA_COMPLETA.md` (61 ficheros válidos, 667 líneas).
 
 Comandos que producen estos resultados:
 
 ```bash
 python tests/correr_tests.py        # C: 83 tests · 0 fallos
 python tests/correr_tests_llvm.py   # LLVM: 83 OK · 0 FALLO · 7/7 regresiones
-python tests/correr_tests_ssa.py    # SSA+LLVM: 83 OK · 30 phis · 4/4 regresiones · 7/7 valores
-python tests/correr_verificador.py  # verificador: 61/61 IR válidas + 33 negativos + 4 regresiones CFG
+python tests/correr_tests_ssa.py    # SSA+LLVM: 83 OK · 30 phis · 4/4 regresiones · 11/11 valores
+python tests/correr_verificador.py  # verificador: 61/61 IR válidas + 38 negativos + 4 regresiones CFG
 python tests/correr_optimizador.py  # optimizador: 39 pruebas · 0 fallos
 python tests/correr_constantes.py    # constantes/división: 85 pruebas · 0 fallos
 python tests/correr_genericos.py      # monomorfización: 111 pruebas · 0 fallos
@@ -96,7 +96,7 @@ python tests/correr_enums.py          # enums: 65 pruebas · 0 fallos
 python tests/correr_efectos.py        # efectos: 56 pruebas · 0 fallos
 python tests/correr_memoria.py        # memoria y ownership: 22 pruebas · 0 fallos
 python tests/correr_gpu_buffering.py  # buffering GPU: 38 pruebas · 0 fallos
-python tests/correr_graphics_vulkan.py # Vulkan: 18 pruebas · 0 fallos
+python tests/correr_graphics_vulkan.py # Vulkan: 20 pruebas · 0 fallos (corrida 23/12/2026)
 python tests/correr_verificador_ast.py # verificador AST: 17 pruebas · 0 fallos
 python tests/correr_fuzz.py           # fuzzing: 10 pruebas · 0 fallos
 python tests/correr_tipos_comun.py    # tipos comunes: 31 pruebas · 0 fallos
@@ -119,8 +119,8 @@ Limitaciones actuales:
 - Una variable `fn` solo puede contener una función con la misma firma; `mut` permite reasignarla a otra función de la misma firma, pero no cambiar de firma.
 - No se puede devolver una función: el retorno de tipo `fn` se rechaza en semántica.
 - No hay tipos `fn` anidados ni valores `fn` en campos de struct o arrays.
-- En SSA se promueven slots de valor de structs, arrays y `fn` (sin acceso por campos/índices ni llamada indirecta directa), con `phi P`, `phi array__...` y `phi fn`; los agregados mutados en memoria y los `fn` usados como destino de llamada directa siguen en slots.
-- El verificador exige `firma_fn` en llamadas indirectas, comprueba aridad y tipos, y valida duplicados, tipos y consistencia de firma con `store`, `global` y `phi` (IR096–IR100).
+- En SSA todos los slots se promueven a valores: structs, arrays y `fn` usan `zero`, `setfield`/`setindex` funcionales, `phi P`, `phi array__...`, `phi fn` y llamadas indirectas `call %valor(...)`; no quedan `slot`/`load`/`store` en la IR SSA.
+- El verificador exige `firma_fn` en llamadas indirectas, comprueba aridad y tipos, valida duplicados, tipos y consistencia de firma con `store`, `global` y `phi` (IR096–IR100), y aplica las reglas SSA estrictas IR105–IR107 y IR078.
 - Las funciones genéricas y los métodos genéricos en `impl`/`trait` se monomorfizan por los tipos concretos de sus argumentos; usar una función o método genérico como valor no está soportado todavía.
 
 ## Lo que realmente falta (no implementado)
@@ -143,7 +143,7 @@ Limitaciones actuales:
 src/parser        lexer, parser y AST canonico (JSON)
 src/semantica     tipos, structs, arrays, mutabilidad, fn como valor, errores
 src/ir            gen_ir.py (IR tipada) · gen_verificador.py (invariantes)
-                  gen_cfg.py (CFG y dominancia) · gen_ssa.py (SSA con phi)
+                  gen_cfg.py (CFG y dominancia) · gen_ssa.py (SSA completa con phi)
                   gen_opt.py (plegado, copias, DCE) + prototipos aislados
 src/compiler      gen_c.py (backend C) · gen_llvm.py (backend LLVM)
                   genesis_build.py (build basico)

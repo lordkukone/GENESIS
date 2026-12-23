@@ -76,7 +76,11 @@ Comprueba por funcion:
   - `phi` solo al inicio del bloque;
   - predecesores del `phi` iguales a los del CFG;
   - valores del `phi` dominan el final del predecesor;
-  - prohibido `load`/`store` de slots escalares.
+  - prohibido `slot` (IR105), `store` (IR106), `load` (IR078) y
+    `setfield`/`setindex` sin destino (IR107);
+  - `zero` inicializa valores sin inicializar; bases e índices de
+    `getfield`/`setfield`/`getindex`/`setindex` deben ser valores SSA;
+  - llamadas indirectas con target `%valor` y `firma_fn` compatible.
 
 Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 `verificar_ir(texto, exigir_ssa=False)` y `exige_ir_valida(...)`.
@@ -85,15 +89,16 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 
 - CFG con bloques `entry`, etiquetas `.L*` y bloques generados `.B*`.
 - Dominadores iterativos, `idom`, fronteras de dominancia y arbol dominador.
-- SSA por renombrado sobre el arbol dominador:
-  - promueve slots escalares (`i32`, `f32`, `f64`, `bool`, `str`, genericos);
-  - promueve slots de valor de structs, arrays y fn inicializados en la entrada
-    (sin acceso por campos/indices ni llamada indirecta directa);
+- SSA completa de valores por renombrado sobre el arbol dominador:
+  - promueve todos los slots (`i32`, `f32`, `f64`, `bool`, `str`, structs,
+    arrays, `fn` y genericos);
+  - emite `%t = zero T` para valores sin inicializar;
+  - `setfield`/`setindex` son funcionales con destino (`%r = setfield ...`);
+  - `getfield`/`getindex` operan sobre valores SSA;
   - inserta nodos `phi` en fronteras de dominancia (`i32`, `P`, `array__...`, `fn`);
-  - elimina `slot`/`store`/`load` de esos slots y el `firma_fn` local que deja
-    de usarse;
-  - los agregados accedidos por campos/indices y los fn usados como destino de
-    llamada indirecta directa siguen en memoria;
+  - las llamadas indirectas usan `call %valor(...)` y `firma_fn` se emite para
+    temporales usados como destino;
+  - no quedan `slot`/`store`/`load` en la IR SSA;
   - elimina bloques inalcanzables.
 - Formato de phi en la IR:
 
@@ -122,9 +127,9 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 |---|---|
 | `tests/correr_tests.py` (C) | 83/83 tests (61 válidos, incl. `lib.gen` saltado, + 22 tests de error), 0 fallos |
 | `tests/correr_tests_llvm.py` (LLVM) | 83 OK, 0 FALLO, 0 no soportados + 7/7 regresiones LLVM |
-| `tests/correr_tests_ssa.py` (SSA+LLVM) | 83/83 OK - 30 nodos phi + 4/4 regresiones SSA + 7/7 regresiones SSA de valores (structs, arrays y fn) |
+| `tests/correr_tests_ssa.py` (SSA+LLVM) | 83/83 OK - 30 nodos phi + 4/4 regresiones SSA + 11/11 regresiones SSA de valores (structs, arrays y fn; sin `slot`/`load`/`store`) |
 | `tests/correr_diferencial.py` | 83/83 programas iguales en C, LLVM y SSA+LLVM (codigo y salida); argv real 1/1 |
-| `tests/correr_verificador.py` | 61/61 IR validas (normal y optimizada) + 33 casos invalidos rechazados + 4 regresiones CFG |
+| `tests/correr_verificador.py` | 61/61 IR validas (normal y optimizada) + 38 casos invalidos rechazados + 4 regresiones CFG |
 | `tests/correr_optimizador.py` | 39/39 pruebas del optimizador (plegado, DCE con y sin efectos, copias, promocion, pipeline y C optimizado) |
 | `tests/correr_constantes.py` | 85/85 pruebas de constantes, IR095/IR101–IR104, casts flotante→i32, desplazamientos sin UB y panico runtime C/LLVM/SSA |
 | `tests/correr_genericos.py` | 111/111 pruebas de monomorfizacion (IR sin `$T`/`T`, C/LLVM/SSA y errores de inferencia) |
@@ -133,7 +138,7 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 | `tests/correr_efectos.py` | 56/56 pruebas de efectos, alias por raíz y seguridad de bucles |
 | `tests/correr_memoria.py` | 22/22 pruebas de memoria mutable indexada, ownership mínimo y diferencial C/LLVM/SSA |
 | `tests/correr_gpu_buffering.py` | 38/38 pruebas de buffering CUDA y backend directo |
-| `tests/correr_graphics_vulkan.py` | 18/18 pruebas de ventana/swapchain Vulkan, timings y entrada sintética |
+| `tests/correr_graphics_vulkan.py` | 20/20 pruebas en la corrida del 23/12/2026 de ventana/swapchain Vulkan, timings y entrada sintética |
 | `tests/correr_verificador_ast.py` | 17/17 pruebas del AST, spans, ciclos y JSON |
 | `tests/correr_fuzz.py` | 10/10 pruebas de fuzzing y propiedades |
 | `tests/correr_tipos_comun.py` | 31/31 pruebas de mapas y helpers de tipos |
@@ -142,14 +147,14 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 Tests nuevos de P1: `floats_ops.gen`, `floats64.gen`, `casts.gen`, `error_cast.gen`,
 `error_mezcla.gen`. Integrados de OpenCode: `lambda.gen`, `argv_test.gen`,
 `import_real.gen` y la biblioteca `lib.gen`. Las regresiones nuevas cubren los
-diagnosticos IR040, IR043, IR084, IR087 a IR104 y casos limite de CFG, SSA y LLVM.
+diagnosticos IR040, IR043, IR084, IR087 a IR107 y casos limite de CFG, SSA y LLVM.
 Las pruebas de `argv` anaden `argv_usos.gen` y `argv_bordes.gen`, con argumentos
 de linea de comandos declarados en el comentario `// argv:` para las cuatro suites.
 
 ## Limitaciones conocidas (P1)
 
 - SSA solo se consume en la via LLVM; el backend C usa la IR de slots.
-- No hay Memory SSA ni analisis de alias/escape en la IR; `gen_efectos` ofrece un alias conservador por raiz fuera de la IR.
+- La IR SSA no usa slots ni Memory SSA; no hay analisis de alias/escape en la IR (`gen_efectos` ofrece un alias conservador por raiz fuera de la IR).
 - Las funciones y metodos genericos (impl y traits) se especializan por llamada
   antes de bajar a IR (monomorfizacion en `gen_tipos.py`); quedan fuera usar una
   funcion o metodo generico como valor, traits genericos de tipo, associated types
@@ -163,10 +168,11 @@ de linea de comandos declarados en el comentario `// argv:` para las cuatro suit
   general entre modulos; `use` solo resuelve `modulo.gen` del mismo directorio.
 - `gpu(...)` y `rt { }` siguen sin bajado en la IR (se tratan en sus backends).
 - Funciones como valor: solo parametros y variables locales `fn`; sin closures,
-  retorno `fn`, tipos `fn` anidados ni `fn` en structs/arrays. En SSA los slots
-  de valor `fn` se promueven a `phi fn` si no se usan como destino de llamada
-  directa; los demas quedan en memoria. El verificador valida `firma_fn`
-  (duplicados, tipos y consistencia con `store`/`global`/`phi`, IR096–IR100).
+  retorno `fn`, tipos `fn` anidados ni `fn` en structs/arrays. En SSA todos los
+  valores `fn` se promueven (incluidos los llamados indirectamente): `phi fn`,
+  `firma_fn` para temporales y `call %valor(...)`. El verificador valida
+  `firma_fn` (duplicados, tipos y consistencia con `store`/`global`/`phi`,
+  IR096–IR100).
 - Seguridad de memoria parcial: hay limites de arrays, asignacion indexada
   mutable con raiz `mut` y copia por valor, y aritmetica segura (constantes y
   runtime, incluido overflow de `+`/`-`/`*` y negacion), pero no referencias,

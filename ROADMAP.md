@@ -1,6 +1,6 @@
 # GENESIS — Roadmap técnico priorizado
 
-Fecha: 23/12/2026 · Rama: `feat/genesis-arquitectura-10`.
+Fecha: 23/12/2026 · Rama: `buffy/p0-ssa-completa` (base `feat/genesis-arquitectura-10`).
 
 Criterio: cada punto se considera hecho solo después de implementarlo, probarlo,
 medirlo si aplica y documentar el resultado real. Lo que no esté en el código y
@@ -9,14 +9,15 @@ en las suites se queda como pendiente.
 ## Estado actual medido (23/12/2026, 19 suites)
 
 - C/LLVM/SSA+LLVM/diferencial: 83/83 (61 válidos, incl. `lib.gen` saltado, +
-  22 tests de error); 30 nodos `phi`; 7/7 regresiones LLVM y 4/4 SSA.
-- Verificador 61/61 IR válidas + 33 negativos + 4 regresiones CFG; optimizador
+  22 tests de error); 30 nodos `phi`; 7/7 regresiones LLVM, 4/4 SSA y 11/11
+  regresiones SSA de valores (sin `slot`/`load`/`store`).
+- Verificador 61/61 IR válidas + 38 negativos + 4 regresiones CFG; optimizador
   39/39 (DCE con efectos, compatible sin efectos); constantes y seguridad
   aritmética 85/85.
 - Genéricos y structs genéricos 111/111; `Option`/`Result` y `?` 53/53; enums
   y `match` exhaustivo 65/65; efectos y paralelismo 56/56; memoria mutable y
   ownership mínimo 22/22.
-- Buffering GPU 38/38; Vulkan 18/18; verificador AST 17/17; fuzzing 10/10;
+- Buffering GPU 38/38; Vulkan 20/20 en la corrida del 23/12/2026; verificador AST 17/17; fuzzing 10/10;
   tipos comunes 31/31; tipos IR 9/9 (golden 60/60); span OK.
 
 ## Estado de partida (auditoría histórica, 22/12/2026)
@@ -58,7 +59,7 @@ en las suites se queda como pendiente.
       (`src/parser/gen_verificador_ast.py`, 17 pruebas).
 - [x] Fuzzing determinista de parser/semántica/IR y programas generados con
       comparación diferencial C/C-opt/LLVM/SSA (`tests/correr_fuzz.py`, 10 pruebas).
-- [~] SSA completa para structs, arrays y valores `fn`: avance con promoción de slots de valor (`phi P`, `phi array__...`, `phi fn`) y 7/7 regresiones SSA de valores; los agregados accedidos por campos/índices y los `fn` usados como destino de llamada indirecta directa siguen en memoria.
+- [x] SSA completa para structs, arrays y valores `fn`: todos los slots se promueven con `zero`, `setfield`/`setindex` funcionales, `phi P`/`phi array__...`/`phi fn` y `call %valor`; sin `slot`/`load`/`store`; 11/11 regresiones SSA de valores y verificador IR105–IR107. Informe: `docs/INFORME_P0_SSA_COMPLETA.md`.
 - [ ] Fuzzing prolongado, más propiedades del optimizador y herramientas
       externas (Alive2, sanitizers, etc.) cuando estén disponibles.
 
@@ -119,7 +120,7 @@ en las suites se queda como pendiente.
       IR/lenguaje.
 - [~] Fase 2 inicial: backend grafico Vulkan real con ventana Win32 y swapchain
       (`src/backends/vulkan/genesis_vulkan.hpp`, `benchmarks/omega_graphics.cpp`),
-      pruebas (`tests/correr_graphics_vulkan.py`, 18/18) y medicion
+      pruebas (`tests/correr_graphics_vulkan.py`, 20/20 en la corrida actual) y medicion
       (`benchmarks/bench_graphics.py`, CSV/JSON en
       `benchmarks/resultados_omega/`). Medido en RTX 5070: FIFO 60 Hz fijo con
       171/174 intervalos cerca del refresco; VRR no activo en la salida actual
