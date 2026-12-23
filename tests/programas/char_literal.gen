@@ -1,0 +1,5 @@
+// esperado: 97
+module t;
+fn main() -> i32 {
+    return 'a';
+}

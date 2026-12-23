@@ -11,6 +11,7 @@ import sys
 # ------------------------------------------------------------------- LEXER
 TOKENS = [
     ('FLOAT', r'\d+\.\d+(?:f32|f64)?'),
+    ('CHAR', r"'[^']'"),
     ('NUM', r'\d+'),
     ('STRING', r'"[^"\n]*"'),
     ('ID', r'[A-Za-z_][A-Za-z0-9_]*'),
@@ -569,6 +570,9 @@ class Parser:
             elif texto.endswith('f32'):
                 texto = texto[:-3]
             return self._nodo('float', tok, valor=float(texto), tipo=tipo)
+        if tok[0] == 'CHAR':
+            self.come()
+            return self._nodo('num', tok, valor=ord(tok[1][1]))
         if tok[0] == 'STRING':
             self.come()
             return self._nodo('str', tok, valor=tok[1][1:-1])
