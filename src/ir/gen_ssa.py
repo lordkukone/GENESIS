@@ -7,7 +7,9 @@ Pipeline:
   3) insercion de phi en las fronteras de cada slot escalar
   4) renombrado sobre el arbol dominador (Cytron)
   5) salida: IR SSA con nodos `%tN = phi <tipo> .L1: %v1, .L2: %v2`
-     y sin load/store de slots escalares (structs, arrays y fn siguen en memoria)
+     y sin load/store de slots escalares. Los slots de valor de structs,
+     arrays y fn (sin acceso por campos/indices ni llamada indirecta directa)
+     tambien se promueven; los agregados mutados en memoria siguen con slots
 
 API:
     ssa = a_ssa(ir_texto)
@@ -25,6 +27,7 @@ RE_SLOT = re.compile(r'^slot (\w+) %(\w+)$')
 RE_STORE = re.compile(r'^store %(\w+), (.+)$')
 RE_LOAD = re.compile(r'^(%t\d+) = load %(\w+)$')
 RE_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|(%t\d+)')
+RE_FIRMA_FN = re.compile(r'^firma_fn (\w+):')
 
 
 def _valor_cero(tipo):
@@ -55,15 +58,45 @@ def _ssa_func(header, cuerpo, structs):
     df = cfg.fronteras(dom, idom)
     hijos = cfg.arbol_dominador(dom, idom)
 
-    # --- slots escalares promovibles (los fn quedan en memoria como punteros)
-    scalars = {}
+    # --- slots escalares promovibles
+    params_nombres = {pn for pn, _ in params}
+    slots_decl = {}
     for s in lineas:
         ms = RE_SLOT.match(s)
         if ms:
-            tipo, nom = ms.group(1), ms.group(2)
-            if tipo not in structs and tipo != 'fn':
-                scalars[nom] = tipo
-    params_nombres = {pn for pn, _ in params}
+            slots_decl[ms.group(2)] = ms.group(1)
+
+    # Usos que obligan a mantener el slot en memoria: base de campo/indice,
+    # destino de llamada indirecta o slot interno p_<param>.
+    no_promovibles = {'p_' + pn for pn in params_nombres}
+    for s in lineas:
+        mb = re.match(r'^(?:%t\d+ = )?(?:getindex|setindex|getfield|setfield) %(\w+)', s)
+        if mb:
+            no_promovibles.add(mb.group(1))
+        mc = re.match(r'^(?:%t\d+ = )?call (\w+)\(', s)
+        if mc:
+            no_promovibles.add(mc.group(1))
+
+    # Un slot de valor agregado/fn debe inicializarse en la entrada antes de
+    # cualquier load; si no, permanece en memoria como hasta ahora.
+    pos_store = {}
+    pos_load = {}
+    for idx, s in enumerate(cfg.mapa[cfg.entrada].lineas):
+        ms = RE_STORE.match(s)
+        if ms:
+            pos_store.setdefault(ms.group(1), idx)
+        ml = RE_LOAD.match(s)
+        if ml:
+            pos_load.setdefault(ml.group(2), idx)
+
+    scalars = {}
+    for nom, tipo in slots_decl.items():
+        if tipo not in structs and tipo != 'fn':
+            scalars[nom] = tipo
+        elif (nom not in no_promovibles and nom in pos_store
+              and pos_load.get(nom, len(cfg.mapa[cfg.entrada].lineas) + 1)
+              > pos_store[nom]):
+            scalars[nom] = tipo
 
     # numeracion nueva de temporales
     max_t = 0
@@ -153,6 +186,9 @@ def _ssa_func(header, cuerpo, structs):
                 continue
             mslot = RE_SLOT.match(s)
             if mslot and mslot.group(2) in scalars:
+                continue
+            mff = RE_FIRMA_FN.match(s)
+            if mff and mff.group(1) in scalars:
                 continue
             emitidas.append(sustituir(s))
         # operandos de phi en los sucesores (estado al final del bloque)

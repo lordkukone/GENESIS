@@ -27,7 +27,7 @@ texto .gen
   -> gen_opt.py           (sobre IR de slots; DCE opcional con efectos)
        promoción de parámetros, plegado, copias, DCE
   -> gen_ssa.py <- gen_cfg.py
-       SSA con phi por Cytron; escalares promovidos; structs/arrays/fn en memoria
+       SSA con phi por Cytron; escalares y slots de valor struct/array/fn promovidos; agregados en memoria
   -> gen_c.py  -> gcc
      gen_llvm.py (IR normal o SSA) -> clang
   -> ejecutable nativo
@@ -169,8 +169,11 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
 
 - CFG con bloques `entry`, etiquetas `.L*` y `.B*`; dominadores iterativos,
   `idom`, fronteras de dominancia y árbol dominador.
-- Renombrado Cytron con `phi` para slots escalares; structs, arrays y `fn`
-  permanecen en memoria.
+- Renombrado Cytron con `phi` para slots escalares y para slots de valor de
+  structs, arrays y `fn` inicializados en la entrada (sin acceso por campos o
+  índices ni llamada indirecta directa). Genera `phi P`, `phi array__...` y
+  `phi fn`; los agregados mutados en memoria y los `fn` usados como destino de
+  llamada directa siguen en slots.
 - El backend C consume IR de slots; SSA se consume por la vía LLVM.
 
 ### Optimizador (`src/ir/gen_opt.py`)

@@ -90,6 +90,131 @@ entry:
 ]
 
 
+REGRESIONES_FUENTE = [
+    {'nombre': 'ssa_struct_phi',
+     'fuente': '''module t;
+struct P { x: i32 }
+fn crear(x: i32) -> P = P { x: x }
+fn valor(p: P) -> i32 = p.x
+fn main() -> i32 {
+    mut p = crear(1);
+    if valor(p) == 1 {
+        p = crear(5);
+    }
+    return valor(p);
+}
+''',
+     'rc': 5, 'contiene': ['phi P'], 'no_contiene': ['store %p,']},
+    {'nombre': 'ssa_array_phi',
+     'fuente': '''module t;
+fn id<T>(x: T) -> T = x
+fn segundo<T>(a: T) -> i32 = a[1]
+fn main() -> i32 {
+    mut a = id([1, 2]);
+    if segundo(a) == 2 {
+        a = id([7, 9]);
+    }
+    return segundo(a);
+}
+''',
+     'rc': 9, 'contiene': ['phi array__i32__2'],
+     'no_contiene': ['slot array__i32__2 %a']},
+    {'nombre': 'ssa_fn_phi',
+     'fuente': '''module t;
+fn uno(x: i32) -> i32 = x + 1
+fn diez(x: i32) -> i32 = x + 10
+fn aplicar(f: fn, x: i32) -> i32 = f(x)
+fn main() -> i32 {
+    mut f = uno;
+    if aplicar(f, 0) == 1 {
+        f = diez;
+    }
+    return aplicar(f, 0);
+}
+''',
+     'rc': 10, 'contiene': ['phi fn'],
+     'no_contiene': ['store %f,']},
+    {'nombre': 'ssa_fn_valor_sin_phi',
+     'fuente': '''module t;
+fn restar(a: i32, b: i32) -> i32 = a - b
+fn aplicar2(f: fn, x: i32, y: i32) -> i32 = f(x, y)
+fn main() -> i32 {
+    let f = restar;
+    return aplicar2(f, 10, 3);
+}
+''',
+     'rc': 7, 'contiene': ['global %restar'],
+     'no_contiene': ['store %f,']},
+    {'nombre': 'ssa_aggregate_memoria',
+     'fuente': '''module t;
+struct P { x: i32 }
+fn main() -> i32 {
+    mut p = P { x: 1 };
+    p.x = 7;
+    return p.x;
+}
+''',
+     'rc': 7, 'contiene': ['slot P %p', 'setfield %p, x', 'getfield %p, x'],
+     'no_contiene': ['phi P']},
+    {'nombre': 'ssa_array_memoria',
+     'fuente': '''module t;
+fn main() -> i32 {
+    mut a = [1, 2];
+    a[0] = 7;
+    return a[0];
+}
+''',
+     'rc': 7, 'contiene': ['slot array i32[2] %a', 'setindex %a,', 'getindex %a,'],
+     'no_contiene': ['phi array']},
+    {'nombre': 'ssa_fn_llamada_memoria',
+     'fuente': '''module t;
+fn doble(x: i32) -> i32 = x * 2
+fn main() -> i32 {
+    let f = doble;
+    return f(5);
+}
+''',
+     'rc': 10, 'contiene': ['slot fn %f', 'call f('],
+     'no_contiene': ['phi fn']},
+]
+
+
+def corre_fuente(caso):
+    try:
+        ast = parsear(caso['fuente'])
+        analiza(ast)
+        ssa = a_ssa(a_ir(ast))
+        diags = verificar_ir(ssa, exigir_ssa=True)
+        if diags:
+            return 'FALLO', 'IR SSA invalida: ' + str(diags[0])[:120]
+        for texto in caso.get('contiene', []):
+            if texto not in ssa:
+                return 'FALLO', 'falta en SSA: ' + texto
+        for texto in caso.get('no_contiene', []):
+            if texto in ssa:
+                return 'FALLO', 'no deberia estar en SSA: ' + texto
+        ll = llvm_de_ir(ssa)
+        d = tempfile.mkdtemp(prefix='genesis_ssa_val_')
+        try:
+            src = os.path.join(d, 'p.ll')
+            exe = os.path.join(d, 'p.exe')
+            open(src, 'w', encoding='utf-8').write(ll)
+            env = dict(os.environ)
+            env['PATH'] = r'C:\Program Files\LLVM\bin;' + env.get('PATH', '')
+            r = subprocess.run([CLANG, src, '-o', exe], capture_output=True, text=True, env=env)
+            if r.returncode != 0:
+                motivo = [l for l in (r.stderr or '').splitlines() if 'error' in l]
+                return 'FALLO', 'clang: ' + (motivo[0] if motivo else (r.stderr or 'fallo')[:100])
+            r = subprocess.run([exe], capture_output=True, text=True)
+            if r.returncode != caso['rc']:
+                return 'FALLO', 'devolvio %s, esperaba %d' % (r.returncode, caso['rc'])
+            return 'OK', 'devuelve %d' % r.returncode
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+    except Exception as e:
+        return 'FALLO', 'generacion: ' + type(e).__name__ + ': ' + str(e)[:100]
+
+
 def corre_uno(ruta):
     texto = open(ruta, encoding='utf-8').read()
     tipo, valor = esperado(texto)
@@ -194,10 +319,19 @@ def main():
         if estado != 'OK':
             fallos_reg += 1
         print('%-13s regresion %-24s %s' % (estado, caso['nombre'], detalle))
+    fallos_val = 0
+    print()
+    for caso in REGRESIONES_FUENTE:
+        estado, detalle = corre_fuente(caso)
+        if estado != 'OK':
+            fallos_val += 1
+        print('%-13s valor %-26s %s' % (estado, caso['nombre'], detalle))
     print()
     print('SSA+LLVM: %d OK · %d FALLO · %d nodos phi generados' % (total - fallos, fallos, phis))
     print('Regresiones SSA: %d/%d OK' % (len(REGRESIONES) - fallos_reg, len(REGRESIONES)))
-    return 1 if (fallos or fallos_reg) else 0
+    print('Regresiones SSA de valores: %d/%d OK' % (
+        len(REGRESIONES_FUENTE) - fallos_val, len(REGRESIONES_FUENTE)))
+    return 1 if (fallos or fallos_reg or fallos_val) else 0
 
 
 if __name__ == '__main__':

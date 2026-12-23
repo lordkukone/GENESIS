@@ -58,7 +58,7 @@ en las suites se queda como pendiente.
       (`src/parser/gen_verificador_ast.py`, 21 pruebas).
 - [x] Fuzzing determinista de parser/semántica/IR y programas generados con
       comparación diferencial C/C-opt/LLVM/SSA (`tests/correr_fuzz.py`, 10 pruebas).
-- [ ] SSA completa para structs, arrays y valores `fn` (hoy quedan en memoria).
+- [~] SSA completa para structs, arrays y valores `fn`: avance con promoción de slots de valor (`phi P`, `phi array__...`, `phi fn`) y 7/7 regresiones SSA de valores; los agregados accedidos por campos/índices y los `fn` usados como destino de llamada indirecta directa siguen en memoria.
 - [ ] Fuzzing prolongado, más propiedades del optimizador y herramientas
       externas (Alive2, sanitizers, etc.) cuando estén disponibles.
 

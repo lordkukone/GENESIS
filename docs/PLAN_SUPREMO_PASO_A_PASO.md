@@ -34,7 +34,7 @@
 [x] IR tipada: i32/f32/f64/bool/str/struct/array + casts explicitos `as`
 [x] Verificador de invariantes de la IR (61/61 IR validas, 33 casos invalidos rechazados, 4 regresiones CFG, IR101–IR104)
 [x] CFG, dominadores, fronteras de dominancia (gen_cfg.py)
-[x] SSA con nodos phi (gen_ssa.py) - 83/83 por SSA+LLVM, 30 phis, 4/4 regresiones SSA
+[x] SSA con nodos phi (gen_ssa.py) - 83/83 por SSA+LLVM, 30 phis, 4/4 regresiones SSA y 7/7 regresiones SSA de valores (structs, arrays y fn)
 [x] Suite diferencial C vs LLVM vs SSA+LLVM - 83/83 con mismo codigo y salida
 [~] E-graphs, superoptimizador, STOKE e IA verificada: prototipos aislados, no integrados ni medidos
 [ ] MLIR de verdad (necesita LLVM dev; aparcado)

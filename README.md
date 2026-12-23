@@ -54,7 +54,7 @@ Medido el 23/12/2026 en `feat/genesis-arquitectura-10`:
 | Ficheros `.gen` | 83 en total: 61 válidos (60 con `main` compilados y `lib.gen`, que se salta) + 22 tests de error |
 | Tests totales en C | 83/83 (0 fallos) |
 | Tests totales en LLVM | 83 OK · 0 FALLO · 0 no soportados · 7/7 regresiones LLVM |
-| IR SSA + LLVM | 83/83 tests · 30 nodos `phi` · 4/4 regresiones SSA |
+| IR SSA + LLVM | 83/83 tests · 30 nodos `phi` · 4/4 regresiones SSA · 7/7 regresiones SSA de valores (structs, arrays y fn) |
 | Diferencial C vs LLVM vs SSA+LLVM | 83/83 programas con el mismo código de salida y la misma salida impresa; argv real 1/1 |
 | Verificador de IR | 61/61 IR válidas (normal y optimizada) + 33 casos inválidos rechazados + 4 regresiones CFG (IR094/IR095, IR101–IR104) |
 | Optimizador (`tests/correr_optimizador.py`) | 39/39 pruebas · división negativa truncada hacia cero, DCE seguro asistido por efectos (pureza y escrituras), propagación conservadora y compatibilidad sin efectos |
@@ -86,7 +86,7 @@ Comandos que producen estos resultados:
 ```bash
 python tests/correr_tests.py        # C: 83 tests · 0 fallos
 python tests/correr_tests_llvm.py   # LLVM: 83 OK · 0 FALLO · 7/7 regresiones
-python tests/correr_tests_ssa.py    # SSA+LLVM: 83 OK · 30 phis · 4/4 regresiones
+python tests/correr_tests_ssa.py    # SSA+LLVM: 83 OK · 30 phis · 4/4 regresiones · 7/7 valores
 python tests/correr_verificador.py  # verificador: 61/61 IR válidas + 33 negativos + 4 regresiones CFG
 python tests/correr_optimizador.py  # optimizador: 39 pruebas · 0 fallos
 python tests/correr_constantes.py    # constantes/división: 85 pruebas · 0 fallos
@@ -119,7 +119,7 @@ Limitaciones actuales:
 - Una variable `fn` solo puede contener una función con la misma firma; `mut` permite reasignarla a otra función de la misma firma, pero no cambiar de firma.
 - No se puede devolver una función: el retorno de tipo `fn` se rechaza en semántica.
 - No hay tipos `fn` anidados ni valores `fn` en campos de struct o arrays.
-- En SSA los slots `fn` quedan en memoria; no se promueven a nodos `phi`.
+- En SSA se promueven slots de valor de structs, arrays y `fn` (sin acceso por campos/índices ni llamada indirecta directa), con `phi P`, `phi array__...` y `phi fn`; los agregados mutados en memoria y los `fn` usados como destino de llamada directa siguen en slots.
 - El verificador exige `firma_fn` en llamadas indirectas, comprueba aridad y tipos, y valida duplicados, tipos y consistencia de firma con `store`, `global` y `phi` (IR096–IR100).
 - Las funciones genéricas y los métodos genéricos en `impl`/`trait` se monomorfizan por los tipos concretos de sus argumentos; usar una función o método genérico como valor no está soportado todavía.
 

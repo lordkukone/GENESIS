@@ -23,7 +23,7 @@ tipos comunes 29/29, tipos IR 9/9 (golden de IR/C/LLVM para 60 programas) y span
 | Ficheros `.gen` | 83 totales: 61 válidos (60 con `main` compilados y `lib.gen`, que se salta) + 22 tests de error |
 | Ficheros de prueba en C (`tests/correr_tests.py`) | 83/83 (0 fallos) |
 | Ficheros de prueba en LLVM (`tests/correr_tests_llvm.py`) | 83 OK · 0 fallos · 0 no soportados · 7/7 regresiones LLVM |
-| SSA + LLVM (`tests/correr_tests_ssa.py`) | 83/83 · 30 nodos `phi` · 4/4 regresiones SSA |
+| SSA + LLVM (`tests/correr_tests_ssa.py`) | 83/83 · 30 nodos `phi` · 4/4 regresiones SSA · 7/7 regresiones SSA de valores (structs, arrays y fn) |
 | Diferencial C vs LLVM vs SSA+LLVM (`tests/correr_diferencial.py`) | 83/83 con mismo código de salida y misma salida impresa; argv real 1/1 |
 | Verificador de IR (`tests/correr_verificador.py`) | 61/61 IR válidas (normal y optimizada) + 33 casos inválidos rechazados + 4 regresiones CFG (IR094/IR095 e IR101–IR104) |
 | Optimizador (`tests/correr_optimizador.py`) | 39/39 pruebas · 0 fallos · DCE con efectos (pureza/escrituras), compatibilidad sin efectos, plegado, copias, promoción y C optimizado |
@@ -160,7 +160,7 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
   tipos, dominancia, saltos, terminadores, llamadas, `firma_fn` en llamadas
   indirectas y reglas SSA.
 - CFG, dominadores, `idom`, fronteras de dominancia (`gen_cfg.py`).
-- SSA con nodos `phi` por renombrado en el árbol dominador (`gen_ssa.py`).
+- SSA con nodos `phi` por renombrado en el árbol dominador (`gen_ssa.py`); promueve escalares y slots de valor de structs, arrays y `fn`, mientras los agregados accedidos por campos/índices y los `fn` llamados de forma indirecta directa siguen en memoria.
 - Optimizador (`gen_opt.py`): plegado de constantes enteras con división/resto
   truncados hacia cero (no pliega división por cero, `INT_MIN / -1` ni
   resultados fuera de i32); DCE conserva `lee`, `getindex`, `println`, `printf`
@@ -198,7 +198,7 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 - Sin anotación, un parámetro `fn` infiere su firma solo desde llamadas directas cuyo argumento sea un identificador; si no hay llamada o llegan firmas distintas, da error. La anotación `fn(...) -> ...` fija la firma exacta.
 - Una variable `mut` de tipo `fn` solo se puede reasignar a otra función con la misma firma.
 - Las lambdas sin captura solo se admiten como `let nombre = |...| ...;` y se convierten en funciones con nombre; no se pueden pasar directamente como argumento.
-- En SSA los slots `fn` permanecen en memoria; no se promueven a `phi`.
+- En SSA los slots de valor `fn` inicializados en la entrada se promueven a `phi fn` si no se llaman como `call f(...)`; los demas siguen en memoria.
 - El verificador comprueba `firma_fn` en llamadas indirectas (presencia, aridad y tipos) y valida duplicados, tipos y consistencia de firma con `global`/`store`/`phi` (IR096–IR100).
 - Las funciones y métodos genéricos se monomorfizan por tipos concretos; usar una función o método genérico como valor no está soportado todavía.
 

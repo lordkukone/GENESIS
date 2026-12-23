@@ -57,7 +57,7 @@ Orden decidido con Kuki para hacer GENESIS "el mejor":
 ## P1 - estado real (23/12/2026, rama feat/genesis-arquitectura-10)
 Medido en 19 suites, todas en verde: 83 ficheros `.gen` (61 validos, incl. `lib.gen` saltado,
 + 22 tests de error) = 83/83 en C y 83/83 en LLVM con 7/7 regresiones LLVM; 83/83 por
-SSA+LLVM con 30 nodos phi y 4/4 regresiones SSA; 83/83 en diferencial C vs LLVM vs SSA;
+SSA+LLVM con 30 nodos phi, 4/4 regresiones SSA y 7/7 regresiones SSA de valores (structs, arrays y fn); 83/83 en diferencial C vs LLVM vs SSA;
 verificador 61/61 IR validas, 33 casos invalidos rechazados y 4 regresiones CFG;
 optimizador 39/39 (DCE con efectos, compatible sin efectos); constantes 85/85;
 genericos y structs genericos 111/111;

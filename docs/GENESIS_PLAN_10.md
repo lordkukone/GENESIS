@@ -18,7 +18,7 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 |---|---|
 | C (`correr_tests.py`) | 83 tests · 0 fallos |
 | LLVM (`correr_tests_llvm.py`) | 83 OK · 0 fallos · 0 no soportados · regresiones 7/7 |
-| SSA+LLVM (`correr_tests_ssa.py`) | 83 OK · 0 fallos · 30 `phi` · regresiones 4/4 |
+| SSA+LLVM (`correr_tests_ssa.py`) | 83 OK · 0 fallos · 30 `phi` · regresiones 4/4 · valores 7/7 |
 | Diferencial (`correr_diferencial.py`) | 83/83 C vs LLVM vs SSA+LLVM · argv 1/1 |
 | Verificador (`correr_verificador.py`) | 61/61 IR válidas normal y optimizada · 33 negativos · 4 regresiones CFG |
 | Optimizador (`correr_optimizador.py`) | 39/39 · DCE asistido por efectos y compatibilidad sin efectos |
@@ -55,7 +55,7 @@ hizo commit ni push.
 | Efectos y alias | `src/semantica/gen_efectos.py` | 551 | Análisis estático de pureza, IO, entorno, pánico explícito, pánico aritmético, GPU, llamadas directas/indirectas, lecturas/escrituras por raíz y seguridad conservadora de bucles; API JSON y CLI |
 | IR tipada | `src/ir/gen_ir.py` | 1015 | IR textual de tres direcciones con slots, etiquetas, saltos, llamadas, structs, arrays, `getfield`/`setfield`, `getindex`/`setindex`, `global`/`firma_fn`, `printf`, `phi` |
 | CFG y dominancia | `src/ir/gen_cfg.py` | 209 | Bloques, aristas, dominadores, `idom`, fronteras de dominancia |
-| SSA | `src/ir/gen_ssa.py` | 229 | Cytron con `phi` para slots escalares; structs, arrays y `fn` permanecen en memoria |
+| SSA | `src/ir/gen_ssa.py` | 265 | Cytron con `phi` para escalares y slots de valor de structs, arrays y `fn`; los agregados accedidos por campos/índices y los `fn` llamados indirectamente directo siguen en memoria |
 | Verificador | `src/ir/gen_verificador.py` | 1018 | Invariantes de IR, tipos, dominancia, llamadas, `firma_fn`, límites de arrays y constantes, reglas SSA; acepta arrays canónicos y heredados `array:` |
 | Optimizador | `src/ir/gen_opt.py` | 261 | Promoción conservadora de parámetros, plegado i32 sin overflow, propagación de copias conservadora y DCE seguro; DCE opcional con pureza/escrituras de `gen_efectos`; helpers i32 comunes |
 | Backend C | `src/compiler/gen_c.py` | 617 | Traduce IR a C; comprobaciones de límites, división/resto y overflow en ejecución; compila con gcc; mapa `TIPO_C` común |
@@ -247,9 +247,11 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   - ejecución diferencial de los programas generados en C, C optimizado,
     LLVM y SSA+LLVM, además de verificación de AST e IR optimizada.
 - Resultado: 31 pruebas nuevas, 0 fallos; las suites previas siguen en verde.
-- Queda pendiente de Fase B: SSA completa para agregados/`fn`, más fuzzing
+- Queda pendiente de Fase B: SSA completa para agregados accedidos por
+  campos/índices y `fn` usados como destino de llamada directa, más fuzzing
   prolongado, property-based testing de más pases y validación con
-  herramientas externas si están disponibles.
+  herramientas externas si están disponibles. Avance actual: promoción de
+  slots de valor struct/array/fn con `phi` (7/7 regresiones SSA de valores).
 
 ## Fase B — Avance 2: unificación de mapas y helpers de tipos
 
@@ -320,6 +322,23 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   no altera el original. `tests/correr_memoria.py`: 22 pruebas, 0 fallos.
 - Pendiente de la etapa: integración de efectos en el verificador y en pases
   SSA (la DCE ya consume efectos desde el ciclo anterior).
+
+## Fase B — Avance 5: SSA de valores struct, array y fn
+
+Fecha: 23/12/2026. Estado: implementado y validado.
+
+- `gen_ssa.py` promueve slots de valor de structs, arrays y `fn` que se
+  inicializan en la entrada antes de cualquier `load` y que no se usan como
+  base de `getfield`/`setfield`/`getindex`/`setindex` ni como destino de
+  llamada indirecta directa. Genera `phi P`, `phi array__...` y `phi fn`,
+  elimina `slot`/`store`/`load` del slot y elimina el `firma_fn` local
+  asociado cuando deja de ser necesario.
+- Los slots `p_<param>`, los agregados mutados en memoria y los `fn`
+  llamados como `call f(...)` se conservan sin cambios para no romper
+  backends ni semántica.
+- Resultado medido: `correr_tests_ssa.py` 83/83, 30 `phi` en el corpus,
+  4/4 regresiones SSA y 7/7 regresiones SSA de valores; diferencial
+  C/LLVM/SSA y resto de suites en verde.
 
 ## Registro de decisiones de este ciclo
 

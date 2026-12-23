@@ -87,9 +87,13 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 - Dominadores iterativos, `idom`, fronteras de dominancia y arbol dominador.
 - SSA por renombrado sobre el arbol dominador:
   - promueve slots escalares (`i32`, `f32`, `f64`, `bool`, `str`, genericos);
-  - inserta nodos `phi` en fronteras de dominancia;
-  - elimina `slot`/`store`/`load` de esos slots;
-  - los slots de struct, array y fn siguen en memoria;
+  - promueve slots de valor de structs, arrays y fn inicializados en la entrada
+    (sin acceso por campos/indices ni llamada indirecta directa);
+  - inserta nodos `phi` en fronteras de dominancia (`i32`, `P`, `array__...`, `fn`);
+  - elimina `slot`/`store`/`load` de esos slots y el `firma_fn` local que deja
+    de usarse;
+  - los agregados accedidos por campos/indices y los fn usados como destino de
+    llamada indirecta directa siguen en memoria;
   - elimina bloques inalcanzables.
 - Formato de phi en la IR:
 
@@ -118,7 +122,7 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 |---|---|
 | `tests/correr_tests.py` (C) | 83/83 tests (61 válidos, incl. `lib.gen` saltado, + 22 tests de error), 0 fallos |
 | `tests/correr_tests_llvm.py` (LLVM) | 83 OK, 0 FALLO, 0 no soportados + 7/7 regresiones LLVM |
-| `tests/correr_tests_ssa.py` (SSA+LLVM) | 83/83 OK - 30 nodos phi + 4/4 regresiones SSA |
+| `tests/correr_tests_ssa.py` (SSA+LLVM) | 83/83 OK - 30 nodos phi + 4/4 regresiones SSA + 7/7 regresiones SSA de valores (structs, arrays y fn) |
 | `tests/correr_diferencial.py` | 83/83 programas iguales en C, LLVM y SSA+LLVM (codigo y salida); argv real 1/1 |
 | `tests/correr_verificador.py` | 61/61 IR validas (normal y optimizada) + 33 casos invalidos rechazados + 4 regresiones CFG |
 | `tests/correr_optimizador.py` | 39/39 pruebas del optimizador (plegado, DCE con y sin efectos, copias, promocion, pipeline y C optimizado) |
@@ -160,8 +164,10 @@ de linea de comandos declarados en el comentario `// argv:` para las cuatro suit
 - `gpu(...)` y `rt { }` siguen sin bajado en la IR (se tratan en sus backends).
 - Funciones como valor: solo parametros y variables locales `fn`; sin closures,
   retorno `fn`, tipos `fn` anidados ni `fn` en structs/arrays. En SSA los slots
-  `fn` quedan en memoria. El verificador valida `firma_fn` (duplicados, tipos y
-  consistencia con `store`/`global`/`phi`, IR096–IR100).
-- Seguridad de memoria parcial: hay limites de arrays y aritmetica segura
-  (constantes y runtime, incluido overflow de `+`/`-`/`*` y negacion), pero no
-  ownership, borrowing, lifetimes ni alias analysis.
+  de valor `fn` se promueven a `phi fn` si no se usan como destino de llamada
+  directa; los demas quedan en memoria. El verificador valida `firma_fn`
+  (duplicados, tipos y consistencia con `store`/`global`/`phi`, IR096–IR100).
+- Seguridad de memoria parcial: hay limites de arrays, asignacion indexada
+  mutable con raiz `mut` y copia por valor, y aritmetica segura (constantes y
+  runtime, incluido overflow de `+`/`-`/`*` y negacion), pero no referencias,
+  borrowing, lifetimes ni alias analysis completo.
