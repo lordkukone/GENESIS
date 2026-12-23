@@ -1,12 +1,23 @@
 # GENESIS — Roadmap técnico priorizado
 
-Fecha: 23/12/2026 · Rama: `feat/p0-p1-genesis`.
+Fecha: 23/12/2026 · Rama: `feat/genesis-arquitectura-10`.
 
 Criterio: cada punto se considera hecho solo después de implementarlo, probarlo,
 medirlo si aplica y documentar el resultado real. Lo que no esté en el código y
 en las suites se queda como pendiente.
 
-## Estado de partida (auditoría)
+## Estado actual medido (23/12/2026, 18 suites)
+
+- C/LLVM/SSA+LLVM/diferencial: 83/83 (61 válidos, incl. `lib.gen` saltado, +
+  22 tests de error); 30 nodos `phi`; 7/7 regresiones LLVM y 4/4 SSA.
+- Verificador 61/61 IR válidas + 33 negativos + 4 regresiones CFG; optimizador
+  33/33; constantes y seguridad aritmética 85/85.
+- Genéricos y structs genéricos 111/111; `Option`/`Result` y `?` 53/53; enums
+  y `match` exhaustivo 65/65; efectos y paralelismo 46/46.
+- Buffering GPU 38/38; Vulkan 18/18; verificador AST 21/21; fuzzing 10/10;
+  tipos comunes 29/29; tipos IR 9/9 (golden 60/60); span OK.
+
+## Estado de partida (auditoría histórica, 22/12/2026)
 
 - Base inicial: 67 tests en C/LLVM/SSA/diferencial, 54/54 IR válidas, 24
   negativos, 30 `phi`; todo verde.
@@ -15,9 +26,9 @@ en las suites se queda como pendiente.
   verificador), validación semántica de `break`/`continue`/`return`,
   optimizador seguro, benchmark de ejecución y comprobaciones de constantes,
   división/resto por cero y desbordamiento.
-- Resultado actual: 74 tests C/LLVM/SSA, 56/56 IR válidas, 33 negativos, 30
-  `phi`, 7/7 regresiones LLVM, 4/4 SSA, diferencial 74/74, argv 1/1, optimizador
-  33/33, constantes 45/45, span OK.
+- Resultado de esa auditoría histórica: 74 tests C/LLVM/SSA, 56/56 IR válidas,
+  33 negativos, 30 `phi`, 7/7 regresiones LLVM, 4/4 SSA, diferencial 74/74,
+  argv 1/1, optimizador 33/33, constantes 45/45, span OK.
 
 ## Fase A — Estabilización y seguridad básica (base completada)
 
@@ -32,9 +43,10 @@ en las suites se queda como pendiente.
 - [x] Añadir línea/columna a diagnósticos semánticos y `span` por nodo en el AST.
 - [x] Endurecer verificación de `getindex`/`setindex` para más constantes y
       comprobar desbordamiento/división por cero donde corresponda: semántica
-      evalúa constantes i32; verificador añade IR101–IR103 e IR095 derivado;
+      evalúa constantes i32; verificador añade IR101–IR104 e IR095 derivado;
       C y LLVM/SSA añaden pánico runtime para `/`/`%` por cero, `INT_MIN/-1`,
-      overflow de `+`/`-`/`*` y negación.
+      overflow de `+`/`-`/`*`, negación, desplazamientos fuera de `0..31` y
+      casts flotante→i32; en C `<<`/`>>` usan helpers definidos sin UB.
 - [x] Corregir plegado de división entera negativa y cubrirlo con tests;
       pases actuales revisados y endurecidos (DCE, copias y promoción).
 
@@ -55,14 +67,15 @@ en las suites se queda como pendiente.
       i32), con reexportaciones compatibles, `tests/correr_tipos_comun.py`
       (29 pruebas) y golden de IR/C/LLVM para 60 programas en
       `tests/correr_tipos_ir.py` (9 pruebas).
-- [x] Genéricos reales con monomorfización por llamada; resolver `$T` en IR y backends (`tests/correr_genericos.py`, 85/85).
-- [~] Métodos genéricos en `impl` y traits monomorfizados; faltan usar funciones/métodos genéricos como valor, associated types y const generics.
-- [ ] Traits/impl coherentes con resolución estática; detectar ambigüedades.
+- [x] Genéricos reales con monomorfización por llamada, incluidos structs genéricos; resolver `$T` en IR y backends (`tests/correr_genericos.py`, 111/111).
+- [~] Funciones, métodos y traits genéricos monomorfizados; faltan usar funciones/métodos genéricos como valor, traits genéricos de tipo, associated types y const generics.
+- [~] Traits/impl con resolución estática y validación de contrato; faltan detección de ambigüedades complejas.
 - [ ] Associated types y const generics cuando la base anterior esté estable.
 - [x] `Option`/`Result` y propagación de errores `?` con pruebas positivas y
-      negativas (`tests/correr_option_result.py`, 47/47).
+      negativas (`tests/correr_option_result.py`, 53/53).
 - [~] Pattern matching exhaustivo de variantes (`Option`/`Result` y enums de
-      usuario); faltan structs, tuplas y campos omitidos con `..`.
+      usuario) con patrones de structs y variantes con `..`; faltan tuplas y
+      patrones de tupla.
 - [ ] Inferencia local más robusta sin comprometer mensajes precisos.
 
 ## Fase C — Memoria y seguridad verificable
@@ -96,7 +109,7 @@ en las suites se queda como pendiente.
       (`src/backends/cuda/genesis_pipeline.hpp`) con single/double/triple y
       modo adaptativo, streams/eventos, pinned y pool fijo; integrada en el
       backend directo de `gpu(cuda)` por `gen_cuda.py`/`genesis_build.py` con
-      pruebas (`tests/correr_gpu_buffering.py`) y medicion
+      pruebas (`tests/correr_gpu_buffering.py`, 38/38) y medicion
       (`benchmarks/bench_gpu_buffering.py`); 25 corridas medidas en RTX 5070 y
       RTX 5060 Ti en `benchmarks/bench_buffering.py` (matriz simplificada y
       revisión de cierre con drift cronológico e histéresis corregidos); 0
@@ -104,7 +117,7 @@ en las suites se queda como pendiente.
       IR/lenguaje.
 - [~] Fase 2 inicial: backend grafico Vulkan real con ventana Win32 y swapchain
       (`src/backends/vulkan/genesis_vulkan.hpp`, `benchmarks/omega_graphics.cpp`),
-      pruebas (`tests/correr_graphics_vulkan.py`, 21/21) y medicion
+      pruebas (`tests/correr_graphics_vulkan.py`, 18/18) y medicion
       (`benchmarks/bench_graphics.py`, CSV/JSON en
       `benchmarks/resultados_omega/`). Medido en RTX 5070: FIFO 60 Hz fijo con
       171/174 intervalos cerca del refresco; VRR no activo en la salida actual

@@ -1,6 +1,6 @@
 # GENESIS OMEGA - Fase 1: pipeline de buffering CPU-GPU
 
-Fecha: 23/12/2026 · Rama: `feat/p0-p1-genesis` (cambios sin commit).
+Fecha: 23/12/2026 · Rama: `feat/genesis-arquitectura-10`.
 Estado: **fase 1 implementada, probada y medida**. No es un motor de renderizado.
 
 ## 1. Auditoria previa

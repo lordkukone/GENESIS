@@ -1,6 +1,6 @@
 # GENESIS OMEGA - Fase 2 inicial: backend gráfico Vulkan
 
-Fecha: 23/12/2026 · Rama: `feat/p0-p1-genesis` (cambios sin commit).
+Fecha: 23/12/2026 · Rama: `feat/genesis-arquitectura-10`.
 Estado: **backend gráfico real implementado, probado y medido** con ventana Win32 y
 swapchain Vulkan. No es un motor de renderizado ni está integrado en el lenguaje.
 
@@ -16,9 +16,9 @@ Archivos nuevos:
 - `benchmarks/omega_graphics.cpp`: ventana/swapchain real y emisión de `RESULT_JSON`.
 - `benchmarks/bench_graphics.py`: ejecuta la matriz, guarda CSV/JSON en
   `benchmarks/resultados_omega/`.
-- `tests/correr_graphics_vulkan.py`: 20 comprobaciones ejecutadas en la corrida actual
-  (hasta 21 según VRR/intervalos): compilación, shaders, FIFO, ritmo a 45 FPS,
-  IMMEDIATE, entrada sintética y modo inválido.
+- `tests/correr_graphics_vulkan.py`: 18 pruebas ejecutadas en la corrida actual:
+  compilación, shaders, FIFO, ritmo a 45 FPS, IMMEDIATE, entrada sintética y modo
+  inválido.
 
 ### Backend (`genesis_vulkan.hpp`)
 
@@ -56,7 +56,7 @@ y ejecuta las corridas reales.
 ### Pruebas y medición
 
 - `PYTHONDONTWRITEBYTECODE=1 python tests/correr_graphics_vulkan.py`
-  -> `Vulkan grafico: 20 pruebas · 0 fallos`.
+  -> `Vulkan grafico: 18 pruebas · 0 fallos`.
 - `PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_graphics.py`
   -> 5 corridas completas; CSV/JSON escritos.
 

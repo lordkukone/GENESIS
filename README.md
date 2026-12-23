@@ -64,7 +64,7 @@ Medido el 23/12/2026 en `feat/genesis-arquitectura-10`:
 | Enums generales y `match` exhaustivo (`tests/correr_enums.py`) | 65/65 pruebas · variantes unitarias/de tupla/struct, enums genéricos monomorfizados, patrones de structs y variantes con `..` en C/LLVM/SSA |
 | Efectos y paralelismo (`tests/correr_efectos.py`) | 46/46 pruebas · pureza, IO, entorno, pánico, GPU, alias por raíz y seguridad de bucles |
 | Buffering GPU (`tests/correr_gpu_buffering.py`) | 38/38 pruebas · biblioteca CUDA de buffering y backend directo |
-| Gráficos Vulkan (`tests/correr_graphics_vulkan.py`) | 20/20 pruebas · shaders, ventana/swapchain, FIFO, IMMEDIATE, entrada sintética y modo inválido |
+| Gráficos Vulkan (`tests/correr_graphics_vulkan.py`) | 18/18 pruebas · shaders, ventana/swapchain, FIFO, IMMEDIATE, entrada sintética y modo inválido |
 | Verificador AST (`tests/correr_verificador_ast.py`) | 21/21 pruebas · nodos, atributos, spans, ciclos y JSON |
 | Fuzzing y propiedades (`tests/correr_fuzz.py`) | 10/10 pruebas · 83 programas `.gen`, 2×320 entradas de frontend y 500 mutaciones de IR |
 | Tipos comunes (`tests/correr_tipos_comun.py`) | 29/29 pruebas · mapas, helpers i32 y reexportaciones |
@@ -93,6 +93,13 @@ python tests/correr_genericos.py      # monomorfización: 111 pruebas · 0 fallo
 python tests/correr_option_result.py  # Option/Result y ?: 53 pruebas · 0 fallos
 python tests/correr_enums.py          # enums: 65 pruebas · 0 fallos
 python tests/correr_efectos.py        # efectos: 46 pruebas · 0 fallos
+python tests/correr_gpu_buffering.py  # buffering GPU: 38 pruebas · 0 fallos
+python tests/correr_graphics_vulkan.py # Vulkan: 18 pruebas · 0 fallos
+python tests/correr_verificador_ast.py # verificador AST: 21 pruebas · 0 fallos
+python tests/correr_fuzz.py           # fuzzing: 10 pruebas · 0 fallos
+python tests/correr_tipos_comun.py    # tipos comunes: 29 pruebas · 0 fallos
+python tests/correr_tipos_ir.py       # tipos IR: 9 pruebas · golden 60/60
+python tests/correr_span.py           # span del AST: OK
 python tests/correr_diferencial.py  # 83/83 C == LLVM == SSA+LLVM
 python benchmarks/bench_compilador.py  # C, LLVM y SSA+LLVM: 5 ejecuciones, mediana y rango
 python benchmarks/bench_ejecucion.py  # ejecución C/LLVM/SSA+LLVM: tiempo y memoria (5 ejecuciones)
@@ -117,15 +124,15 @@ Limitaciones actuales:
 ## Lo que realmente falta (no implementado)
 
 - **MLIR y pipeline LLVM avanzado**: no se usa MLIR; la IR es propia y textual. En este entorno faltan `opt`, `llc`, `llvm-as`, `llvm-config` y MLIR, por lo que no hay optimización textual LLVM ni MLIR verificable.
-- **Préstamos, ownership y lifetimes**: no existen. Hay límites de arrays y aritmética segura (constantes y runtime, incluido overflow de `+`/`-`/`*` y negación), pero no hay verificación de memoria.
+- **Préstamos, ownership y lifetimes**: no existen. Hay límites de arrays y aritmética segura (constantes y runtime, incluido overflow de `+`/`-`/`*`, negación, desplazamientos fuera de `0..31` y casts flotante→i32), pero no hay verificación de memoria.
 - **`async` / `await`, hilos, tareas y canales**: no implementado.
 - **Módulos y paquetes**: `use` carga `modulo.gen` del mismo directorio con detección de ciclos; faltan paquetes, biblioteca estándar y enlazado general.
-- **Tipos y características avanzadas**: std solo tiene `println`/`lee`/`argv`; hay enums generales (incluidos genéricos) con `match` exhaustivo de variantes y patrones de structs y variantes con `..`, pero faltan tuplas como tipo del lenguaje, closures, traits con despacho dinámico, genéricos avanzados (funciones y métodos genéricos como valor, traits genéricos de tipo, associated types y const generics), SIMD/intrinsics y depuración.
+- **Tipos y características avanzadas**: std solo tiene `println`/`lee`/`argv`; hay enums generales (incluidos genéricos) con `match` exhaustivo de variantes y patrones de structs y variantes con `..`, pero faltan tuplas como tipo del lenguaje, closures con captura, traits con despacho dinámico, genéricos avanzados (funciones y métodos genéricos como valor, traits genéricos de tipo, associated types y const generics), SIMD/intrinsics y depuración.
 - **AST y diagnósticos**: cada nodo del AST tiene `span` (línea/columna de inicio y fin) y los errores semánticos incluyen línea y columna; faltan diagnósticos uniformes en todas las fases del compilador.
 - **Verificador**: comprueba duplicados, tipos y consistencia de `firma_fn` con `global`/`store`/`phi`; los diagnósticos de IR llevan línea.
 - **Optimizador**: limitado a pases sobre slots (promoción conservadora de parámetros, plegado i32 con división/resto truncados hacia cero y sin plegar división por cero/`INT_MIN/-1`/overflow, copias conservadoras y DCE que conserva `lee`/`getindex`); sin optimización SSA, inlining, desenrollado, vectorización, IPO, LTO, PGO ni caché incremental.
 - **GPU, Tensor Cores y RT dentro del compilador**: los bloques `gpu(...)` y `rt { }` se reconocen, pero no se bajan a IR ni se ejecutan desde el pipeline principal. Hay prototipos separados en `src/backends/` que no se verifican en este estado.
-- **Herramientas**: faltan LSP, formateador, debugger, profiler, PGO, autopilot real y gestor de paquetes.
+- **Herramientas**: hay prototipos mínimos de formateador y LSP en `src/tools/`; faltan LSP y formateador completos, debugger, profiler, PGO, autopilot real y gestor de paquetes.
 - **e-graphs, superoptimizador, STOKE e IA verificada**: son prototipos experimentales aislados; no están integrados en el compilador ni medidos.
 
 ## Componentes reales
@@ -138,6 +145,7 @@ src/ir            gen_ir.py (IR tipada) · gen_verificador.py (invariantes)
                   gen_opt.py (plegado, copias, DCE) + prototipos aislados
 src/compiler      gen_c.py (backend C) · gen_llvm.py (backend LLVM)
                   genesis_build.py (build basico)
+src/tools         gen_format.py y gen_lsp.py: prototipos minimos de formateador y LSP
 src/backends      cuda, tensor y rt: prototipos separados del pipeline
 tests             programas .gen y runners C, LLVM, SSA+LLVM, verificador y diferencial
 docs              diseño, estado real y resultados medidos

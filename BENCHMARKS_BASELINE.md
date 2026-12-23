@@ -8,6 +8,9 @@ MSYS2 (`C:\msys64\mingw64\bin\gcc.exe`), clang 23.1.7
 Las cifras de esta página son mediciones reales de este entorno. No se usan
 cifras históricas no re-medidas.
 
+> **Aviso de estado:** las cifras de suites de ciclos anteriores son históricas.
+> El estado actual medido está en `README.md` y `docs/ESTADO_REAL.md`.
+
 ## 1. Estado inicial de las suites
 
 Antes de modificar código (commit base `a7564d2`):

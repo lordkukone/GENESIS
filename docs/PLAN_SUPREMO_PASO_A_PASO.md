@@ -8,7 +8,7 @@
 ## FASE 1 - GENESIS CORE
 [x] Especificación (LANGUAGE_SPEC, ARCHITECTURE)
 [x] Lexer, parser, AST canónico JSON
-[x] Tipos: i32, str, bool, void, structs, arrays
+[x] Tipos: i32, f32, f64, bool, str, void, structs, arrays
 [x] Funciones (bloque y forma corta), if/else-if, for, while, let/mut, println, lee
 [x] Errores de tipos con mensaje claro
 [x] 83 ficheros `.gen` (61 válidos, incl. `lib.gen` saltado, + 22 tests de error) = 83/83 en C y LLVM (medido)
@@ -18,14 +18,16 @@
 [x] Limites de arrays: rechazo en compilacion de indices constantes fuera de rango y panico en ejecucion (C/LLVM/SSA)
 [x] Validacion semantica de `break`/`continue` fuera de bucle y `return` incompatible con el retorno
 [~] Paquetes, biblioteca estándar y enlazado general entre módulos: pendientes
-[x] Monomorfización real de funciones y métodos genéricos por llamada (impl/traits, IR/backends sin `$T`/`T`, `tests/correr_genericos.py` 111/111)
+[x] Monomorfización real de funciones, métodos y structs genéricos por llamada (impl/traits, IR/backends sin `$T`/`T`, `tests/correr_genericos.py` 111/111)
+[x] `Option`/`Result` con `?` (`tests/correr_option_result.py` 53/53) y enums generales con `match` exhaustivo, patrones de structs y variantes con `..` (`tests/correr_enums.py` 65/65)
+[x] Efectos, alias por raíz y seguridad de bucles (`tests/correr_efectos.py` 46/46); verificador AST 21/21, fuzzing 10/10 y mapas/helpers de tipos 29/29
 [x] Seguridad aritmética: IR104, pánicos `PANIC: desplazamiento fuera de rango`, `PANIC: cast a i32 con NaN`, `PANIC: cast a i32 con infinito` y `PANIC: cast a i32 fuera de rango` en C/LLVM/SSA (`tests/correr_constantes.py` 85/85)
 [~] Traits/impl con resolución estática y métodos genéricos monomorfizados; faltan traits genéricos de tipo, despacho dinámico, associated types, const generics y genéricos como valor
 
 ## FASE 2 - GENESIS IR
 [x] IR propia de tres direcciones
 [x] Verificación básica (tipos antes de bajar)
-[x] Optimizaciones: SSA de parámetros, plegado de constantes, propagación de copias, DCE
+[x] Optimizaciones sobre IR de slots: promoción de parámetros, plegado de constantes, propagación de copias y DCE
 [x] Backend nativo 1: C (gcc)
 [x] Backend nativo 2: LLVM IR (clang) - 83/83 tests (f32 y f64, 0 no soportados) + 7/7 regresiones LLVM
 [x] IR tipada: i32/f32/f64/bool/str/struct/array + casts explicitos `as`
@@ -38,11 +40,12 @@
 [ ] Polyhedral (Polly)
 
 ## FASE 3 - GENESIS GPU
-[~] `gpu(cuda) { }` -> prototipo separado de generacion CUDA; no bajado a IR y no re-medido
+[~] `gpu(cuda) { }` -> backend directo con biblioteca CUDA de buffering (`tests/correr_gpu_buffering.py` 38/38); no bajado a IR y benchmark de ejecución GPU no re-medido en este estado
 [~] `gpu(tensor) { c = a @ b }` -> prototipo wmma; cifras historicas no re-medidas
 [~] RT: demo optixTriangle separada; no integrada en el lenguaje
 [~] Deteccion de capacidades GPU: prototipo; no verificado en este estado
 [~] Benchmarks CPU vs GPU vs Tensor: cifras historicas, no re-medidas
+[~] Backend gráfico Vulkan independiente (fase 2 inicial): ventana Win32, swapchain, shaders, timings y entrada sintética (`tests/correr_graphics_vulkan.py` 18/18); no integrado en el lenguaje ni es motor
 [ ] Integrar rt { } en el lenguaje
 [ ] Scheduler heterogéneo completo
 
@@ -70,7 +73,7 @@
 [ ] Interfaces gráficas
 
 ## FASE 8 - AAA
-[~] Demos gráficas: optixTriangle (RT hardware), motor pendiente
+[~] Demos gráficas: optixTriangle (RT hardware) y backend Vulkan independiente con ventana/swapchain (18/18 pruebas); motor gráfico pendiente
 [ ] Motor gráfico propio, física, animación, audio
 
 ## FASE 9 - SELF-EVOLVING

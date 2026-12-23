@@ -1,10 +1,11 @@
 # GENESIS — Arquitectura actual
 
-Fecha: 23/12/2026 · Rama: `feat/p0-p1-genesis`.
+Fecha: 23/12/2026 · Rama: `feat/genesis-arquitectura-10`.
 
 Este documento describe la arquitectura **real** del compilador en este estado.
 No es la especificación futura; lo aspiracional está en `ROADMAP.md` y en
-`docs/GENESIS_LANGUAGE_SPEC.md`.
+`docs/GENESIS_LANGUAGE_SPEC.md`. Estado medido actual: 18 suites en verde;
+cifras completas en `README.md` y `docs/ESTADO_REAL.md`.
 
 ## Pipeline real
 
@@ -22,7 +23,7 @@ texto .gen
   -> IR textual de tres direcciones (gen_ir.py)
        slots, temporales, etiquetas, saltos, llamadas, arrays, structs
   -> gen_verificador.py  (apoyado en gen_cfg.py)
-       diagnósticos IR001..IR103, dominancia, CFG, SSA, llamadas indirectas
+       diagnósticos IR001..IR104, dominancia, CFG, SSA, llamadas indirectas
   -> gen_opt.py           (sobre IR de slots)
        promoción de parámetros, plegado, copias, DCE
   -> gen_ssa.py <- gen_cfg.py
@@ -90,8 +91,8 @@ está en `docs/GENESIS_PLAN_10.md`.
   - `let`/asignación con `mut` y anotaciones;
   - structs, campos, arrays, índices `i32` y límites de índices constantes;
   - evaluación de constantes i32 para índices, división/resto por cero,
-    `INT_MIN / -1`, `INT_MIN % -1`, overflow de `+ - *`/unario y `/=`/`%=` con
-    divisor constante cero;
+    `INT_MIN / -1`, `INT_MIN % -1`, overflow de `+ - *`/unario, desplazamientos
+    fuera de `0..31`, casts flotante→i32 y `/=`/`%=` con divisor constante cero;
   - `fn` como valor en parámetros y variables locales, con firma inferida o
     explícita; sin retorno de tipo `fn`, sin tipos anidados, sin closures;
   - control de flujo: `break`/`continue` solo dentro de bucle;
@@ -140,9 +141,10 @@ Comprueba, por función:
 - arrays: base declarada, tipo de índice, IR094 para `setindex` literal fuera
   de rango e IR095 para `getindex` literal o constante derivada fuera de rango;
 - valores constantes i32: IR101 división/resto por cero, IR102 overflow de
-  división/resto e IR103 overflow aritmético constante (en IR normal; en modo
-  SSA se omite el plegado de constantes para no rechazar ramas muertas de
-  cortocircuito y se conserva la comprobación literal);
+  división/resto, IR103 overflow aritmético constante e IR104 desplazamiento
+  constante fuera de `0..31` (en IR normal; en modo SSA se omite el plegado de
+  constantes para no rechazar ramas muertas de cortocircuito y se conserva la
+  comprobación literal);
 - en modo SSA: `phi` al inicio, predecesores coincidentes con CFG, dominancia y
   prohibición de `load`/`store` de slots escalares.
 
@@ -179,12 +181,16 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
   También llama a `__genesis_check_div`, `__genesis_check_arith` y
   `__genesis_check_neg` antes de `/`, `%`, `+`, `-`, `*` y la negación, y emite
   pánico con código 1 para división/resto inválidos y overflow aritmético.
+  Para `<<`/`>>` comprueba el contador con `__genesis_check_shift` y usa
+  `__genesis_shift_left` sobre `uint32_t` y `__genesis_shift_right` aritmético
+  explícito, definidos sin UB y coherentes con LLVM/SSA.
 - **LLVM (`gen_llvm.py`)**: genera LLVM IR textual; tipos mapeados a LLVM;
   `phi` nativo; `fn` como `ptr`; `getindex` llama a
   `@__genesis_check_bounds` con la misma salida y `exit(1)`. También llama a
   `@__genesis_check_div`, `@__genesis_check_arith` y `@__genesis_check_neg`
   antes de `/`, `%`, `+`, `-`, `*` y la negación, con los mismos mensajes de
-  pánico y código 1 que C. Todos los `alloca`
+  pánico y código 1 que C. Para `<<`/`>>` llama a `@__genesis_check_shift` y usa
+  `shl`/`ashr` definidos (envolvente y aritmético). Todos los `alloca`
   se colocan en el bloque `entry` de la función (necesario a `-O0`, donde un
   `alloca` dentro de un bucle agota la pila). Requiere `clang`
   (disponible), pero en este entorno faltan `opt`, `llc`, `llvm-as`,
@@ -224,12 +230,16 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
 - Runners C, LLVM, SSA+LLVM, diferencial, verificador y optimizador; el runner
   diferencial compara código de salida y salida impresa entre C, LLVM y
   SSA+LLVM; `correr_optimizador.py` prueba los pases y ejecuta C optimizado;
-  `correr_constantes.py` cubre evaluación de constantes, IR095/IR101–IR103 y
-  pánico runtime de división/resto y overflow aritmético en las tres vías;
-  `correr_genericos.py` cubre la monomorfización (IR sin `$T`/`T`, ejecución
-  C/LLVM/SSA y errores de inferencia); `correr_gpu_buffering.py` cubre el
-  buffering CUDA y `correr_graphics_vulkan.py` cubre ventana/swapchain Vulkan,
-  timings y entrada sintética (se salta si no hay Vulkan/g++/glslc).
+  `correr_constantes.py` cubre evaluación de constantes, IR095/IR101–IR104,
+  desplazamientos sin UB, casts flotante→i32 y pánico runtime de división/resto,
+  overflow aritmético y desplazamientos en las tres vías; `correr_genericos.py`
+  cubre la monomorfización (IR sin `$T`/`T`, ejecución C/LLVM/SSA y errores de
+  inferencia); `correr_gpu_buffering.py` cubre el buffering CUDA y
+  `correr_graphics_vulkan.py` cubre ventana/swapchain Vulkan, timings y entrada
+  sintética (se salta si no hay Vulkan/g++/glslc).
+- `src/tools/gen_format.py` y `src/tools/gen_lsp.py` son prototipos mínimos de
+  formateador y LSP; no tocan el pipeline de compilación y faltan versiones
+  completas, debugger, profiler, PGO y gestor de paquetes.
 - `benchmarks/bench_compilador.py` mide compilación (parser, tipos, IR,
   optimizador/SSA y generación C/LLVM) sobre los `.gen` que compilan.
 - `benchmarks/bench_ejecucion.py` mide ejecución y memoria pico de C, LLVM y

@@ -2,6 +2,11 @@
 
 Fecha: 22/12/2026 · Rama: `feat/p0-p1-genesis` · Commit base: `a7564d2` (más los cambios de este ciclo).
 
+> **Aviso de estado:** este documento es una auditoría histórica de los ciclos 1–6.
+> Las cifras de suites que aparecen aquí no son el estado actual; consulta
+> `README.md`, `docs/ESTADO_REAL.md` y `docs/GENESIS_PLAN_10.md` para el estado
+> medido vigente.
+
 Este documento separa lo medido de lo pendiente. No usa cifras históricas no re-medidas.
 
 ## 1. Línea base ejecutada antes de tocar código

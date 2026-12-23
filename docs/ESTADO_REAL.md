@@ -1,19 +1,19 @@
 # GENESIS - ESTADO REAL (medido)
 
 Fecha: 23/12/2026
-Rama: `feat/genesis-arquitectura-10` (incluye límites de arrays, control de flujo, optimizador seguro, constantes, división y desplazamientos seguros, Option/Result, enums y tipos IR)
+Rama: `feat/genesis-arquitectura-10` (incluye límites de arrays, control de flujo, optimizador seguro, constantes, división y desplazamientos seguros, genéricos, Option/Result, enums, efectos, buffering GPU, tipos IR y tipos comunes)
 
 Este documento es la referencia de lo que existe y lo que falta. Los documentos
 de diseño (`GENESIS_ARCHITECTURE.md`, `GENESIS_LANGUAGE_SPEC.md`,
 `GENESIS_IR_SPEC.md`, etc.) describen objetivos; no son características
 implementadas. La auditoría y el plan actualizados están en
-`docs/GENESIS_PLAN_10.md`; el estado de suites más reciente es: C 83/83,
+`docs/GENESIS_PLAN_10.md`; las 18 suites están en verde. Estado más reciente: C 83/83,
 LLVM 83/83 + 7/7 regresiones, SSA+LLVM 83/83 + 4/4 regresiones, diferencial
 83/83, verificador 61/61 + 33 negativos, optimizador 33/33, constantes 85/85,
 genéricos 111/111, Option/Result 53/53, enums 65/65, efectos 46/46, buffering GPU 38/38 y
-Vulkan 20/20; verificador AST 21/21, fuzzing/propiedades 10/10 (83 programas
+Vulkan 18/18; verificador AST 21/21, fuzzing/propiedades 10/10 (83 programas
 `.gen` revisados; 2×320 entradas de fuzzing frontend y 500 mutaciones de IR) y
-tipos comunes 29/29 y tipos IR 9/9 (golden de IR/C/LLVM para 60 programas).
+tipos comunes 29/29, tipos IR 9/9 (golden de IR/C/LLVM para 60 programas) y span del AST OK.
 
 ## Lo medido
 
@@ -33,7 +33,7 @@ tipos comunes 29/29 y tipos IR 9/9 (golden de IR/C/LLVM para 60 programas).
 | Efectos y paralelismo (`tests/correr_efectos.py`) | 46/46 pruebas · pureza, IO, entorno, pánico, GPU, alias por raíz y seguridad de bucles |
 | Buffering GPU fase 1 (`tests/correr_gpu_buffering.py`) | 38/38 pruebas · biblioteca CUDA de buffering y backend directo |
 | Medición de buffering (`benchmarks/bench_buffering.py`) | 25 corridas en RTX 5070 y RTX 5060 Ti (SM 12.0): single/double/triple, 3 políticas adaptive + reeval, 60/144/240 Hz simulados, 0 errores de comprobación, fuga 0 bytes; revisión de cierre corrigió drift cronológico e histéresis de reeval; detalle en `docs/OMEGA_BUFFERING.md` |
-| Gráficos Vulkan fase 2 inicial (`tests/correr_graphics_vulkan.py`) | 20/20 pruebas: compilación de shaders, ventana/swapchain real, FIFO 60, ritmo 45, IMMEDIATE, entrada sintética y modo inválido; detalle en `docs/OMEGA_GRAPHICS.md` |
+| Gráficos Vulkan fase 2 inicial (`tests/correr_graphics_vulkan.py`) | 18/18 pruebas: compilación de shaders, ventana/swapchain real, FIFO 60, ritmo 45, IMMEDIATE, entrada sintética y modo inválido; detalle en `docs/OMEGA_GRAPHICS.md` |
 | Verificador AST (`tests/correr_verificador_ast.py`) | 21/21 pruebas · nodos, atributos, spans, ciclos y JSON |
 | Fuzzing y propiedades (`tests/correr_fuzz.py`) | 10/10 pruebas · 83 programas `.gen`, 2×320 entradas de frontend y 500 mutaciones de IR |
 | Tipos comunes (`tests/correr_tipos_comun.py`) | 29/29 pruebas · mapas, helpers i32 y reexportaciones |
@@ -76,9 +76,10 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
   - verificador con IR094 (`setindex` literal fuera de rango) e IR095
     (`getindex` literal o constante derivada fuera de rango).
 - Seguridad aritmética de constantes y división:
-  - semántica: evaluador i32 (índices, `+ - * / %` y negación) que rechaza
-    división/resto por cero, `INT_MIN / -1`, `INT_MIN % -1`, overflow constante
-    y `/=`/`%=` con divisor constante cero;
+  - semántica: evaluador i32 (índices, `+ - * / %`, negación, desplazamientos
+    y casts constantes) que rechaza división/resto por cero, `INT_MIN / -1`,
+    `INT_MIN % -1`, overflow constante, desplazamientos fuera de `0..31`,
+    casts constantes inválidos y `/=`/`%=` con divisor constante cero;
   - verificador: IR101 (división/resto por cero constante), IR102 (overflow de
     división/resto constante), IR103 (overflow aritmético constante) e IR104
     (desplazamiento constante fuera de 0..31) en IR normal;
@@ -189,7 +190,7 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 - **`async` / `await`**: no existen. Tampoco hilos, tareas, canales ni runtime escalable.
 - **Paquetes y biblioteca estándar**: `use` solo carga `modulo.gen` del mismo
   directorio; no hay gestor de paquetes, biblioteca estándar ni enlazado general.
-- **Closures y tuplas**. Los enums generales (incluidos genéricos) y el match
+- **Closures con captura y tuplas**. Los enums generales (incluidos genéricos) y el match
   exhaustivo de variantes ya existen; también los patrones de structs y de
   variantes de struct con `..`. No hay tipo tupla en el lenguaje ni closures con
   captura. Las lambdas sin captura ya existen y las funciones como valor están
@@ -207,16 +208,19 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
   no maneja multi-GPU. La biblioteca CUDA de buffering sigue sin swapchain ni
   renderizado.
 - **SIMD, intrinsics, información de depuración, ABI avanzada, enlazado entre módulos**.
-- **LSP, formateador, debugger, profiler, PGO, autopilot real**.
+- **LSP y formateador completos, debugger, profiler, PGO, autopilot real**:
+  hay prototipos mínimos de formateador y LSP en `src/tools/`; faltan las
+  versiones completas y el resto de herramientas.
 - **e-graphs, superoptimizador, STOKE, IA verificada**: prototipos aislados, no
   integrados en el compilador ni medidos.
 - **AST y diagnósticos**: cada nodo del AST tiene `span` de línea/columna y los
   errores semánticos (`ErrorTipos`) incluyen línea y columna; el verificador
   comprueba `firma_fn` y sus diagnósticos llevan línea. Faltan diagnósticos
   uniformes en todas las fases.
-- **Optimizador**: limitado a pases sobre slots (plegado i32 sin modelar
-  overflow, DCE y propagación conservadora); falta optimización SSA, inlining,
-  vectorización, IPO, LTO, PGO y caché incremental.
+- **Optimizador**: limitado a pases sobre slots (plegado i32 conservador que
+  evita división por cero, `INT_MIN / -1` y resultados fuera de i32, DCE y
+  propagación conservadora); falta optimización SSA, inlining, vectorización,
+  IPO, LTO, PGO y caché incremental.
 
 ## Benchmark del compilador (medido)
 

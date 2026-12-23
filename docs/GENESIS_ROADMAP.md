@@ -55,16 +55,31 @@ Orden decidido con Kuki para hacer GENESIS "el mejor":
 6. IA verificada (autopilot) ....... la IA propone, el compilador verifica
 
 ## P1 - estado real (23/12/2026, rama feat/genesis-arquitectura-10)
-Medido: 83 ficheros `.gen` (61 validos, incl. `lib.gen` saltado, + 22 tests de error) = 83/83 en C
-y 83/83 en LLVM con 7/7 regresiones LLVM; 83/83 por SSA+LLVM con 30 nodos phi y
-4/4 regresiones SSA; 83/83 en la suite diferencial C vs LLVM vs SSA; verificador con
-61/61 IR validas, 33 casos invalidos rechazados y 4 regresiones CFG. Constantes: 85/85 pruebas,
-IR104, desplazamientos sin UB y panicos de desplazamientos y casts flotante→i32 en C/LLVM/SSA.
+Medido en 18 suites, todas en verde: 83 ficheros `.gen` (61 validos, incl. `lib.gen` saltado,
++ 22 tests de error) = 83/83 en C y 83/83 en LLVM con 7/7 regresiones LLVM; 83/83 por
+SSA+LLVM con 30 nodos phi y 4/4 regresiones SSA; 83/83 en diferencial C vs LLVM vs SSA;
+verificador 61/61 IR validas, 33 casos invalidos rechazados y 4 regresiones CFG;
+optimizador 33/33; constantes 85/85; genericos y structs genericos 111/111;
+`Option`/`Result` 53/53; enums 65/65; efectos 46/46; buffering GPU 38/38; Vulkan 18/18;
+verificador AST 21/21; fuzzing 10/10; tipos comunes 29/29; tipos IR 9/9 (golden 60/60);
+span OK. Constantes incluye IR104, desplazamientos sin UB y panicos de desplazamientos y
+casts flotante→i32 en C/LLVM/SSA.
 Implementado: IR tipada (i32/f32/f64/bool/str/struct/array), casts `as`, CFG,
 dominadores, SSA con phi (gen_ssa.py), verificador de invariantes (gen_verificador.py),
 modulos locales (`use` carga `modulo.gen` del mismo directorio), lambdas sin captura,
-funciones como valor en parametros y variables locales `fn`, `Option`/`Result` con `?`, limites de arrays comprobados en compilacion/verificador/ejecucion, validacion de `break`/`continue`/`return`, `argv(i)` y benchmark de ejecucion/memoria C vs LLVM vs SSA+LLVM (`benchmarks/bench_ejecucion.py`).
-Pendiente (no implementado): MLIR, prestamos/ownership, async/await,
-paquetes/biblioteca estandar/enlazado general, enums, closures, retorno de tipo `fn`,
-tipos `fn` anidados o en arrays/structs, GPU/Tensor/RT en la IR, optimizacion SSA y comparacion de ejecucion frente a C/Rust nativos.
+funciones como valor en parametros y variables locales `fn`, monomorfizacion de funciones,
+metodos, traits y structs genericos, `Option`/`Result` con `?`, enums generales con
+`match` exhaustivo y patrones de structs/variantes con `..`, trait/impl estaticos,
+limites de arrays comprobados en compilacion/verificador/ejecucion, validacion de
+`break`/`continue`/`return`, seguridad aritmética con desplazamientos sin UB, efectos y
+alias por raiz con seguridad de bucles, verificador AST, fuzzing determinista, mapas de
+tipos unificados, buffering CUDA en backend directo, backend grafico Vulkan independiente,
+`argv(i)` y benchmark de ejecucion/memoria C vs LLVM vs SSA+LLVM (`benchmarks/bench_ejecucion.py`).
+Pendiente (no implementado): MLIR, prestamos/ownership/lifetimes, async/await/hilos/canales,
+paquetes/biblioteca estandar/enlazado general, tuplas, closures con captura, retorno de tipo
+`fn`, tipos `fn` anidados o en arrays/structs, traits con despacho dinamico, associated
+types, const generics, funciones/metodos genericos como valor, GPU/Tensor/RT en la IR,
+auto-optimizacion SSA/inlining/vectorizacion, comparacion de ejecucion frente a
+C/C++/Rust/Zig nativos, LSP/formateador completos, debugger/profiler/PGO/autopilot real y
+e-graphs/superoptimizador/STOKE/IA verificada integrados.
 Ver docs/ESTADO_REAL.md.

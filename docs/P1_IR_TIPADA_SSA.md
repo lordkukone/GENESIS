@@ -126,6 +126,13 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 | `tests/correr_genericos.py` | 111/111 pruebas de monomorfizacion (IR sin `$T`/`T`, C/LLVM/SSA y errores de inferencia) |
 | `tests/correr_option_result.py` | 53/53 pruebas de `Option`/`Result`, `match` y `?` |
 | `tests/correr_enums.py` | 65/65 pruebas de enums generales y `match` exhaustivo |
+| `tests/correr_efectos.py` | 46/46 pruebas de efectos, alias por raíz y seguridad de bucles |
+| `tests/correr_gpu_buffering.py` | 38/38 pruebas de buffering CUDA y backend directo |
+| `tests/correr_graphics_vulkan.py` | 18/18 pruebas de ventana/swapchain Vulkan, timings y entrada sintética |
+| `tests/correr_verificador_ast.py` | 21/21 pruebas del AST, spans, ciclos y JSON |
+| `tests/correr_fuzz.py` | 10/10 pruebas de fuzzing y propiedades |
+| `tests/correr_tipos_comun.py` | 29/29 pruebas de mapas y helpers de tipos |
+| `tests/correr_span.py` | OK · posiciones exactas del AST |
 
 Tests nuevos de P1: `floats_ops.gen`, `floats64.gen`, `casts.gen`, `error_cast.gen`,
 `error_mezcla.gen`. Integrados de OpenCode: `lambda.gen`, `argv_test.gen`,
@@ -137,7 +144,7 @@ de linea de comandos declarados en el comentario `// argv:` para las cuatro suit
 ## Limitaciones conocidas (P1)
 
 - SSA solo se consume en la via LLVM; el backend C usa la IR de slots.
-- No hay Memory SSA, alias analysis ni analisis de flujo de datos adicionales.
+- No hay Memory SSA ni analisis de alias/escape en la IR; `gen_efectos` ofrece un alias conservador por raiz fuera de la IR.
 - Las funciones y metodos genericos (impl y traits) se especializan por llamada
   antes de bajar a IR (monomorfizacion en `gen_tipos.py`); quedan fuera usar una
   funcion o metodo generico como valor, traits genericos de tipo, associated types

@@ -32,7 +32,7 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 | Tipos IR (`correr_tipos_ir.py`) | 9/9 · golden 60/60 |
 | Span del AST (`correr_span.py`) | OK |
 | Buffering GPU (`correr_gpu_buffering.py`) | 38/38 |
-| Gráficos Vulkan (`correr_graphics_vulkan.py`) | 20/20 |
+| Gráficos Vulkan (`correr_graphics_vulkan.py`) | 18/18 |
 | Efectos y paralelismo (`correr_efectos.py`) | 46/46 (etapa 1 de este plan) |
 
 Entorno: Python 3.12.9, gcc de MSYS2, clang 23.1.7 (bloque `bin` de LLVM),
@@ -76,7 +76,7 @@ módulo de efectos.
 - Genéricos de funciones, métodos y structs por monomorfización; nombres canónicos en IR (`id__i32`, `Caja__i32`, `Par__i32__f64`, `Caja__Option__i32`).
 - Traits e `impl` con resolución estática y validación de contrato; métodos genéricos; rechazo de traits genéricos de tipo e `impl<U>`.
 - IR propia, verificador, CFG, SSA, optimizador conservador y backends C/LLVM con comparación diferencial.
-- Seguridad aritmética: constantes, división/resto, overflow y pánicos en ejecución coherentes en C/LLVM/SSA.
+- Seguridad aritmética: constantes, división/resto, overflow, desplazamientos `<<`/`>>` sin UB y pánicos en ejecución coherentes en C/LLVM/SSA.
 - Buffering CUDA en backend directo y backend gráfico Vulkan independiente, con pruebas propias.
 - Etapa 1 nueva: análisis de efectos, alias por raíz y seguridad de bucles con API JSON/CLI.
 
@@ -269,7 +269,7 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   heredados, fallbacks C/LLVM y equivalencia de helpers i32.
 - Resultado medido actual (18 suites): ver tabla de estado base al inicio;
   incluye tipos comunes 29/29, constantes 85/85, Option/Result 53/53, enums
-  65/65, Vulkan 20/20 y tipos IR 9/9 (golden 60/60).
+  65/65, Vulkan 18/18 y tipos IR 9/9 (golden 60/60).
 
 ## Fase B — Avance 3: mapas de tipos en la IR y golden de salidas
 
