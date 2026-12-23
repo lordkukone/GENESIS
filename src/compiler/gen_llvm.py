@@ -123,7 +123,7 @@ def llvm_de_ir(ir_texto):
     esc_bounds = ''.join(chr(92) + '%02X' % b for b in datos_bounds)
     cabecera = ['; generado por GENESIS', 'declare i32 @printf(ptr, ...)',
                 'declare void @abort()', 'declare void @exit(i32)', 'declare i32 @getchar()',
-                'declare i32 @atoi(ptr)', 'declare i32 @fflush(ptr)',
+                'declare i32 @atoi(ptr)',
                 '@.msg_bounds = private constant [%d x i8] c"%s"' % (len(datos_bounds), esc_bounds),
                 _msg('.msg_div_cero', 'PANIC: division por cero'),
                 _msg('.msg_mod_cero', 'PANIC: modulo por cero'),
@@ -144,7 +144,6 @@ def llvm_de_ir(ir_texto):
                 'bad:',
                 '  %%p = getelementptr [%d x i8], ptr @.msg_bounds, i64 0, i64 0' % len(datos_bounds),
                 '  %r = call i32 (ptr, ...) @printf(ptr %p)',
-                '  %fb = call i32 @fflush(ptr null)',
                 '  call void @exit(i32 1)',
                 '  unreachable',
                 'cont:',
@@ -158,7 +157,6 @@ def llvm_de_ir(ir_texto):
                 '  %m0 = icmp ne i32 %es_mod, 0',
                 '  %msg0 = select i1 %m0, ptr @.msg_mod_cero, ptr @.msg_div_cero',
                 '  %r0 = call i32 (ptr, ...) @printf(ptr %msg0)',
-                '  %fd0 = call i32 @fflush(ptr null)',
                 '  call void @exit(i32 1)',
                 '  unreachable',
                 'no_cero:',
@@ -170,7 +168,6 @@ def llvm_de_ir(ir_texto):
                 '  %m1 = icmp ne i32 %es_mod, 0',
                 '  %msg1 = select i1 %m1, ptr @.msg_mod_over, ptr @.msg_div_over',
                 '  %r1 = call i32 (ptr, ...) @printf(ptr %msg1)',
-                '  %fd1 = call i32 @fflush(ptr null)',
                 '  call void @exit(i32 1)',
                 '  unreachable',
                 'ok:',
@@ -206,7 +203,6 @@ def llvm_de_ir(ir_texto):
                 '  %msg_sr = select i1 %m1, ptr @.msg_resta_over, ptr @.msg_mul_over',
                 '  %msg = select i1 %m0, ptr @.msg_suma_over, ptr %msg_sr',
                 '  %r1 = call i32 (ptr, ...) @printf(ptr %msg)',
-                '  %fa = call i32 @fflush(ptr null)',
                 '  call void @exit(i32 1)',
                 '  unreachable',
                 'ok:',
@@ -218,7 +214,6 @@ def llvm_de_ir(ir_texto):
                 '  br i1 %min, label %desborda, label %ok',
                 'desborda:',
                 '  %r = call i32 (ptr, ...) @printf(ptr @.msg_neg_over)',
-                '  %fn = call i32 @fflush(ptr null)',
                 '  call void @exit(i32 1)',
                 '  unreachable',
                 'ok:',
@@ -230,7 +225,6 @@ def llvm_de_ir(ir_texto):
                 '  br i1 %ok, label %valido, label %invalido',
                 'invalido:',
                 '  %r = call i32 (ptr, ...) @printf(ptr @.msg_shift_range)',
-                '  %f = call i32 @fflush(ptr null)',
                 '  call void @exit(i32 1)',
                 '  unreachable',
                 'valido:',
@@ -242,7 +236,6 @@ def llvm_de_ir(ir_texto):
                 '  br i1 %es_nan, label %c_nan, label %c_no_nan',
                 'c_nan:',
                 '  %rn = call i32 (ptr, ...) @printf(ptr @.msg_cast_nan)',
-                '  %fn = call i32 @fflush(ptr null)',
                 '  call void @exit(i32 1)',
                 '  unreachable',
                 'c_no_nan:',
@@ -254,7 +247,6 @@ def llvm_de_ir(ir_texto):
                 '  br i1 %es_inf, label %c_inf, label %c_no_inf',
                 'c_inf:',
                 '  %ri = call i32 (ptr, ...) @printf(ptr @.msg_cast_inf)',
-                '  %fi = call i32 @fflush(ptr null)',
                 '  call void @exit(i32 1)',
                 '  unreachable',
                 'c_no_inf:',
@@ -264,7 +256,6 @@ def llvm_de_ir(ir_texto):
                 '  br i1 %fuera, label %c_rango, label %c_ok',
                 'c_rango:',
                 '  %rr = call i32 (ptr, ...) @printf(ptr @.msg_cast_range)',
-                '  %fr = call i32 @fflush(ptr null)',
                 '  call void @exit(i32 1)',
                 '  unreachable',
                 'c_ok:',
@@ -854,9 +845,7 @@ def llvm_de_ir(ir_texto):
         if m:
             v = val_llvm(m.group(1))
             r = nuevo('pn')
-            fl = nuevo('fl')
             out.append('  %%%s = call i32 (ptr, ...) @printf(ptr @.fmt_panico, ptr %s)' % (r, v))
-            out.append('  %%%s = call i32 @fflush(ptr null)' % fl)
             out.append('  call void @exit(i32 1)')
             out.append('  unreachable')
             terminado = True
