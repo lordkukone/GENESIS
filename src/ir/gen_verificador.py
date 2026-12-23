@@ -152,9 +152,14 @@ def _clasificar(s):
     m = re.match(r'^slot (\w+) %(\w+)$', s)
     if m:
         return {'op': 'slot', 'tipo': m.group(1), 'nombre': m.group(2), 'args': []}
-    m = re.match(r'^setindex %(\w+), (\d+), (.+)$', s)
+    m = re.match(r'^setindex %(\w+), ([^,]+), (.+)$', s)
     if m:
-        return {'op': 'setindex', 'base': m.group(1), 'indice': m.group(2), 'args': [m.group(3).strip()]}
+        idx = m.group(2).strip()
+        if re.match(r'^-?\d+$', idx):
+            return {'op': 'setindex', 'base': m.group(1), 'indice': idx,
+                    'idx_arg': None, 'args': [m.group(3).strip()]}
+        return {'op': 'setindex', 'base': m.group(1), 'indice': None,
+                'idx_arg': idx, 'args': [m.group(3).strip()]}
     m = re.match(r'^setfield %(\w+), (\w+), (.+)$', s)
     if m:
         return {'op': 'setfield', 'base': m.group(1), 'campo': m.group(2), 'args': [m.group(3).strip()]}
@@ -675,11 +680,20 @@ def verificar_ir(texto, exigir_ssa=False):
                     if not _info_array_tipo(st):
                         diagnosticos.append(Diagnostico(nro, 'IR061', 'setindex sobre algo que no es array: %%%s' % base))
                     else:
-                        idx = int(c['indice'])
                         n = _longitud_array(st)
-                        if n is not None and idx >= n:
-                            diagnosticos.append(Diagnostico(nro, 'IR094',
-                                'setindex %%%s: indice %d fuera de limites para array[%d]' % (base, idx, n)))
+                        if c.get('indice') is not None:
+                            idx = int(c['indice'])
+                            if n is not None and (idx < 0 or idx >= n):
+                                diagnosticos.append(Diagnostico(nro, 'IR094',
+                                    'setindex %%%s: indice %d fuera de limites para array[%d]' % (base, idx, n)))
+                        else:
+                            idx_txt = c.get('idx_arg')
+                            comprueba_arg(idx_txt, 'i32', 'setindex %%%s' % base)
+                            if not exigir_ssa:
+                                idx = valor_constante(idx_txt)
+                                if n is not None and idx is not None and (idx < 0 or idx >= n):
+                                    diagnosticos.append(Diagnostico(nro, 'IR094',
+                                        'setindex %%%s: indice %d fuera de limites para array[%d]' % (base, idx, n)))
                         comprueba_arg(c['args'][0], _elem_array(st), 'setindex %%%s' % base)
                     continue
                 if op == 'setfield':

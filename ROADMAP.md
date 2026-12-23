@@ -6,7 +6,7 @@ Criterio: cada punto se considera hecho solo después de implementarlo, probarlo
 medirlo si aplica y documentar el resultado real. Lo que no esté en el código y
 en las suites se queda como pendiente.
 
-## Estado actual medido (23/12/2026, 18 suites)
+## Estado actual medido (23/12/2026, 19 suites)
 
 - C/LLVM/SSA+LLVM/diferencial: 83/83 (61 válidos, incl. `lib.gen` saltado, +
   22 tests de error); 30 nodos `phi`; 7/7 regresiones LLVM y 4/4 SSA.
@@ -14,7 +14,8 @@ en las suites se queda como pendiente.
   39/39 (DCE con efectos, compatible sin efectos); constantes y seguridad
   aritmética 85/85.
 - Genéricos y structs genéricos 111/111; `Option`/`Result` y `?` 53/53; enums
-  y `match` exhaustivo 65/65; efectos y paralelismo 56/56.
+  y `match` exhaustivo 65/65; efectos y paralelismo 56/56; memoria mutable y
+  ownership mínimo 22/22.
 - Buffering GPU 38/38; Vulkan 18/18; verificador AST 21/21; fuzzing 10/10;
   tipos comunes 29/29; tipos IR 9/9 (golden 60/60); span OK.
 
@@ -149,7 +150,11 @@ en las suites se queda como pendiente.
       escrituras y pánico aritmético en la DCE desde `gen_c`, `genesis_build`
       y `gen_runtime` (39/39 pruebas del optimizador); falta usarlos en el
       verificador y en pases SSA.
-- [ ] Etapa 2: memoria mutable indexada segura y ownership/préstamos mínimos.
+- [x] Etapa 2: memoria mutable indexada segura (`a[i] = v`, campos anidados,
+      límites en compilación y ejecución) y reglas mínimas de ownership (raíz
+      `mut` explícita, sin destinos temporales, copia por valor sin alias
+      mutables); diferencial C/LLVM/SSA y 22 pruebas en
+      `tests/correr_memoria.py`. Sin referencias/préstamos/lifetimes completos.
 - [ ] Etapa 3: runtime portable de hilos/tareas y `parallel for` con análisis
       de carreras; solo se paraleliza lo demostrado seguro.
 - [ ] Tensores nativos, autodiferenciación forward/reverse, operaciones,

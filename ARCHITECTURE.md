@@ -4,7 +4,7 @@ Fecha: 23/12/2026 · Rama: `feat/genesis-arquitectura-10`.
 
 Este documento describe la arquitectura **real** del compilador en este estado.
 No es la especificación futura; lo aspiracional está en `ROADMAP.md` y en
-`docs/GENESIS_LANGUAGE_SPEC.md`. Estado medido actual: 18 suites en verde;
+`docs/GENESIS_LANGUAGE_SPEC.md`. Estado medido actual: 19 suites en verde;
 cifras completas en `README.md` y `docs/ESTADO_REAL.md`.
 
 ## Pipeline real
@@ -90,7 +90,8 @@ está en `docs/GENESIS_PLAN_10.md`.
   `fn(args) -> ret` explícita).
 - Comprobaciones actuales:
   - operadores y comparaciones con tipos estrictos;
-  - `let`/asignación con `mut` y anotaciones;
+  - `let`/asignación con `mut` y anotaciones; asignación indexada y de campos
+    anidados sobre raíz `mut`, con rechazo de raíz inmutable y destinos temporales;
   - structs, campos, arrays, índices `i32` y límites de índices constantes;
   - evaluación de constantes i32 para índices, división/resto por cero,
     `INT_MIN / -1`, `INT_MIN % -1`, overflow de `+ - *`/unario, desplazamientos
@@ -123,6 +124,14 @@ está en `docs/GENESIS_PLAN_10.md`.
 - API JSON (`analiza_efectos`, `analiza_texto`, `analiza_archivo`) y CLI.
 - Pruebas en `tests/correr_efectos.py` (56 pruebas).
 
+### Memoria mutable y ownership mínimo
+
+- `a[i] = v`, `p.x = v`, `a[i].x = v` y compuestos; la raíz debe ser `mut`.
+- Índices constantes fuera de rango se rechazan en semántica; los dinámicos
+  usan `getindex`/`setindex` con comprobación de límites en C/LLVM/SSA.
+- Arrays y structs se copian por valor: no hay referencias ni alias mutables.
+- Pruebas en `tests/correr_memoria.py` (22 pruebas).
+
 ### IR textual (`src/ir/gen_ir.py`)
 
 - IR de tres direcciones con slots y temporales `%tN`.
@@ -132,7 +141,8 @@ está en `docs/GENESIS_PLAN_10.md`.
   `printf`/`println`, `assert`/`panic`, `argv`/`loadarg`, `jump`/`brfalse`,
   `ret`, `phi`.
 - Arrays son slots de tamaño fijo `slot array <tipo>[N] %nombre`; las lecturas
-  dinámicas se bajan a `getindex`.
+  dinámicas se bajan a `getindex` y las escrituras a `setindex` (literal o
+  dinámico); las cadenas anidadas usan slots ocultos para copiar-modificar.
 
 ### Verificador (`src/ir/gen_verificador.py` y `src/ir/gen_cfg.py`)
 

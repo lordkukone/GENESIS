@@ -63,6 +63,7 @@ Medido el 23/12/2026 en `feat/genesis-arquitectura-10`:
 | `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 53/53 pruebas · constructores, `match` exhaustivo con rechazo de ramas tras `_`, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
 | Enums generales y `match` exhaustivo (`tests/correr_enums.py`) | 65/65 pruebas · variantes unitarias/de tupla/struct, enums genéricos monomorfizados, patrones de structs y variantes con `..` en C/LLVM/SSA |
 | Efectos y paralelismo (`tests/correr_efectos.py`) | 56/56 pruebas · pureza, IO, entorno, pánico, GPU, alias por raíz, seguridad de bucles y motivos de rechazo conservadores |
+| Memoria mutable y ownership mínimo (`tests/correr_memoria.py`) | 22/22 pruebas · asignación indexada y campos anidados, límites en compilación/ejecución, raíz `mut` explícita, sin alias mutables (copia por valor) y diferencial C/LLVM/SSA |
 | Buffering GPU (`tests/correr_gpu_buffering.py`) | 38/38 pruebas · biblioteca CUDA de buffering y backend directo |
 | Gráficos Vulkan (`tests/correr_graphics_vulkan.py`) | 18/18 pruebas · shaders, ventana/swapchain, FIFO, IMMEDIATE, entrada sintética y modo inválido |
 | Verificador AST (`tests/correr_verificador_ast.py`) | 21/21 pruebas · nodos, atributos, spans, ciclos y JSON |
@@ -93,6 +94,7 @@ python tests/correr_genericos.py      # monomorfización: 111 pruebas · 0 fallo
 python tests/correr_option_result.py  # Option/Result y ?: 53 pruebas · 0 fallos
 python tests/correr_enums.py          # enums: 65 pruebas · 0 fallos
 python tests/correr_efectos.py        # efectos: 56 pruebas · 0 fallos
+python tests/correr_memoria.py        # memoria y ownership: 22 pruebas · 0 fallos
 python tests/correr_gpu_buffering.py  # buffering GPU: 38 pruebas · 0 fallos
 python tests/correr_graphics_vulkan.py # Vulkan: 18 pruebas · 0 fallos
 python tests/correr_verificador_ast.py # verificador AST: 21 pruebas · 0 fallos
@@ -124,7 +126,7 @@ Limitaciones actuales:
 ## Lo que realmente falta (no implementado)
 
 - **MLIR y pipeline LLVM avanzado**: no se usa MLIR; la IR es propia y textual. En este entorno faltan `opt`, `llc`, `llvm-as`, `llvm-config` y MLIR, por lo que no hay optimización textual LLVM ni MLIR verificable.
-- **Préstamos, ownership y lifetimes**: no existen. Hay límites de arrays y aritmética segura (constantes y runtime, incluido overflow de `+`/`-`/`*`, negación, desplazamientos fuera de `0..31` y casts flotante→i32), pero no hay verificación de memoria.
+- **Préstamos, ownership y lifetimes completos**: no existen referencias, préstamos ni análisis de lifetimes. Sí hay reglas mínimas de ownership: la asignación indexada y de campos exige una raíz `mut`, rechaza temporales, comprueba límites en compilación y ejecución y usa copia por valor, por lo que no hay alias mutables; faltan referencias, préstamos y verificación de memoria completa.
 - **`async` / `await`, hilos, tareas y canales**: no implementado.
 - **Módulos y paquetes**: `use` carga `modulo.gen` del mismo directorio con detección de ciclos; faltan paquetes, biblioteca estándar y enlazado general.
 - **Tipos y características avanzadas**: std solo tiene `println`/`lee`/`argv`; hay enums generales (incluidos genéricos) con `match` exhaustivo de variantes y patrones de structs y variantes con `..`, pero faltan tuplas como tipo del lenguaje, closures con captura, traits con despacho dinámico, genéricos avanzados (funciones y métodos genéricos como valor, traits genéricos de tipo, associated types y const generics), SIMD/intrinsics y depuración.
@@ -191,7 +193,7 @@ python benchmarks/bench_ejecucion.py  # ejecución C/LLVM/SSA+LLVM: tiempo y mem
 
 - La IA **propone**; el compilador y los tests **disponen**.
 - Nada se documenta como hecho sin haberlo medido.
-- La seguridad de memoria (préstamos, ownership y lifetimes) es un objetivo pendiente, no una característica actual. `Option`/`Result` y `?` ya existen con las limitaciones indicadas en `docs/ESTADO_REAL.md`.
+- La seguridad de memoria completa (referencias, préstamos y lifetimes) sigue pendiente; las reglas mínimas de ownership actuales se limitan a mutabilidad explícita, límites y copia por valor. `Option`/`Result` y `?` ya existen con las limitaciones indicadas en `docs/ESTADO_REAL.md`.
 
 ## Licencia
 

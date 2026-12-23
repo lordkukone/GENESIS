@@ -237,6 +237,20 @@ class _Analizador(object):
                         ef.une(self._analiza_expr(x))
         return ef
 
+    def _analiza_lvalue_target(self, target, ef):
+        """Analiza los indices de un destino y devuelve su variable raiz."""
+        k = target.kind
+        if k == 'id':
+            return target.attrs['nombre']
+        if k == 'index':
+            raiz = self._analiza_lvalue_target(target.attrs['base'], ef)
+            ef.une(self._analiza_expr(target.attrs['indice']))
+            return raiz
+        if k == 'campo':
+            return self._analiza_lvalue_target(target.attrs['base'], ef)
+        ef.une(self._analiza_expr(target))
+        return '<dinamico>'
+
     # --------------------------------------------------------------- sentencias
     def _analiza_bloque(self, b):
         ef = _Ef()
@@ -261,7 +275,7 @@ class _Analizador(object):
             return ef
         if k == 'assign':
             target = s.attrs['target']
-            nombre = target.attrs['nombre']
+            nombre = self._analiza_lvalue_target(target, ef)
             ef.une(self._analiza_expr(s.attrs['valor']))
             op = s.attrs.get('op', '=')
             if op != '=':

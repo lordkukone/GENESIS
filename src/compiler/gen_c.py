@@ -379,6 +379,16 @@ def c_de_ir(ir_texto):
         if m:
             out.append('    %s.d[%s] = %s;' % (m.group(1), m.group(2), _ref(m.group(3).strip())))
             continue
+        m = re.match(r'setindex %(\w+), (%\w+), (.+)', s)
+        if m:
+            base = m.group(1)
+            idx = _ref(m.group(2))
+            tipo_base = tipos_slot.get(base) or tipos_param.get(base, 'int32_t')
+            elem_ir, n = arrays.get(tipo_base, ('i32', None))
+            if n is not None:
+                out.append('    __genesis_check_bounds(%s, %d);' % (idx, n))
+            out.append('    %s.d[%s] = %s;' % (base, idx, _ref(m.group(3).strip())))
+            continue
         m = re.match(r'(%t\d+) = getindex %(\w+), (.+)', s)
         if m:
             base = m.group(2)

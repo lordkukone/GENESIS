@@ -1,16 +1,17 @@
 # GENESIS - ESTADO REAL (medido)
 
 Fecha: 23/12/2026
-Rama: `feat/genesis-arquitectura-10` (incluye límites de arrays, control de flujo, optimizador seguro, constantes, división y desplazamientos seguros, genéricos, Option/Result, enums, efectos, buffering GPU, tipos IR y tipos comunes)
+Rama: `feat/genesis-arquitectura-10` (incluye límites de arrays, control de flujo, optimizador seguro, constantes, división y desplazamientos seguros, genéricos, Option/Result, enums, efectos, memoria mutable y ownership mínimo, buffering GPU, tipos IR y tipos comunes)
 
 Este documento es la referencia de lo que existe y lo que falta. Los documentos
 de diseño (`GENESIS_ARCHITECTURE.md`, `GENESIS_LANGUAGE_SPEC.md`,
 `GENESIS_IR_SPEC.md`, etc.) describen objetivos; no son características
 implementadas. La auditoría y el plan actualizados están en
-`docs/GENESIS_PLAN_10.md`; las 18 suites están en verde. Estado más reciente: C 83/83,
+`docs/GENESIS_PLAN_10.md`; las 19 suites están en verde. Estado más reciente: C 83/83,
 LLVM 83/83 + 7/7 regresiones, SSA+LLVM 83/83 + 4/4 regresiones, diferencial
 83/83, verificador 61/61 + 33 negativos, optimizador 39/39, constantes 85/85,
-genéricos 111/111, Option/Result 53/53, enums 65/65, efectos 56/56, buffering GPU 38/38 y
+genéricos 111/111, Option/Result 53/53, enums 65/65, efectos 56/56,
+memoria mutable y ownership 22/22, buffering GPU 38/38 y
 Vulkan 18/18; verificador AST 21/21, fuzzing/propiedades 10/10 (83 programas
 `.gen` revisados; 2×320 entradas de fuzzing frontend y 500 mutaciones de IR) y
 tipos comunes 29/29, tipos IR 9/9 (golden de IR/C/LLVM para 60 programas) y span del AST OK.
@@ -31,6 +32,7 @@ tipos comunes 29/29, tipos IR 9/9 (golden de IR/C/LLVM para 60 programas) y span
 | `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 53/53 pruebas · constructores, `match` exhaustivo con rechazo de ramas tras `_`, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
 | Enums generales y `match` exhaustivo (`tests/correr_enums.py`) | 65/65 pruebas · variantes unitarias/de tupla/struct, bindings, enums genéricos monomorfizados, patrones de structs y variantes con `..`, enums anidados en structs/Option/genéricos y negativos en C/LLVM/SSA |
 | Efectos y paralelismo (`tests/correr_efectos.py`) | 56/56 pruebas · pureza, IO, entorno, pánico, GPU, alias por raíz, seguridad de bucles y motivos de rechazo conservadores |
+| Memoria mutable y ownership mínimo (`tests/correr_memoria.py`) | 22/22 pruebas · asignación indexada y campos anidados, límites en compilación/ejecución, raíz `mut` explícita, sin alias mutables (copia por valor) y diferencial C/LLVM/SSA |
 | Buffering GPU fase 1 (`tests/correr_gpu_buffering.py`) | 38/38 pruebas · biblioteca CUDA de buffering y backend directo |
 | Medición de buffering (`benchmarks/bench_buffering.py`) | 25 corridas en RTX 5070 y RTX 5060 Ti (SM 12.0): single/double/triple, 3 políticas adaptive + reeval, 60/144/240 Hz simulados, 0 errores de comprobación, fuga 0 bytes; revisión de cierre corrigió drift cronológico e histéresis de reeval; detalle en `docs/OMEGA_BUFFERING.md` |
 | Gráficos Vulkan fase 2 inicial (`tests/correr_graphics_vulkan.py`) | 18/18 pruebas: compilación de shaders, ventana/swapchain real, FIFO 60, ritmo 45, IMMEDIATE, entrada sintética y modo inválido; detalle en `docs/OMEGA_GRAPHICS.md` |
@@ -75,6 +77,17 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
     `PANIC: indice fuera de limites` y código de salida 1;
   - verificador con IR094 (`setindex` literal fuera de rango) e IR095
     (`getindex` literal o constante derivada fuera de rango).
+- Memoria mutable indexada y ownership mínimo:
+  - asignación a elementos y campos anidados (`a[i] = v`, `p.x = v`,
+    `a[i].x = v`, `c.valor[i] = v`) con operadores compuestos; la IR baja a
+    `setindex`/`setfield` dinámicos y slots ocultos para cadenas anidadas;
+  - la raíz debe ser una variable `mut`; se rechazan variables inmutables,
+    parámetros, variables de bucle y destinos temporales (`f().x = 1`);
+  - índices constantes fuera de rango rechazados en semántica; índices
+    dinámicos comprobados en C/LLVM/SSA con `PANIC: indice fuera de limites`;
+  - arrays y structs se copian por valor: dos variables `mut` no comparten
+    almacenamiento, por lo que no hay alias mutables; no hay referencias ni
+    préstamos en el lenguaje.
 - Seguridad aritmética de constantes y división:
   - semántica: evaluador i32 (índices, `+ - * / %`, negación, desplazamientos
     y casts constantes) que rechaza división/resto por cero, `INT_MIN / -1`,
@@ -193,10 +206,10 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 
 - **MLIR**: no se usa en ninguna etapa. Tampoco hay `opt`, `llc`, `llvm-as`,
   `llvm-config` ni MLIR en el entorno actual.
-- **Préstamos / ownership / lifetimes**: no existen. Hay límites de arrays y
-  aritmética segura (constantes y runtime, incluido overflow de `+`/`-`/`*`,
-  negación, desplazamientos `<<`/`>>` fuera de `0..31` y casts flotante→i32),
-  pero no verificación de memoria.
+- **Préstamos / ownership / lifetimes completos**: no existen referencias,
+  préstamos ni análisis de lifetimes. Hay reglas mínimas de ownership (raíz
+  `mut` explícita, sin destinos temporales, límites en compilación/ejecución y
+  copia por valor sin alias mutables), pero no verificación de memoria completa.
 - **`async` / `await`**: no existen. Tampoco hilos, tareas, canales ni runtime escalable.
 - **Paquetes y biblioteca estándar**: `use` solo carga `modulo.gen` del mismo
   directorio; no hay gestor de paquetes, biblioteca estándar ni enlazado general.

@@ -1159,6 +1159,57 @@ def comprueba_bloque(b, amb, tipo_ret, en_bucle=False):
     return termina
 
 
+def _tipo_campo_lvalue(tb, nombre, nodo):
+    if _es_option(tb) or _es_result(tb):
+        raise ErrorTipos('acceso a campo o metodo de %s no soportado' % _nombre_tipo(tb), nodo=nodo)
+    if _es_struct_generico(tb):
+        _asegura_tipo(tb, nodo)
+        clave = _clave_estructura(tb)
+        if clave not in ESTRUCTURAS:
+            raise ErrorTipos('struct desconocido: %s' % _nombre_tipo(tb), nodo=nodo)
+        if nombre not in ESTRUCTURAS[clave]:
+            raise ErrorTipos('%s no tiene el campo %s' % (_nombre_tipo(tb), nombre), nodo=nodo)
+        return ESTRUCTURAS[clave][nombre]
+    if not isinstance(tb, str):
+        raise ErrorTipos('acceso a campo de algo que no es struct: %s' % _nombre_tipo(tb), nodo=nodo)
+    if tb not in ESTRUCTURAS:
+        raise ErrorTipos('acceso a campo de algo que no es struct: ' + tb, nodo=nodo)
+    if nombre not in ESTRUCTURAS[tb]:
+        raise ErrorTipos('%s no tiene el campo %s' % (tb, nombre), nodo=nodo)
+    return ESTRUCTURAS[tb][nombre]
+
+
+def _comprueba_lvalue(target, amb):
+    """Valida un destino asignable y devuelve (tipo, variable raiz).
+
+    Reglas minimas de propiedad: el destino debe ser una variable o una
+    cadena de indices/campos sobre una variable. No hay destinos temporales,
+    referencias ni alias; la mutacion exige que la raiz sea `mut`.
+    """
+    k = target.kind
+    if k == 'id':
+        nombre = target.attrs['nombre']
+        return amb.busca(nombre), nombre
+    if k == 'index':
+        tb, raiz = _comprueba_lvalue(target.attrs['base'], amb)
+        ti = comprueba_expr(target.attrs['indice'], amb)
+        if ti != 'i32':
+            raise ErrorTipos('el indice debe ser i32', nodo=target)
+        if not isinstance(tb, dict) or 'array' not in tb:
+            raise ErrorTipos('indexar algo que no es array: %s' % (_nombre_tipo(tb),), nodo=target)
+        idx, err = _eval_constante_i32(target.attrs['indice'])
+        if err:
+            raise ErrorTipos(err[0], nodo=err[1])
+        if idx is not None and (idx < 0 or idx >= tb['n']):
+            raise ErrorTipos('indice %d fuera de limites para array[%d]' % (idx, tb['n']),
+                             nodo=target)
+        return tb['array'], raiz
+    if k == 'campo':
+        tb, raiz = _comprueba_lvalue(target.attrs['base'], amb)
+        return _tipo_campo_lvalue(tb, target.attrs['nombre'], target), raiz
+    raise ErrorTipos('destino de asignacion no valido: solo variable, indice o campo', nodo=target)
+
+
 def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
     k = s.kind
     if k == 'let':
@@ -1175,10 +1226,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
         return False
     if k == 'assign':
         target = s.attrs['target']
-        if target.kind != 'id':
-            raise ErrorTipos('solo se puede asignar a variables')
-        nombre = target.attrs['nombre']
-        t = amb.busca(nombre)
+        t, nombre = _comprueba_lvalue(target, amb)
         if not amb.es_mutable(nombre):
             raise ErrorTipos('variable inmutable: %s (usa mut)' % nombre)
         v = comprueba_expr(s.attrs['valor'], amb, t)

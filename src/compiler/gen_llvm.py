@@ -511,6 +511,18 @@ def llvm_de_ir(ir_texto):
             out.append('  %%%s = getelementptr %s, ptr %s, i32 0, i32 %s' % (gep, lit, ptr_arr, idx))
             out.append('  store %s %s, ptr %%%s' % (elem, v, gep))
             continue
+        m = re.match(r'setindex %(\w+), (%\w+), (.+)', s)
+        if m:
+            base, idx, v = m.group(1), val_llvm(m.group(2)), val_llvm(m.group(3))
+            ptr_arr, tipo_arr = info_base_array(base)
+            n, elem = datos_array(tipo_arr)
+            lit = '[%d x %s]' % (n, elem) if n is not None else tipo_arr
+            if n is not None:
+                out.append('  call void @__genesis_check_bounds(i32 %s, i32 %d)' % (idx, n))
+            gep = nuevo('g')
+            out.append('  %%%s = getelementptr %s, ptr %s, i32 0, i32 %s' % (gep, lit, ptr_arr, idx))
+            out.append('  store %s %s, ptr %%%s' % (elem, v, gep))
+            continue
         m = re.match(r'(%t\d+) = getindex %(\w+), (.+)', s)
         if m:
             destino, base, idx = m.group(1), m.group(2), val_llvm(m.group(3))

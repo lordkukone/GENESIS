@@ -34,6 +34,7 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 | Buffering GPU (`correr_gpu_buffering.py`) | 38/38 |
 | Gráficos Vulkan (`correr_graphics_vulkan.py`) | 18/18 |
 | Efectos y paralelismo (`correr_efectos.py`) | 56/56 (etapa 1 de este plan) |
+| Memoria mutable y ownership mínimo (`correr_memoria.py`) | 22/22 (etapa 2 de este plan) |
 
 Entorno: Python 3.12.9, gcc de MSYS2, clang 23.1.7 (bloque `bin` de LLVM),
 nvcc CUDA 13.4, g++ de MSYS2. No hay `opt`, `llc`, `llvm-as`, `llvm-config` ni
@@ -50,15 +51,15 @@ hizo commit ni push.
 | Lexer/parser/AST | `src/parser/gen_parser.py` | 824 | Tokens con línea/columna; AST `Nodo` con `span` y JSON recursivo; `struct`, `trait`, `impl`, `fn`, `let/mut`, `if`, `while`, `for`, `match`, `assert`, `panic`, `gpu`, `rt`; lambdas sin captura; `use` local |
 | Verificador AST | `src/parser/gen_verificador_ast.py` | 252 | Valida nodos, atributos requeridos, spans, ciclos y serialización JSON del AST; no modifica el AST |
 | Tipos compartidos | `src/ir/gen_tipos_ir.py` | 257 | Fuente única de primitivos/escalares, mapas `TIPO_C`/`TIPO_LLVM`, representación canónica, nombres legibles/IR, mangle, claves, arrays IR y helpers i32; `src/tipos/gen_tipos_comun.py` queda como reexportación compatible |
-| Semántica y tipos | `src/semantica/gen_tipos.py` | 1629 | Tipos estrictos, inferencia local, structs, structs genéricos monomorfizados, arrays fijos, `fn` como valor, traits estáticos, `Option`/`Result`, `?`, `match` exhaustivo de variantes y comodín, control de flujo, constantes y límites; reexporta y valida sobre `gen_tipos_ir` |
-| Efectos y alias | `src/semantica/gen_efectos.py` | 537 | Análisis estático de pureza, IO, entorno, pánico explícito, pánico aritmético, GPU, llamadas directas/indirectas, lecturas/escrituras por raíz y seguridad conservadora de bucles; API JSON y CLI |
-| IR tipada | `src/ir/gen_ir.py` | 815 | IR textual de tres direcciones con slots, etiquetas, saltos, llamadas, structs, arrays, `getfield`/`setfield`, `getindex`/`setindex`, `global`/`firma_fn`, `printf`, `phi` |
+| Semántica y tipos | `src/semantica/gen_tipos.py` | 2216 | Tipos estrictos, inferencia local, structs, structs genéricos monomorfizados, arrays fijos, `fn` como valor, traits estáticos, `Option`/`Result`, `?`, `match` exhaustivo de variantes y comodín, control de flujo, constantes y límites; reexporta y valida sobre `gen_tipos_ir` |
+| Efectos y alias | `src/semantica/gen_efectos.py` | 551 | Análisis estático de pureza, IO, entorno, pánico explícito, pánico aritmético, GPU, llamadas directas/indirectas, lecturas/escrituras por raíz y seguridad conservadora de bucles; API JSON y CLI |
+| IR tipada | `src/ir/gen_ir.py` | 1015 | IR textual de tres direcciones con slots, etiquetas, saltos, llamadas, structs, arrays, `getfield`/`setfield`, `getindex`/`setindex`, `global`/`firma_fn`, `printf`, `phi` |
 | CFG y dominancia | `src/ir/gen_cfg.py` | 209 | Bloques, aristas, dominadores, `idom`, fronteras de dominancia |
 | SSA | `src/ir/gen_ssa.py` | 229 | Cytron con `phi` para slots escalares; structs, arrays y `fn` permanecen en memoria |
-| Verificador | `src/ir/gen_verificador.py` | 1007 | Invariantes de IR, tipos, dominancia, llamadas, `firma_fn`, límites de arrays y constantes, reglas SSA; acepta arrays canónicos y heredados `array:` |
+| Verificador | `src/ir/gen_verificador.py` | 1018 | Invariantes de IR, tipos, dominancia, llamadas, `firma_fn`, límites de arrays y constantes, reglas SSA; acepta arrays canónicos y heredados `array:` |
 | Optimizador | `src/ir/gen_opt.py` | 261 | Promoción conservadora de parámetros, plegado i32 sin overflow, propagación de copias conservadora y DCE seguro; DCE opcional con pureza/escrituras de `gen_efectos`; helpers i32 comunes |
-| Backend C | `src/compiler/gen_c.py` | 582 | Traduce IR a C; comprobaciones de límites, división/resto y overflow en ejecución; compila con gcc; mapa `TIPO_C` común |
-| Backend LLVM | `src/compiler/gen_llvm.py` | 932 | Genera LLVM IR textual; `phi`, helpers de pánico, `alloca` en `entry`; compila con clang; mapa `TIPO_LLVM` común |
+| Backend C | `src/compiler/gen_c.py` | 617 | Traduce IR a C; comprobaciones de límites, división/resto y overflow en ejecución; compila con gcc; mapa `TIPO_C` común |
+| Backend LLVM | `src/compiler/gen_llvm.py` | 933 | Genera LLVM IR textual; `phi`, helpers de pánico, `alloca` en `entry`; compila con clang; mapa `TIPO_LLVM` común |
 | Build/runtime | `src/compiler/genesis_build.py`, `src/runtime/gen_runtime.py` | 201 | Build directo y reparto con rutas fijas de Windows/WinRM; no es un runtime paralelo ni portátil |
 | GPU CUDA | `src/backends/cuda/` | 338 + C++ | `gpu(cuda)` directo con biblioteca de buffering; `gpu(tensor)` con plantilla `wmma` separada; no baja a la IR principal |
 | Gráficos Vulkan | `src/backends/vulkan/` | C++/Python | Backend gráfico independiente: ventana Win32, swapchain, shaders SPIR-V, timings, entrada sintética; no integrado al lenguaje |
@@ -83,7 +84,7 @@ módulo de efectos.
 **Parcial**
 - Sistema de tipos: faltan tuplas como tipo, const generics, associated types, tipos de efectos en sintaxis, refinement/units/SIMD/tensores nativos, inferencia global.
 - Traits: sin despacho dinámico, sin resolución de ambigüedades compleja, sin funciones/métodos genéricos como valor.
-- Memoria: no hay ownership, borrowing, lifetimes, RAII, heap/allocators ni `unsafe`; la seguridad actual es de límites y aritmética, no de memoria completa.
+- Memoria: hay asignación indexada mutable y reglas mínimas de ownership (raíz `mut`, límites y copia por valor); faltan referencias, borrowing, lifetimes, RAII, heap/allocators, `unsafe` y verificación de memoria completa.
 - Optimizador: solo sobre IR de slots; falta optimización SSA real, inlining, desenrollado, vectorización, IPO, LTO, PGO y caché incremental.
 - GPU/heterogéneo: prototipos separados; `gpu(...)` no baja a la IR; no hay streams/eventos/memoria GPU desde el lenguaje, ni Tensor Cores/RT Cores integrados, ni multi-GPU multi-nodo real.
 - Runtime: sin scheduler, hilos, tareas, canales, async/await ni recuperación de fallos.
@@ -101,7 +102,7 @@ módulo de efectos.
 5. Documentación de estado desactualizada respecto a los últimos ciclos.
 6. Tests duplican lógica de compilación/ejecución; falta un arnés único y CI reproducible.
 7. Rendimiento del compilador en Python y ausencia de perfilado; benchmarks existentes miden pocos workloads y deben ampliarse antes de comparar con otros lenguajes.
-8. Superficie de lenguaje insuficiente para concurrencia: no hay asignación indexada mutable, referencias, canales ni modelos de efectos en la sintaxis.
+8. [Parcial: asignación indexada mutable resuelta en Etapa 2] Superficie de lenguaje insuficiente para concurrencia: no hay referencias, canales ni modelos de efectos en la sintaxis.
 
 ### Rutas críticas de rendimiento
 
@@ -168,7 +169,7 @@ documentación, y se cierra solo con todas las suites en verde.
 - Base para la Fase 4 (carreras y paralelización), Fase 5 (pases que preservan
   efectos) y Fase 9 (inspección estructurada para IA).
 
-### Etapa 2 — Memoria mutable segura y modelo de ownership mínimo (prioridad alta)
+### Etapa 2 — Memoria mutable segura y modelo de ownership mínimo (núcleo completado en este ciclo)
 - Añadir asignación indexada mutable (`a[i] = v`) con comprobación de límites
   en compilación y ejecución, y acceso por campos anidados si hace falta.
 - Introducir reglas estáticas de préstamos/ownership simplificadas: variables
@@ -179,6 +180,10 @@ documentación, y se cierra solo con todas las suites en verde.
   pureza y escrituras en la DCE desde `gen_c`, `genesis_build` y `gen_runtime`;
   falta llevar la información al verificador y a pases SSA.)
 - Pruebas negativas y diferenciales C/LLVM/SSA.
+- Resultado medido: `a[i] = v`, campos anidados y compuestos con `setindex`
+  dinámico y límites en compilación/ejecución; raíz `mut` obligatoria y
+  rechazo de temporales/inmutables; arrays y structs por valor sin alias
+  mutables; `tests/correr_memoria.py` 22/22 y diferencial C/LLVM/SSA verde.
 
 ### Etapa 3 — Paralelismo nativo y runtime portable (Fase 4 prioritaria)
 - Runtime C/LLVM portable con pool de hilos, scheduler, work stealing,
@@ -269,9 +274,9 @@ Fecha: 23/12/2026. Estado: implementado y validado.
 - Añadido `tests/correr_tipos_comun.py`: 29 pruebas que comprueban mapas
   exactos, reexportaciones, nombres, normalización y errores, arrays canónicos y
   heredados, fallbacks C/LLVM y equivalencia de helpers i32.
-- Resultado medido actual (18 suites): ver tabla de estado base al inicio;
+- Resultado medido actual (19 suites): ver tabla de estado base al inicio;
   incluye tipos comunes 29/29, constantes 85/85, Option/Result 53/53, enums
-  65/65, Vulkan 18/18 y tipos IR 9/9 (golden 60/60).
+  65/65, memoria y ownership 22/22, Vulkan 18/18 y tipos IR 9/9 (golden 60/60).
 
 ## Fase B — Avance 3: mapas de tipos en la IR y golden de salidas
 
@@ -287,8 +292,34 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   C y el LLVM generados. Resultado: 60/60 idénticos en las tres salidas y
   mismas huellas; también comprueba mapas exactos y que todos los consumidores
   usan los objetos comunes.
-- Resultado medido actual: 9/9 en tipos IR (golden 60/60) y las 17 suites
+- Resultado medido actual: 9/9 en tipos IR (golden 60/60) y las 18 suites
   restantes sin fallos; ver tabla de estado base al inicio.
+
+## Fase B — Avance 4: memoria mutable indexada y ownership mínimo
+
+Fecha: 23/12/2026. Estado: implementado y validado.
+
+- Semántica: `_comprueba_lvalue` valida destinos `id`, `index` y `campo`
+  anidados; exige raíz declarada `mut`, rechaza temporales y comprueba
+  índices constantes y tipos de elemento/campo. Se conservan mensajes y
+  ubicaciones de errores existentes.
+- IR: `a[i] = v` y `p.x = v` bajan a `setindex`/`setfield`; las cadenas
+  anidadas usan slots ocultos de lectura/escritura para copiar-modificar.
+  Los `setindex` literales generados por inicialización de arrays no cambian
+  (golden 60/60 intacto).
+- Verificador: acepta `setindex` con índice dinámico `%t`, valida su tipo
+  `i32` y amplía IR094 a índices literales negativos.
+- Backends C/LLVM: `setindex` dinámico emite comprobación de límites; los
+  índices fuera de rango y negativos lanzan `PANIC: indice fuera de limites`
+  también en SSA+LLVM.
+- Efectos: `gen_efectos` atribuye la escritura a la variable raíz y lee los
+  índices del destino, de modo que los bucles con `a[i] = v` informan
+  conflicto de escritura compartida.
+- Ownership mínimo: sin referencias ni punteros, la copia por valor impide
+  alias mutables; las pruebas diferenciales confirman que modificar una copia
+  no altera el original. `tests/correr_memoria.py`: 22 pruebas, 0 fallos.
+- Pendiente de la etapa: integración de efectos en el verificador y en pases
+  SSA (la DCE ya consume efectos desde el ciclo anterior).
 
 ## Registro de decisiones de este ciclo
 
@@ -314,3 +345,6 @@ Fecha: 23/12/2026. Estado: implementado y validado.
 - El formato heredado `array:<elem>:<N>` se conserva aislado en el verificador
   mediante `info_array_tipo(..., permitir_legado=True)`; semántica y backends
   siguen aceptando solo `array__<elem>__<N>`.
+- El ownership mínimo no añade sintaxis de préstamos: mutación solo sobre
+  variable raíz `mut`, sin destinos temporales, límites en compilación y
+  ejecución, y copia por valor para impedir alias mutables.

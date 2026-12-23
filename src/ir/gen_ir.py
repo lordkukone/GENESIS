@@ -220,6 +220,80 @@ class Baja:
         for i, v in enumerate(temps):
             self.emite('setindex %%%s, %d, %s' % (nombre, i, v))
 
+    def _pasos_lvalue(self, target):
+        pasos = []
+        while target.kind != 'id':
+            if target.kind == 'index':
+                idx = self.baja_expr(target.attrs['indice'])
+                pasos.append(('index', idx))
+                target = target.attrs['base']
+            elif target.kind == 'campo':
+                pasos.append(('campo', target.attrs['nombre']))
+                target = target.attrs['base']
+            else:
+                raise NotImplementedError('lvalue no soportado: ' + target.kind)
+        pasos.reverse()
+        return self._slot_visible(target.attrs['nombre']), pasos
+
+    def _tipos_lvalue(self, root_slot, pasos):
+        tipo = self.tipos_slot.get(root_slot, 'i32')
+        res = []
+        for paso in pasos:
+            if paso[0] == 'index':
+                info = self.arrays.get(tipo)
+                elem = info[0] if info else 'i32'
+                res.append(('index', paso[1], elem))
+                tipo = elem
+            else:
+                campo = paso[1]
+                ft = self.structs.get(tipo, {}).get(campo, 'i32')
+                res.append(('campo', campo, ft))
+                tipo = ft
+        return res
+
+    def _lee_lvalue(self, root_slot, pasos_info):
+        actual = root_slot
+        t = None
+        for i, paso in enumerate(pasos_info):
+            t = self.temp()
+            if paso[0] == 'index':
+                self.emite('%s = getindex %%%s, %s' % (t, actual, paso[1]))
+            else:
+                self.emite('%s = getfield %%%s, %s' % (t, actual, paso[1]))
+            self.tipos[t] = paso[2]
+            if i < len(pasos_info) - 1:
+                actual = self._crea_slot_oculto(paso[2], 'lr')
+                self.emite('store %%%s, %s' % (actual, t))
+        return t
+
+    def _escribe_lvalue(self, root_slot, pasos_info, valor):
+        actual = root_slot
+        intermedios = []
+        for paso in pasos_info[:-1]:
+            t = self.temp()
+            if paso[0] == 'index':
+                self.emite('%s = getindex %%%s, %s' % (t, actual, paso[1]))
+            else:
+                self.emite('%s = getfield %%%s, %s' % (t, actual, paso[1]))
+            self.tipos[t] = paso[2]
+            hijo = self._crea_slot_oculto(paso[2], 'lw')
+            self.emite('store %%%s, %s' % (hijo, t))
+            intermedios.append((actual, paso, hijo, paso[2]))
+            actual = hijo
+        ultimo = pasos_info[-1]
+        if ultimo[0] == 'index':
+            self.emite('setindex %%%s, %s, %s' % (actual, ultimo[1], valor))
+        else:
+            self.emite('setfield %%%s, %s, %s' % (actual, ultimo[1], valor))
+        for base, paso, hijo, tipo_hijo in reversed(intermedios):
+            t = self.temp()
+            self.emite('%s = load %%%s' % (t, hijo))
+            self.tipos[t] = tipo_hijo
+            if paso[0] == 'index':
+                self.emite('setindex %%%s, %s, %s' % (base, paso[1], t))
+            else:
+                self.emite('setfield %%%s, %s, %s' % (base, paso[1], t))
+
     def baja_cuerpo(self, cuerpo):
         if cuerpo.kind == 'bloque':
             self.baja_bloque(cuerpo)
@@ -257,24 +331,45 @@ class Baja:
             if tipo == 'fn':
                 self._declara_firma_fn(nombre, s.attrs.get('firma_fn'))
         elif k == 'assign':
-            destino = self._slot_visible(s.attrs['target'].attrs['nombre'])
+            target = s.attrs['target']
             op = s.attrs['op']
-            v = self.baja_expr(s.attrs['valor'])
-            if op != '=':
-                actual = self.baja_expr(s.attrs['target'])
-                tipo = self.tip(actual)
-                nuevo = self.temp()
-                if tipo in ('f32', 'f64'):
-                    pref = 'f' if tipo == 'f32' else 'd'
-                    opmap = {'+=': 'add', '-=': 'sub', '*=': 'mul', '/=': 'div'}
-                    self.emite('%s = %s%s %s, %s' % (nuevo, pref, opmap.get(op, 'add'), actual, v))
-                    self.tipos[nuevo] = tipo
-                else:
-                    sym = {'+=': '+', '-=': '-', '*=': '*', '/=': '/', '%=': '%'}[op]
-                    self.emite('%s = %s %s, %s' % (nuevo, sym, actual, v))
-                    self.tipos[nuevo] = 'i32'
-                v = nuevo
-            self.emite('store %%%s, %s' % (destino, v))
+            if target.kind == 'id':
+                destino = self._slot_visible(target.attrs['nombre'])
+                v = self.baja_expr(s.attrs['valor'])
+                if op != '=':
+                    actual = self.baja_expr(target)
+                    tipo = self.tip(actual)
+                    nuevo = self.temp()
+                    if tipo in ('f32', 'f64'):
+                        pref = 'f' if tipo == 'f32' else 'd'
+                        opmap = {'+=': 'add', '-=': 'sub', '*=': 'mul', '/=': 'div'}
+                        self.emite('%s = %s%s %s, %s' % (nuevo, pref, opmap.get(op, 'add'), actual, v))
+                        self.tipos[nuevo] = tipo
+                    else:
+                        sym = {'+=': '+', '-=': '-', '*=': '*', '/=': '/', '%=': '%'}[op]
+                        self.emite('%s = %s %s, %s' % (nuevo, sym, actual, v))
+                        self.tipos[nuevo] = 'i32'
+                    v = nuevo
+                self.emite('store %%%s, %s' % (destino, v))
+            else:
+                root_slot, pasos = self._pasos_lvalue(target)
+                pasos_info = self._tipos_lvalue(root_slot, pasos)
+                v = self.baja_expr(s.attrs['valor'])
+                if op != '=':
+                    actual = self._lee_lvalue(root_slot, pasos_info)
+                    tipo = self.tip(actual)
+                    nuevo = self.temp()
+                    if tipo in ('f32', 'f64'):
+                        pref = 'f' if tipo == 'f32' else 'd'
+                        opmap = {'+=': 'add', '-=': 'sub', '*=': 'mul', '/=': 'div'}
+                        self.emite('%s = %s%s %s, %s' % (nuevo, pref, opmap.get(op, 'add'), actual, v))
+                        self.tipos[nuevo] = tipo
+                    else:
+                        sym = {'+=': '+', '-=': '-', '*=': '*', '/=': '/', '%=': '%'}[op]
+                        self.emite('%s = %s %s, %s' % (nuevo, sym, actual, v))
+                        self.tipos[nuevo] = 'i32'
+                    v = nuevo
+                self._escribe_lvalue(root_slot, pasos_info, v)
         elif k == 'exprstmt':
             self.baja_expr(s.attrs['expr'])
         elif k == 'if':
