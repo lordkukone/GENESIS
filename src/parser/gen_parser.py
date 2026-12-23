@@ -186,6 +186,8 @@ class Parser:
                         self.come(',')
                 self.come('}')
                 decls.append(self._nodo('struct', ini, nombre=nombre, genericos=genericos, campos=campos))
+            elif self.es('enum'):
+                decls.append(self.enum_decl())
             else:
                 raise SyntaxError('se esperaba module o fn en la linea %d, columna %d, vi %r' % (
                     self.mira()[2], self.mira()[3], self.mira()[1]))
@@ -241,6 +243,54 @@ class Parser:
         else:
             cuerpo = self.bloque()
         return self._nodo('fn', ini, nombre=nombre, receptor=receptor, genericos=genericos, params=params, ret=ret, cuerpo=cuerpo)
+
+    # enum := 'enum' ID '{' variante (',' variante)* ','? '}'
+    # variante := ID | ID '(' tipo (',' tipo)* ')' | ID '{' campo (',' campo)* ','? '}'
+    def enum_decl(self):
+        ini = self.mira()
+        self.come('enum')
+        nombre = self.come(tipo='ID')[1]
+        genericos = []
+        if self.es('<'):
+            raise SyntaxError('enum generico no soportado (linea %d, columna %d)' % (
+                self.mira()[2], self.mira()[3]))
+        self.come('{')
+        variantes = []
+        while not self.es('}'):
+            tok_v = self.mira()
+            vn = self.come(tipo='ID')[1]
+            forma = 'unit'
+            campos = []
+            if self.es('('):
+                self.come('(')
+                forma = 'tupla'
+                idx = 0
+                if not self.es(')'):
+                    while True:
+                        campos.append((str(idx), self.tipo()))
+                        idx += 1
+                        if not self.es(','):
+                            break
+                        self.come(',')
+                self.come(')')
+            elif self.es('{'):
+                self.come('{')
+                forma = 'struct'
+                while not self.es('}'):
+                    cn = self.come(tipo='ID')[1]
+                    self.come(':')
+                    campos.append((cn, self.tipo()))
+                    if self.es(','):
+                        self.come(',')
+                self.come('}')
+            variantes.append(self._nodo('variante', tok_v, nombre=vn, forma=forma, campos=campos))
+            if self.es(','):
+                self.come(',')
+            elif not self.es('}'):
+                raise SyntaxError('esperaba , o } en enum en la linea %d, columna %d, vi %r' % (
+                    self.mira()[2], self.mira()[3], self.mira()[1]))
+        self.come('}')
+        return self._nodo('enum', ini, nombre=nombre, genericos=genericos, variantes=variantes)
 
     def tipo(self):
         if self.es('fn') and self.mira(1)[1] == '(':
@@ -375,7 +425,41 @@ class Parser:
                 elif tok[0] == 'ID':
                     self.come()
                     nombre_pat = tok[1]
-                    if self.es('('):
+                    if self.es('::'):
+                        self.come('::')
+                        vt = self.come(tipo='ID')
+                        variante_pat = vt[1]
+                        if self.es('('):
+                            self.come('(')
+                            binds = []
+                            if not self.es(')'):
+                                while True:
+                                    bt = self.mira()
+                                    if bt[0] != 'ID':
+                                        raise SyntaxError('esperaba variable o _ en patron en la linea %d, columna %d: %r' % (
+                                            bt[2], bt[3], bt[1]))
+                                    self.come(tipo='ID')
+                                    binds.append(None if bt[1] == '_' else bt[1])
+                                    if not self.es(','):
+                                        break
+                                    self.come(',')
+                            self.come(')')
+                            patron = ('enum', nombre_pat, variante_pat, 'tupla', tuple(binds))
+                        elif self.es('{'):
+                            self.come('{')
+                            binds = []
+                            while not self.es('}'):
+                                cn = self.come(tipo='ID')[1]
+                                self.come(':')
+                                bt = self.come(tipo='ID')
+                                binds.append((cn, None if bt[1] == '_' else bt[1]))
+                                if self.es(','):
+                                    self.come(',')
+                            self.come('}')
+                            patron = ('enum', nombre_pat, variante_pat, 'struct', tuple(binds))
+                        else:
+                            patron = ('enum', nombre_pat, variante_pat, 'unit', ())
+                    elif self.es('('):
                         if nombre_pat not in ('Some', 'Ok', 'Err'):
                             raise SyntaxError('patron con argumentos no soportado en la linea %d, columna %d: %r' % (
                                 tok[2], tok[3], nombre_pat))
@@ -571,6 +655,10 @@ class Parser:
                         self.come(',')
                 self.come('}')
                 n = self._nodo('structlit', ini, tipo=n, campos=campos, tipo_args=args_tipo)
+        if n.kind == 'id' and self.es('::'):
+            self.come('::')
+            vt = self.come(tipo='ID')
+            n = self._nodo('enumvar', ini, enum=n.attrs['nombre'], variante=vt[1])
         while True:
             if self.es('('):
                 self.come('(')

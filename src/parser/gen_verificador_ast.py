@@ -26,6 +26,8 @@ ATRIBUTOS_REQUERIDOS = {
     'fn': ('nombre', 'receptor', 'genericos', 'params', 'ret', 'cuerpo'),
     'param': ('nombre', 'tipo'),
     'struct': ('nombre', 'genericos', 'campos'),
+    'enum': ('nombre', 'genericos', 'variantes'),
+    'variante': ('nombre', 'forma', 'campos'),
     'trait': ('nombre', 'metodos'),
     'impl': ('rasgo', 'tipo', 'metodos'),
     'bloque': ('sentencias',),
@@ -57,13 +59,15 @@ ATRIBUTOS_REQUERIDOS = {
     'structlit': ('tipo', 'campos'),
     'arraylit': ('items',),
     'constructor': ('variante', 'tipo'),
+    'enumvar': ('enum', 'variante'),
+    'enumctor': ('variante', 'tipo', 'valores'),
     'lambda': ('params', 'cuerpo'),
 }
 
 # Listas que deben contener Nodo si tienen elementos (o tuplas de Nodo).
 LISTAS_NODO = (
     'decls', 'params', 'metodos', 'campos', 'sentencias', 'args', 'items',
-    'brazos', 'cuerpo',
+    'brazos', 'cuerpo', 'variantes', 'valores',
 )
 
 
@@ -204,12 +208,16 @@ def verificar_ast(ast, exigir_span=True, comprobar_json=True):
                             if not isinstance(arm, (tuple, list)) or len(arm) != 2:
                                 diag('AST004',
                                      'brazo de match mal formado', n)
-                    elif n.kind == 'struct' and clave == 'campos':
+                    elif n.kind in ('struct', 'variante') and clave == 'campos':
                         for campo in v:
                             if not isinstance(campo, (tuple, list)) or len(campo) != 2:
                                 diag('AST004', 'campo de struct mal formado', n)
                             elif not isinstance(campo[0], str):
                                 diag('AST004', 'nombre de campo no es str', n)
+                    elif n.kind == 'enumctor' and clave == 'valores':
+                        for item in v:
+                            if not isinstance(item, (tuple, list)) or len(item) != 2:
+                                diag('AST004', 'valor de enum mal formado', n)
             for clave, v in n.attrs.items():
                 revisa_valor(v, n, clave)
         finally:

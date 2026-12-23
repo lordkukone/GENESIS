@@ -81,8 +81,10 @@ class Ambito:
 FUNCIONES = {}
 ESTRUCTURAS = {}
 STRUCT_PLANTILLAS = {}
+ENUMS = {}
 _TIPOS_STRUCT = {}
 _NODOS_STRUCT = {}
+_NODOS_ENUM = {}
 _STRUCT_SPECS = []
 _CONSTRUYENDO_STRUCTS = set()
 TRAITS = {}
@@ -564,10 +566,112 @@ def _comprueba_constructor(n, amb, variante, esperado):
     return tipo
 
 
+def _declara_bind_enum(amb, var, ct, nodo):
+    try:
+        amb.declara(var, ct)
+    except ErrorTipos as e:
+        if e.linea is None:
+            e.ubicar(nodo)
+        raise
+
+
+def _liga_patron_enum(vdef, enum_nombre, variante, forma_pat, binds, amb_arm, nodo):
+    forma = vdef['forma']
+    campos = vdef['campos']
+    binds = list(binds or [])
+    if forma == 'unit':
+        if binds:
+            raise ErrorTipos('el patron %s::%s no liga variables' % (enum_nombre, variante), nodo=nodo)
+        if forma_pat == 'struct':
+            raise ErrorTipos('el patron %s::%s no usa campos' % (enum_nombre, variante), nodo=nodo)
+        return
+    if forma == 'tupla':
+        if forma_pat != 'tupla':
+            raise ErrorTipos('el patron %s::%s usa argumentos posicionales' % (enum_nombre, variante), nodo=nodo)
+        if len(binds) != len(campos):
+            raise ErrorTipos('patron %s::%s espera %d variables, le das %d' % (
+                enum_nombre, variante, len(campos), len(binds)), nodo=nodo)
+        for (_, ct), var in zip(campos, binds):
+            if var is not None:
+                _declara_bind_enum(amb_arm, var, ct, nodo)
+        return
+    if forma_pat != 'struct':
+        raise ErrorTipos('el patron %s::%s usa { campo: variable }' % (enum_nombre, variante), nodo=nodo)
+    defs = dict(campos)
+    vistos_campos = set()
+    for cn, var in binds:
+        if cn in vistos_campos:
+            raise ErrorTipos('campo %s duplicado en patron %s::%s' % (cn, enum_nombre, variante), nodo=nodo)
+        vistos_campos.add(cn)
+        if cn not in defs:
+            raise ErrorTipos('%s::%s no tiene el campo %s' % (enum_nombre, variante, cn), nodo=nodo)
+        if var is not None:
+            _declara_bind_enum(amb_arm, var, defs[cn], nodo)
+    faltan = [cn for cn, _ in campos if cn not in vistos_campos]
+    if faltan:
+        raise ErrorTipos('falta el campo %s en patron %s::%s' % (faltan[0], enum_nombre, variante), nodo=nodo)
+
+
+def _prepara_enumctor(n, amb, enum_nombre, variante, valores, via):
+    if enum_nombre not in ENUMS:
+        raise ErrorTipos('enum desconocido: %s' % enum_nombre, nodo=n)
+    vdef = ENUMS[enum_nombre]['variantes'].get(variante)
+    if vdef is None:
+        raise ErrorTipos('%s no tiene la variante %s' % (enum_nombre, variante), nodo=n)
+    forma = vdef['forma']
+    campos = vdef['campos']
+    if forma == 'unit':
+        if valores:
+            raise ErrorTipos('%s::%s espera 0 argumentos, le das %d' % (enum_nombre, variante, len(valores)), nodo=n)
+        norm = []
+    elif forma == 'tupla':
+        if via == 'struct':
+            raise ErrorTipos('%s::%s usa argumentos posicionales, no campos con nombre' % (enum_nombre, variante), nodo=n)
+        if len(valores) != len(campos):
+            raise ErrorTipos('%s::%s espera %d argumentos, le das %d' % (
+                enum_nombre, variante, len(campos), len(valores)), nodo=n)
+        norm = []
+        for i, ((cn, ct), expr) in enumerate(zip(campos, valores), 1):
+            te = comprueba_expr(expr, amb, ct)
+            if te != ct:
+                raise ErrorTipos('%s::%s arg %d: esperaba %s, das %s' % (
+                    enum_nombre, variante, i, _nombre_tipo(ct), _nombre_tipo(te)), nodo=expr)
+            norm.append((cn, expr))
+    else:
+        if via != 'struct':
+            raise ErrorTipos('%s::%s se construye con { campo: valor }' % (enum_nombre, variante), nodo=n)
+        defs = dict(campos)
+        dados = {}
+        for cn, expr in valores:
+            if cn in dados:
+                raise ErrorTipos('campo %s repetido en %s::%s' % (cn, enum_nombre, variante), nodo=n)
+            if cn not in defs:
+                raise ErrorTipos('%s::%s no tiene el campo %s' % (enum_nombre, variante, cn), nodo=n)
+            te = comprueba_expr(expr, amb, defs[cn])
+            if te != defs[cn]:
+                raise ErrorTipos('%s::%s.%s es %s, das %s' % (
+                    enum_nombre, variante, cn, _nombre_tipo(defs[cn]), _nombre_tipo(te)), nodo=expr)
+            dados[cn] = expr
+        for cn, _ in campos:
+            if cn not in dados:
+                raise ErrorTipos('falta el campo %s en %s::%s' % (cn, enum_nombre, variante), nodo=n)
+        norm = [(cn, dados[cn]) for cn, _ in campos]
+    n.kind = 'enumctor'
+    n.attrs['tipo'] = enum_nombre
+    n.attrs['variante'] = variante
+    n.attrs['valores'] = norm
+    n.attrs.pop('args', None)
+    n.attrs.pop('fn', None)
+    n.attrs.pop('campos', None)
+    return enum_nombre
+
+
 def _comprueba_expr(n, amb, esperado=None):
     k = n.kind
-    if k == 'constructor':
+    if k in ('constructor', 'enumctor'):
         return n.attrs['tipo']
+    if k == 'enumvar':
+        return _prepara_enumctor(n, amb, n.attrs['enum'], n.attrs['variante'], [], 'unit')
     if k == 'float':
         return n.attrs.get('tipo') or 'f32'
     if k == 'bool':
@@ -632,6 +736,9 @@ def _comprueba_expr(n, amb, esperado=None):
         return t
     if k == 'llamada':
         fn = n.attrs['fn']
+        if fn.kind == 'enumvar':
+            return _prepara_enumctor(n, amb, fn.attrs['enum'], fn.attrs['variante'],
+                                     n.attrs['args'], 'tupla')
         if fn.kind == 'campo':
             base = fn.attrs['base']
             nombre_m = fn.attrs['nombre']
@@ -713,6 +820,9 @@ def _comprueba_expr(n, amb, esperado=None):
         return ret_final
     if k == 'structlit':
         nodo_tipo = n.attrs['tipo']
+        if nodo_tipo.kind == 'enumvar':
+            return _prepara_enumctor(n, amb, nodo_tipo.attrs['enum'], nodo_tipo.attrs['variante'],
+                                     n.attrs['campos'], 'struct')
         base = nodo_tipo.attrs['nombre'] if hasattr(nodo_tipo, 'attrs') else str(nodo_tipo)
         targs = [normaliza_tipo(a, n) for a in (n.attrs.get('tipo_args') or [])]
         tipo = None
@@ -970,6 +1080,45 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
     if k == 'match':
         tv = comprueba_expr(s.attrs['valor'], amb)
         s.attrs['tipo_valor'] = tv
+        if isinstance(tv, str) and tv in ENUMS:
+            info = ENUMS[tv]
+            vistos = set()
+            hay_comodin = False
+            todos_terminan = True
+            for patron, cuerpo in s.attrs['brazos']:
+                amb_arm = Ambito(amb)
+                if hay_comodin:
+                    raise ErrorTipos('rama despues del comodin _ en match', nodo=s)
+                if patron == '_':
+                    hay_comodin = True
+                elif isinstance(patron, (tuple, list)) and len(patron) == 5 and patron[0] == 'enum':
+                    _, p_enum, p_var, p_forma, p_binds = patron
+                    if p_enum != tv:
+                        if p_enum not in ENUMS:
+                            raise ErrorTipos('enum desconocido en patron: %s' % p_enum, nodo=s)
+                        raise ErrorTipos('patron %s::%s no corresponde a %s' % (p_enum, p_var, tv), nodo=s)
+                    vdef = info['variantes'].get(p_var)
+                    if vdef is None:
+                        raise ErrorTipos('%s no tiene la variante %s' % (tv, p_var), nodo=s)
+                    if p_var in vistos:
+                        raise ErrorTipos('patron %s duplicado en match' % p_var, nodo=s)
+                    vistos.add(p_var)
+                    _liga_patron_enum(vdef, tv, p_var, p_forma, p_binds, amb_arm, s)
+                elif isinstance(patron, (tuple, list)):
+                    raise ErrorTipos('patron de variante no corresponde a %s' % _nombre_tipo(tv), nodo=s)
+                else:
+                    raise ErrorTipos('patron %r no corresponde a %s' % (patron, _nombre_tipo(tv)), nodo=s)
+                if cuerpo.kind == 'bloque':
+                    termina = comprueba_bloque(cuerpo, amb_arm, tipo_ret, en_bucle)
+                else:
+                    termina = comprueba_sentencia(cuerpo, amb_arm, tipo_ret, en_bucle)
+                if not termina:
+                    todos_terminan = False
+            if not hay_comodin:
+                faltan = [v for v in info['orden'] if v not in vistos]
+                if faltan:
+                    raise ErrorTipos('match no exhaustivo sobre %s: falta %s' % (tv, ', '.join(faltan)), nodo=s)
+            return todos_terminan
         if _es_option(tv) or _es_result(tv):
             es_opt = _es_option(tv)
             vistos = set()
@@ -1186,7 +1335,7 @@ def _valida_tipo_concreto(t, nodo, contexto):
             raise ErrorTipos('%s necesita argumentos de tipo' % t, nodo=nodo)
         if t in ('i32', 'f32', 'f64', 'bool', 'str', 'fn'):
             return
-        if t in ESTRUCTURAS:
+        if t in ESTRUCTURAS or t in ENUMS:
             return
         raise ErrorTipos('%s: tipo desconocido %s' % (contexto, t), nodo=nodo)
     if _es_option(t) or _es_result(t):
@@ -1291,7 +1440,7 @@ def _dependencias_struct(t):
         for d in _dependencias_struct(t.get('array')):
             yield d
     elif isinstance(t, str):
-        if t in ESTRUCTURAS:
+        if t in ESTRUCTURAS or t in ENUMS:
             yield t
     elif _es_struct_generico(t):
         clave = _clave_estructura(t)
@@ -1346,21 +1495,32 @@ def _valida_recursividad_plantillas():
 def _valida_recursividad_structs():
     estado = {}
 
+    def campos_de(t):
+        if t in ESTRUCTURAS:
+            return list(ESTRUCTURAS[t].items())
+        info = ENUMS.get(t)
+        if info:
+            return [(c, ct) for vn in info['orden']
+                    for c, ct in info['variantes'][vn]['campos']]
+        return []
+
     def dfs(t):
         est = estado.get(t, 0)
         if est == 1:
-            raise ErrorTipos('struct recursivo sin indireccion: %s' %
-                             _nombre_tipo(_TIPOS_STRUCT.get(t, t)),
-                             nodo=_NODOS_STRUCT.get(t))
+            es_enum = t in ENUMS
+            nodo = _NODOS_ENUM.get(t) if es_enum else _NODOS_STRUCT.get(t)
+            raise ErrorTipos('%s recursivo sin indireccion: %s' % (
+                'enum' if es_enum else 'struct',
+                _nombre_tipo(_TIPOS_STRUCT.get(t, t))), nodo=nodo)
         if est == 2:
             return
         estado[t] = 1
-        for ct in ESTRUCTURAS.get(t, {}).values():
+        for _, ct in campos_de(t):
             for d in _dependencias_struct(ct):
                 dfs(d)
         estado[t] = 2
 
-    for t in list(ESTRUCTURAS):
+    for t in list(ESTRUCTURAS) + list(ENUMS):
         dfs(t)
 
 
@@ -1379,8 +1539,10 @@ def analiza(ast):
     FUNCIONES.clear()
     ESTRUCTURAS.clear()
     STRUCT_PLANTILLAS.clear()
+    ENUMS.clear()
     _TIPOS_STRUCT.clear()
     _NODOS_STRUCT.clear()
+    _NODOS_ENUM.clear()
     _STRUCT_SPECS.clear()
     _CONSTRUYENDO_STRUCTS.clear()
     TRAITS.clear()
@@ -1469,7 +1631,7 @@ def analiza(ast):
         if d.kind == 'struct':
             nombre = d.attrs['nombre']
             genericos_s = d.attrs.get('genericos') or []
-            if nombre in ESTRUCTURAS or nombre in STRUCT_PLANTILLAS:
+            if nombre in ESTRUCTURAS or nombre in STRUCT_PLANTILLAS or nombre in ENUMS:
                 raise ErrorTipos('struct duplicado: %s' % nombre, nodo=d)
             if genericos_s:
                 if len(set(genericos_s)) != len(genericos_s):
@@ -1479,6 +1641,32 @@ def analiza(ast):
                 ESTRUCTURAS[nombre] = {c: t for c, t in d.attrs['campos']}
                 _TIPOS_STRUCT[nombre] = nombre
                 _NODOS_STRUCT[nombre] = d
+        if d.kind == 'enum':
+            nombre = d.attrs['nombre']
+            if d.attrs.get('genericos'):
+                raise ErrorTipos('enum generico no soportado: %s' % nombre, nodo=d)
+            if nombre in ESTRUCTURAS or nombre in STRUCT_PLANTILLAS or nombre in ENUMS:
+                raise ErrorTipos('enum duplicado: %s' % nombre, nodo=d)
+            variantes_d = d.attrs['variantes']
+            if not variantes_d:
+                raise ErrorTipos('enum %s no tiene variantes' % nombre, nodo=d)
+            info = {'orden': [], 'variantes': {}}
+            for idx, v in enumerate(variantes_d):
+                vn = v.attrs['nombre']
+                if vn in info['variantes']:
+                    raise ErrorTipos('enum %s: variante duplicada %s' % (nombre, vn), nodo=v)
+                campos_v = list(v.attrs['campos'])
+                vistos_c = set()
+                for cn, _ in campos_v:
+                    if cn in vistos_c:
+                        raise ErrorTipos('enum %s::%s: campo duplicado %s' % (nombre, vn, cn), nodo=v)
+                    vistos_c.add(cn)
+                info['variantes'][vn] = {'tag': idx, 'forma': v.attrs.get('forma', 'unit'),
+                                         'campos': campos_v}
+                info['orden'].append(vn)
+            ENUMS[nombre] = info
+            _TIPOS_STRUCT[nombre] = nombre
+            _NODOS_ENUM[nombre] = d
         if d.kind == 'fn':
             _NOMBRES_FN.add(d.attrs['nombre'])
             if d.attrs.get('genericos'):
@@ -1493,6 +1681,17 @@ def analiza(ast):
         if d.kind == 'struct' and not d.attrs.get('genericos'):
             for _, ct in d.attrs['campos']:
                 _asegura_tipo(ct, d)
+    for d in ast.attrs['decls']:
+        if d.kind == 'enum':
+            nombre = d.attrs['nombre']
+            for v in d.attrs['variantes']:
+                vn = v.attrs['nombre']
+                for _, ct in v.attrs['campos']:
+                    if ct == 'void' or _es_tipo_fn(ct):
+                        raise ErrorTipos('enum %s::%s no admite %s como campo' % (
+                            nombre, vn, _nombre_tipo(ct)), nodo=v)
+                    _asegura_tipo(ct, v)
+                    _valida_tipo_concreto(ct, v, 'enum %s::%s' % (nombre, vn))
     _valida_recursividad_structs()
     # 1) recoger firmas (genericos -> marcadores $T0, $T1...)
     firmas = []
