@@ -1,0 +1,11 @@
+// panico: el valor es cero
+module t;
+fn divide(a: i32, b: i32) -> i32 {
+    if b == 0 {
+        panic("el valor es cero");
+    }
+    return a / b;
+}
+fn main() -> i32 {
+    return divide(10, 0);
+}
