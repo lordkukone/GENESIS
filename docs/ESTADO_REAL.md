@@ -28,7 +28,7 @@ tipos comunes 29/29 y tipos IR 9/9 (golden de IR/C/LLVM para 60 programas).
 | Optimizador (`tests/correr_optimizador.py`) | 33/33 pruebas · 0 fallos |
 | Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 45/45 pruebas · 0 fallos |
 | Monomorfización (`tests/correr_genericos.py`) | 85/85 pruebas · C/LLVM/SSA con funciones/métodos genéricos (impl/traits), i32/f32/f64/bool/str, structs, arrays y errores explícitos |
-| `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 43/43 pruebas · constructores, `match` exhaustivo, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
+| `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 47/47 pruebas · constructores, `match` exhaustivo, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
 | Enums generales y `match` exhaustivo (`tests/correr_enums.py`) | 46/46 pruebas · variantes unitarias/de tupla/struct, bindings, enums anidados en structs/Option/genéricos y negativos en C/LLVM/SSA |
 | Buffering GPU fase 1 (`benchmarks/bench_buffering.py`) | 25 corridas en RTX 5070 y RTX 5060 Ti (SM 12.0): single/double/triple, 3 políticas adaptive + reeval, 60/144/240 Hz simulados, 0 errores de comprobación, fuga 0 bytes; revisión de cierre corrigió drift cronológico e histéresis de reeval; detalle en `docs/OMEGA_BUFFERING.md` |
 | Gráficos Vulkan fase 2 inicial (`tests/correr_graphics_vulkan.py`) | 21/21 pruebas: compilación de shaders, ventana/swapchain real, FIFO 60, ritmo 45, IMMEDIATE, entrada sintética y modo inválido; detalle en `docs/OMEGA_GRAPHICS.md` |

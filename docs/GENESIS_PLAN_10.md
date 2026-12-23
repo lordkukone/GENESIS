@@ -184,7 +184,7 @@ documentación, y se cierra solo con todas las suites en verde.
   varios núcleos; benchmarks reproducibles antes de afirmar mejoras.
 
 ### Etapa 4 — Tipos y verificación
-- Enums generales, pattern matching exhaustivo de variantes/structs/tuplas.
+- Enums genéricos y pattern matching exhaustivo de structs/tuplas.
 - Const generics, associated types, traits con resolución y ambigüedades.
 - Refinement/units/tipos de efectos cuando exista base comprobable; sin
   complejidad que dispare tiempos de compilación.

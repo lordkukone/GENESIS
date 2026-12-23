@@ -661,15 +661,16 @@ def probar_triple(texto, rc_esperado, salida_esperada=''):
         _, ir = prepara(texto)
     except Exception as e:
         return ['analisis/IR: %s' % e]
+    ir_ssa = a_ssa(ir)
     for nombre, ds in (('IR', verificar_ir(ir)),
                        ('IR optimizada', verificar_ir(optimiza(ir))),
-                       ('IR SSA', verificar_ir(a_ssa(ir), exigir_ssa=True))):
+                       ('IR SSA', verificar_ir(ir_ssa, exigir_ssa=True))):
         if ds:
             fallos.append('%s invalida: %s' % (nombre, ds[0]))
     vias = [
         ('C', GCC, PATH_GCC, '.c', lambda: c_de_ir(ir)),
         ('LLVM', CLANG, PATH_CLANG, '.ll', lambda: llvm_de_ir(ir)),
-        ('SSA+LLVM', CLANG, PATH_CLANG, '.ll', lambda: llvm_de_ir(a_ssa(ir))),
+        ('SSA+LLVM', CLANG, PATH_CLANG, '.ll', lambda: llvm_de_ir(ir_ssa)),
     ]
     for nombre, compilador, ruta_path, ext, genera in vias:
         try:

@@ -60,8 +60,9 @@ en las suites se queda como pendiente.
 - [ ] Traits/impl coherentes con resolución estática; detectar ambigüedades.
 - [ ] Associated types y const generics cuando la base anterior esté estable.
 - [x] `Option`/`Result` y propagación de errores `?` con pruebas positivas y
-      negativas (`tests/correr_option_result.py`, 43/43).
-- [ ] Pattern matching exhaustivo y con tipos, no solo `i32`/identificador.
+      negativas (`tests/correr_option_result.py`, 47/47).
+- [~] Pattern matching exhaustivo de variantes (`Option`/`Result` y enums de
+      usuario); faltan structs, tuplas y campos omitidos con `..`.
 - [ ] Inferencia local más robusta sin comprometer mensajes precisos.
 
 ## Fase C — Memoria y seguridad verificable

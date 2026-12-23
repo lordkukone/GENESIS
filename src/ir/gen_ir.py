@@ -204,6 +204,14 @@ class Baja:
     def _slot_visible(self, nombre):
         return self.renombres.get(nombre, nombre)
 
+    def _tipo_structlit(self, n):
+        return self._tipo_ast(n.attrs.get('tipo_struct') or n.attrs['tipo'].attrs['nombre'])
+
+    def _emite_campos_struct(self, slot, campos):
+        for cn, ce in campos:
+            v = self.baja_expr(ce)
+            self.emite('setfield %%%s, %s, %s' % (slot, cn, v))
+
     def _inicializa_array(self, nombre, items):
         temps = [self.baja_expr(it) for it in items]
         elem = self.tip(temps[0]) if temps else 'i32'
@@ -230,14 +238,11 @@ class Baja:
             nombre = s.attrs['nombre']
             self.renombres.pop(nombre, None)
             if valor.kind == 'structlit':
-                tipo = self._tipo_ast(valor.attrs.get('tipo_struct',
-                                                     valor.attrs['tipo'].attrs['nombre']))
+                tipo = self._tipo_structlit(valor)
                 self.slots.append(nombre)
                 self.tipos_slot[nombre] = tipo
                 self.emite('slot %s %%%s' % (tipo, nombre))
-                for cn, ce in valor.attrs['campos']:
-                    v = self.baja_expr(ce)
-                    self.emite('setfield %%%s, %s, %s' % (nombre, cn, v))
+                self._emite_campos_struct(nombre, valor.attrs['campos'])
                 return
             if valor.kind == 'arraylit':
                 self.slots.append(nombre)
@@ -380,15 +385,15 @@ class Baja:
         else:
             self.emite('# (no bajado: %s)' % k)
 
-    def _liga_var_patron_enum(self, slot_m, fname, ir_ct, var):
+    def _liga_var_patron(self, slot_m, campo, interior_ir, var):
         pv = self.temp()
-        self.emite('%s = getfield %%%s, %s' % (pv, slot_m, fname))
-        self.tipos[pv] = ir_ct
-        slot_b = self._crea_slot_oculto(ir_ct, 'bd')
+        self.emite('%s = getfield %%%s, %s' % (pv, slot_m, campo))
+        self.tipos[pv] = interior_ir
+        slot_b = self._crea_slot_oculto(interior_ir, 'bd')
         self.emite('store %%%s, %s' % (slot_b, pv))
         self.renombres[var] = slot_b
 
-    def _baja_match_enum(self, s):
+    def _inicia_match_etiqueta(self, s):
         tv = normaliza_tipo(s.attrs['tipo_valor'])
         tipo_ir = self._tipo_ast(tv)
         t = self.baja_expr(s.attrs['valor'])
@@ -397,6 +402,10 @@ class Baja:
         tag = self.temp()
         self.emite('%s = getfield %%%s, tag' % (tag, slot_m))
         self.tipos[tag] = 'i32'
+        return tv, tipo_ir, slot_m, tag
+
+    def _baja_match_enum(self, s):
+        _tv, tipo_ir, slot_m, tag = self._inicia_match_etiqueta(s)
         info = self.enums[tipo_ir]
         l_fin = self.etiqueta()
         for patron, cuerpo in s.attrs['brazos']:
@@ -416,48 +425,42 @@ class Baja:
             if p_forma == 'tupla':
                 for (_, fname, ir_ct), var in zip(campos_meta, list(p_binds or [])):
                     if var is not None:
-                        self._liga_var_patron_enum(slot_m, fname, ir_ct, var)
+                        self._liga_var_patron(slot_m, fname, ir_ct, var)
             elif p_forma == 'struct':
                 fmap = {cn: (fname, ir_ct) for cn, fname, ir_ct in campos_meta}
                 for cn, var in list(p_binds or []):
                     if var is not None:
                         fname, ir_ct = fmap[cn]
-                        self._liga_var_patron_enum(slot_m, fname, ir_ct, var)
+                        self._liga_var_patron(slot_m, fname, ir_ct, var)
             self.baja_cuerpo(cuerpo)
             self.renombres = previos
             self.emite('jump ' + l_fin)
             self.lineas.append(l_sig + ':')
         self.lineas.append(l_fin + ':')
 
-    def _baja_enumctor(self, n):
-        sem_t = normaliza_tipo(n.attrs['tipo'])
-        tipo_ir = self._tipo_ast(sem_t)
-        variante = n.attrs['variante']
-        info = self.enums[tipo_ir]
-        vinfo = info['variantes'][variante]
-        slot = self._crea_slot_oculto(tipo_ir, 'e')
+    def _baja_valor_etiquetado(self, tipo_ir, tag_valor, campos, prefijo):
+        slot = self._crea_slot_oculto(tipo_ir, prefijo)
         tag = self.temp()
-        self.emite('%s = const %d' % (tag, vinfo['tag']))
+        self.emite('%s = const %d' % (tag, tag_valor))
         self.tipos[tag] = 'i32'
         self.emite('setfield %%%s, tag, %s' % (slot, tag))
-        fmap = {cn: fname for cn, fname, _ in vinfo['campos']}
-        for cn, ce in n.attrs.get('valores') or []:
-            v = self.baja_expr(ce)
-            self.emite('setfield %%%s, %s, %s' % (slot, fmap[cn], v))
+        for campo, expr in campos:
+            v = self.baja_expr(expr)
+            self.emite('setfield %%%s, %s, %s' % (slot, campo, v))
         t = self.temp()
         self.emite('%s = load %%%s' % (t, slot))
         self.tipos[t] = tipo_ir
         return t
 
+    def _baja_enumctor(self, n):
+        tipo_ir = self._tipo_ast(normaliza_tipo(n.attrs['tipo']))
+        vinfo = self.enums[tipo_ir]['variantes'][n.attrs['variante']]
+        fmap = {cn: fname for cn, fname, _ in vinfo['campos']}
+        campos = [(fmap[cn], ce) for cn, ce in n.attrs.get('valores') or []]
+        return self._baja_valor_etiquetado(tipo_ir, vinfo['tag'], campos, 'e')
+
     def _baja_match_variante(self, s):
-        tv = normaliza_tipo(s.attrs['tipo_valor'])
-        tipo_ir = self._tipo_ast(tv)
-        t = self.baja_expr(s.attrs['valor'])
-        slot_m = self._crea_slot_oculto(tipo_ir, 'm')
-        self.emite('store %%%s, %s' % (slot_m, t))
-        tag = self.temp()
-        self.emite('%s = getfield %%%s, tag' % (tag, slot_m))
-        self.tipos[tag] = 'i32'
+        tv, _tipo_ir, slot_m, tag = self._inicia_match_etiqueta(s)
         l_fin = self.etiqueta()
         for patron, cuerpo in s.attrs['brazos']:
             if patron == '_':
@@ -475,13 +478,7 @@ class Baja:
             if var is not None:
                 campo = 'valor' if variante in ('Some', 'Ok') else 'error'
                 interior = tv[1] if variante in ('Some', 'Ok') else tv[2]
-                interior_ir = self._tipo_ast(interior)
-                pv = self.temp()
-                self.emite('%s = getfield %%%s, %s' % (pv, slot_m, campo))
-                self.tipos[pv] = interior_ir
-                slot_b = self._crea_slot_oculto(interior_ir, 'bd')
-                self.emite('store %%%s, %s' % (slot_b, pv))
-                self.renombres[var] = slot_b
+                self._liga_var_patron(slot_m, campo, self._tipo_ast(interior), var)
             self.baja_cuerpo(cuerpo)
             self.renombres = previos
             self.emite('jump ' + l_fin)
@@ -489,24 +486,15 @@ class Baja:
         self.lineas.append(l_fin + ':')
 
     def _baja_constructor(self, n):
-        sem_t = normaliza_tipo(n.attrs['tipo'])
-        tipo_ir = self._tipo_ast(sem_t)
+        tipo_ir = self._tipo_ast(normaliza_tipo(n.attrs['tipo']))
         variante = n.attrs['variante']
-        slot = self._crea_slot_oculto(tipo_ir, 'c')
-        tag = self.temp()
-        self.emite('%s = const %d' % (tag, 1 if variante in ('Some', 'Ok') else 0))
-        self.tipos[tag] = 'i32'
-        self.emite('setfield %%%s, tag, %s' % (slot, tag))
-        if variante in ('Some', 'Ok'):
-            v = self.baja_expr(n.attrs['valor'])
-            self.emite('setfield %%%s, valor, %s' % (slot, v))
-        elif variante == 'Err':
-            v = self.baja_expr(n.attrs['valor'])
-            self.emite('setfield %%%s, error, %s' % (slot, v))
-        t = self.temp()
-        self.emite('%s = load %%%s' % (t, slot))
-        self.tipos[t] = tipo_ir
-        return t
+        if variante == 'None':
+            tag_valor, campos = 0, []
+        elif variante in ('Some', 'Ok'):
+            tag_valor, campos = 1, [('valor', n.attrs['valor'])]
+        else:
+            tag_valor, campos = 0, [('error', n.attrs['valor'])]
+        return self._baja_valor_etiquetado(tipo_ir, tag_valor, campos, 'c')
 
     def _baja_propagar(self, n):
         t_ret = normaliza_tipo(n.attrs['tipo_retorno'])
@@ -735,11 +723,9 @@ class Baja:
             self.tipos[t] = ft
             return t
         if k == 'structlit':
-            tipo = self._tipo_ast(n.attrs.get('tipo_struct', n.attrs['tipo'].attrs['nombre']))
+            tipo = self._tipo_structlit(n)
             slot = self._crea_slot_oculto(tipo, 'st')
-            for cn, ce in n.attrs['campos']:
-                v = self.baja_expr(ce)
-                self.emite('setfield %%%s, %s, %s' % (slot, cn, v))
+            self._emite_campos_struct(slot, n.attrs['campos'])
             t = self.temp()
             self.emite('%s = load %%%s' % (t, slot))
             self.tipos[t] = tipo
