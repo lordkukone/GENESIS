@@ -5,9 +5,10 @@ Autor: Xoxete · 20/12/2026 · Estado: propuesta, pendiente de aprobación de Ku
 
 > **Aviso de estado real:** este documento es una propuesta de diseño, no una lista
 de características implementadas. Hoy no existen préstamos, lifetimes,
-`async`/`await`, enums, tensores ni inferencia global. `Option<T>`, `Result<T, E>`
-y `?` ya existen en el subconjunto actual. Lo implementado y lo que falta está en
-`docs/ESTADO_REAL.md`.
+`async`/`await`, tensores ni inferencia global. `Option<T>`, `Result<T, E>` y `?`
+ya existen; los enums generales definidos por el usuario (unitarios, de tupla y
+de struct) y el `match` exhaustivo de variantes también están implementados en el
+subconjunto actual. Lo implementado y lo que falta está en `docs/ESTADO_REAL.md`.
 
 ## Principios
 1. Menos código para lo mismo, sin perder control.

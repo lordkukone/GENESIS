@@ -10,7 +10,7 @@ implementadas. La auditoría y el plan actualizados están en
 `docs/GENESIS_PLAN_10.md`; el estado de suites más reciente es: C 83/83,
 LLVM 83/83 + 7/7 regresiones, SSA+LLVM 83/83 + 4/4 regresiones, diferencial
 83/83, verificador 61/61 + 33 negativos, optimizador 33/33, constantes 81/81,
-genéricos 111/111, Option/Result 47/47, efectos 46/46, buffering GPU 38/38 y
+genéricos 111/111, Option/Result 47/47, enums 46/46, efectos 46/46, buffering GPU 38/38 y
 Vulkan 21/21; verificador AST 21/21, fuzzing/propiedades 10/10 (83 programas
 `.gen` revisados; 2×320 entradas de fuzzing frontend y 500 mutaciones de IR) y
 tipos comunes 29/29 y tipos IR 9/9 (golden de IR/C/LLVM para 60 programas).
@@ -29,6 +29,7 @@ tipos comunes 29/29 y tipos IR 9/9 (golden de IR/C/LLVM para 60 programas).
 | Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 45/45 pruebas · 0 fallos |
 | Monomorfización (`tests/correr_genericos.py`) | 85/85 pruebas · C/LLVM/SSA con funciones/métodos genéricos (impl/traits), i32/f32/f64/bool/str, structs, arrays y errores explícitos |
 | `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 43/43 pruebas · constructores, `match` exhaustivo, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
+| Enums generales y `match` exhaustivo (`tests/correr_enums.py`) | 46/46 pruebas · variantes unitarias/de tupla/struct, bindings, enums anidados en structs/Option/genéricos y negativos en C/LLVM/SSA |
 | Buffering GPU fase 1 (`benchmarks/bench_buffering.py`) | 25 corridas en RTX 5070 y RTX 5060 Ti (SM 12.0): single/double/triple, 3 políticas adaptive + reeval, 60/144/240 Hz simulados, 0 errores de comprobación, fuga 0 bytes; revisión de cierre corrigió drift cronológico e histéresis de reeval; detalle en `docs/OMEGA_BUFFERING.md` |
 | Gráficos Vulkan fase 2 inicial (`tests/correr_graphics_vulkan.py`) | 21/21 pruebas: compilación de shaders, ventana/swapchain real, FIFO 60, ritmo 45, IMMEDIATE, entrada sintética y modo inválido; detalle en `docs/OMEGA_GRAPHICS.md` |
 | Medición gráfica (`benchmarks/bench_graphics.py`) | 5 corridas en RTX 5070: FIFO 60 Hz fijo (171/174 intervalos cerca del refresco), VRR no activo (`fixed_refresh`), IMMEDIATE/MAILBOX sin bloqueo de host (3.672/4.176 FPS) pero sin marcas por frame por coalescencia, entrada sintética FIFO 60 ~49 ms entrada->presentación (120/120 eventos); CSV/JSON en `benchmarks/resultados_omega/graphics_*` |
@@ -82,6 +83,7 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
     negacion`.
 - Monomorfización real de funciones y métodos genéricos por llamada: `id<T>`, `suma<T>`, métodos en `impl` y `impl Trait for Tipo`, métodos de trait con cuerpo por defecto, varios parámetros de tipo, retorno inferido en forma corta, cuerpos en bloque y parámetros `fn(T) -> T`; la IR y los backends reciben solo tipos concretos (sin `$T`/`T`). Se rechazan usar una función o método genérico como valor, métodos genéricos sin `self`, traits genéricos de tipo e impls con métodos faltantes, extra o de firma incompatible.
 - `Option<T>` y `Result<T, E>` con constructores `Some`/`None`/`Ok`/`Err`; `match` con patrones de variante (`Some(v)`, `None`, `Ok(v)`, `Err(e)`), comodín `_`, rechazo de patrones duplicados o de otra variante y comprobación de exhaustividad; y propagación temprana con `?` en Option y Result (incluida la expresión `Some(f()?)` y el interior de bucles). Las especializaciones de funciones, métodos y traits genéricos aceptan Option/Result como tipos concretos. La representación en IR son structs cerrados `Option__<T>` y `Result__<T>__<E>` con etiqueta `tag` y campos `valor`/`error`; no hay `null`.
+- Enums generales definidos por el usuario (`enum Nombre { ... }`) con variantes unitarias, de tupla y de struct; construcción cualificada `Enum::Variante`, `Enum::Variante(...)` y `Enum::Variante { campo: valor }`; `match` exhaustivo con patrones `Enum::Variante`, bindings posicionales o por campo, comodín `_`, rechazo de variantes/campos desconocidos, duplicados, aridad incorrecta, patrones de otro enum y recursión sin indirección. En IR se bajan a un struct con `tag: i32` y un campo por variante/campo; funcionan anidados en structs genéricos, arrays, `Option` y funciones genéricas. Pruebas en `tests/correr_enums.py` (46/46).
 - Traits/impl con resolución estática y validación de contrato; faltan traits genéricos de tipo, despacho dinámico, associated types y const generics.
 - Structs genéricos definidos por el usuario con monomorfización por argumentos
   de tipo y nombres canónicos en IR (`Caja__i32`, `Par__i32__f64`,
@@ -115,7 +117,7 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 - `None` usado directamente como argumento de una función o método genérico no infiere el parámetro de tipo; hay que pasar una variable anotada (`let x: Option<T> = None;`).
 - `Option`/`Result` no admiten `void` ni tipos `fn` como payload. Los structs, los tipos anidados (`Option<Result<T, E>>`) y los genéricos con tipos inferibles están soportados.
 - El `match` de variantes es de un nivel; para anidar se usan `match` anidados.
-- No hay enums generales definidos por el usuario; `Option` y `Result` son los dos tipos variante integrados.
+- Los enums de usuario no son genéricos todavía; sus variantes se construyen y se hacen coincidir con nombre cualificado (`Enum::Variante`). No hay acceso directo a campos de variante fuera de `match` ni patrones con `..` para omitir campos de variante struct.
 - IR tipada de tres direcciones (`gen_ir.py`).
 - Verificador de invariantes (`gen_verificador.py`): slots, definición única,
   tipos, dominancia, saltos, terminadores, llamadas, `firma_fn` en llamadas
@@ -169,10 +171,11 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 - **`async` / `await`**: no existen. Tampoco hilos, tareas, canales ni runtime escalable.
 - **Paquetes y biblioteca estándar**: `use` solo carga `modulo.gen` del mismo
   directorio; no hay gestor de paquetes, biblioteca estándar ni enlazado general.
-- **Enums, closures, pattern matching completo**. Las lambdas sin captura ya
-  existen y las funciones como valor están soportadas con las limitaciones
-  indicadas arriba; las lambdas que capturan variables y los closures siguen
-  pendientes.
+- **Closures y pattern matching avanzado**. Los enums generales y el match
+  exhaustivo de variantes ya existen; faltan patrones con `..`, pattern matching
+  de structs/tuplas fuera de variantes, enums genéricos y closures. Las lambdas
+  sin captura ya existen y las funciones como valor están soportadas con las
+  limitaciones indicadas arriba.
 - **Traits con despacho dinámico**, **associated types** y **const generics**;
   las funciones y métodos genéricos como valor siguen pendientes.
 - **GPU / Tensor Cores / RT en el pipeline**: los bloques `gpu(...)` y `rt { }`
