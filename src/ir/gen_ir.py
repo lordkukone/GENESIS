@@ -301,8 +301,10 @@ class Baja:
             tv = normaliza_tipo(s.attrs.get('tipo_valor'))
             if _es_option(tv) or _es_result(tv):
                 self._baja_match_variante(s)
-            elif isinstance(tv, str) and tv in self.enums:
+            elif self._tipo_ast(tv) in self.enums:
                 self._baja_match_enum(s)
+            elif self._tipo_ast(tv) in self.structs:
+                self._baja_match_struct(s)
             else:
                 t = self.baja_expr(s.attrs['valor'])
                 l_fin = self.etiqueta()
@@ -458,6 +460,31 @@ class Baja:
         fmap = {cn: fname for cn, fname, _ in vinfo['campos']}
         campos = [(fmap[cn], ce) for cn, ce in n.attrs.get('valores') or []]
         return self._baja_valor_etiquetado(tipo_ir, vinfo['tag'], campos, 'e')
+
+    def _baja_match_struct(self, s):
+        tv = normaliza_tipo(s.attrs.get('tipo_valor'))
+        tipo_ir = self._tipo_ast(tv)
+        t = self.baja_expr(s.attrs['valor'])
+        slot_m = self._crea_slot_oculto(tipo_ir, 'm')
+        self.emite('store %%%s, %s' % (slot_m, t))
+        l_fin = self.etiqueta()
+        for patron, cuerpo in s.attrs['brazos']:
+            if patron == '_':
+                self.baja_cuerpo(cuerpo)
+                self.emite('jump ' + l_fin)
+                break
+            _, _p_nombre, binds, _extends = patron
+            previos = dict(self.renombres)
+            fmap = self.structs.get(tipo_ir, {})
+            for cn, var in binds:
+                if cn == '..' or var is None:
+                    continue
+                self._liga_var_patron(slot_m, cn, fmap.get(cn, 'i32'), var)
+            self.baja_cuerpo(cuerpo)
+            self.renombres = previos
+            self.emite('jump ' + l_fin)
+            break
+        self.lineas.append(l_fin + ':')
 
     def _baja_match_variante(self, s):
         tv, _tipo_ir, slot_m, tag = self._inicia_match_etiqueta(s)

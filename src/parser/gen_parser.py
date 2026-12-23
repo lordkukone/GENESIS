@@ -252,8 +252,13 @@ class Parser:
         nombre = self.come(tipo='ID')[1]
         genericos = []
         if self.es('<'):
-            raise SyntaxError('enum generico no soportado (linea %d, columna %d)' % (
-                self.mira()[2], self.mira()[3]))
+            self.come('<')
+            while True:
+                genericos.append(self.come(tipo='ID')[1])
+                if not self.es(','):
+                    break
+                self.come(',')
+            self._cierra_generico()
         self.come('{')
         variantes = []
         while not self.es('}'):
@@ -449,16 +454,63 @@ class Parser:
                             self.come('{')
                             binds = []
                             while not self.es('}'):
+                                if self.es('..'):
+                                    self.come('..')
+                                    binds.append(('..', None))
+                                    if self.es(','):
+                                        self.come(',')
+                                    if not self.es('}'):
+                                        raise SyntaxError('.. debe ser el ultimo campo del patron en la linea %d, columna %d' % (
+                                            self.mira()[2], self.mira()[3]))
+                                    break
                                 cn = self.come(tipo='ID')[1]
-                                self.come(':')
-                                bt = self.come(tipo='ID')
-                                binds.append((cn, None if bt[1] == '_' else bt[1]))
+                                if self.es(':'):
+                                    self.come(':')
+                                    bt = self.mira()
+                                    if bt[0] != 'ID':
+                                        raise SyntaxError('esperaba variable o _ en patron en la linea %d, columna %d: %r' % (
+                                            bt[2], bt[3], bt[1]))
+                                    self.come(tipo='ID')
+                                    var = None if bt[1] == '_' else bt[1]
+                                else:
+                                    var = cn
+                                binds.append((cn, var))
                                 if self.es(','):
                                     self.come(',')
                             self.come('}')
                             patron = ('enum', nombre_pat, variante_pat, 'struct', tuple(binds))
                         else:
                             patron = ('enum', nombre_pat, variante_pat, 'unit', ())
+                    elif self.es('{'):
+                        self.come('{')
+                        binds = []
+                        extends = False
+                        while not self.es('}'):
+                            if self.es('..'):
+                                self.come('..')
+                                extends = True
+                                if self.es(','):
+                                    self.come(',')
+                                if not self.es('}'):
+                                    raise SyntaxError('.. debe ser el ultimo campo del patron en la linea %d, columna %d' % (
+                                        self.mira()[2], self.mira()[3]))
+                                break
+                            cn = self.come(tipo='ID')[1]
+                            if self.es(':'):
+                                self.come(':')
+                                bt = self.mira()
+                                if bt[0] != 'ID':
+                                    raise SyntaxError('esperaba variable o _ en patron en la linea %d, columna %d: %r' % (
+                                        bt[2], bt[3], bt[1]))
+                                self.come(tipo='ID')
+                                var = None if bt[1] == '_' else bt[1]
+                            else:
+                                var = cn
+                            binds.append((cn, var))
+                            if self.es(','):
+                                self.come(',')
+                        self.come('}')
+                        patron = ('structpat', nombre_pat, tuple(binds), extends)
                     elif self.es('('):
                         if nombre_pat not in ('Some', 'Ok', 'Err'):
                             raise SyntaxError('patron con argumentos no soportado en la linea %d, columna %d: %r' % (
@@ -633,7 +685,8 @@ class Parser:
             self.i = pos
             self.t = copia
             return None
-        if not (self.es('{') and self.mira(1)[0] == 'ID' and self.mira(2)[1] == ':'):
+        if not (self.es('::') or (self.es('{')
+                and self.mira(1)[0] == 'ID' and self.mira(2)[1] == ':')):
             self.i = pos
             self.t = copia
             return None
@@ -645,16 +698,22 @@ class Parser:
         if n.kind == 'id' and self.es('<'):
             args_tipo = self._intenta_structlit_generico()
             if args_tipo is not None:
-                self.come('{')
-                campos = []
-                while not self.es('}'):
-                    cn = self.come(tipo='ID')[1]
-                    self.come(':')
-                    campos.append((cn, self.expr()))
-                    if self.es(','):
-                        self.come(',')
-                self.come('}')
-                n = self._nodo('structlit', ini, tipo=n, campos=campos, tipo_args=args_tipo)
+                if self.es('::'):
+                    self.come('::')
+                    vt = self.come(tipo='ID')
+                    n = self._nodo('enumvar', ini, enum=n.attrs['nombre'],
+                                   variante=vt[1], tipo_args=args_tipo)
+                else:
+                    self.come('{')
+                    campos = []
+                    while not self.es('}'):
+                        cn = self.come(tipo='ID')[1]
+                        self.come(':')
+                        campos.append((cn, self.expr()))
+                        if self.es(','):
+                            self.come(',')
+                    self.come('}')
+                    n = self._nodo('structlit', ini, tipo=n, campos=campos, tipo_args=args_tipo)
         if n.kind == 'id' and self.es('::'):
             self.come('::')
             vt = self.come(tipo='ID')

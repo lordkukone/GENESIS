@@ -67,7 +67,7 @@ módulo de efectos.
 
 **Implementado y probado**
 - Frontend con AST estructurada, spans y errores con línea/columna.
-- Tipos primitivos `i32`, `f32`, `f64`, `bool`, `str`, `void`; structs, structs genéricos, arrays fijos, `fn` como valor con firma, `Option`/`Result`, enums generales de usuario (variantes unitarias, de tupla y de struct) con `match` exhaustivo y bindings.
+- Tipos primitivos `i32`, `f32`, `f64`, `bool`, `str`, `void`; structs, structs genéricos, arrays fijos, `fn` como valor con firma, `Option`/`Result`, enums generales de usuario (incluidos genéricos; variantes unitarias, de tupla y de struct) con `match` exhaustivo, bindings y patrones de structs/variantes con `..`.
 - Genéricos de funciones, métodos y structs por monomorfización; nombres canónicos en IR (`id__i32`, `Caja__i32`, `Par__i32__f64`, `Caja__Option__i32`).
 - Traits e `impl` con resolución estática y validación de contrato; métodos genéricos; rechazo de traits genéricos de tipo e `impl<U>`.
 - IR propia, verificador, CFG, SSA, optimizador conservador y backends C/LLVM con comparación diferencial.
@@ -76,7 +76,7 @@ módulo de efectos.
 - Etapa 1 nueva: análisis de efectos, alias por raíz y seguridad de bucles con API JSON/CLI.
 
 **Parcial**
-- Sistema de tipos: faltan enums genéricos, pattern matching de structs/tuplas con `..`, const generics, associated types, tipos de efectos en sintaxis, refinement/units/SIMD/tensores nativos, inferencia global.
+- Sistema de tipos: faltan tuplas como tipo, const generics, associated types, tipos de efectos en sintaxis, refinement/units/SIMD/tensores nativos, inferencia global.
 - Traits: sin despacho dinámico, sin resolución de ambigüedades compleja, sin funciones/métodos genéricos como valor.
 - Memoria: no hay ownership, borrowing, lifetimes, RAII, heap/allocators ni `unsafe`; la seguridad actual es de límites y aritmética, no de memoria completa.
 - Optimizador: solo sobre IR de slots; falta optimización SSA real, inlining, desenrollado, vectorización, IPO, LTO, PGO y caché incremental.
@@ -184,7 +184,7 @@ documentación, y se cierra solo con todas las suites en verde.
   varios núcleos; benchmarks reproducibles antes de afirmar mejoras.
 
 ### Etapa 4 — Tipos y verificación
-- Enums genéricos y pattern matching exhaustivo de structs/tuplas.
+- Enums genéricos y pattern matching exhaustivo de structs con `..` (hecho); faltan tuplas.
 - Const generics, associated types, traits con resolución y ambigüedades.
 - Refinement/units/tipos de efectos cuando exista base comprobable; sin
   complejidad que dispare tiempos de compilación.

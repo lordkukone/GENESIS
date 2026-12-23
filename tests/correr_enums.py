@@ -192,6 +192,79 @@ fn main() -> i32 {
 SALIDA_NIDO = 'pos\nneg\n'
 
 
+PROG_ENUMS_GENERICOS = '''module t;
+enum Resultado<T, E> { Algo(T), Falla(E), Nada }
+enum Caja<T> { Vacia, Con { valor: T } }
+struct Par<T> { r: Resultado<T, str>, c: Caja<T> }
+fn describe<T>(r: Resultado<T, str>) -> i32 {
+    match r {
+        Resultado::Algo(x) => return 1,
+        Resultado::Falla(e) => return 2,
+        Resultado::Nada => return 3,
+    }
+}
+fn main() -> i32 {
+    let a: Resultado<i32, str> = Resultado::Algo(7);
+    let b: Resultado<i32, str> = Resultado::Falla("mal");
+    let c: Resultado<f32, str> = Resultado::Nada;
+    let d = Resultado<i32, str>::Algo(9);
+    let e: Resultado<f64, str> = Resultado::Algo(1.5f64);
+    let f: Resultado<str, str> = Resultado::Algo("hola");
+    let g = Caja::Con { valor: 4 };
+    let h = Caja<i32>::Con { valor: 5 };
+    let i = Caja::Con { valor: "x" };
+    let p: Par<i32> = Par { r: Resultado::Algo(6), c: Caja::Con { valor: 2 } };
+    match a { Resultado::Algo(x) => { println("a {} {}", x, describe(b)); } _ => println("a otro") }
+    match c { Resultado::Nada => println("c nada"), _ => println("c otro") }
+    match h { Caja::Con { valor: v } => println("h {}", v), _ => println("h vacia") }
+    match g { Caja::Con { valor: v } => println("g {}", v), _ => println("g vacia") }
+    match i { Caja::Vacia => println("i vacia"), Caja::Con { valor: v } => println("i {}", v) }
+    match p.r { Resultado::Algo(v) => println("p.r {}", v), _ => println("p.r otro") }
+    match p.c { Caja::Con { valor: v } => println("p.c {}", v), _ => println("p.c vacia") }
+    println("{} {} {}", describe(d), describe(e), describe(f));
+    return 0;
+}
+'''
+
+SALIDA_ENUMS_GENERICOS = (
+    'a 7 2\nc nada\nh 5\ng 4\ni x\np.r 6\np.c 2\n1 1 1\n'
+)
+
+
+PROG_PATRONES_STRUCT = '''module t;
+struct P { x: i32, y: i32, z: str }
+struct Caja<T> { a: T, b: i32 }
+enum E { Par { x: i32, y: i32 }, U }
+fn main() -> i32 {
+    let p = P { x: 3, y: 4, z: "k" };
+    match p {
+        P { x: a, z: s, .. } => println("p {} {}", a, s),
+    }
+    let q = P { x: 7, y: 8, z: "m" };
+    match q {
+        P { x, y: b, z } => println("q {} {} {}", x, b, z),
+    }
+    let c = Caja { a: 9, b: 2 };
+    match c {
+        Caja { b, .. } => println("c {}", b),
+    }
+    let e = E::Par { x: 5, y: 6 };
+    match e {
+        E::Par { x, .. } => println("e {}", x),
+        _ => println("e u"),
+    }
+    let e2 = E::U;
+    match e2 {
+        E::Par { x, .. } => println("e2 {}", x),
+        _ => println("e2 u"),
+    }
+    return 0;
+}
+'''
+
+SALIDA_PATRONES_STRUCT = 'p 3 k\nq 7 8 m\nc 2\ne 5\ne2 u\n'
+
+
 NEGATIVOS = [
     ('enum vacio',
      '''module t;
@@ -542,6 +615,133 @@ fn main() -> i32 {
     return 0;
 }
 ''', 'no corresponde a Option<i32>'),
+    ('enum generico sin argumentos',
+     '''module t;
+enum Caja<T> { V(T) }
+fn main() -> i32 {
+    let x: Caja = 1;
+    return 0;
+}
+''', 'Caja necesita argumentos de tipo'),
+    ('enum generico aridad incorrecta',
+     '''module t;
+enum Caja<T> { V(T) }
+fn main() -> i32 {
+    let x: Caja<i32, str> = Caja::V(1);
+    return 0;
+}
+''', 'Caja necesita 1 argumentos de tipo, le das 2'),
+    ('enum generico parametro duplicado',
+     '''module t;
+enum Caja<T, T> { V(T) }
+fn main() -> i32 { return 0; }
+''', 'enum Caja: parametro de tipo duplicado'),
+    ('enum generico sin inferir unit',
+     '''module t;
+enum Caja<T> { V(T), Nada }
+fn main() -> i32 {
+    let x = Caja::Nada;
+    return 0;
+}
+''', 'Caja::Nada: no se puede inferir el generico T'),
+    ('enum generico inferencia incoherente',
+     '''module t;
+enum Caja<T> { V(T, T) }
+fn main() -> i32 {
+    let x = Caja::V(1, true);
+    return 0;
+}
+''', 'no cuadra'),
+    ('enum generico recursivo plantilla',
+     '''module t;
+enum Lista<T> { Hoja, Nodo(T, Lista<T>) }
+fn main() -> i32 { return 0; }
+''', 'enum recursivo sin indireccion: Lista'),
+    ('enum generico recursivo instancia',
+     '''module t;
+enum R<T> { X(R<i32>) }
+fn main() -> i32 { return 0; }
+''', 'enum recursivo sin indireccion: R'),
+    ('enum generico argumento incorrecto',
+     '''module t;
+enum Resultado<T, E> { Algo(T), Falla(E) }
+fn main() -> i32 {
+    let x = Resultado<i32, str>::Algo(true);
+    return 0;
+}
+''', 'Resultado<i32, str>::Algo arg 1: esperaba i32, das bool'),
+    ('enum generico campo incorrecto',
+     '''module t;
+enum Caja<T> { Con { valor: T } }
+fn main() -> i32 {
+    let x = Caja<i32>::Con { valor: true };
+    return 0;
+}
+''', 'Caja<i32>::Con.valor es i32, das bool'),
+    ('enum generico no exhaustivo',
+     '''module t;
+enum R<T> { A(T), B }
+fn main() -> i32 {
+    let x: R<i32> = R::A(1);
+    match x { R::A(v) => return v, }
+    return 0;
+}
+''', 'match no exhaustivo sobre R<i32>: falta B'),
+    ('patron struct incompleto sin ..',
+     '''module t;
+struct P { x: i32, y: i32 }
+fn main() -> i32 {
+    let p = P { x: 1, y: 2 };
+    match p { P { x: a } => println("{}", a) }
+    return 0;
+}
+''', 'falta el campo y en patron P'),
+    ('patron struct campo desconocido',
+     '''module t;
+struct P { x: i32 }
+fn main() -> i32 {
+    let p = P { x: 1 };
+    match p { P { x: a, z: b, .. } => println("{}", a) }
+    return 0;
+}
+''', 'P no tiene el campo z'),
+    ('patron struct de otro tipo',
+     '''module t;
+struct P { x: i32 }
+struct Q { y: i32 }
+fn main() -> i32 {
+    let p = P { x: 1 };
+    match p { Q { y: a, .. } => println("{}", a) }
+    return 0;
+}
+''', 'patron de struct Q no corresponde a P'),
+    ('patron struct campo duplicado',
+     '''module t;
+struct P { x: i32 }
+fn main() -> i32 {
+    let p = P { x: 1 };
+    match p { P { x: a, x: b, .. } => println("{}", a) }
+    return 0;
+}
+''', 'campo x duplicado en patron P'),
+    ('patron struct rama extra',
+     '''module t;
+struct P { x: i32 }
+fn main() -> i32 {
+    let p = P { x: 1 };
+    match p { P { x: a, .. } => println("{}", a), _ => println("x") }
+    return 0;
+}
+''', 'rama despues de patron exhaustivo en match'),
+    ('patron enum .. campo desconocido',
+     '''module t;
+enum E { A { x: i32 } }
+fn main() -> i32 {
+    let e = E::A { x: 1 };
+    match e { E::A { z, .. } => println("{}", z) }
+    return 0;
+}
+''', 'E::A no tiene el campo z'),
 ]
 
 
@@ -650,6 +850,19 @@ def main():
     pruebas.append(('ejecucion enum por ramas',
                     not probar_triple(PROG_NIDO, 0, SALIDA_NIDO),
                     'C/LLVM/SSA retorno enum en if'))
+    _, ir_gen = prepara(PROG_ENUMS_GENERICOS)
+    pruebas.append(('IR enums genericos especializados',
+                    'struct Resultado__i32__str {' in ir_gen
+                    and 'struct Caja__i32 {' in ir_gen
+                    and 'struct Par__i32 {' in ir_gen
+                    and '$T' not in ir_gen,
+                    'instancias genericas sin marcadores en IR'))
+    pruebas.append(('ejecucion enums genericos',
+                    not probar_triple(PROG_ENUMS_GENERICOS, 0, SALIDA_ENUMS_GENERICOS),
+                    'C/LLVM/SSA enums genericos'))
+    pruebas.append(('ejecucion patrones struct y ..',
+                    not probar_triple(PROG_PATRONES_STRUCT, 0, SALIDA_PATRONES_STRUCT),
+                    'C/LLVM/SSA patrones struct y ..'))
 
     for nombre, texto, fragmento in NEGATIVOS:
         pruebas.append(('error ' + nombre, not espera_error(texto, fragmento), fragmento))
