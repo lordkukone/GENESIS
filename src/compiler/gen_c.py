@@ -577,11 +577,13 @@ if __name__ == '__main__':
     else:
         ast = parsear(PROGRAMA)
     from gen_verificador import ErrorIR, exige_ir_valida
+    from gen_efectos import analiza_efectos
     analiza(ast)
+    efectos = analiza_efectos(ast)
     ir = a_ir(ast)
     try:
         exige_ir_valida(ir)
-        ir = optimiza(ir)
+        ir = optimiza(ir, efectos=efectos)
         exige_ir_valida(ir)
     except ErrorIR as e:
         print('IR INVALIDA:', e, file=sys.stderr)

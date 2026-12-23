@@ -21,7 +21,7 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 | SSA+LLVM (`correr_tests_ssa.py`) | 83 OK · 0 fallos · 30 `phi` · regresiones 4/4 |
 | Diferencial (`correr_diferencial.py`) | 83/83 C vs LLVM vs SSA+LLVM · argv 1/1 |
 | Verificador (`correr_verificador.py`) | 61/61 IR válidas normal y optimizada · 33 negativos · 4 regresiones CFG |
-| Optimizador (`correr_optimizador.py`) | 33/33 |
+| Optimizador (`correr_optimizador.py`) | 39/39 · DCE asistido por efectos y compatibilidad sin efectos |
 | Constantes (`correr_constantes.py`) | 85/85 · incluye IR104, bordes 0/31 de `<<`/`>>`, desbordamiento/negativos definidos sin UB y pánicos de desplazamientos y casts flotante→i32 |
 | Genéricos y structs genéricos (`correr_genericos.py`) | 111/111 |
 | `Option`/`Result` y `?` (`correr_option_result.py`) | 53/53 |
@@ -56,7 +56,7 @@ hizo commit ni push.
 | CFG y dominancia | `src/ir/gen_cfg.py` | 209 | Bloques, aristas, dominadores, `idom`, fronteras de dominancia |
 | SSA | `src/ir/gen_ssa.py` | 229 | Cytron con `phi` para slots escalares; structs, arrays y `fn` permanecen en memoria |
 | Verificador | `src/ir/gen_verificador.py` | 1007 | Invariantes de IR, tipos, dominancia, llamadas, `firma_fn`, límites de arrays y constantes, reglas SSA; acepta arrays canónicos y heredados `array:` |
-| Optimizador | `src/ir/gen_opt.py` | 197 | Promoción conservadora de parámetros, plegado i32 sin overflow, propagación de copias conservadora y DCE seguro; helpers i32 comunes |
+| Optimizador | `src/ir/gen_opt.py` | 261 | Promoción conservadora de parámetros, plegado i32 sin overflow, propagación de copias conservadora y DCE seguro; DCE opcional con pureza/escrituras de `gen_efectos`; helpers i32 comunes |
 | Backend C | `src/compiler/gen_c.py` | 582 | Traduce IR a C; comprobaciones de límites, división/resto y overflow en ejecución; compila con gcc; mapa `TIPO_C` común |
 | Backend LLVM | `src/compiler/gen_llvm.py` | 932 | Genera LLVM IR textual; `phi`, helpers de pánico, `alloca` en `entry`; compila con clang; mapa `TIPO_LLVM` común |
 | Build/runtime | `src/compiler/genesis_build.py`, `src/runtime/gen_runtime.py` | 201 | Build directo y reparto con rutas fijas de Windows/WinRM; no es un runtime paralelo ni portátil |
@@ -75,7 +75,7 @@ módulo de efectos.
 - Tipos primitivos `i32`, `f32`, `f64`, `bool`, `str`, `void`; structs, structs genéricos, arrays fijos, `fn` como valor con firma, `Option`/`Result`, enums generales de usuario (incluidos genéricos; variantes unitarias, de tupla y de struct) con `match` exhaustivo, bindings y patrones de structs/variantes con `..`.
 - Genéricos de funciones, métodos y structs por monomorfización; nombres canónicos en IR (`id__i32`, `Caja__i32`, `Par__i32__f64`, `Caja__Option__i32`).
 - Traits e `impl` con resolución estática y validación de contrato; métodos genéricos; rechazo de traits genéricos de tipo e `impl<U>`.
-- IR propia, verificador, CFG, SSA, optimizador conservador y backends C/LLVM con comparación diferencial.
+- IR propia, verificador, CFG, SSA, optimizador conservador con DCE asistido por efectos y backends C/LLVM con comparación diferencial.
 - Seguridad aritmética: constantes, división/resto, overflow, desplazamientos `<<`/`>>` sin UB y pánicos en ejecución coherentes en C/LLVM/SSA.
 - Buffering CUDA en backend directo y backend gráfico Vulkan independiente, con pruebas propias.
 - Etapa 1 nueva: análisis de efectos, alias por raíz y seguridad de bucles con API JSON/CLI.
@@ -175,7 +175,9 @@ documentación, y se cierra solo con todas las suites en verde.
   inmutables, mutación exclusiva local, sin referencias colgantes y rechazo de
   alias mutables; modo explícito para operaciones que lo necesiten.
 - Integrar `gen_efectos` en el verificador/optimizador para demostrar que los
-  pases no cambian efectos ni carreras.
+  pases no cambian efectos ni carreras. (Parcial: el optimizador ya consume
+  pureza y escrituras en la DCE desde `gen_c`, `genesis_build` y `gen_runtime`;
+  falta llevar la información al verificador y a pases SSA.)
 - Pruebas negativas y diferenciales C/LLVM/SSA.
 
 ### Etapa 3 — Paralelismo nativo y runtime portable (Fase 4 prioritaria)

@@ -9,7 +9,7 @@ de diseño (`GENESIS_ARCHITECTURE.md`, `GENESIS_LANGUAGE_SPEC.md`,
 implementadas. La auditoría y el plan actualizados están en
 `docs/GENESIS_PLAN_10.md`; las 18 suites están en verde. Estado más reciente: C 83/83,
 LLVM 83/83 + 7/7 regresiones, SSA+LLVM 83/83 + 4/4 regresiones, diferencial
-83/83, verificador 61/61 + 33 negativos, optimizador 33/33, constantes 85/85,
+83/83, verificador 61/61 + 33 negativos, optimizador 39/39, constantes 85/85,
 genéricos 111/111, Option/Result 53/53, enums 65/65, efectos 46/46, buffering GPU 38/38 y
 Vulkan 18/18; verificador AST 21/21, fuzzing/propiedades 10/10 (83 programas
 `.gen` revisados; 2×320 entradas de fuzzing frontend y 500 mutaciones de IR) y
@@ -25,7 +25,7 @@ tipos comunes 29/29, tipos IR 9/9 (golden de IR/C/LLVM para 60 programas) y span
 | SSA + LLVM (`tests/correr_tests_ssa.py`) | 83/83 · 30 nodos `phi` · 4/4 regresiones SSA |
 | Diferencial C vs LLVM vs SSA+LLVM (`tests/correr_diferencial.py`) | 83/83 con mismo código de salida y misma salida impresa; argv real 1/1 |
 | Verificador de IR (`tests/correr_verificador.py`) | 61/61 IR válidas (normal y optimizada) + 33 casos inválidos rechazados + 4 regresiones CFG (IR094/IR095 e IR101–IR104) |
-| Optimizador (`tests/correr_optimizador.py`) | 33/33 pruebas · 0 fallos |
+| Optimizador (`tests/correr_optimizador.py`) | 39/39 pruebas · 0 fallos · DCE con efectos (pureza/escrituras), compatibilidad sin efectos, plegado, copias, promoción y C optimizado |
 | Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 85/85 pruebas · 0 fallos · semántica, IR095/IR101–IR104, casts flotante→i32, desplazamientos definidos sin UB y pánico runtime C/LLVM/SSA |
 | Monomorfización (`tests/correr_genericos.py`) | 111/111 pruebas · C/LLVM/SSA con funciones/métodos genéricos (impl/traits), i32/f32/f64/bool/str, structs, arrays y errores explícitos |
 | `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 53/53 pruebas · constructores, `match` exhaustivo con rechazo de ramas tras `_`, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
@@ -110,8 +110,11 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 - Análisis estático de efectos, alias por raíz y seguridad de bucles paralelos
   en `src/semantica/gen_efectos.py`: pureza, IO, entorno, pánico, GPU,
   llamadas directas/indirectas, lecturas/escrituras y motivos para rechazar
-  paralelización; API JSON y CLI, con 46 pruebas. No implementa hilos ni
-  paralelismo todavía.
+  paralelización; API JSON y CLI, con 46 pruebas. El optimizador consume esta
+  información en la DCE para retirar llamadas directas no usadas a funciones
+  puras, sin escrituras y sin pánico aritmético potencial, incluidas las
+  llamadas encadenadas; el pipeline la calcula desde el AST en `gen_c`,
+  `genesis_build` y `gen_runtime`. No implementa hilos ni paralelismo todavía.
 - Verificador estructural del AST y AST JSON recursivo en
   `src/parser/gen_verificador_ast.py`: kinds, atributos, spans, ciclos y JSON;
   corrige la serialización de tuplas con nodos (antes fallaba en 10 de los 83
@@ -144,9 +147,13 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 - SSA con nodos `phi` por renombrado en el árbol dominador (`gen_ssa.py`).
 - Optimizador (`gen_opt.py`): plegado de constantes enteras con división/resto
   truncados hacia cero (no pliega división por cero, `INT_MIN / -1` ni
-  resultados fuera de i32); DCE conserva `lee`, `getindex`, `call`, `println` y
-  `printf`; propagación de copias y promoción de parámetros conservadoras
-  (corta en etiquetas/terminadores/llamadas, no toca slots `fn`).
+  resultados fuera de i32); DCE conserva `lee`, `getindex`, `println`, `printf`
+  y las llamadas con efectos; con el resultado opcional de `analiza_efectos`
+  retira llamadas directas no usadas a funciones puras sin escrituras, sin
+  pánico aritmético potencial y sin llamadas encadenadas con efectos, mientras
+  conserva llamadas impuras, con escrituras, con pánico o recursivas;
+  propagación de copias y promoción de parámetros conservadoras (corta en
+  etiquetas/terminadores/llamadas, no toca slots `fn`).
 - Backend C y backend LLVM con f32/f64, casts, structs/arrays tipados, `printf`
   y nodos `phi`; ambos usan comprobación de límites en `getindex`.
 - Biblioteca CUDA de buffering CPU-GPU (`src/backends/cuda/genesis_pipeline.hpp`):

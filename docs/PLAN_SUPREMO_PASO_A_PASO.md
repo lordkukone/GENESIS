@@ -20,14 +20,14 @@
 [~] Paquetes, biblioteca estándar y enlazado general entre módulos: pendientes
 [x] Monomorfización real de funciones, métodos y structs genéricos por llamada (impl/traits, IR/backends sin `$T`/`T`, `tests/correr_genericos.py` 111/111)
 [x] `Option`/`Result` con `?` (`tests/correr_option_result.py` 53/53) y enums generales con `match` exhaustivo, patrones de structs y variantes con `..` (`tests/correr_enums.py` 65/65)
-[x] Efectos, alias por raíz y seguridad de bucles (`tests/correr_efectos.py` 46/46); verificador AST 21/21, fuzzing 10/10 y mapas/helpers de tipos 29/29
+[x] Efectos, alias por raíz y seguridad de bucles (`tests/correr_efectos.py` 46/46); integración de pureza/escrituras en la DCE del optimizador; verificador AST 21/21, fuzzing 10/10 y mapas/helpers de tipos 29/29
 [x] Seguridad aritmética: IR104, pánicos `PANIC: desplazamiento fuera de rango`, `PANIC: cast a i32 con NaN`, `PANIC: cast a i32 con infinito` y `PANIC: cast a i32 fuera de rango` en C/LLVM/SSA (`tests/correr_constantes.py` 85/85)
 [~] Traits/impl con resolución estática y métodos genéricos monomorfizados; faltan traits genéricos de tipo, despacho dinámico, associated types, const generics y genéricos como valor
 
 ## FASE 2 - GENESIS IR
 [x] IR propia de tres direcciones
 [x] Verificación básica (tipos antes de bajar)
-[x] Optimizaciones sobre IR de slots: promoción de parámetros, plegado de constantes, propagación de copias y DCE
+[x] Optimizaciones sobre IR de slots: promoción de parámetros, plegado de constantes, propagación de copias y DCE; DCE opcional con pureza/escrituras y pánico aritmético de `gen_efectos` (39/39 pruebas del optimizador)
 [x] Backend nativo 1: C (gcc)
 [x] Backend nativo 2: LLVM IR (clang) - 83/83 tests (f32 y f64, 0 no soportados) + 7/7 regresiones LLVM
 [x] IR tipada: i32/f32/f64/bool/str/struct/array + casts explicitos `as`

@@ -57,7 +57,7 @@ Medido el 23/12/2026 en `feat/genesis-arquitectura-10`:
 | IR SSA + LLVM | 83/83 tests · 30 nodos `phi` · 4/4 regresiones SSA |
 | Diferencial C vs LLVM vs SSA+LLVM | 83/83 programas con el mismo código de salida y la misma salida impresa; argv real 1/1 |
 | Verificador de IR | 61/61 IR válidas (normal y optimizada) + 33 casos inválidos rechazados + 4 regresiones CFG (IR094/IR095, IR101–IR104) |
-| Optimizador (`tests/correr_optimizador.py`) | 33/33 pruebas · división negativa truncada hacia cero, DCE seguro y propagación conservadora |
+| Optimizador (`tests/correr_optimizador.py`) | 39/39 pruebas · división negativa truncada hacia cero, DCE seguro asistido por efectos (pureza y escrituras), propagación conservadora y compatibilidad sin efectos |
 | Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 85/85 pruebas · 0 fallos · semántica, IR095/IR101–IR104, casts flotante→i32, desplazamientos sin UB y pánico runtime C/LLVM/SSA en desplazamientos y casts |
 | Monomorfización (`tests/correr_genericos.py`) | 111/111 pruebas · funciones y métodos genéricos (impl/traits) especializados por tipos concretos en C/LLVM/SSA; IR sin marcadores `$T`/`T` |
 | `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 53/53 pruebas · constructores, `match` exhaustivo con rechazo de ramas tras `_`, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
@@ -87,7 +87,7 @@ python tests/correr_tests.py        # C: 83 tests · 0 fallos
 python tests/correr_tests_llvm.py   # LLVM: 83 OK · 0 FALLO · 7/7 regresiones
 python tests/correr_tests_ssa.py    # SSA+LLVM: 83 OK · 30 phis · 4/4 regresiones
 python tests/correr_verificador.py  # verificador: 61/61 IR válidas + 33 negativos + 4 regresiones CFG
-python tests/correr_optimizador.py  # optimizador: 33 pruebas · 0 fallos
+python tests/correr_optimizador.py  # optimizador: 39 pruebas · 0 fallos
 python tests/correr_constantes.py    # constantes/división: 85 pruebas · 0 fallos
 python tests/correr_genericos.py      # monomorfización: 111 pruebas · 0 fallos
 python tests/correr_option_result.py  # Option/Result y ?: 53 pruebas · 0 fallos
@@ -130,7 +130,7 @@ Limitaciones actuales:
 - **Tipos y características avanzadas**: std solo tiene `println`/`lee`/`argv`; hay enums generales (incluidos genéricos) con `match` exhaustivo de variantes y patrones de structs y variantes con `..`, pero faltan tuplas como tipo del lenguaje, closures con captura, traits con despacho dinámico, genéricos avanzados (funciones y métodos genéricos como valor, traits genéricos de tipo, associated types y const generics), SIMD/intrinsics y depuración.
 - **AST y diagnósticos**: cada nodo del AST tiene `span` (línea/columna de inicio y fin) y los errores semánticos incluyen línea y columna; faltan diagnósticos uniformes en todas las fases del compilador.
 - **Verificador**: comprueba duplicados, tipos y consistencia de `firma_fn` con `global`/`store`/`phi`; los diagnósticos de IR llevan línea.
-- **Optimizador**: limitado a pases sobre slots (promoción conservadora de parámetros, plegado i32 con división/resto truncados hacia cero y sin plegar división por cero/`INT_MIN/-1`/overflow, copias conservadoras y DCE que conserva `lee`/`getindex`); sin optimización SSA, inlining, desenrollado, vectorización, IPO, LTO, PGO ni caché incremental.
+- **Optimizador**: limitado a pases sobre slots (promoción conservadora de parámetros, plegado i32 con división/resto truncados hacia cero y sin plegar división por cero/`INT_MIN/-1`/overflow, copias conservadoras y DCE que conserva `lee`/`getindex`; con efectos retira llamadas directas no usadas a funciones puras sin escrituras ni pánico aritmético potencial, y sin efectos mantiene el comportamiento histórico); sin optimización SSA, inlining, desenrollado, vectorización, IPO, LTO, PGO ni caché incremental.
 - **GPU, Tensor Cores y RT dentro del compilador**: los bloques `gpu(...)` y `rt { }` se reconocen, pero no se bajan a IR ni se ejecutan desde el pipeline principal. Hay prototipos separados en `src/backends/` que no se verifican en este estado.
 - **Herramientas**: hay prototipos mínimos de formateador y LSP en `src/tools/`; faltan LSP y formateador completos, debugger, profiler, PGO, autopilot real y gestor de paquetes.
 - **e-graphs, superoptimizador, STOKE e IA verificada**: son prototipos experimentales aislados; no están integrados en el compilador ni medidos.

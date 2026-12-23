@@ -121,7 +121,7 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 | `tests/correr_tests_ssa.py` (SSA+LLVM) | 83/83 OK - 30 nodos phi + 4/4 regresiones SSA |
 | `tests/correr_diferencial.py` | 83/83 programas iguales en C, LLVM y SSA+LLVM (codigo y salida); argv real 1/1 |
 | `tests/correr_verificador.py` | 61/61 IR validas (normal y optimizada) + 33 casos invalidos rechazados + 4 regresiones CFG |
-| `tests/correr_optimizador.py` | 33/33 pruebas del optimizador (plegado, DCE, copias, promocion y C optimizado) |
+| `tests/correr_optimizador.py` | 39/39 pruebas del optimizador (plegado, DCE con y sin efectos, copias, promocion, pipeline y C optimizado) |
 | `tests/correr_constantes.py` | 85/85 pruebas de constantes, IR095/IR101–IR104, casts flotante→i32, desplazamientos sin UB y panico runtime C/LLVM/SSA |
 | `tests/correr_genericos.py` | 111/111 pruebas de monomorfizacion (IR sin `$T`/`T`, C/LLVM/SSA y errores de inferencia) |
 | `tests/correr_option_result.py` | 53/53 pruebas de `Option`/`Result`, `match` y `?` |
@@ -150,6 +150,9 @@ de linea de comandos declarados en el comentario `// argv:` para las cuatro suit
   funcion o metodo generico como valor, traits genericos de tipo, associated types
   y const generics.
 - El optimizador (`gen_opt.py`) trabaja sobre la IR de slots, no sobre la SSA;
+  su DCE usa opcionalmente pureza, escrituras y panico aritmetico de
+  `gen_efectos` para retirar llamadas directas no usadas seguras (y conserva
+  las demas);
   el plegado entero trunca hacia cero y evita division por cero/overflow.
 - No hay intrinsics/SIMD, informacion de depuracion, ABI avanzada ni enlazado
   general entre modulos; `use` solo resuelve `modulo.gen` del mismo directorio.

@@ -24,7 +24,7 @@ texto .gen
        slots, temporales, etiquetas, saltos, llamadas, arrays, structs
   -> gen_verificador.py  (apoyado en gen_cfg.py)
        diagnósticos IR001..IR104, dominancia, CFG, SSA, llamadas indirectas
-  -> gen_opt.py           (sobre IR de slots)
+  -> gen_opt.py           (sobre IR de slots; DCE opcional con efectos)
        promoción de parámetros, plegado, copias, DCE
   -> gen_ssa.py <- gen_cfg.py
        SSA con phi por Cytron; escalares promovidos; structs/arrays/fn en memoria
@@ -36,7 +36,9 @@ texto .gen
 Hoy no existe una capa HIR ni MIR separada, ni MLIR. El AST tipado hace de HIR
 y la IR propia es el punto central de verificación, optimización y bajada. El
 análisis de efectos (`gen_efectos.py`) es una capa separada que no modifica el
-AST ni la IR. Los tipos y mapas de tipos compartidos viven en
+AST ni la IR; el optimizador consume su mapa de pureza y escrituras en la DCE
+(calculado desde el AST en `gen_c`, `genesis_build` y `gen_runtime`). Los
+tipos y mapas de tipos compartidos viven en
 `src/ir/gen_tipos_ir.py`; semántica, IR, verificador y backends lo usan
 directamente o a través de reexportaciones compatibles. El plan de evolución
 está en `docs/GENESIS_PLAN_10.md`.
@@ -166,7 +168,12 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
   división por cero, `INT_MIN / -1` ni resultados fuera de i32), propagación
   de copias conservadora (se corta en etiquetas, terminadores y llamadas; no
   toca slots `fn`) y DCE que conserva `lee`, `getindex`, `call`, `println` y
-  `printf`.
+  `printf` por defecto. Con el resultado opcional de `analiza_efectos` en
+  `optimiza(ir, efectos=...)`/`elimina_muertos(lineas, efectos=...)`, la DCE
+  retira llamadas directas no usadas a funciones puras, sin escrituras, sin
+  pánico aritmético potencial y sin llamadas encadenadas con efectos; conserva
+  las impuras, con escrituras, con pánico y recursivas. Sin `efectos` mantiene
+  el comportamiento histórico.
 - Limitaciones: trabaja solo sobre IR de slots, no sobre SSA; no hay inlining,
   desenrollado, vectorización, IPO, LTO, PGO ni caché incremental. El plegado
     de enteros usa i32 y no modela overflow: deja sin plegar los resultados que no

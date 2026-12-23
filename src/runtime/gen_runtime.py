@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.join(SRC, 'compiler'))
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 from gen_parser import parsear_archivo  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
+from gen_efectos import analiza_efectos  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_opt import optimiza  # noqa: E402
 from gen_c import c_de_ir  # noqa: E402
@@ -34,7 +35,8 @@ CARPETA_I7 = r'\\192.168.50.2\H$\pinokio'
 def compila(ruta_gen):
     ast = parsear_archivo(ruta_gen)
     analiza(ast)
-    c = c_de_ir(optimiza(a_ir(ast)))
+    efectos = analiza_efectos(ast)
+    c = c_de_ir(optimiza(a_ir(ast), efectos=efectos))
     d = tempfile.mkdtemp(prefix='genesis_rt_')
     fuente = os.path.join(d, 'prog.c')
     exe = os.path.join(d, 'prog.exe')

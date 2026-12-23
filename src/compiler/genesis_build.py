@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.join(SRC, 'backends', 'cuda'))
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 from gen_parser import parsear_archivo  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
+from gen_efectos import analiza_efectos  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_opt import optimiza  # noqa: E402
 
@@ -77,9 +78,10 @@ def main():
     print('== sin GPU: genero C y compilo con gcc ==')
     from gen_c import c_de_ir
     from gen_verificador import exige_ir_valida
+    efectos = analiza_efectos(ast)
     ir = a_ir(ast)
     exige_ir_valida(ir)
-    ir = optimiza(ir)
+    ir = optimiza(ir, efectos=efectos)
     exige_ir_valida(ir)
     c = c_de_ir(ir)
     fuente = os.path.join(d, 'prog.c')

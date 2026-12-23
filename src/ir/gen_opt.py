@@ -3,6 +3,11 @@
 Regla segura 1: un slot de parametro que solo recibe UN store inicial y nunca mas
 se reescribe -> sus loads se sustituyen por el parametro y se elimina el slot.
 
+La DCE acepta opcionalmente el resultado de `gen_efectos.analiza_efectos`:
+con esa informacion puede retirar llamadas directas no usadas a funciones puras,
+sin escrituras y sin panico aritmetico potencial. Sin efectos mantiene el
+comportamiento conservador historico.
+
 Entrada/salida: texto de la IR.
 """
 import re
@@ -71,20 +76,81 @@ def pliega_constantes(lineas):
     return salida, cambios
 
 
-def elimina_muertos(lineas):
-    """Quita definiciones %tN que nadie usa y que no tienen efectos."""
+def _funciones_descartables(efectos):
+    """Funciones cuyas llamadas directas sin resultado se pueden eliminar.
+
+    Acepta el resultado de `gen_efectos.analiza_efectos` o su mapa
+    `funciones`. Exige pureza, ausencia de escrituras y de panico aritmetico
+    potencial, y que las llamadas directas encadenadas tampoco tengan efectos.
+    Las funciones recursivas se conservan por seguridad.
+    """
+    if not isinstance(efectos, dict):
+        return set()
+    funciones = efectos.get('funciones', efectos)
+    if not isinstance(funciones, dict):
+        return set()
+    memo = {}
+
+    def segura(nombre, pila):
+        if nombre in memo:
+            return memo[nombre]
+        info = funciones.get(nombre)
+        if not isinstance(info, dict):
+            return False
+        if (not info.get('pura') or info.get('escrituras')
+                or info.get('panico_aritmetico') or info.get('io')
+                or info.get('entorno') or info.get('panico')
+                or info.get('gpu') or info.get('llamada_indirecta')):
+            return False
+        if nombre in pila:
+            return False
+        pila = pila | {nombre}
+        for c in info.get('llamadas') or ():
+            if c in ('println', 'lee', 'argv'):
+                return False
+            if not segura(c, pila):
+                return False
+        memo[nombre] = True
+        return True
+
+    return {nombre for nombre in funciones if segura(nombre, frozenset())}
+
+
+def elimina_muertos(lineas, efectos=None):
+    """Quita definiciones %tN que nadie usa y que no tienen efectos.
+
+    Sin `efectos` conserva todas las llamadas como antes. Con el resultado de
+    `analiza_efectos` puede quitar llamadas directas no usadas a funciones
+    puras, sin escrituras y sin panico aritmetico potencial.
+    """
     usados = set()
+    declaradas = set()
     for l in lineas:
         s = l.strip()
+        mf = re.match(r'fn (\w+)\(', s)
+        if mf:
+            declaradas.add(mf.group(1))
         m = re.match(r'%t\d+\s*=\s*(.*)', s)
         for u in re.findall(r'%t\d+', m.group(1) if m else s):
             usados.add(u)
-    efectos = ('call', 'println', 'printf', 'lee', 'getindex')
+    ops_con_efectos = ('call', 'println', 'printf', 'lee', 'getindex')
+    descartables = _funciones_descartables(efectos) & declaradas
     salida = []
     cambios = 0
     for l in lineas:
-        m = re.match(r'\s*(%t\d+) = (\S+)', l)
-        if m and m.group(1) not in usados and m.group(2) not in efectos:
+        s = l.strip()
+        m = re.match(r'(%t\d+) = (\S+)', s)
+        if m and m.group(1) not in usados:
+            if m.group(2) not in ops_con_efectos:
+                cambios += 1
+                continue
+            if m.group(2) == 'call':
+                mc = re.match(r'%t\d+ = call (\w+)\(', s)
+                if mc and mc.group(1) in descartables:
+                    cambios += 1
+                    continue
+        mb = re.match(r'call (\w+)\(', s)
+        if mb and mb.group(1) in descartables:
             cambios += 1
             continue
         salida.append(l)
@@ -134,7 +200,8 @@ def propaga_copias(lineas):
     return salida, cambios
 
 
-def optimiza(ir_texto):
+def optimiza(ir_texto, efectos=None):
+    """Optimiza la IR; `efectos` es el resultado opcional de analiza_efectos."""
     lineas = ir_texto.splitlines()
     salida = []
     i = 0
@@ -182,7 +249,7 @@ def optimiza(ir_texto):
     # cadena de optimizaciones
     lineas2, c1 = pliega_constantes(salida)
     lineas3, c2 = propaga_copias(lineas2)
-    lineas4, c3 = elimina_muertos(lineas3)
+    lineas4, c3 = elimina_muertos(lineas3, efectos=efectos)
     if c1 or c2 or c3:
         lineas4.insert(0, '; opt: %d plegados · %d copias · %d muertos' % (c1, c2, c3))
     return '\n'.join(lineas4)
