@@ -38,7 +38,17 @@ en las suites se queda como pendiente.
 - [x] Corregir plegado de división entera negativa y cubrirlo con tests;
       pases actuales revisados y endurecidos (DCE, copias y promoción).
 
-## Fase B — Núcleo de tipos (siguiente prioridad alta)
+## Fase B — Correctitud, verificación y fuzzing (avance 1)
+
+- [x] AST JSON canónico recursivo y verificador estructural de AST
+      (`src/parser/gen_verificador_ast.py`, 21 pruebas).
+- [x] Fuzzing determinista de parser/semántica/IR y programas generados con
+      comparación diferencial C/C-opt/LLVM/SSA (`tests/correr_fuzz.py`, 10 pruebas).
+- [ ] SSA completa para structs, arrays y valores `fn` (hoy quedan en memoria).
+- [ ] Fuzzing prolongado, más propiedades del optimizador y herramientas
+      externas (Alive2, sanitizers, etc.) cuando estén disponibles.
+
+## Fase B2 — Núcleo de tipos (siguiente prioridad alta)
 
 - [x] Genéricos reales con monomorfización por llamada; resolver `$T` en IR y backends (`tests/correr_genericos.py`, 85/85).
 - [~] Métodos genéricos en `impl` y traits monomorfizados; faltan usar funciones/métodos genéricos como valor, associated types y const generics.

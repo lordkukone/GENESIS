@@ -42,7 +42,8 @@ hizo commit ni push.
 
 | Componente | Archivo principal | Líneas | Qué hace de verdad |
 |---|---|---:|---|
-| Lexer/parser/AST | `src/parser/gen_parser.py` | 816 | Tokens con línea/columna; AST `Nodo` con `span`; `struct`, `trait`, `impl`, `fn`, `let/mut`, `if`, `while`, `for`, `match`, `assert`, `panic`, `gpu`, `rt`; lambdas sin captura; `use` local |
+| Lexer/parser/AST | `src/parser/gen_parser.py` | 824 | Tokens con línea/columna; AST `Nodo` con `span` y JSON recursivo; `struct`, `trait`, `impl`, `fn`, `let/mut`, `if`, `while`, `for`, `match`, `assert`, `panic`, `gpu`, `rt`; lambdas sin captura; `use` local |
+| Verificador AST | `src/parser/gen_verificador_ast.py` | 252 | Valida nodos, atributos requeridos, spans, ciclos y serialización JSON del AST; no modifica el AST |
 | Semántica y tipos | `src/semantica/gen_tipos.py` | 1764 | Tipos estrictos, inferencia local, structs, structs genéricos monomorfizados, arrays fijos, `fn` como valor, traits estáticos, `Option`/`Result`, `?`, `match` exhaustivo de variantes y comodín, control de flujo, constantes y límites |
 | Efectos y alias | `src/semantica/gen_efectos.py` | 555 | Análisis estático de pureza, IO, entorno, pánico explícito, pánico aritmético, GPU, llamadas directas/indirectas, lecturas/escrituras por raíz y seguridad de bucles; API JSON y CLI |
 | IR tipada | `src/ir/gen_ir.py` | 814 | IR textual de tres direcciones con slots, etiquetas, saltos, llamadas, structs, arrays, `getfield`/`setfield`, `getindex`/`setindex`, `global`/`firma_fn`, `printf`, `phi` |
@@ -211,6 +212,32 @@ documentación, y se cierra solo con todas las suites en verde.
 - Autooptimización reproducible con registro, reversión y verificación de
   equivalencia; nunca modificar el código fuente en silencio.
 
+## Fase B — Avance 1: correctitud, verificador AST, fuzzing y propiedades
+
+Fecha: 23/12/2026. Estado: implementado y validado.
+
+- Corregido un fallo real: `Nodo.to_dict()` no convertía tuplas que contenían
+  nodos, por lo que el AST JSON fallaba en 10 de los 83 programas `.gen`
+  (structs, traits, `match`, genéricos y métodos). Ahora la serialización
+  convierte recursivamente `Nodo`, listas, tuplas y diccionarios.
+- Añadido `src/parser/gen_verificador_ast.py`: comprueba kinds conocidos,
+  atributos requeridos, spans con línea/columna válidas, ciclos, formas de
+  listas y serialización JSON; expone `verificar_ast`, `exige_ast_valida`,
+  diagnósticos con código `AST001`–`AST006` y CLI.
+- Añadido `tests/correr_verificador_ast.py`: 21 pruebas; revisa los 83 `.gen`,
+  los casos antes fallidos de JSON, AST antes y después de semántica, `use`
+  real y negativos estructurales.
+- Añadido `tests/correr_fuzz.py`: 10 pruebas con semilla fija `20261223`:
+  - fuzzing de parser/semántica/IR con 320 entradas por semilla y dos semillas;
+  - 500 mutaciones de IR comprobadas por `verificar_ir`;
+  - generador determinista de programas válidos con intérprete de referencia;
+  - ejecución diferencial de los programas generados en C, C optimizado,
+    LLVM y SSA+LLVM, además de verificación de AST e IR optimizada.
+- Resultado: 31 pruebas nuevas, 0 fallos; las suites previas siguen en verde.
+- Queda pendiente de Fase B: SSA completa para agregados/`fn`, más fuzzing
+  prolongado, property-based testing de más pases y validación con
+  herramientas externas si están disponibles.
+
 ## Registro de decisiones de este ciclo
 
 - Se trabaja en `feat/genesis-arquitectura-10` con backup temporal previo.
@@ -224,3 +251,8 @@ documentación, y se cierra solo con todas las suites en verde.
   verificada.
 - Las suites existentes no se modificaron para esta etapa; solo se añadieron
   módulo y runner nuevos.
+- El arreglo de `Nodo.to_dict()` conserva las claves del AST y convierte las
+  tuplas internas a listas JSON; no cambia el parser ni la semántica.
+- El fuzzing es determinista y local: no descarga dependencias ni envía datos
+  a servicios externos. Solo ejecuta programas generados por el propio
+  generador seguro.

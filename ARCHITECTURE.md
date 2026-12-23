@@ -11,7 +11,10 @@ No es la especificación futura; lo aspiracional está en `ROADMAP.md` y en
 ```text
 texto .gen
   -> lexer/parser (gen_parser.py)
-       AST (Nodo), módulos locales fusionados, lambdas sin captura desazucaradas
+       AST (Nodo con span y to_dict JSON recursivo), módulos locales
+       fusionados, lambdas sin captura desazucaradas
+  -> verificador estructural (gen_verificador_ast.py)
+       kinds, atributos, spans, ciclos y JSON del AST
   -> comprobación de tipos (gen_tipos.py)
        firmas, tipos estrictos, structs, arrays, fn como valor
   -> análisis de efectos y alias (gen_efectos.py)
@@ -48,6 +51,12 @@ AST ni la IR. El plan de evolución está en `docs/GENESIS_PLAN_10.md`.
   lambdas sin captura en `let`, literales de array/struct.
 - `parsear_archivo` resuelve `use` cargando `modulo.gen` del mismo directorio y
   detecta ciclos; no hay enlazado general.
+- `gen_verificador_ast.py` valida el AST de forma independiente: nodos y
+  atributos requeridos, spans válidos, ciclos, formas de listas y
+  serialización JSON; `Nodo.to_dict()` convierte tuplas anidadas con nodos.
+- `tests/correr_fuzz.py` aporta fuzzing determinista del frontend/IR y
+  programas generados con comparación C/C-opt/LLVM/SSA contra un intérprete
+  de referencia.
 
 ### Semántica y tipos (`src/semantica/gen_tipos.py`)
 
@@ -187,6 +196,8 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
 
 - `tests/programas/*.gen` con comentarios `// esperado: N`, `// error: tipo`,
   `// panico: mensaje`, `// argv:`.
+- `tests/correr_verificador_ast.py` (21 pruebas) y `tests/correr_fuzz.py`
+  (10 pruebas con semilla fija y diferencial generado).
 - Runners C, LLVM, SSA+LLVM, diferencial, verificador y optimizador; el runner
   diferencial compara código de salida y salida impresa entre C, LLVM y
   SSA+LLVM; `correr_optimizador.py` prueba los pases y ejecuta C optimizado;

@@ -11,7 +11,8 @@ implementadas. La auditoría y el plan actualizados están en
 LLVM 83/83 + 7/7 regresiones, SSA+LLVM 83/83 + 4/4 regresiones, diferencial
 83/83, verificador 61/61 + 33 negativos, optimizador 33/33, constantes 81/81,
 genéricos 111/111, Option/Result 47/47, efectos 46/46, buffering GPU 38/38 y
-Vulkan 21/21.
+Vulkan 21/21; verificador AST 21/21 y fuzzing/propiedades 10/10 (83 programas
+`.gen` revisados; 2×320 entradas de fuzzing frontend y 500 mutaciones de IR).
 
 ## Lo medido
 
@@ -90,6 +91,13 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
   llamadas directas/indirectas, lecturas/escrituras y motivos para rechazar
   paralelización; API JSON y CLI, con 46 pruebas. No implementa hilos ni
   paralelismo todavía.
+- Verificador estructural del AST y AST JSON recursivo en
+  `src/parser/gen_verificador_ast.py`: kinds, atributos, spans, ciclos y JSON;
+  corrige la serialización de tuplas con nodos (antes fallaba en 10 de los 83
+  `.gen`). Pruebas en `tests/correr_verificador_ast.py` (21/21).
+- Fuzzing determinista del frontend/IR y programas generados con intérprete
+  de referencia y ejecución diferencial C/C-opt/LLVM/SSA en
+  `tests/correr_fuzz.py` (10/10, semilla 20261223).
 
 ## Limitaciones actuales de Option/Result y ?
 
