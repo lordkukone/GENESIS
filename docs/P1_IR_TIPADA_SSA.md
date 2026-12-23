@@ -45,9 +45,12 @@ Cada etapa se puede usar por separado. La CLI de `gen_c.py`, `gen_llvm.py` y
   negacion y desplazamientos `<<`/`>>`), rechazo de division/resto por cero,
   `INT_MIN / -1`, `INT_MIN % -1`, overflow constante y desplazamientos fuera de
   `0..31`; IR101–IR104 en el verificador y panico runtime antes de `/`, `%`, `+`,
-  `-`, `*`, negacion y desplazamientos en C y LLVM/SSA. Mensajes: `PANIC:
-  desplazamiento fuera de rango`, `PANIC: cast a i32 con NaN`, `PANIC: cast a
-  i32 con infinito` y `PANIC: cast a i32 fuera de rango`.
+  `-`, `*`, negacion y desplazamientos en C y LLVM/SSA. En C `<<` se calcula
+  sobre `uint32_t` (envolvente a 32 bits) y `>>` con desplazamiento aritmetico
+  explicito para evitar comportamiento indefinido y coincidir con LLVM/SSA en
+  desbordamiento y valores negativos. Mensajes: `PANIC: desplazamiento fuera de
+  rango`, `PANIC: cast a i32 con NaN`, `PANIC: cast a i32 con infinito` y
+  `PANIC: cast a i32 fuera de rango`.
 - Control de flujo: `break`/`continue` fuera de bucle y `return` incompatible con el retorno se rechazan en semantica.
 - Error de tipos si se mezclan tipos sin cast (`1.5 + 2.0f64`).
 - Integrado desde `feat/p0-p1-genesis`: módulos locales (`use` carga `modulo.gen`
@@ -119,7 +122,7 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 | `tests/correr_diferencial.py` | 83/83 programas iguales en C, LLVM y SSA+LLVM (codigo y salida); argv real 1/1 |
 | `tests/correr_verificador.py` | 61/61 IR validas (normal y optimizada) + 33 casos invalidos rechazados + 4 regresiones CFG |
 | `tests/correr_optimizador.py` | 33/33 pruebas del optimizador (plegado, DCE, copias, promocion y C optimizado) |
-| `tests/correr_constantes.py` | 83/83 pruebas de constantes, IR095/IR101–IR104, casts flotante→i32 y panico runtime C/LLVM/SSA |
+| `tests/correr_constantes.py` | 85/85 pruebas de constantes, IR095/IR101–IR104, casts flotante→i32, desplazamientos sin UB y panico runtime C/LLVM/SSA |
 | `tests/correr_genericos.py` | 111/111 pruebas de monomorfizacion (IR sin `$T`/`T`, C/LLVM/SSA y errores de inferencia) |
 | `tests/correr_option_result.py` | 53/53 pruebas de `Option`/`Result`, `match` y `?` |
 | `tests/correr_enums.py` | 65/65 pruebas de enums generales y `match` exhaustivo |

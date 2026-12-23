@@ -18,7 +18,7 @@ Un subconjunto pequeño de lenguaje con:
 - `Option<T>` y `Result<T, E>` con `Some`/`None`/`Ok`/`Err`, `match` exhaustivo sobre variantes y propagación temprana con `?`;
 - monomorfización real de funciones genéricas: cada llamada concreta genera una función especializada y la IR y los backends solo reciben tipos concretos (sin `$T`/`T`);
 - comprobación de límites de arrays: rechazo en compilación de índices constantes fuera de rango y pánico en ejecución para índices dinámicos en C y LLVM/SSA;
-- comprobación de constantes y aritmética segura: índices constantes derivados, rechazo en compilación de división/resto por cero, `INT_MIN / -1`, `INT_MIN % -1`, overflow constante de `+ - *`, desplazamientos `<<`/`>>` fuera de `0..31` (IR104) y casts constantes flotante→i32 con NaN, infinito o fuera de rango; pánico en ejecución en C y LLVM/SSA para división/resto por cero, `INT_MIN / -1`, overflow de `+`, `-`, `*`, negación y desplazamientos fuera de `0..31` (`PANIC: desplazamiento fuera de rango`), y para casts flotante→i32 (`PANIC: cast a i32 con NaN`, `PANIC: cast a i32 con infinito`, `PANIC: cast a i32 fuera de rango`);
+- comprobación de constantes y aritmética segura: índices constantes derivados, rechazo en compilación de división/resto por cero, `INT_MIN / -1`, `INT_MIN % -1`, overflow constante de `+ - *`, desplazamientos `<<`/`>>` fuera de `0..31` (IR104) y casts constantes flotante→i32 con NaN, infinito o fuera de rango; pánico en ejecución en C y LLVM/SSA para división/resto por cero, `INT_MIN / -1`, overflow de `+`, `-`, `*`, negación y desplazamientos fuera de `0..31` (`PANIC: desplazamiento fuera de rango`), con `<<` envolvente a 32 bits y `>>` aritmético para negativos en C/LLVM/SSA (C usa helpers con aritmética sin signo y desplazamiento aritmético definidos para evitar UB), y para casts flotante→i32 (`PANIC: cast a i32 con NaN`, `PANIC: cast a i32 con infinito`, `PANIC: cast a i32 fuera de rango`);
 - validación semántica de `break`/`continue` fuera de bucle y de `return` incompatible con el tipo de retorno;
 - pruebas automáticas y suite diferencial entre backends.
 
@@ -58,7 +58,7 @@ Medido el 23/12/2026 en `feat/genesis-arquitectura-10`:
 | Diferencial C vs LLVM vs SSA+LLVM | 83/83 programas con el mismo código de salida y la misma salida impresa; argv real 1/1 |
 | Verificador de IR | 61/61 IR válidas (normal y optimizada) + 33 casos inválidos rechazados + 4 regresiones CFG (IR094/IR095, IR101–IR104) |
 | Optimizador (`tests/correr_optimizador.py`) | 33/33 pruebas · división negativa truncada hacia cero, DCE seguro y propagación conservadora |
-| Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 83/83 pruebas · 0 fallos · semántica, IR095/IR101–IR104, casts flotante→i32 y pánico runtime C/LLVM/SSA en desplazamientos y casts |
+| Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 85/85 pruebas · 0 fallos · semántica, IR095/IR101–IR104, casts flotante→i32, desplazamientos sin UB y pánico runtime C/LLVM/SSA en desplazamientos y casts |
 | Monomorfización (`tests/correr_genericos.py`) | 111/111 pruebas · funciones y métodos genéricos (impl/traits) especializados por tipos concretos en C/LLVM/SSA; IR sin marcadores `$T`/`T` |
 | `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 53/53 pruebas · constructores, `match` exhaustivo con rechazo de ramas tras `_`, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
 | Enums generales y `match` exhaustivo (`tests/correr_enums.py`) | 65/65 pruebas · variantes unitarias/de tupla/struct, enums genéricos monomorfizados, patrones de structs y variantes con `..` en C/LLVM/SSA |
@@ -88,7 +88,7 @@ python tests/correr_tests_llvm.py   # LLVM: 83 OK · 0 FALLO · 7/7 regresiones
 python tests/correr_tests_ssa.py    # SSA+LLVM: 83 OK · 30 phis · 4/4 regresiones
 python tests/correr_verificador.py  # verificador: 61/61 IR válidas + 33 negativos + 4 regresiones CFG
 python tests/correr_optimizador.py  # optimizador: 33 pruebas · 0 fallos
-python tests/correr_constantes.py    # constantes/división: 83 pruebas · 0 fallos
+python tests/correr_constantes.py    # constantes/división: 85 pruebas · 0 fallos
 python tests/correr_genericos.py      # monomorfización: 111 pruebas · 0 fallos
 python tests/correr_option_result.py  # Option/Result y ?: 53 pruebas · 0 fallos
 python tests/correr_enums.py          # enums: 65 pruebas · 0 fallos

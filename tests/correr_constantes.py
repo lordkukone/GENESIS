@@ -687,6 +687,29 @@ fn main() -> i32 {
     return 0;
 }
 ''', 0, '32 8 0 5'),
+    ('shift_izq_desbordamiento_definido', '''module t;
+fn main() -> i32 {
+    let dos = 2;
+    let treinta = 30;
+    let tres = 3;
+    let c31 = 31;
+    let neg = -1;
+    let minv = -2147483647 - 1;
+    println("{} {} {} {} {}", dos << treinta, tres << treinta, neg << c31, minv << c31, 1 << 31);
+    return 0;
+}
+''', 0, '-2147483648 -1073741824 -2147483648 0 -2147483648'),
+    ('shift_der_negativos_aritmetico', '''module t;
+fn main() -> i32 {
+    let neg = -1;
+    let menos_tres = -3;
+    let minv = -2147483647 - 1;
+    let uno = 1;
+    let c31 = 31;
+    println("{} {} {} {} {}", neg >> uno, menos_tres >> uno, minv >> uno, minv >> c31, neg >> c31);
+    return 0;
+}
+''', 0, '-1 -2 -1073741824 -1 -1'),
 ]
 
 

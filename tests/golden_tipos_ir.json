@@ -99,8 +99,8 @@
   },
   "bitops.gen": {
     "c": {
-      "len": 3912,
-      "sha256": "ec43753cdd15f26185b84bea8f55349de16b503685f75d669ccc4967f13caec8"
+      "len": 4381,
+      "sha256": "a696a8f65ef3cdb4e3930482166a78c61c3ee766aac953abf413d0081621449c"
     },
     "ir": {
       "len": 1291,

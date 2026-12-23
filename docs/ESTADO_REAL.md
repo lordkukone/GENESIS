@@ -9,7 +9,7 @@ de diseño (`GENESIS_ARCHITECTURE.md`, `GENESIS_LANGUAGE_SPEC.md`,
 implementadas. La auditoría y el plan actualizados están en
 `docs/GENESIS_PLAN_10.md`; el estado de suites más reciente es: C 83/83,
 LLVM 83/83 + 7/7 regresiones, SSA+LLVM 83/83 + 4/4 regresiones, diferencial
-83/83, verificador 61/61 + 33 negativos, optimizador 33/33, constantes 83/83,
+83/83, verificador 61/61 + 33 negativos, optimizador 33/33, constantes 85/85,
 genéricos 111/111, Option/Result 53/53, enums 65/65, efectos 46/46, buffering GPU 38/38 y
 Vulkan 20/20; verificador AST 21/21, fuzzing/propiedades 10/10 (83 programas
 `.gen` revisados; 2×320 entradas de fuzzing frontend y 500 mutaciones de IR) y
@@ -26,7 +26,7 @@ tipos comunes 29/29 y tipos IR 9/9 (golden de IR/C/LLVM para 60 programas).
 | Diferencial C vs LLVM vs SSA+LLVM (`tests/correr_diferencial.py`) | 83/83 con mismo código de salida y misma salida impresa; argv real 1/1 |
 | Verificador de IR (`tests/correr_verificador.py`) | 61/61 IR válidas (normal y optimizada) + 33 casos inválidos rechazados + 4 regresiones CFG (IR094/IR095 e IR101–IR104) |
 | Optimizador (`tests/correr_optimizador.py`) | 33/33 pruebas · 0 fallos |
-| Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 83/83 pruebas · 0 fallos · semántica, IR095/IR101–IR104, casts flotante→i32 y desplazamientos con pánico runtime C/LLVM/SSA |
+| Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 85/85 pruebas · 0 fallos · semántica, IR095/IR101–IR104, casts flotante→i32, desplazamientos definidos sin UB y pánico runtime C/LLVM/SSA |
 | Monomorfización (`tests/correr_genericos.py`) | 111/111 pruebas · C/LLVM/SSA con funciones/métodos genéricos (impl/traits), i32/f32/f64/bool/str, structs, arrays y errores explícitos |
 | `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 53/53 pruebas · constructores, `match` exhaustivo con rechazo de ramas tras `_`, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
 | Enums generales y `match` exhaustivo (`tests/correr_enums.py`) | 65/65 pruebas · variantes unitarias/de tupla/struct, bindings, enums genéricos monomorfizados, patrones de structs y variantes con `..`, enums anidados en structs/Option/genéricos y negativos en C/LLVM/SSA |
@@ -88,8 +88,11 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
     modulo por cero`, `PANIC: desbordamiento en division`, `PANIC: desbordamiento
     en modulo`, `PANIC: desbordamiento en suma`, `PANIC: desbordamiento en resta`,
     `PANIC: desbordamiento en multiplicacion` o `PANIC: desbordamiento en
-    negacion`; y para `<<`/`>>`, pánico `PANIC: desplazamiento fuera de rango`
+    negacion`; y para `<<`/`>>`, pánico     `PANIC: desplazamiento fuera de rango`
     con contador fuera de 0..31 y resultados coherentes en los bordes 0 y 31;
+    en C `<<` usa desplazamiento sobre `uint32_t` (envolvente, sin UB) y `>>`
+    usa desplazamiento aritmético explícito, con pruebas de desbordamiento de
+    `<<` y de `>>` con negativos idénticas en C, LLVM y SSA+LLVM;
   - casts flotante→i32: en constantes se rechazan NaN, infinito y fuera de
     rango (`cast constante NaN a i32`, `cast constante infinito a i32`,
     `cast constante fuera de rango i32`), y en ejecución C/LLVM/SSA se lanza

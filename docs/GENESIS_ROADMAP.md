@@ -58,8 +58,8 @@ Orden decidido con Kuki para hacer GENESIS "el mejor":
 Medido: 83 ficheros `.gen` (61 validos, incl. `lib.gen` saltado, + 22 tests de error) = 83/83 en C
 y 83/83 en LLVM con 7/7 regresiones LLVM; 83/83 por SSA+LLVM con 30 nodos phi y
 4/4 regresiones SSA; 83/83 en la suite diferencial C vs LLVM vs SSA; verificador con
-61/61 IR validas, 33 casos invalidos rechazados y 4 regresiones CFG. Constantes: 83/83 pruebas,
-IR104 y panicos de desplazamientos y casts flotante→i32 en C/LLVM/SSA.
+61/61 IR validas, 33 casos invalidos rechazados y 4 regresiones CFG. Constantes: 85/85 pruebas,
+IR104, desplazamientos sin UB y panicos de desplazamientos y casts flotante→i32 en C/LLVM/SSA.
 Implementado: IR tipada (i32/f32/f64/bool/str/struct/array), casts `as`, CFG,
 dominadores, SSA con phi (gen_ssa.py), verificador de invariantes (gen_verificador.py),
 modulos locales (`use` carga `modulo.gen` del mismo directorio), lambdas sin captura,

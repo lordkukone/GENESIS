@@ -170,6 +170,27 @@ def c_de_ir(ir_texto):
            '    }',
            '    return (int32_t)v;',
            '}', '']
+    if re.search(r'^\s*%t\d+\s*=\s*(?:<<|>>)\s', ir_texto, re.M):
+        out.extend([
+            'static int32_t __genesis_shift_left(int32_t a, int32_t b) {',
+            '    __genesis_check_shift(b);',
+            '    uint32_t r = (uint32_t)a << (uint32_t)b;',
+            '    if (r <= 2147483647u) {',
+            '        return (int32_t)r;',
+            '    }',
+            '    return -1 - (int32_t)(~r);',
+            '}', '',
+            'static int32_t __genesis_shift_right(int32_t a, int32_t b) {',
+            '    __genesis_check_shift(b);',
+            '    if (b == 0) {',
+            '        return a;',
+            '    }',
+            '    if (a >= 0) {',
+            '        return (int32_t)((uint32_t)a >> (uint32_t)b);',
+            '    }',
+            '    return ~((int32_t)(~((uint32_t)a)) >> b);',
+            '}', ''])
+
     def emite_tipo(nombre, vistos):
         if nombre in vistos:
             return
@@ -451,8 +472,10 @@ def c_de_ir(ir_texto):
             elif op in ('+', '-', '*'):
                 out.append('    __genesis_check_arith(%s, %s, %d);' % (
                     _ref(a), _ref(b), {'+': 0, '-': 1, '*': 2}[op]))
-            elif op in ('<<', '>>'):
-                out.append('    __genesis_check_shift(%s);' % _ref(b))
+            elif op == '<<':
+                expr = '__genesis_shift_left(%s, %s)' % (_ref(a), _ref(b))
+            elif op == '>>':
+                expr = '__genesis_shift_right(%s, %s)' % (_ref(a), _ref(b))
             if op in CMP_OPS:
                 out.append('    bool %s = %s;' % (destino, expr))
                 tipos_temp[m.group(1)] = 'bool'
