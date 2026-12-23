@@ -51,6 +51,19 @@ def lex(texto):
     return salida
 
 
+def _a_json(valor):
+    """Convierte recursivamente Nodo/listas/tuplas/dicts a datos JSON."""
+    if isinstance(valor, Nodo):
+        return valor.to_dict()
+    if isinstance(valor, list):
+        return [_a_json(x) for x in valor]
+    if isinstance(valor, tuple):
+        return [_a_json(x) for x in valor]
+    if isinstance(valor, dict):
+        return {str(k): _a_json(v) for k, v in valor.items()}
+    return valor
+
+
 # ------------------------------------------------------------------- AST
 class Nodo:
     def __init__(self, kind, span=None, **attrs):
@@ -61,12 +74,7 @@ class Nodo:
     def to_dict(self):
         d = {'kind': self.kind, 'span': dict(self.span) if self.span else None}
         for k, v in self.attrs.items():
-            if isinstance(v, Nodo):
-                d[k] = v.to_dict()
-            elif isinstance(v, list):
-                d[k] = [x.to_dict() if isinstance(x, Nodo) else x for x in v]
-            else:
-                d[k] = v
+            d[k] = _a_json(v)
         return d
 
 
