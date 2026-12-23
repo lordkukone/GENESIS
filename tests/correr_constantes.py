@@ -10,7 +10,7 @@ Cubre:
 - ejecucion C, LLVM y SSA+LLVM: mismo resultado en casos validos y panico
   comun en division/resto por cero, INT_MIN / -1, overflow de +, -, * y
   negacion, cast de flotante a i32 con NaN, infinito o fuera de rango, y
-  desplazamientos con contador dinamico fuera de 0..31.
+  desplazamientos: bordes validos 0 y 31 y contador dinamico fuera de 0..31.
 Uso: python correr_constantes.py
 """
 import os
@@ -360,6 +360,13 @@ VERIFICADOR_MAL = [
     %t4 = const 0
     ret %t4
 }''', 'IR104'),
+    ('shift_der_const_negativo', '''fn main() -> i32 {
+    %t1 = const 1
+    %t2 = const -1
+    %t3 = >> %t1, %t2
+    %t4 = const 0
+    ret %t4
+}''', 'IR104'),
     ('shift_const_derivada_arith', '''fn main() -> i32 {
     %t1 = const 8
     %t2 = const 4
@@ -415,9 +422,11 @@ VERIFICADOR_BIEN = [
     ('shift_limites_validos', '''fn main() -> i32 {
     %t1 = const 1
     %t2 = << %t1, 0
-    %t3 = >> %t1, 31
-    %t4 = const 0
-    ret %t4
+    %t3 = >> %t1, 0
+    %t4 = << %t1, 31
+    %t5 = >> %t1, 31
+    %t6 = const 0
+    ret %t6
 }'''),
 ]
 
@@ -658,6 +667,20 @@ fn main() -> i32 {
     return 0;
 }
 ''', 0, '7 7 0 0 28'),
+    ('shift_bordes_0_31', '''module t;
+fn main() -> i32 {
+    let uno = 1;
+    let neg = -1;
+    let minv = -2147483647 - 1;
+    let c0 = 0;
+    let c31 = 31;
+    println("{} {} {} {}", uno << c0, uno >> c0, uno << c31, uno >> c31);
+    println("{} {} {} {}", neg << c0, neg >> c0, neg << c31, neg >> c31);
+    println("{} {} {} {}", minv << c0, minv >> c0, minv << c31, minv >> c31);
+    println("{} {} {} {}", 1 << 0, 1 >> 0, 1 << 31, 1 >> 31);
+    return 0;
+}
+''', 0, '1 1 -2147483648 0\n-1 -1 -2147483648 -1\n-2147483648 -2147483648 0 -1\n1 1 -2147483648 0'),
     ('shift_constantes_validas', '''module t;
 fn main() -> i32 {
     println("{} {} {} {}", 8 << 2, 64 >> 3, 1 >> 31, 5 << 0);

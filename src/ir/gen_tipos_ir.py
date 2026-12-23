@@ -26,6 +26,8 @@ TIPO_LLVM = {'i32': 'i32', 'void': 'void', 'bool': 'i1', 'str': 'ptr',
 
 I32_MIN = -2147483648
 I32_MAX = 2147483647
+DESPLAZAMIENTO_MIN = 0
+DESPLAZAMIENTO_MAX = 31
 
 
 class ErrorTipoInvalido(ValueError):
@@ -40,6 +42,19 @@ def div_entera(a, b):
     """Division entera truncada hacia cero, como C y LLVM sdiv."""
     q = abs(a) // abs(b)
     return -q if (a < 0) != (b < 0) else q
+
+
+def desplazamiento_valido(b):
+    """Cuenta de desplazamiento i32 valida: 0..31, como C y LLVM."""
+    return DESPLAZAMIENTO_MIN <= b <= DESPLAZAMIENTO_MAX
+
+
+def valor_desplazamiento(op, a, b):
+    """Valor i32 de a << b o a >> b; None si el resultado no cabe en i32."""
+    if op == '>>':
+        return a >> b
+    r = a << b
+    return r if cabe_i32(r) else None
 
 
 def es_option(t):

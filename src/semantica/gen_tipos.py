@@ -19,6 +19,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 from gen_parser import parsear  # noqa: E402
 from gen_tipos_ir import (  # noqa: E402
     I32_MIN, I32_MAX, cabe_i32 as _cabe_i32, div_entera as _div_entera,
+    desplazamiento_valido as _desplazamiento_valido,
+    valor_desplazamiento as _valor_desplazamiento,
     clave_tipo as _clave_tipo, componente_ir as componente_ir_comun, es_array as _es_array,
     es_option as _es_option, es_result as _es_result,
     es_struct_generico as _es_struct_generico, es_tipo_fn as _es_tipo_fn,
@@ -392,19 +394,16 @@ def _eval_constante_i32(n):
             return None, eb
         if op in ('/', '%') and vb == 0:
             return None, ('division por cero' if op == '/' else 'modulo por cero', n)
-        if op in ('<<', '>>') and vb is not None and not (0 <= vb <= 31):
-            return None, ('desplazamiento fuera de rango 0..31', n)
+        if op in ('<<', '>>'):
+            if vb is not None and not _desplazamiento_valido(vb):
+                return None, ('desplazamiento fuera de rango 0..31', n)
+            if va is None or vb is None:
+                return None, None
+            return _valor_desplazamiento(op, va, vb), None
         if va is None or vb is None:
             return None, None
         if op in ('/', '%') and va == I32_MIN and vb == -1:
             return None, ('desbordamiento en division' if op == '/' else 'desbordamiento en modulo', n)
-        if op in ('<<', '>>'):
-            if op == '>>':
-                return va >> vb, None
-            r = va << vb
-            if not _cabe_i32(r):
-                return None, None
-            return r, None
         if op == '+':
             r = va + vb
         elif op == '-':

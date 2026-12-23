@@ -15,7 +15,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
 from gen_tipos_ir import (  # noqa: E402
-    TIPO_LLVM as TIPO, info_array_ir, registra_array_ir, tipo_a_llvm)
+    DESPLAZAMIENTO_MAX, TIPO_LLVM as TIPO, info_array_ir, registra_array_ir,
+    tipo_a_llvm)
 from gen_ir import a_ir  # noqa: E402
 
 BIN_INT = {'+': 'add', '-': 'sub', '*': 'mul', '/': 'sdiv', '%': 'srem',
@@ -220,7 +221,7 @@ def llvm_de_ir(ir_texto):
                 '}',
                 'define void @__genesis_check_shift(i32 %b) {',
                 'entry:',
-                '  %ok = icmp ult i32 %b, 32',
+                '  %%ok = icmp ult i32 %%b, %d' % (DESPLAZAMIENTO_MAX + 1),
                 '  br i1 %ok, label %valido, label %invalido',
                 'invalido:',
                 '  %r = call i32 (ptr, ...) @printf(ptr @.msg_shift_range)',

@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
 from gen_tipos_ir import (  # noqa: E402
+    DESPLAZAMIENTO_MAX, DESPLAZAMIENTO_MIN,
     TIPO_C, info_array_ir, registra_array_ir, tipo_a_c)
 from gen_ir import a_ir  # noqa: E402
 from gen_opt import optimiza  # noqa: E402
@@ -149,7 +150,7 @@ def c_de_ir(ir_texto):
            '    }',
            '}', '',
            'static void __genesis_check_shift(int32_t b) {',
-           '    if (b < 0 || b > 31) {',
+           '    if (b < %d || b > %d) {' % (DESPLAZAMIENTO_MIN, DESPLAZAMIENTO_MAX),
            '        puts("PANIC: desplazamiento fuera de rango");',
            '        exit(1);',
            '    }',

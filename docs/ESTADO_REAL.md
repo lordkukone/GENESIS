@@ -9,7 +9,7 @@ de diseño (`GENESIS_ARCHITECTURE.md`, `GENESIS_LANGUAGE_SPEC.md`,
 implementadas. La auditoría y el plan actualizados están en
 `docs/GENESIS_PLAN_10.md`; el estado de suites más reciente es: C 83/83,
 LLVM 83/83 + 7/7 regresiones, SSA+LLVM 83/83 + 4/4 regresiones, diferencial
-83/83, verificador 61/61 + 33 negativos, optimizador 33/33, constantes 81/81,
+83/83, verificador 61/61 + 33 negativos, optimizador 33/33, constantes 83/83,
 genéricos 111/111, Option/Result 53/53, enums 65/65, efectos 46/46, buffering GPU 38/38 y
 Vulkan 21/21; verificador AST 21/21, fuzzing/propiedades 10/10 (83 programas
 `.gen` revisados; 2×320 entradas de fuzzing frontend y 500 mutaciones de IR) y
@@ -73,14 +73,16 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
     división/resto por cero, `INT_MIN / -1`, `INT_MIN % -1`, overflow constante
     y `/=`/`%=` con divisor constante cero;
   - verificador: IR101 (división/resto por cero constante), IR102 (overflow de
-    división/resto constante) e IR103 (overflow aritmético constante) en IR normal;
+    división/resto constante), IR103 (overflow aritmético constante) e IR104
+    (desplazamiento constante fuera de 0..31) en IR normal;
   - ejecución C/LLVM/SSA: pánico con código 1 antes de `/`, `%`, `+`, `-`, `*` y
     la negación para divisor cero, `INT_MIN / -1`, overflow aritmético y
     negación de `INT_MIN`, con mensajes `PANIC: division por cero`, `PANIC:
     modulo por cero`, `PANIC: desbordamiento en division`, `PANIC: desbordamiento
     en modulo`, `PANIC: desbordamiento en suma`, `PANIC: desbordamiento en resta`,
     `PANIC: desbordamiento en multiplicacion` o `PANIC: desbordamiento en
-    negacion`.
+    negacion`; y para `<<`/`>>`, pánico `PANIC: desplazamiento fuera de rango`
+    con contador fuera de 0..31 y resultados coherentes en los bordes 0 y 31.
 - Monomorfización real de funciones y métodos genéricos por llamada: `id<T>`, `suma<T>`, métodos en `impl` y `impl Trait for Tipo`, métodos de trait con cuerpo por defecto, varios parámetros de tipo, retorno inferido en forma corta, cuerpos en bloque y parámetros `fn(T) -> T`; la IR y los backends reciben solo tipos concretos (sin `$T`/`T`). Se rechazan usar una función o método genérico como valor, métodos genéricos sin `self`, traits genéricos de tipo e impls con métodos faltantes, extra o de firma incompatible.
 - `Option<T>` y `Result<T, E>` con constructores `Some`/`None`/`Ok`/`Err`; `match` con patrones de variante (`Some(v)`, `None`, `Ok(v)`, `Err(e)`), comodín `_`, rechazo de patrones duplicados, de otra variante o de ramas posteriores al comodín y comprobación de exhaustividad; y propagación temprana con `?` en Option y Result (incluida la expresión `Some(f()?)` y el interior de bucles). Las especializaciones de funciones, métodos y traits genéricos aceptan Option/Result como tipos concretos. La representación en IR son structs cerrados `Option__<T>` y `Result__<T>__<E>` con etiqueta `tag` y campos `valor`/`error`; no hay `null`.
 - Enums generales definidos por el usuario (`enum Nombre { ... }`), incluidos enums genéricos monomorfizados (`enum Resultado<T, E> { ... }`), con variantes unitarias, de tupla y de struct; construcción cualificada `Enum::Variante`, `Enum::Variante(...)`, `Enum::Variante { campo: valor }` y `Enum<tipos>::Variante`; inferencia de argumentos de tipo desde el contexto o los valores; `match` exhaustivo con patrones `Enum::Variante`, bindings posicionales o por campo, comodín `_`, rechazo de variantes/campos desconocidos, duplicados, aridad incorrecta, patrones de otro enum y recursión sin indirección. El `match` admite patrones de struct (`P { x: a, .. }`, `Caja { b, .. }`) y patrones de variantes de struct con `..`, además de campos posicionales o por nombre. En IR se bajan a un struct con `tag: i32` y un campo por variante/campo; funcionan anidados en structs genéricos, arrays, `Option` y funciones genéricas. Pruebas en `tests/correr_enums.py` (65/65).

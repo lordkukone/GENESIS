@@ -24,6 +24,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gen_cfg import construir_cfg, es_etiqueta  # noqa: E402
 from gen_tipos_ir import (  # noqa: E402
     I32_MIN, I32_MAX, PRIMITIVOS_IR as PRIMITIVOS, cabe_i32 as _cabe_i32,
+    desplazamiento_valido as _desplazamiento_valido,
+    valor_desplazamiento as _valor_desplazamiento,
     div_entera as _div_entera, elem_array, info_array_tipo, longitud_array)
 
 CONST_INT = re.compile(r'^-?\d+$')
@@ -573,13 +575,8 @@ def verificar_ir(texto, exigir_ssa=False):
                             if sim in ('/', '%') and (b == 0 or (a == I32_MIN and b == -1)):
                                 res = None
                             elif sim in ('<<', '>>'):
-                                if not (0 <= b <= 31):
-                                    res = None
-                                elif sim == '<<':
-                                    r = a << b
-                                    res = r if _cabe_i32(r) else None
-                                else:
-                                    res = a >> b
+                                if _desplazamiento_valido(b):
+                                    res = _valor_desplazamiento(sim, a, b)
                             elif sim == '+':
                                 res = a + b
                             elif sim == '-':
@@ -921,7 +918,8 @@ def verificar_ir(texto, exigir_ssa=False):
                                 if not _cabe_i32(r):
                                     diagnosticos.append(Diagnostico(nro, 'IR103',
                                         'desbordamiento aritmetico constante: %d %s %d' % (ca, sim, cb)))
-                            elif sim in ('<<', '>>') and cb is not None and not (0 <= cb <= 31):
+                            elif (sim in ('<<', '>>') and cb is not None
+                                  and not _desplazamiento_valido(cb)):
                                 diagnosticos.append(Diagnostico(nro, 'IR104',
                                     'desplazamiento fuera de rango 0..31: %s %d' % (sim, cb)))
                     elif sim in ('&&', '||'):

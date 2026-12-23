@@ -22,7 +22,7 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 | Diferencial (`correr_diferencial.py`) | 83/83 C vs LLVM vs SSA+LLVM · argv 1/1 |
 | Verificador (`correr_verificador.py`) | 61/61 IR válidas normal y optimizada · 33 negativos · 4 regresiones CFG |
 | Optimizador (`correr_optimizador.py`) | 33/33 |
-| Constantes (`correr_constantes.py`) | 81/81 |
+| Constantes (`correr_constantes.py`) | 83/83 |
 | Genéricos y structs genéricos (`correr_genericos.py`) | 111/111 |
 | `Option`/`Result` y `?` (`correr_option_result.py`) | 53/53 |
 | Span del AST (`correr_span.py`) | OK |
