@@ -15,7 +15,16 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tipos'))
 from gen_parser import parsear  # noqa: E402
+from gen_tipos_comun import (  # noqa: E402
+    I32_MIN, I32_MAX, cabe_i32 as _cabe_i32, div_entera as _div_entera,
+    clave_tipo as _clave_tipo, componente_ir as componente_ir_comun, es_array as _es_array,
+    es_option as _es_option, es_result as _es_result,
+    es_struct_generico as _es_struct_generico, es_tipo_fn as _es_tipo_fn,
+    info_array_ir, mangle_tipo as _mangle_tipo, nombre_array_ir,
+    nombre_ir_tipo as nombre_ir_tipo_comun, nombre_tipo as _nombre_tipo,
+    normaliza_tipo as normaliza_tipo_comun, valida_payload_op)
 
 
 class ErrorTipos(Exception):
@@ -84,118 +93,17 @@ _NOMBRES_FN = set()
 RETORNO_ACTUAL = []
 
 
-def _es_option(t):
-    return isinstance(t, tuple) and len(t) == 2 and t[0] == 'option'
-
-
-def _es_result(t):
-    return isinstance(t, tuple) and len(t) == 3 and t[0] == 'result'
-
-
-def _es_struct_generico(t):
-    return isinstance(t, tuple) and len(t) == 3 and t[0] == 'struct'
-
-
-def _es_tipo_fn(t):
-    return t == 'fn' or (isinstance(t, tuple) and len(t) == 3 and t[0] == 'fn')
-
-
-def _es_array(t):
-    return isinstance(t, dict) and 'array' in t
-
-
 def _marcadores(genericos):
     """Mapa generico -> marcador interno para unificar tipos de plantillas."""
     return {g: '$T%d' % i for i, g in enumerate(genericos or [])}
 
 
-def nombre_array_ir(elem_ir, n):
-    return 'array__%s__%s' % (elem_ir, n)
-
-
-def info_array_ir(nombre):
-    """Devuelve (elem_ir, n) de un tipo canonico array__<elem>__<N>, o None."""
-    if not isinstance(nombre, str) or not nombre.startswith('array__'):
-        return None
-    resto = nombre[len('array__'):]
-    if '__' not in resto:
-        return None
-    elem, n = resto.rsplit('__', 1)
-    if elem and n.isdigit():
-        return elem, int(n)
-    return None
-
-
-def _nombre_tipo(t):
-    if isinstance(t, tuple) and len(t) == 3 and t[0] == 'fn':
-        return 'fn(%s) -> %s' % (', '.join(_nombre_tipo(p) for p in t[2]), _nombre_tipo(t[1]))
-    if _es_option(t):
-        return 'Option<%s>' % _nombre_tipo(t[1])
-    if _es_result(t):
-        return 'Result<%s, %s>' % (_nombre_tipo(t[1]), _nombre_tipo(t[2]))
-    if _es_struct_generico(t):
-        return '%s<%s>' % (t[1], ', '.join(_nombre_tipo(a) for a in t[2]))
-    if _es_array(t):
-        return '[%s; %s]' % (_nombre_tipo(t['array']), t.get('n'))
-    return str(t)
-
-
 def normaliza_tipo(t, nodo=None):
-    """Convierte las anotaciones del parser a tipos canonicos.
-
-    Option<T> -> ('option', T) y Result<T, E> -> ('result', T, E).
-    Los tipos fn se mantienen como tuplas ('fn', ret, params).
-    """
-    if t is None:
-        return None
-    if isinstance(t, str):
-        return t
-    if isinstance(t, tuple):
-        if len(t) == 3 and t[0] == 'fn':
-            return ('fn', normaliza_tipo(t[1], nodo),
-                    tuple(normaliza_tipo(p, nodo) for p in t[2]))
-        if _es_option(t):
-            interno = normaliza_tipo(t[1], nodo)
-            _valida_payload_op(tipo='Option', interno=interno, nodo=nodo)
-            return ('option', interno)
-        if _es_result(t):
-            ok_t = normaliza_tipo(t[1], nodo)
-            err_t = normaliza_tipo(t[2], nodo)
-            _valida_payload_op('Result', ok_t, nodo)
-            _valida_payload_op('Result', err_t, nodo)
-            return ('result', ok_t, err_t)
-        return t
-    if isinstance(t, dict):
-        if 'base' in t:
-            base = t['base']
-            args = t.get('generico') or []
-            if base == 'Option':
-                if len(args) != 1:
-                    raise ErrorTipos('Option necesita 1 argumento de tipo', nodo=nodo)
-                interno = normaliza_tipo(args[0], nodo)
-                _valida_payload_op('Option', interno, nodo)
-                return ('option', interno)
-            if base == 'Result':
-                if len(args) != 2:
-                    raise ErrorTipos('Result necesita 2 argumentos de tipo (Ok, Err)', nodo=nodo)
-                ok_t = normaliza_tipo(args[0], nodo)
-                err_t = normaliza_tipo(args[1], nodo)
-                _valida_payload_op('Result', ok_t, nodo)
-                _valida_payload_op('Result', err_t, nodo)
-                return ('result', ok_t, err_t)
-            return ('struct', base, tuple(normaliza_tipo(a, nodo) for a in args))
-        if 'array' in t:
-            return {'array': normaliza_tipo(t['array'], nodo), 'n': t.get('n')}
-        return {k: normaliza_tipo(v, nodo) for k, v in t.items()}
-    if isinstance(t, list):
-        return [normaliza_tipo(x, nodo) for x in t]
-    return t
+    return normaliza_tipo_comun(t, nodo=nodo, error=ErrorTipos)
 
 
 def _valida_payload_op(tipo, interno, nodo=None):
-    if interno == 'void' or _es_tipo_fn(interno) or interno == 'fn':
-        raise ErrorTipos('%s no admite %s como tipo interno' % (
-            tipo, _nombre_tipo(interno) if interno != 'fn' else 'fn'), nodo=nodo)
+    return valida_payload_op(tipo, interno, nodo=nodo, error=ErrorTipos)
 
 
 def _normaliza_tipos_ast(nodo):
@@ -263,45 +171,16 @@ def _sustituir_en_ast(nodo, mapa):
             _sustituir_en_ast(v, mapa)
 
 
-def _mangle_tipo(t):
-    if _es_array(t):
-        return 'array_%s_%s' % (_mangle_tipo(t['array']), t.get('n'))
-    txt = t if isinstance(t, str) else _nombre_tipo(t)
-    return re.sub(r'[^A-Za-z0-9]+', '_', txt).strip('_') or 't'
+def componente_ir(t):
+    return componente_ir_comun(t, error=ErrorTipos)
 
 
-def _componente_ir(t):
-    if isinstance(t, str):
-        return re.sub(r'[^A-Za-z0-9_]', '_', t).strip('_') or 't'
-    return nombre_ir_tipo(t)
+_componente_ir = componente_ir
 
 
 def nombre_ir_tipo(t):
     """Nombre valido y determinista de un tipo en la IR (Option__i32, ...)."""
-    t = normaliza_tipo(t)
-    if _es_option(t):
-        return 'Option__' + _componente_ir(t[1])
-    if _es_result(t):
-        return 'Result__' + _componente_ir(t[1]) + '__' + _componente_ir(t[2])
-    if _es_struct_generico(t):
-        sufijo = '__'.join(_componente_ir(a) for a in t[2])
-        return t[1] + ('__' + sufijo if sufijo else '')
-    if isinstance(t, tuple) and len(t) == 3 and t[0] == 'fn':
-        return 'fn'
-    if _es_array(t):
-        return nombre_array_ir(_componente_ir(t['array']), t.get('n'))
-    if isinstance(t, str):
-        return t
-    return _mangle_tipo(t)
-
-
-def _clave_tipo(t):
-    """Representacion hashable de un tipo canonico para cachear especializaciones."""
-    if _es_array(t):
-        return ('array', _clave_tipo(t['array']), t.get('n'))
-    if isinstance(t, tuple):
-        return tuple(_clave_tipo(x) for x in t)
-    return t
+    return nombre_ir_tipo_comun(t, error=ErrorTipos)
 
 
 def _clave_estructura(t):
@@ -398,20 +277,6 @@ def _firma_concreta(t):
     if isinstance(t, tuple) and len(t) == 3 and t[0] == 'fn':
         return (t[1], tuple(t[2]))
     return None
-
-
-I32_MIN = -2147483648
-I32_MAX = 2147483647
-
-
-def _cabe_i32(v):
-    return I32_MIN <= v <= I32_MAX
-
-
-def _div_entera(a, b):
-    """Division entera truncada hacia cero, como C y LLVM sdiv."""
-    q = abs(a) // abs(b)
-    return -q if (a < 0) != (b < 0) else q
 
 
 def _a_f32(v):

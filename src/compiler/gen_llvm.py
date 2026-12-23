@@ -12,13 +12,13 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ir'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tipos'))
 from gen_parser import parsear, parsear_archivo  # noqa: E402
-from gen_tipos import analiza, info_array_ir  # noqa: E402
+from gen_tipos import analiza  # noqa: E402
+from gen_tipos_comun import (  # noqa: E402
+    TIPO_LLVM as TIPO, info_array_ir, registra_array_ir, tipo_a_llvm)
 from gen_ir import a_ir  # noqa: E402
 
-TIPO = {'i32': 'i32', 'void': 'void', 'bool': 'i1', 'str': 'ptr', 'f32': 'float', 'f64': 'double', 'fn': 'ptr',
-        'f16': 'half', 'bf16': 'bfloat', 'int8': 'i8', 'u8': 'i8', 'int4': 'i8', 'fp8': 'i8',
-        'nvfp4': 'i8', 'b1': 'i8', 'i3': 'i8'}
 BIN_INT = {'+': 'add', '-': 'sub', '*': 'mul', '/': 'sdiv', '%': 'srem',
            '<<': 'shl', '>>': 'ashr', '&': 'and', '|': 'or', '^': 'xor'}
 CMP_INT = {'<': 'slt', '>': 'sgt', '==': 'eq', '!=': 'ne', '<=': 'sle', '>=': 'sge'}
@@ -85,17 +85,7 @@ def llvm_de_ir(ir_texto):
     orden_arrays = []
 
     def registra_array(nombre):
-        if nombre in arrays:
-            return nombre
-        info = info_array_ir(nombre)
-        if not info:
-            return None
-        elem, n = info
-        if elem.startswith('array__'):
-            registra_array(elem)
-        arrays[nombre] = (elem, n)
-        orden_arrays.append(nombre)
-        return nombre
+        return registra_array_ir(nombre, arrays, orden_arrays)
 
     for linea in lineas:
         msa = re.match(r'slot array (\w+)\[(\d+)\] %(\w+)', linea.strip())
@@ -105,13 +95,7 @@ def llvm_de_ir(ir_texto):
         registra_array(tok)
 
     def tipo_llvm(t):
-        if t in TIPO:
-            return TIPO[t]
-        if t in structs:
-            return '%' + t
-        if t in arrays or (isinstance(t, str) and t.startswith('array__')):
-            return '%' + t
-        return 'i32'
+        return tipo_a_llvm(t, structs, arrays)
 
     firmas_fn = {}
     actual = None

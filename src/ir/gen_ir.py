@@ -20,14 +20,15 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tipos'))
 from gen_parser import parsear, parsear_archivo  # noqa: E402
-from gen_tipos import (analiza, FUNCIONES, normaliza_tipo, _es_option,
-                       _es_result, _es_array, _es_struct_generico,
-                       nombre_ir_tipo, campos_ir_compuesto,
-                       nombre_array_ir)  # noqa: E402
-
-PRIMITIVOS = ('i32', 'f32', 'f64', 'bool', 'str', 'void')
-CONV_FORMATO = {'str': '%s', 'f32': '%f', 'f64': '%f', 'bool': '%d'}
+from gen_tipos import (analiza, FUNCIONES, normaliza_tipo, nombre_ir_tipo,
+                       campos_ir_compuesto)  # noqa: E402
+from gen_tipos_comun import (  # noqa: E402
+    CONV_FORMATO, PRIMITIVOS_BASE as PRIMITIVOS, es_array as _es_array,
+    es_option as _es_option, es_result as _es_result,
+    es_struct_generico as _es_struct_generico, es_tipo_fn as _es_tipo_fn,
+    nombre_array_ir)
 
 
 class Baja:
@@ -70,7 +71,7 @@ class Baja:
             return self._registra_compuesto(tipo)
         if _es_struct_generico(tipo):
             return nombre_ir_tipo(tipo)
-        if isinstance(tipo, tuple) and len(tipo) == 3 and tipo[0] == 'fn':
+        if _es_tipo_fn(tipo):
             return 'fn'
         if _es_array(tipo):
             return self._registra_array_ir(self._tipo_ast(tipo['array']), tipo.get('n'))

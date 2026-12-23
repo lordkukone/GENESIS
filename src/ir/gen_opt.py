@@ -5,21 +5,14 @@ se reescribe -> sus loads se sustituyen por el parametro y se elimina el slot.
 
 Entrada/salida: texto de la IR.
 """
+import os
 import re
+import sys
 
-
-I32_MIN = -2147483648
-I32_MAX = 2147483647
-
-
-def _cabe_i32(v):
-    return I32_MIN <= v <= I32_MAX
-
-
-def _div_entera(a, b):
-    """Division truncada hacia cero, como C y LLVM sdiv."""
-    q = abs(a) // abs(b)
-    return -q if (a < 0) != (b < 0) else q
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tipos'))
+from gen_tipos_comun import (  # noqa: E402
+    I32_MIN, I32_MAX, TIPOS_ESCALARES, cabe_i32 as _cabe_i32,
+    div_entera as _div_entera)
 
 
 def pliega_constantes(lineas):
@@ -136,7 +129,7 @@ def propaga_copias(lineas):
         # el comportamiento historico para slots escalares.
         tipo_s = tipos_slot.get(m.group(2)) if m else None
         if (m and m.group(2) in ultimo and m.group(2) not in slots_fn
-                and (tipo_s is None or tipo_s in ('i32', 'f32', 'f64', 'bool', 'str'))):
+                and (tipo_s is None or tipo_s in TIPOS_ESCALARES)):
             salida.append('    %s = alias %s' % (m.group(1), ultimo[m.group(2)]))
             cambios += 1
             continue
@@ -160,7 +153,7 @@ def optimiza(ir_texto):
             siguiente = lineas[i + 1]
             ms = re.match(r'\s*store %%p_%s, %%(\w+)\s*$' % re.escape(nombre), siguiente)
             es_param = re.search(r'(?:\(|,)\s*%s\s*:' % re.escape(nombre), cabecera_fn)
-            if ms and es_param and ms.group(1) == nombre and tipo in ('i32', 'f32', 'f64', 'bool', 'str'):
+            if ms and es_param and ms.group(1) == nombre and tipo in TIPOS_ESCALARES:
                 origen = ms.group(1)
                 # solo miramos hasta el final de la funcion
                 resto = lineas[i + 2:]

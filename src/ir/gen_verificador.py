@@ -21,49 +21,26 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tipos'))
 from gen_cfg import construir_cfg, es_etiqueta  # noqa: E402
+from gen_tipos_comun import (  # noqa: E402
+    I32_MIN, I32_MAX, PRIMITIVOS_IR as PRIMITIVOS, cabe_i32 as _cabe_i32,
+    div_entera as _div_entera, elem_array, info_array_tipo, longitud_array)
 
-PRIMITIVOS = ('i32', 'f32', 'f64', 'bool', 'str', 'void', 'fn')
 CONST_INT = re.compile(r'^-?\d+$')
 CONST_FLT = re.compile(r'^-?\d+\.\d+([eE][+-]?\d+)?$')
-I32_MIN = -2147483648
-I32_MAX = 2147483647
-
-
-def _cabe_i32(v):
-    return I32_MIN <= v <= I32_MAX
-
-
-def _div_entera(a, b):
-    q = abs(a) // abs(b)
-    return -q if (a < 0) != (b < 0) else q
 
 
 def _info_array_tipo(tipo):
-    if not isinstance(tipo, str):
-        return None
-    if tipo.startswith('array:'):
-        partes = tipo.split(':')
-        if len(partes) >= 3 and partes[2].isdigit():
-            return partes[1], int(partes[2])
-        return None
-    if tipo.startswith('array__'):
-        resto = tipo[len('array__'):]
-        if '__' in resto:
-            elem, n = resto.rsplit('__', 1)
-            if elem and n.isdigit():
-                return elem, int(n)
-    return None
+    return info_array_tipo(tipo, permitir_legado=True)
 
 
 def _longitud_array(tipo):
-    info = _info_array_tipo(tipo)
-    return info[1] if info else None
+    return longitud_array(tipo, permitir_legado=True)
 
 
 def _elem_array(tipo):
-    info = _info_array_tipo(tipo)
-    return info[0] if info else None
+    return elem_array(tipo, permitir_legado=True)
 
 
 def _texto_firma(firma):

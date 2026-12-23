@@ -15,13 +15,14 @@ import tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ir'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tipos'))
 from gen_parser import parsear, parsear_archivo  # noqa: E402
-from gen_tipos import analiza, info_array_ir  # noqa: E402
+from gen_tipos import analiza  # noqa: E402
+from gen_tipos_comun import (  # noqa: E402
+    TIPO_C, info_array_ir, registra_array_ir, tipo_a_c)
 from gen_ir import a_ir  # noqa: E402
 from gen_opt import optimiza  # noqa: E402
 
-TIPO_C = {'i32': 'int32_t', 'void': 'void', 'str': 'const char*', 'bool': 'bool',
-          'f32': 'float', 'f64': 'double'}
 CMP_OPS = ('==', '!=', '<', '>', '<=', '>=', '&&', '||')
 
 
@@ -66,17 +67,7 @@ def c_de_ir(ir_texto):
     orden_arrays = []
 
     def registra_array(nombre):
-        if nombre in arrays:
-            return nombre
-        info = info_array_ir(nombre)
-        if not info:
-            return None
-        elem, n = info
-        if elem.startswith('array__'):
-            registra_array(elem)
-        arrays[nombre] = (elem, n)
-        orden_arrays.append(nombre)
-        return nombre
+        return registra_array_ir(nombre, arrays, orden_arrays)
 
     for linea in lineas:
         msa = re.match(r'slot array (\w+)\[(\d+)\] %(\w+)', linea.strip())
@@ -86,11 +77,7 @@ def c_de_ir(ir_texto):
         registra_array(tok)
 
     def tc(tipo):
-        if tipo in TIPO_C:
-            return TIPO_C[tipo]
-        if tipo in structs or tipo in arrays or tipo.startswith('array__'):
-            return tipo
-        return 'int32_t'
+        return tipo_a_c(tipo, structs, arrays)
 
     firmas_c = {n: (tc(r), [tc(pt) for _, pt in ps]) for n, r, ps in fns}
     firmas_fn = {}
