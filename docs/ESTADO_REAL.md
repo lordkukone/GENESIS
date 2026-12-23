@@ -11,8 +11,9 @@ implementadas. La auditoría y el plan actualizados están en
 LLVM 83/83 + 7/7 regresiones, SSA+LLVM 83/83 + 4/4 regresiones, diferencial
 83/83, verificador 61/61 + 33 negativos, optimizador 33/33, constantes 81/81,
 genéricos 111/111, Option/Result 47/47, efectos 46/46, buffering GPU 38/38 y
-Vulkan 21/21; verificador AST 21/21 y fuzzing/propiedades 10/10 (83 programas
-`.gen` revisados; 2×320 entradas de fuzzing frontend y 500 mutaciones de IR).
+Vulkan 21/21; verificador AST 21/21, fuzzing/propiedades 10/10 (83 programas
+`.gen` revisados; 2×320 entradas de fuzzing frontend y 500 mutaciones de IR) y
+tipos comunes 29/29.
 
 ## Lo medido
 
@@ -98,6 +99,12 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 - Fuzzing determinista del frontend/IR y programas generados con intérprete
   de referencia y ejecución diferencial C/C-opt/LLVM/SSA en
   `tests/correr_fuzz.py` (10/10, semilla 20261223).
+- Mapas y helpers de tipos unificados en `src/tipos/gen_tipos_comun.py`:
+  primitivos/escalares, `TIPO_C`, `TIPO_LLVM` (con tipos GPU/cuantización),
+  representación canónica, nombres IR, mangle/claves, arrays `array__...`
+  (con formato heredado `array:` solo en el verificador) y helpers i32; los
+  módulos previos conservan sus reexportaciones y fallbacks. Pruebas en
+  `tests/correr_tipos_comun.py` (29/29).
 
 ## Limitaciones actuales de Option/Result y ?
 

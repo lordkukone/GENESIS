@@ -44,15 +44,16 @@ hizo commit ni push.
 |---|---|---:|---|
 | Lexer/parser/AST | `src/parser/gen_parser.py` | 824 | Tokens con línea/columna; AST `Nodo` con `span` y JSON recursivo; `struct`, `trait`, `impl`, `fn`, `let/mut`, `if`, `while`, `for`, `match`, `assert`, `panic`, `gpu`, `rt`; lambdas sin captura; `use` local |
 | Verificador AST | `src/parser/gen_verificador_ast.py` | 252 | Valida nodos, atributos requeridos, spans, ciclos y serialización JSON del AST; no modifica el AST |
-| Semántica y tipos | `src/semantica/gen_tipos.py` | 1764 | Tipos estrictos, inferencia local, structs, structs genéricos monomorfizados, arrays fijos, `fn` como valor, traits estáticos, `Option`/`Result`, `?`, `match` exhaustivo de variantes y comodín, control de flujo, constantes y límites |
+| Tipos compartidos | `src/tipos/gen_tipos_comun.py` | 257 | Fuente única de primitivos/escalares, mapas `TIPO_C`/`TIPO_LLVM`, representación canónica, nombres legibles/IR, mangle, claves, arrays IR y helpers i32 |
+| Semántica y tipos | `src/semantica/gen_tipos.py` | 1629 | Tipos estrictos, inferencia local, structs, structs genéricos monomorfizados, arrays fijos, `fn` como valor, traits estáticos, `Option`/`Result`, `?`, `match` exhaustivo de variantes y comodín, control de flujo, constantes y límites; reexporta y valida sobre `gen_tipos_comun` |
 | Efectos y alias | `src/semantica/gen_efectos.py` | 555 | Análisis estático de pureza, IO, entorno, pánico explícito, pánico aritmético, GPU, llamadas directas/indirectas, lecturas/escrituras por raíz y seguridad de bucles; API JSON y CLI |
-| IR tipada | `src/ir/gen_ir.py` | 814 | IR textual de tres direcciones con slots, etiquetas, saltos, llamadas, structs, arrays, `getfield`/`setfield`, `getindex`/`setindex`, `global`/`firma_fn`, `printf`, `phi` |
+| IR tipada | `src/ir/gen_ir.py` | 815 | IR textual de tres direcciones con slots, etiquetas, saltos, llamadas, structs, arrays, `getfield`/`setfield`, `getindex`/`setindex`, `global`/`firma_fn`, `printf`, `phi` |
 | CFG y dominancia | `src/ir/gen_cfg.py` | 209 | Bloques, aristas, dominadores, `idom`, fronteras de dominancia |
 | SSA | `src/ir/gen_ssa.py` | 229 | Cytron con `phi` para slots escalares; structs, arrays y `fn` permanecen en memoria |
-| Verificador | `src/ir/gen_verificador.py` | 1030 | Invariantes de IR, tipos, dominancia, llamadas, `firma_fn`, límites de arrays y constantes, reglas SSA |
-| Optimizador | `src/ir/gen_opt.py` | 204 | Promoción conservadora de parámetros, plegado i32 sin overflow, propagación de copias conservadora y DCE seguro |
-| Backend C | `src/compiler/gen_c.py` | 595 | Traduce IR a C; comprobaciones de límites, división/resto y overflow en ejecución; compila con gcc |
-| Backend LLVM | `src/compiler/gen_llvm.py` | 948 | Genera LLVM IR textual; `phi`, helpers de pánico, `alloca` en `entry`; compila con clang |
+| Verificador | `src/ir/gen_verificador.py` | 1007 | Invariantes de IR, tipos, dominancia, llamadas, `firma_fn`, límites de arrays y constantes, reglas SSA; acepta arrays canónicos y heredados `array:` |
+| Optimizador | `src/ir/gen_opt.py` | 197 | Promoción conservadora de parámetros, plegado i32 sin overflow, propagación de copias conservadora y DCE seguro; helpers i32 comunes |
+| Backend C | `src/compiler/gen_c.py` | 582 | Traduce IR a C; comprobaciones de límites, división/resto y overflow en ejecución; compila con gcc; mapa `TIPO_C` común |
+| Backend LLVM | `src/compiler/gen_llvm.py` | 932 | Genera LLVM IR textual; `phi`, helpers de pánico, `alloca` en `entry`; compila con clang; mapa `TIPO_LLVM` común |
 | Build/runtime | `src/compiler/genesis_build.py`, `src/runtime/gen_runtime.py` | 201 | Build directo y reparto con rutas fijas de Windows/WinRM; no es un runtime paralelo ni portátil |
 | GPU CUDA | `src/backends/cuda/` | 338 + C++ | `gpu(cuda)` directo con biblioteca de buffering; `gpu(tensor)` con plantilla `wmma` separada; no baja a la IR principal |
 | Gráficos Vulkan | `src/backends/vulkan/` | C++/Python | Backend gráfico independiente: ventana Win32, swapchain, shaders SPIR-V, timings, entrada sintética; no integrado al lenguaje |
@@ -88,7 +89,7 @@ módulo de efectos.
 
 ### Deuda técnica y riesgos principales
 
-1. Mapas de tipos duplicados entre semántica, IR, verificador, C y LLVM.
+1. [Resuelto en Fase B, Avance 2] Mapas de tipos duplicados entre semántica, IR, verificador, C y LLVM.
 2. Rutas absolutas de Windows y dependencias del entorno en runners, build y runtime.
 3. Estado global mutable en semántica (`FUNCIONES`, `ESTRUCTURAS`, etc.), frágil para compilación concurrente o incremental.
 4. Ausencia de una representación intermedia con memoria explícita que permita análisis de alias, ownership y pases reales.
@@ -238,6 +239,35 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   prolongado, property-based testing de más pases y validación con
   herramientas externas si están disponibles.
 
+## Fase B — Avance 2: unificación de mapas y helpers de tipos
+
+Fecha: 23/12/2026. Estado: implementado y validado.
+
+- Añadido `src/tipos/gen_tipos_comun.py` como fuente única para:
+  - primitivos de semántica/IR (`PRIMITIVOS_BASE`, `PRIMITIVOS_IR`), escalares
+    y formatos de `println`;
+  - representación canónica, predicados (`es_option`, `es_result`,
+    `es_struct_generico`, `es_tipo_fn`, `es_array`), normalización con error
+    configurable y nombres legibles/canónicos IR/mangle/claves;
+  - arrays IR (`array__...` y parseo heredado `array:` solo cuando el
+    verificador lo pide), registro ordenado de arrays anidados;
+  - mapas `TIPO_C` y `TIPO_LLVM` (incluidos tipos GPU/cuantización), con
+    traducción y fallbacks idénticos a los anteriores;
+  - constantes `I32_MIN`/`I32_MAX`, `cabe_i32` y `div_entera` truncada.
+- Migrados a la fuente común: semántica, IR, verificador, optimizador y
+  backends C/LLVM. Se conservan las APIs públicas/reexportaciones existentes
+  (`TIPO_C`, `TIPO`, `PRIMITIVOS`, `CONV_FORMATO`, `info_array_ir`,
+  `nombre_ir_tipo`, `normaliza_tipo`, `_cabe_i32`, `_div_entera`, etc.) para
+  no romper consumidores ni runners.
+- Añadido `tests/correr_tipos_comun.py`: 29 pruebas que comprueban mapas
+  exactos, reexportaciones, nombres, normalización y errores, arrays canónicos y
+  heredados, fallbacks C/LLVM y equivalencia de helpers i32.
+- Resultado medido: 29/29 pruebas nuevas y las 15 suites previas en verde;
+  C 83/83, LLVM 83/83 + 7/7, SSA+LLVM 83/83 + 4/4, diferencial 83/83,
+  verificador 61/61 + 33 negativos + 4 CFG, optimizador 33/33, constantes
+  81/81, genéricos 111/111, efectos 46/46, Option/Result 47/47, span OK,
+  verificador AST 21/21, fuzz 10/10, buffering GPU 38/38 y Vulkan 21/21.
+
 ## Registro de decisiones de este ciclo
 
 - Se trabaja en `feat/genesis-arquitectura-10` con backup temporal previo.
@@ -256,3 +286,9 @@ Fecha: 23/12/2026. Estado: implementado y validado.
 - El fuzzing es determinista y local: no descarga dependencias ni envía datos
   a servicios externos. Solo ejecuta programas generados por el propio
   generador seguro.
+- La unificación de tipos no cambia la representación pública de la IR ni los
+  algoritmos de bajada: los módulos antiguos reexportan los símbolos comunes y
+  mantienen sus fallbacks (`i32` en IR/LLVM, `int32_t` en C, `None` en arrays).
+- El formato heredado `array:<elem>:<N>` se conserva aislado en el verificador
+  mediante `info_array_tipo(..., permitir_legado=True)`; semántica y backends
+  siguen aceptando solo `array__<elem>__<N>`.
