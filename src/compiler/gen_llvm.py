@@ -579,8 +579,13 @@ def llvm_de_ir(ir_texto):
                 out.append('  %s = or i1 %s, false' % (destino, v))
             elif t == 'ptr':
                 out.append('  %s = getelementptr i8, ptr %s, i64 0' % (destino, v))
-            else:
+            elif t == 'i32':
                 out.append('  %s = add i32 0, %s' % (destino, v))
+            else:
+                tmp = nuevo('al')
+                allocas.append('  %%%s = alloca %s' % (tmp, t))
+                out.append('  store %s %s, ptr %%%s' % (t, v, tmp))
+                out.append('  %s = load %s, ptr %%%s' % (destino, t, tmp))
             tipos_temp[destino] = t
             continue
 

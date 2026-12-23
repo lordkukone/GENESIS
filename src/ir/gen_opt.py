@@ -109,6 +109,7 @@ def propaga_copias(lineas):
     """
     ultimo = {}
     slots_fn = set()
+    tipos_slot = {}
     salida = []
     cambios = 0
     for l in lineas:
@@ -116,18 +117,26 @@ def propaga_copias(lineas):
         if s.startswith('fn ') or s == '}':
             ultimo.clear()
             slots_fn.clear()
+            tipos_slot.clear()
         elif (s.endswith(':')
                 or re.match(r'^(call |jump |brfalse |ret\b|panic |assert |%t\d+ = call )', s)):
             ultimo.clear()
         m = re.match(r'slot fn %(\w+)', s)
         if m:
             slots_fn.add(m.group(1))
+        m = re.match(r'slot (\w+) %(\w+)', s)
+        if m:
+            tipos_slot[m.group(2)] = m.group(1)
         m = re.match(r'store %(\w+), (.+)', s)
         if m:
             ultimo[m.group(1)] = m.group(2).strip()
         m = re.match(r'(%t\d+) = load %(\w+)', s)
-        # los temporales fn necesitan firma en los backends; no se copian como alias
-        if m and m.group(2) in ultimo and m.group(2) not in slots_fn:
+        # los temporales fn y los structs/arrays no se copian como alias simples;
+        # si no hay declaracion de slot visible (fragmentos sueltos), se conserva
+        # el comportamiento historico para slots escalares.
+        tipo_s = tipos_slot.get(m.group(2)) if m else None
+        if (m and m.group(2) in ultimo and m.group(2) not in slots_fn
+                and (tipo_s is None or tipo_s in ('i32', 'f32', 'f64', 'bool', 'str'))):
             salida.append('    %s = alias %s' % (m.group(1), ultimo[m.group(2)]))
             cambios += 1
             continue
@@ -151,7 +160,7 @@ def optimiza(ir_texto):
             siguiente = lineas[i + 1]
             ms = re.match(r'\s*store %%p_%s, %%(\w+)\s*$' % re.escape(nombre), siguiente)
             es_param = re.search(r'(?:\(|,)\s*%s\s*:' % re.escape(nombre), cabecera_fn)
-            if ms and es_param and ms.group(1) == nombre and tipo != 'fn':
+            if ms and es_param and ms.group(1) == nombre and tipo in ('i32', 'f32', 'f64', 'bool', 'str'):
                 origen = ms.group(1)
                 # solo miramos hasta el final de la funcion
                 resto = lineas[i + 2:]

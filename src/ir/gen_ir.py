@@ -21,7 +21,8 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
 from gen_parser import parsear, parsear_archivo  # noqa: E402
-from gen_tipos import analiza, FUNCIONES  # noqa: E402
+from gen_tipos import (analiza, FUNCIONES, normaliza_tipo, _es_option,
+                       _es_result, nombre_ir_tipo, campos_ir_compuesto)  # noqa: E402
 
 PRIMITIVOS = ('i32', 'f32', 'f64', 'bool', 'str', 'void')
 CONV_FORMATO = {'str': '%s', 'f32': '%f', 'f64': '%f', 'bool': '%d'}
@@ -37,6 +38,11 @@ class Baja:
         self.tipos = {}        # '%t1' -> tipo genesis
         self.tipos_slot = {}   # 'x' -> tipo genesis (o 'array:<tipo>:<n>')
         self.structs = {}      # nombre -> {campo: tipo}
+        self.campos_orden = {}  # nombre -> [(campo, tipo)] en orden
+        self.orden_structs = []
+        self.compuestos = {}
+        self.contador_ocultos = 0
+        self.renombres = {}
 
     # ------------------------------------------------------------ utilidades
     def temp(self):
@@ -54,11 +60,34 @@ class Baja:
         return self.tipos.get(valor, 'i32')
 
     def _tipo_ast(self, tipo):
-        if isinstance(tipo, dict):
+        if tipo is None:
             return 'i32'
+        tipo = normaliza_tipo(tipo)
+        if _es_option(tipo) or _es_result(tipo):
+            return self._registra_compuesto(tipo)
         if isinstance(tipo, tuple) and len(tipo) == 3 and tipo[0] == 'fn':
             return 'fn'
+        if isinstance(tipo, dict):
+            return 'i32'
         return tipo or 'i32'
+
+    def _registra_compuesto(self, tipo):
+        nombre = nombre_ir_tipo(tipo)
+        if not (_es_option(tipo) or _es_result(tipo)):
+            return nombre
+        if nombre in self.compuestos:
+            return nombre
+        if _es_option(tipo):
+            self._registra_compuesto(tipo[1])
+        elif _es_result(tipo):
+            self._registra_compuesto(tipo[1])
+            self._registra_compuesto(tipo[2])
+        campos = campos_ir_compuesto(tipo)
+        self.compuestos[nombre] = campos
+        self.structs[nombre] = dict(campos)
+        self.campos_orden[nombre] = campos
+        self.orden_structs.append(nombre)
+        return nombre
 
     def _cero(self, tipo):
         if tipo == 'f32':
@@ -90,7 +119,9 @@ class Baja:
         if sig is None:
             return
         ret, params = sig
-        self.emite('firma_fn %s: %s(%s)' % (nombre, ret, ', '.join(params)))
+        ret_ir = self._tipo_ast(ret)
+        params_ir = [self._tipo_ast(p) for p in params]
+        self.emite('firma_fn %s: %s(%s)' % (nombre, ret_ir, ', '.join(params_ir)))
 
     # ------------------------------------------------------------ funciones
     def baja_fn(self, fn):
@@ -100,6 +131,8 @@ class Baja:
         self.tipos = {}
         self.tipos_slot = {}
         self.slots = []
+        self.renombres = {}
+        self.contador_ocultos = 0
         plist = []
         for p in params:
             pt = self._tipo_ast(p.attrs['tipo'])
@@ -131,13 +164,33 @@ class Baja:
         if not ultimo.startswith('ret'):
             if ret == 'void':
                 self.emite('ret void')
+            elif ret in PRIMITIVOS:
+                self.emite('ret %s' % self._cero(ret))
             else:
-                self.emite('ret %s' % self._cero(ret if ret in PRIMITIVOS else 'i32'))
+                slot = self._crea_slot_oculto(ret, 'ret')
+                t = self.temp()
+                self.emite('%s = load %%%s' % (t, slot))
+                self.tipos[t] = ret
+                self.emite('ret %s' % t)
         self.lineas.append('}')
         self.lineas.append('')
 
     def busca_slot(self, nombre):
         return nombre in self.slots
+
+    def _nuevo_oculto(self, prefijo):
+        self.contador_ocultos += 1
+        return '__%s%d' % (prefijo, self.contador_ocultos)
+
+    def _crea_slot_oculto(self, tipo, prefijo='tmp'):
+        nombre = self._nuevo_oculto(prefijo)
+        self.slots.append(nombre)
+        self.tipos_slot[nombre] = tipo
+        self.emite('slot %s %%%s' % (tipo, nombre))
+        return nombre
+
+    def _slot_visible(self, nombre):
+        return self.renombres.get(nombre, nombre)
 
     def baja_cuerpo(self, cuerpo):
         if cuerpo.kind == 'bloque':
@@ -155,6 +208,7 @@ class Baja:
         if k == 'let':
             valor = s.attrs['valor']
             nombre = s.attrs['nombre']
+            self.renombres.pop(nombre, None)
             if valor.kind == 'structlit':
                 tipo = valor.attrs['tipo'].attrs['nombre']
                 self.slots.append(nombre)
@@ -183,7 +237,7 @@ class Baja:
             if tipo == 'fn':
                 self._declara_firma_fn(nombre, s.attrs.get('firma_fn'))
         elif k == 'assign':
-            destino = s.attrs['target'].attrs['nombre']
+            destino = self._slot_visible(s.attrs['target'].attrs['nombre'])
             op = s.attrs['op']
             v = self.baja_expr(s.attrs['valor'])
             if op != '=':
@@ -224,28 +278,32 @@ class Baja:
             v = self.baja_expr(s.attrs['msg'])
             self.emite('panic %s' % v)
         elif k == 'match':
-            t = self.baja_expr(s.attrs['valor'])
-            l_fin = self.etiqueta()
-            for patron, cuerpo in s.attrs['brazos']:
-                if patron == '_':
+            tv = normaliza_tipo(s.attrs.get('tipo_valor'))
+            if _es_option(tv) or _es_result(tv):
+                self._baja_match_variante(s)
+            else:
+                t = self.baja_expr(s.attrs['valor'])
+                l_fin = self.etiqueta()
+                for patron, cuerpo in s.attrs['brazos']:
+                    if patron == '_':
+                        self.baja_cuerpo(cuerpo)
+                        self.emite('jump ' + l_fin)
+                        break
+                    c = self.temp()
+                    if isinstance(patron, int):
+                        self.emite('%s = == %s, %d' % (c, t, patron))
+                    else:
+                        p = self.temp()
+                        self.emite('%s = const "%s"' % (p, patron))
+                        self.tipos[p] = 'str'
+                        self.emite('%s = == %s, %s' % (c, t, p))
+                    self.tipos[c] = 'bool'
+                    l_sig = self.etiqueta()
+                    self.emite('brfalse %s, %s' % (c, l_sig))
                     self.baja_cuerpo(cuerpo)
                     self.emite('jump ' + l_fin)
-                    break
-                c = self.temp()
-                if isinstance(patron, int):
-                    self.emite('%s = == %s, %d' % (c, t, patron))
-                else:
-                    p = self.temp()
-                    self.emite('%s = const "%s"' % (p, patron))
-                    self.tipos[p] = 'str'
-                    self.emite('%s = == %s, %s' % (c, t, p))
-                self.tipos[c] = 'bool'
-                l_sig = self.etiqueta()
-                self.emite('brfalse %s, %s' % (c, l_sig))
-                self.baja_cuerpo(cuerpo)
-                self.emite('jump ' + l_fin)
-                self.lineas.append(l_sig + ':')
-            self.lineas.append(l_fin + ':')
+                    self.lineas.append(l_sig + ':')
+                self.lineas.append(l_fin + ':')
         elif k == 'break':
             if self.pila_bucles:
                 self.emite('jump ' + self.pila_bucles[-1][0])
@@ -265,6 +323,7 @@ class Baja:
             self.pila_bucles.pop()
         elif k == 'for':
             var = s.attrs['var']
+            self.renombres.pop(var, None)
             ini = self.baja_expr(s.attrs['ini'])
             fin = self.baja_expr(s.attrs['fin'])
             self.slots.append(var)
@@ -304,9 +363,108 @@ class Baja:
         else:
             self.emite('# (no bajado: %s)' % k)
 
+    def _baja_match_variante(self, s):
+        tv = normaliza_tipo(s.attrs['tipo_valor'])
+        tipo_ir = self._tipo_ast(tv)
+        t = self.baja_expr(s.attrs['valor'])
+        slot_m = self._crea_slot_oculto(tipo_ir, 'm')
+        self.emite('store %%%s, %s' % (slot_m, t))
+        tag = self.temp()
+        self.emite('%s = getfield %%%s, tag' % (tag, slot_m))
+        self.tipos[tag] = 'i32'
+        l_fin = self.etiqueta()
+        for patron, cuerpo in s.attrs['brazos']:
+            if patron == '_':
+                self.baja_cuerpo(cuerpo)
+                self.emite('jump ' + l_fin)
+                break
+            variante, var = patron
+            tag_esperado = 1 if variante in ('Some', 'Ok') else 0
+            c = self.temp()
+            self.emite('%s = == %s, %d' % (c, tag, tag_esperado))
+            self.tipos[c] = 'bool'
+            l_sig = self.etiqueta()
+            self.emite('brfalse %s, %s' % (c, l_sig))
+            previos = dict(self.renombres)
+            if var is not None:
+                campo = 'valor' if variante in ('Some', 'Ok') else 'error'
+                interior = tv[1] if variante in ('Some', 'Ok') else tv[2]
+                interior_ir = self._tipo_ast(interior)
+                pv = self.temp()
+                self.emite('%s = getfield %%%s, %s' % (pv, slot_m, campo))
+                self.tipos[pv] = interior_ir
+                slot_b = self._crea_slot_oculto(interior_ir, 'bd')
+                self.emite('store %%%s, %s' % (slot_b, pv))
+                self.renombres[var] = slot_b
+            self.baja_cuerpo(cuerpo)
+            self.renombres = previos
+            self.emite('jump ' + l_fin)
+            self.lineas.append(l_sig + ':')
+        self.lineas.append(l_fin + ':')
+
+    def _baja_constructor(self, n):
+        sem_t = normaliza_tipo(n.attrs['tipo'])
+        tipo_ir = self._tipo_ast(sem_t)
+        variante = n.attrs['variante']
+        slot = self._crea_slot_oculto(tipo_ir, 'c')
+        tag = self.temp()
+        self.emite('%s = const %d' % (tag, 1 if variante in ('Some', 'Ok') else 0))
+        self.tipos[tag] = 'i32'
+        self.emite('setfield %%%s, tag, %s' % (slot, tag))
+        if variante in ('Some', 'Ok'):
+            v = self.baja_expr(n.attrs['valor'])
+            self.emite('setfield %%%s, valor, %s' % (slot, v))
+        elif variante == 'Err':
+            v = self.baja_expr(n.attrs['valor'])
+            self.emite('setfield %%%s, error, %s' % (slot, v))
+        t = self.temp()
+        self.emite('%s = load %%%s' % (t, slot))
+        self.tipos[t] = tipo_ir
+        return t
+
+    def _baja_propagar(self, n):
+        t_ret = normaliza_tipo(n.attrs['tipo_retorno'])
+        t_op = normaliza_tipo(n.attrs['tipo_operando'])
+        ret_ir = self._tipo_ast(t_ret)
+        op_ir = self._tipo_ast(t_op)
+        v = self.baja_expr(n.attrs['valor'])
+        slot_op = self._crea_slot_oculto(op_ir, 'q')
+        self.emite('store %%%s, %s' % (slot_op, v))
+        tag = self.temp()
+        self.emite('%s = getfield %%%s, tag' % (tag, slot_op))
+        self.tipos[tag] = 'i32'
+        mal = self.temp()
+        self.emite('%s = == %s, 0' % (mal, tag))
+        self.tipos[mal] = 'bool'
+        l_ok = self.etiqueta()
+        self.emite('brfalse %s, %s' % (mal, l_ok))
+        slot_ret = self._crea_slot_oculto(ret_ir, 'qr')
+        cero = self.temp()
+        self.emite('%s = const 0' % cero)
+        self.tipos[cero] = 'i32'
+        self.emite('setfield %%%s, tag, %s' % (slot_ret, cero))
+        if _es_result(t_op):
+            ev = self.temp()
+            self.emite('%s = getfield %%%s, error' % (ev, slot_op))
+            self.tipos[ev] = self._tipo_ast(t_op[2])
+            self.emite('setfield %%%s, error, %s' % (slot_ret, ev))
+        rv = self.temp()
+        self.emite('%s = load %%%s' % (rv, slot_ret))
+        self.tipos[rv] = ret_ir
+        self.emite('ret %s' % rv)
+        self.lineas.append(l_ok + ':')
+        good = self.temp()
+        self.emite('%s = getfield %%%s, valor' % (good, slot_op))
+        self.tipos[good] = self._tipo_ast(t_op[1])
+        return good
+
     # ------------------------------------------------------------ expresiones
     def baja_expr(self, n):
         k = n.kind
+        if k == 'constructor':
+            return self._baja_constructor(n)
+        if k == 'propagar':
+            return self._baja_propagar(n)
         if k == 'float':
             tipo = n.attrs.get('tipo') or 'f32'
             t = self.temp()
@@ -334,10 +492,11 @@ class Baja:
             return t
         if k == 'id':
             nombre = n.attrs['nombre']
-            if self.busca_slot(nombre):
+            slot = self._slot_visible(nombre)
+            if self.busca_slot(slot):
                 t = self.temp()
-                self.emite('%s = load %%%s' % (t, nombre))
-                self.tipos[t] = self.tipos_slot.get(nombre, 'i32')
+                self.emite('%s = load %%%s' % (t, slot))
+                self.tipos[t] = self.tipos_slot.get(slot, 'i32')
                 return t
             t = self.temp()
             self.emite('%s = global %%%s' % (t, nombre))
@@ -454,7 +613,7 @@ class Baja:
             idx = self.baja_expr(n.attrs['indice'])
             if base.kind != 'id':
                 return 'undef'
-            nombre = base.attrs['nombre']
+            nombre = self._slot_visible(base.attrs['nombre'])
             ts = self.tipos_slot.get(nombre, 'array:i32:0')
             partes = ts.split(':')
             elem = partes[1] if len(partes) >= 2 else 'i32'
@@ -466,7 +625,7 @@ class Baja:
             base = n.attrs['base']
             if base.kind != 'id':
                 return 'undef'
-            nombre = base.attrs['nombre']
+            nombre = self._slot_visible(base.attrs['nombre'])
             tb = self.tipos_slot.get(nombre, 'i32')
             campo = n.attrs['nombre']
             t = self.temp()
@@ -491,7 +650,7 @@ class Baja:
                     return ''
                 t = self.temp()
                 self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(temps)))
-                self.tipos[t] = ret
+                self.tipos[t] = self._tipo_ast(ret)
                 return t
             if fn.kind != 'id':
                 return 'undef'
@@ -522,7 +681,7 @@ class Baja:
                 return ''
             t = self.temp()
             self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(temps)))
-            self.tipos[t] = ret
+            self.tipos[t] = self._tipo_ast(ret)
             return t
         return 'undef'
 
@@ -561,22 +720,42 @@ def a_ir(ast):
     b = Baja()
     for d in ast.attrs['decls']:
         if d.kind == 'struct':
-            campos = {}
+            nombre = d.attrs['nombre']
+            campos = []
             for c, t in d.attrs['campos']:
-                campos[c] = t if isinstance(t, str) else 'i32'
-            b.structs[d.attrs['nombre']] = campos
-    for d in ast.attrs['decls']:
-        if d.kind == 'struct':
-            b.lineas.append('struct %s { %s }' % (
-                d.attrs['nombre'], ', '.join('%s: %s' % (c, t) for c, t in d.attrs['campos'])))
-            b.lineas.append('')
+                campos.append((c, b._tipo_ast(t)))
+            b.structs[nombre] = dict(campos)
+            b.campos_orden[nombre] = campos
+            b.orden_structs.append(nombre)
     for d in ast.attrs['decls']:
         if d.kind == 'fn':
             b.baja_fn(d)
         elif d.kind == 'impl':
             for m in d.attrs['metodos']:
                 b.baja_fn(m)
-    return '\n'.join(b.lineas)
+    orden = []
+    visitados = set()
+
+    def visita(nombre, pila):
+        if nombre in visitados or nombre in pila:
+            return
+        pila.add(nombre)
+        for _, ct in b.campos_orden.get(nombre, []):
+            if ct in b.campos_orden and ct != nombre:
+                visita(ct, pila)
+        pila.remove(nombre)
+        visitados.add(nombre)
+        orden.append(nombre)
+
+    for nombre in b.orden_structs:
+        visita(nombre, set())
+    cabecera = []
+    for nombre in orden:
+        campos = b.campos_orden[nombre]
+        cabecera.append('struct %s { %s }' % (
+            nombre, ', '.join('%s: %s' % (c, t) for c, t in campos)))
+        cabecera.append('')
+    return '\n'.join(cabecera + b.lineas)
 
 
 PROGRAMA = '''

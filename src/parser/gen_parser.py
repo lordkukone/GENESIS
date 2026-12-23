@@ -15,7 +15,7 @@ TOKENS = [
     ('STRING', r'"[^"\n]*"'),
     ('ID', r'[A-Za-z_][A-Za-z0-9_]*'),
     ('COMMENT', r'//[^\n]*'),
-    ('OP', r'==|!=|<=|>=|=>|->|\.\.|\+=|-=|\*=|\/=|%=|<<|>>|&&|\|\||::|[+\-*/=<>(){},:;\[\].@&|^~%!]'),
+    ('OP', r'==|!=|<=|>=|=>|->|\.\.|\+=|-=|\*=|\/=|%=|<<|>>|&&|\|\||::|[+\-*/=<>(){},:;\[\].@&|^~%!?]'),
     ('WS', r'[ \t\r\n]+'),
 ]
 
@@ -243,9 +243,20 @@ class Parser:
             while self.es(','):
                 self.come(',')
                 args.append(self.tipo())
-            self.come('>')
+            self._cierra_generico()
             return {'base': nombre, 'generico': args}
         return nombre
+
+    def _cierra_generico(self):
+        # Soporta cierres anidados como Option<Result<i32, str>>, que el lexer
+        # entrega como un unico token '>>'.
+        if self.es('>>'):
+            tok = self.t[self.i]
+            self.t[self.i:self.i + 1] = [
+                ('OP', '>', tok[2], tok[3]),
+                ('OP', '>', tok[2], tok[3] + 1),
+            ]
+        self.come('>')
 
     # bloque := '{' (sentencia)* '}'
     def _if_encadenado(self):
@@ -339,7 +350,23 @@ class Parser:
                     patron = int(tok[1])
                 elif tok[0] == 'ID':
                     self.come()
-                    patron = tok[1]
+                    nombre_pat = tok[1]
+                    if self.es('('):
+                        if nombre_pat not in ('Some', 'Ok', 'Err'):
+                            raise SyntaxError('patron con argumentos no soportado en la linea %d, columna %d: %r' % (
+                                tok[2], tok[3], nombre_pat))
+                        self.come('(')
+                        vt = self.mira()
+                        if vt[0] != 'ID':
+                            raise SyntaxError('esperaba variable o _ en patron en la linea %d, columna %d: %r' % (
+                                vt[2], vt[3], vt[1]))
+                        self.come(tipo='ID')
+                        self.come(')')
+                        patron = (nombre_pat, None if vt[1] == '_' else vt[1])
+                    elif nombre_pat == 'None':
+                        patron = ('None', None)
+                    else:
+                        patron = nombre_pat
                 else:
                     raise SyntaxError('patron inesperado en la linea %d, columna %d: %r' % (
                         tok[2], tok[3], tok[1]))
@@ -505,6 +532,9 @@ class Parser:
                 indice = self.expr()
                 self.come(']')
                 n = self._nodo('index', ini, base=n, indice=indice)
+            elif self.es('?'):
+                self.come('?')
+                n = self._nodo('propagar', ini, valor=n)
             elif self.es('{'):
                 # literal de struct: Nombre { campo: valor, ... }
                 if self.mira(1)[0] == 'ID' and self.mira(2)[1] == ':':
