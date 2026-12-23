@@ -126,7 +126,7 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 | `tests/correr_genericos.py` | 111/111 pruebas de monomorfizacion (IR sin `$T`/`T`, C/LLVM/SSA y errores de inferencia) |
 | `tests/correr_option_result.py` | 53/53 pruebas de `Option`/`Result`, `match` y `?` |
 | `tests/correr_enums.py` | 65/65 pruebas de enums generales y `match` exhaustivo |
-| `tests/correr_efectos.py` | 46/46 pruebas de efectos, alias por raíz y seguridad de bucles |
+| `tests/correr_efectos.py` | 56/56 pruebas de efectos, alias por raíz y seguridad de bucles |
 | `tests/correr_gpu_buffering.py` | 38/38 pruebas de buffering CUDA y backend directo |
 | `tests/correr_graphics_vulkan.py` | 18/18 pruebas de ventana/swapchain Vulkan, timings y entrada sintética |
 | `tests/correr_verificador_ast.py` | 21/21 pruebas del AST, spans, ciclos y JSON |

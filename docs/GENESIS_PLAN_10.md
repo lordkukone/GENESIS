@@ -33,7 +33,7 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 | Span del AST (`correr_span.py`) | OK |
 | Buffering GPU (`correr_gpu_buffering.py`) | 38/38 |
 | Gráficos Vulkan (`correr_graphics_vulkan.py`) | 18/18 |
-| Efectos y paralelismo (`correr_efectos.py`) | 46/46 (etapa 1 de este plan) |
+| Efectos y paralelismo (`correr_efectos.py`) | 56/56 (etapa 1 de este plan) |
 
 Entorno: Python 3.12.9, gcc de MSYS2, clang 23.1.7 (bloque `bin` de LLVM),
 nvcc CUDA 13.4, g++ de MSYS2. No hay `opt`, `llc`, `llvm-as`, `llvm-config` ni
@@ -51,7 +51,7 @@ hizo commit ni push.
 | Verificador AST | `src/parser/gen_verificador_ast.py` | 252 | Valida nodos, atributos requeridos, spans, ciclos y serialización JSON del AST; no modifica el AST |
 | Tipos compartidos | `src/ir/gen_tipos_ir.py` | 257 | Fuente única de primitivos/escalares, mapas `TIPO_C`/`TIPO_LLVM`, representación canónica, nombres legibles/IR, mangle, claves, arrays IR y helpers i32; `src/tipos/gen_tipos_comun.py` queda como reexportación compatible |
 | Semántica y tipos | `src/semantica/gen_tipos.py` | 1629 | Tipos estrictos, inferencia local, structs, structs genéricos monomorfizados, arrays fijos, `fn` como valor, traits estáticos, `Option`/`Result`, `?`, `match` exhaustivo de variantes y comodín, control de flujo, constantes y límites; reexporta y valida sobre `gen_tipos_ir` |
-| Efectos y alias | `src/semantica/gen_efectos.py` | 555 | Análisis estático de pureza, IO, entorno, pánico explícito, pánico aritmético, GPU, llamadas directas/indirectas, lecturas/escrituras por raíz y seguridad de bucles; API JSON y CLI |
+| Efectos y alias | `src/semantica/gen_efectos.py` | 537 | Análisis estático de pureza, IO, entorno, pánico explícito, pánico aritmético, GPU, llamadas directas/indirectas, lecturas/escrituras por raíz y seguridad conservadora de bucles; API JSON y CLI |
 | IR tipada | `src/ir/gen_ir.py` | 815 | IR textual de tres direcciones con slots, etiquetas, saltos, llamadas, structs, arrays, `getfield`/`setfield`, `getindex`/`setindex`, `global`/`firma_fn`, `printf`, `phi` |
 | CFG y dominancia | `src/ir/gen_cfg.py` | 209 | Bloques, aristas, dominadores, `idom`, fronteras de dominancia |
 | SSA | `src/ir/gen_ssa.py` | 229 | Cytron con `phi` para slots escalares; structs, arrays y `fn` permanecen en memoria |
@@ -164,7 +164,7 @@ documentación, y se cierra solo con todas las suites en verde.
   pureza, alias conservador por raíz, detección de escrituras compartidas,
   reducciones, salidas tempranas y motivos para rechazar paralelización.
 - Exponer `analiza_efectos`, `analiza_texto`, `analiza_archivo` y CLI JSON.
-- Añadir `tests/correr_efectos.py` (46 pruebas).
+- Añadir `tests/correr_efectos.py` (56 pruebas).
 - Base para la Fase 4 (carreras y paralelización), Fase 5 (pases que preservan
   efectos) y Fase 9 (inspección estructurada para IA).
 

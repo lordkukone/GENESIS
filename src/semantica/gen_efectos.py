@@ -26,8 +26,16 @@ Seguridad de bucle:
   Un `for` es paralelizable solo si los limites son limpios y el cuerpo no
   tiene IO, entorno, panico explicito, GPU, retorno/break/continue, llamadas
   impuras o indirectas, ni escrituras a variables declaradas fuera del bucle.
-  Las reducciones sobre variables externas se detectan y se informan, pero
-  NO se consideran paralelizables sin una bajada de reduccion verificada.
+  Motivos de rechazo: `bucle_while_no_soportado`, `limites_con_efectos`, `io`,
+  `entorno`, `panico`, `gpu`, `break`, `continue`, `retorno`,
+  `escritura_compartida:<var>`, `llamada_impura:<fn>`,
+  `llamada_desconocida:<fn>` y `llamada_indirecta:<nombre>`.
+  Los `while` se rechazan siempre; sus condiciones se analizan con el cuerpo
+  porque se evaluan en cada vuelta. Las reducciones sobre variables externas
+  se detectan y se informan, pero NO se consideran paralelizables sin una
+  bajada de reduccion verificada. El panico aritmetico potencial se informa en
+  los efectos de funcion, pero no es un conflicto de memoria ni un motivo de
+  rechazo de bucles.
 """
 
 import json
@@ -86,28 +94,17 @@ class _Ef(object):
         return True
 
 
-def _clave_raiz(nodo):
-    """Nombre raiz de una expresion de memoria: x, a[i], p.campo -> x/a/p."""
-    while nodo is not None:
-        k = nodo.kind
-        if k == 'id':
-            return nodo.attrs['nombre']
-        if k == 'campo':
-            nodo = nodo.attrs['base']
-        elif k == 'index':
-            nodo = nodo.attrs['base']
-        elif k == 'cast':
-            nodo = nodo.attrs['valor']
-        else:
-            return None
-    return None
-
-
 class _Analizador(object):
     def __init__(self, definiciones):
         self.defs = definiciones
         self.id_loop = 0
         self.fn_actual = None
+        self.ambitos = []
+        self.loops_activos = []
+        self._loops = {}
+        self._conflictos = {}
+        self._reducciones = {}
+        self._flags_loop = {}
 
     # ------------------------------------------------------------- utilidades
     def _busca(self, ambitos, nombre):
@@ -116,11 +113,8 @@ class _Analizador(object):
                 return amb[nombre]
         return None
 
-    def _declara(self, ambitos, nombre, mutable):
-        ambitos[-1][nombre] = {
-            'mutable': mutable,
-            'creado_en': set(self.loops_activos),
-        }
+    def _declara(self, ambitos, nombre):
+        ambitos[-1][nombre] = {'creado_en': set(self.loops_activos)}
 
     def _marca_salida(self, tipo):
         """Registra return/break/continue/propagar en los bucles activos."""
@@ -194,11 +188,6 @@ class _Analizador(object):
         if k == 'constructor':
             ef.une(self._analiza_expr(n.attrs.get('valor')))
             return ef
-        if k == 'lambda':
-            # Las lambdas sin captura se desazucaran antes de analiza; si
-            # quedara alguna, se analiza su cuerpo de forma conservadora.
-            ef.une(self._analiza_expr(n.attrs['cuerpo']))
-            return ef
         if k == 'propagar':
             ef.une(self._analiza_expr(n.attrs['valor']))
             ef.retorno_temprano = True
@@ -210,15 +199,23 @@ class _Analizador(object):
                 ef.une(self._analiza_expr(a))
             if fn.kind == 'id':
                 nombre = fn.attrs['nombre']
-                ef.llamadas.add(nombre)
                 if nombre == 'println':
                     ef.io = True
+                    ef.llamadas.add(nombre)
                 elif nombre == 'lee':
                     ef.io = True
                     ef.entorno = True
+                    ef.llamadas.add(nombre)
                 elif nombre == 'argv':
                     ef.entorno = True
-                elif nombre not in self.defs:
+                    ef.llamadas.add(nombre)
+                elif nombre in self.defs:
+                    ef.llamadas.add(nombre)
+                elif self._busca(self.ambitos, nombre) is not None:
+                    ef.llamadas_indirectas.add(nombre)
+                else:
+                    # Llamada directa no resuelta: conservar ambos motivos.
+                    ef.llamadas.add(nombre)
                     ef.llamadas_indirectas.add(nombre)
             elif fn.kind == 'campo':
                 ef.une(self._analiza_expr(fn.attrs['base']))
@@ -260,7 +257,7 @@ class _Analizador(object):
             return self._analiza_bloque(s)
         if k == 'let':
             ef.une(self._analiza_expr(s.attrs['valor']))
-            self._declara(self.ambitos, s.attrs['nombre'], s.attrs.get('mutable', False))
+            self._declara(self.ambitos, s.attrs['nombre'])
             return ef
         if k == 'assign':
             target = s.attrs['target']
@@ -289,7 +286,7 @@ class _Analizador(object):
                     if isinstance(patron, tuple) and len(patron) == 2:
                         var = patron[1]
                         if var is not None:
-                            self._declara(self.ambitos, var, False)
+                            self._declara(self.ambitos, var)
                     if cuerpo.kind == 'bloque':
                         ef.une(self._analiza_bloque(cuerpo))
                     else:
@@ -330,9 +327,6 @@ class _Analizador(object):
             'linea': span.get('linea'),
             'columna': span.get('columna'),
             'variable': s.attrs.get('var') if tipo == 'for' else None,
-            'efecto_limites': _Ef(),
-            'efecto_cuerpo': _Ef(),
-            'conflictos': set(),
         }
         self._loops[lid] = registro
         self._conflictos[lid] = set()
@@ -344,10 +338,8 @@ class _Analizador(object):
         if tipo == 'for':
             ef_limites.une(self._analiza_expr(s.attrs['ini']))
             ef_limites.une(self._analiza_expr(s.attrs['fin']))
-        else:
-            # La condicion del while se evalua en cada vuelta; se analiza
-            # dentro del contexto del bucle para detectar sus efectos.
-            pass
+        # La condicion del while se evalua en cada vuelta; se analiza dentro
+        # del contexto del bucle (junto al cuerpo) para detectar sus efectos.
         registro['efecto_limites'] = ef_limites
 
         self.loops_activos.append(lid)
@@ -355,7 +347,7 @@ class _Analizador(object):
             if tipo == 'for':
                 self.ambitos.append({})
                 try:
-                    self._declara(self.ambitos, s.attrs['var'], False)
+                    self._declara(self.ambitos, s.attrs['var'])
                     ef_cuerpo = self._analiza_bloque(s.attrs['cuerpo'])
                 finally:
                     self.ambitos.pop()
@@ -379,15 +371,10 @@ class _Analizador(object):
     # --------------------------------------------------------------- funciones
     def analiza_fn(self, nombre, d):
         self.fn_actual = nombre
-        self.id_loop = self.id_loop if hasattr(self, 'id_loop') else 0
         self.ambitos = [{}]
         self.loops_activos = []
         for p in d.attrs.get('params') or []:
-            self._declara(self.ambitos, p.attrs['nombre'], False)
-        self._conflictos = getattr(self, '_conflictos', {})
-        self._reducciones = getattr(self, '_reducciones', {})
-        self._flags_loop = getattr(self, '_flags_loop', {})
-        self._loops = getattr(self, '_loops', {})
+            self._declara(self.ambitos, p.attrs['nombre'])
         cuerpo = d.attrs.get('cuerpo')
         if cuerpo is None:
             return _Ef()
@@ -474,11 +461,8 @@ def analiza_efectos(ast):
         motivos = set()
         if reg['tipo'] == 'while':
             motivos.add('bucle_while_no_soportado')
-            if not ef_l.limpio(puras):
-                motivos.add('limites_con_efectos')
-        else:
-            if not ef_l.limpio(puras):
-                motivos.add('limites_con_efectos')
+        elif not ef_l.limpio(puras):
+            motivos.add('limites_con_efectos')
         for flag, nombre_flag in (('io', 'io'), ('entorno', 'entorno'),
                                   ('panico', 'panico'), ('gpu', 'gpu')):
             if getattr(ef_c, flag):
@@ -486,8 +470,6 @@ def analiza_efectos(ast):
         for flag in ('break', 'continue', 'return', 'propagar'):
             if flag in reg['flags']:
                 motivos.add('retorno' if flag in ('return', 'propagar') else flag)
-        if ef_c.retorno_temprano:
-            motivos.add('retorno')
         for nombre in sorted(reg['conflictos']):
             motivos.add('escritura_compartida:' + nombre)
         for c in sorted(ef_c.llamadas):

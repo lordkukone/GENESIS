@@ -14,7 +14,7 @@ en las suites se queda como pendiente.
   39/39 (DCE con efectos, compatible sin efectos); constantes y seguridad
   aritmética 85/85.
 - Genéricos y structs genéricos 111/111; `Option`/`Result` y `?` 53/53; enums
-  y `match` exhaustivo 65/65; efectos y paralelismo 46/46.
+  y `match` exhaustivo 65/65; efectos y paralelismo 56/56.
 - Buffering GPU 38/38; Vulkan 18/18; verificador AST 21/21; fuzzing 10/10;
   tipos comunes 29/29; tipos IR 9/9 (golden 60/60); span OK.
 
@@ -143,7 +143,7 @@ en las suites se queda como pendiente.
 
 - [x] Etapa 1 de fundamentos (23/12/2026): análisis estático de efectos,
       alias por raíz y seguridad de bucles en `src/semantica/gen_efectos.py`,
-      API JSON/CLI y 46 pruebas (`tests/correr_efectos.py`). Ver
+      API JSON/CLI y 56 pruebas (`tests/correr_efectos.py`). Ver
       `docs/GENESIS_PLAN_10.md`.
 - [~] Integración de efectos en el pipeline: el optimizador consume pureza,
       escrituras y pánico aritmético en la DCE desde `gen_c`, `genesis_build`

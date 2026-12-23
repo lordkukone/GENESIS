@@ -10,7 +10,7 @@ implementadas. La auditoría y el plan actualizados están en
 `docs/GENESIS_PLAN_10.md`; las 18 suites están en verde. Estado más reciente: C 83/83,
 LLVM 83/83 + 7/7 regresiones, SSA+LLVM 83/83 + 4/4 regresiones, diferencial
 83/83, verificador 61/61 + 33 negativos, optimizador 39/39, constantes 85/85,
-genéricos 111/111, Option/Result 53/53, enums 65/65, efectos 46/46, buffering GPU 38/38 y
+genéricos 111/111, Option/Result 53/53, enums 65/65, efectos 56/56, buffering GPU 38/38 y
 Vulkan 18/18; verificador AST 21/21, fuzzing/propiedades 10/10 (83 programas
 `.gen` revisados; 2×320 entradas de fuzzing frontend y 500 mutaciones de IR) y
 tipos comunes 29/29, tipos IR 9/9 (golden de IR/C/LLVM para 60 programas) y span del AST OK.
@@ -30,7 +30,7 @@ tipos comunes 29/29, tipos IR 9/9 (golden de IR/C/LLVM para 60 programas) y span
 | Monomorfización (`tests/correr_genericos.py`) | 111/111 pruebas · C/LLVM/SSA con funciones/métodos genéricos (impl/traits), i32/f32/f64/bool/str, structs, arrays y errores explícitos |
 | `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 53/53 pruebas · constructores, `match` exhaustivo con rechazo de ramas tras `_`, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
 | Enums generales y `match` exhaustivo (`tests/correr_enums.py`) | 65/65 pruebas · variantes unitarias/de tupla/struct, bindings, enums genéricos monomorfizados, patrones de structs y variantes con `..`, enums anidados en structs/Option/genéricos y negativos en C/LLVM/SSA |
-| Efectos y paralelismo (`tests/correr_efectos.py`) | 46/46 pruebas · pureza, IO, entorno, pánico, GPU, alias por raíz y seguridad de bucles |
+| Efectos y paralelismo (`tests/correr_efectos.py`) | 56/56 pruebas · pureza, IO, entorno, pánico, GPU, alias por raíz, seguridad de bucles y motivos de rechazo conservadores |
 | Buffering GPU fase 1 (`tests/correr_gpu_buffering.py`) | 38/38 pruebas · biblioteca CUDA de buffering y backend directo |
 | Medición de buffering (`benchmarks/bench_buffering.py`) | 25 corridas en RTX 5070 y RTX 5060 Ti (SM 12.0): single/double/triple, 3 políticas adaptive + reeval, 60/144/240 Hz simulados, 0 errores de comprobación, fuga 0 bytes; revisión de cierre corrigió drift cronológico e histéresis de reeval; detalle en `docs/OMEGA_BUFFERING.md` |
 | Gráficos Vulkan fase 2 inicial (`tests/correr_graphics_vulkan.py`) | 18/18 pruebas: compilación de shaders, ventana/swapchain real, FIFO 60, ritmo 45, IMMEDIATE, entrada sintética y modo inválido; detalle en `docs/OMEGA_GRAPHICS.md` |
@@ -110,7 +110,10 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 - Análisis estático de efectos, alias por raíz y seguridad de bucles paralelos
   en `src/semantica/gen_efectos.py`: pureza, IO, entorno, pánico, GPU,
   llamadas directas/indirectas, lecturas/escrituras y motivos para rechazar
-  paralelización; API JSON y CLI, con 46 pruebas. El optimizador consume esta
+  paralelización; API JSON y CLI, con 56 pruebas. Los `while` se rechazan
+  siempre; los `for` se rechazan por límites con efectos, IO, entorno, pánico
+  explícito, GPU, salidas tempranas, escrituras compartidas, reducciones o
+  llamadas impuras/desconocidas/indirectas. El optimizador consume esta
   información en la DCE para retirar llamadas directas no usadas a funciones
   puras, sin escrituras y sin pánico aritmético potencial, incluidas las
   llamadas encadenadas; el pipeline la calcula desde el AST en `gen_c`,

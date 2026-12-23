@@ -61,7 +61,7 @@ SSA+LLVM con 30 nodos phi y 4/4 regresiones SSA; 83/83 en diferencial C vs LLVM 
 verificador 61/61 IR validas, 33 casos invalidos rechazados y 4 regresiones CFG;
 optimizador 39/39 (DCE con efectos, compatible sin efectos); constantes 85/85;
 genericos y structs genericos 111/111;
-`Option`/`Result` 53/53; enums 65/65; efectos 46/46; buffering GPU 38/38; Vulkan 18/18;
+`Option`/`Result` 53/53; enums 65/65; efectos 56/56; buffering GPU 38/38; Vulkan 18/18;
 verificador AST 21/21; fuzzing 10/10; tipos comunes 29/29; tipos IR 9/9 (golden 60/60);
 span OK. Constantes incluye IR104, desplazamientos sin UB y panicos de desplazamientos y
 casts flotante→i32 en C/LLVM/SSA.

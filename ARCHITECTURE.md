@@ -115,11 +115,13 @@ está en `docs/GENESIS_PLAN_10.md`.
   potencial, GPU, llamadas directas, llamadas indirectas, lecturas y
   escrituras por raíz de memoria.
 - Mide seguridad de bucles `for`/`while`: detecta escrituras compartidas,
-  reducciones, salidas tempranas, `break`/`continue`, IO, pánico, GPU y
-  llamadas impuras o indirectas. Un `for` solo es paralelizable si no tiene
-  motivos de rechazo; las reducciones se informan pero no se paralelizan.
+  reducciones, salidas tempranas, `break`/`continue`, IO, entorno, pánico,
+  GPU y llamadas impuras, desconocidas o indirectas. Un `for` solo es
+  paralelizable si no tiene motivos de rechazo; los `while` se rechazan
+  siempre y sus condiciones se analizan con el cuerpo; las reducciones se
+  informan pero no se paralelizan.
 - API JSON (`analiza_efectos`, `analiza_texto`, `analiza_archivo`) y CLI.
-- Pruebas en `tests/correr_efectos.py` (46 pruebas).
+- Pruebas en `tests/correr_efectos.py` (56 pruebas).
 
 ### IR textual (`src/ir/gen_ir.py`)
 

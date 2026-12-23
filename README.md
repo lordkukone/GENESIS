@@ -62,7 +62,7 @@ Medido el 23/12/2026 en `feat/genesis-arquitectura-10`:
 | Monomorfización (`tests/correr_genericos.py`) | 111/111 pruebas · funciones y métodos genéricos (impl/traits) especializados por tipos concretos en C/LLVM/SSA; IR sin marcadores `$T`/`T` |
 | `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 53/53 pruebas · constructores, `match` exhaustivo con rechazo de ramas tras `_`, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
 | Enums generales y `match` exhaustivo (`tests/correr_enums.py`) | 65/65 pruebas · variantes unitarias/de tupla/struct, enums genéricos monomorfizados, patrones de structs y variantes con `..` en C/LLVM/SSA |
-| Efectos y paralelismo (`tests/correr_efectos.py`) | 46/46 pruebas · pureza, IO, entorno, pánico, GPU, alias por raíz y seguridad de bucles |
+| Efectos y paralelismo (`tests/correr_efectos.py`) | 56/56 pruebas · pureza, IO, entorno, pánico, GPU, alias por raíz, seguridad de bucles y motivos de rechazo conservadores |
 | Buffering GPU (`tests/correr_gpu_buffering.py`) | 38/38 pruebas · biblioteca CUDA de buffering y backend directo |
 | Gráficos Vulkan (`tests/correr_graphics_vulkan.py`) | 18/18 pruebas · shaders, ventana/swapchain, FIFO, IMMEDIATE, entrada sintética y modo inválido |
 | Verificador AST (`tests/correr_verificador_ast.py`) | 21/21 pruebas · nodos, atributos, spans, ciclos y JSON |
@@ -92,7 +92,7 @@ python tests/correr_constantes.py    # constantes/división: 85 pruebas · 0 fal
 python tests/correr_genericos.py      # monomorfización: 111 pruebas · 0 fallos
 python tests/correr_option_result.py  # Option/Result y ?: 53 pruebas · 0 fallos
 python tests/correr_enums.py          # enums: 65 pruebas · 0 fallos
-python tests/correr_efectos.py        # efectos: 46 pruebas · 0 fallos
+python tests/correr_efectos.py        # efectos: 56 pruebas · 0 fallos
 python tests/correr_gpu_buffering.py  # buffering GPU: 38 pruebas · 0 fallos
 python tests/correr_graphics_vulkan.py # Vulkan: 18 pruebas · 0 fallos
 python tests/correr_verificador_ast.py # verificador AST: 21 pruebas · 0 fallos
