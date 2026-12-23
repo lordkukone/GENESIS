@@ -15,9 +15,9 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tipos'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ir'))
 from gen_parser import parsear  # noqa: E402
-from gen_tipos_comun import (  # noqa: E402
+from gen_tipos_ir import (  # noqa: E402
     I32_MIN, I32_MAX, cabe_i32 as _cabe_i32, div_entera as _div_entera,
     clave_tipo as _clave_tipo, componente_ir as componente_ir_comun, es_array as _es_array,
     es_option as _es_option, es_result as _es_result,

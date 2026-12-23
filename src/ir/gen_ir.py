@@ -20,11 +20,10 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tipos'))
 from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import (analiza, FUNCIONES, normaliza_tipo, nombre_ir_tipo,
                        campos_ir_compuesto)  # noqa: E402
-from gen_tipos_comun import (  # noqa: E402
+from gen_tipos_ir import (  # noqa: E402
     CONV_FORMATO, PRIMITIVOS_BASE as PRIMITIVOS, es_array as _es_array,
     es_option as _es_option, es_result as _es_result,
     es_struct_generico as _es_struct_generico, es_tipo_fn as _es_tipo_fn,

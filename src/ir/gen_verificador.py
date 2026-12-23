@@ -21,9 +21,8 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tipos'))
 from gen_cfg import construir_cfg, es_etiqueta  # noqa: E402
-from gen_tipos_comun import (  # noqa: E402
+from gen_tipos_ir import (  # noqa: E402
     I32_MIN, I32_MAX, PRIMITIVOS_IR as PRIMITIVOS, cabe_i32 as _cabe_i32,
     div_entera as _div_entera, elem_array, info_array_tipo, longitud_array)
 

@@ -5,12 +5,9 @@ se reescribe -> sus loads se sustituyen por el parametro y se elimina el slot.
 
 Entrada/salida: texto de la IR.
 """
-import os
 import re
-import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tipos'))
-from gen_tipos_comun import (  # noqa: E402
+from gen_tipos_ir import (  # noqa: E402
     I32_MIN, I32_MAX, TIPOS_ESCALARES, cabe_i32 as _cabe_i32,
     div_entera as _div_entera)
 

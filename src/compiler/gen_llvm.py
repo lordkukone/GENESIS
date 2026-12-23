@@ -12,10 +12,9 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ir'))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tipos'))
 from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
-from gen_tipos_comun import (  # noqa: E402
+from gen_tipos_ir import (  # noqa: E402
     TIPO_LLVM as TIPO, info_array_ir, registra_array_ir, tipo_a_llvm)
 from gen_ir import a_ir  # noqa: E402
 
