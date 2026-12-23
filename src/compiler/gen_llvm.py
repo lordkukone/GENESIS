@@ -16,7 +16,7 @@ from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
 from gen_tipos_ir import (  # noqa: E402
     DESPLAZAMIENTO_MAX, TIPO_LLVM as TIPO, info_array_ir, registra_array_ir,
-    tipo_a_llvm)
+    registra_arrays_ir, tipo_a_llvm)
 from gen_ir import a_ir  # noqa: E402
 
 BIN_INT = {'+': 'add', '-': 'sub', '*': 'mul', '/': 'sdiv', '%': 'srem',
@@ -87,12 +87,7 @@ def llvm_de_ir(ir_texto):
     def registra_array(nombre):
         return registra_array_ir(nombre, arrays, orden_arrays)
 
-    for linea in lineas:
-        msa = re.match(r'slot array (\w+)\[(\d+)\] %(\w+)', linea.strip())
-        if msa:
-            registra_array('array__%s__%s' % (msa.group(1), msa.group(2)))
-    for tok in re.findall(r'\barray__\w+', ir_texto):
-        registra_array(tok)
+    registra_arrays_ir(ir_texto, arrays, orden_arrays)
 
     def tipo_llvm(t):
         return tipo_a_llvm(t, structs, arrays)

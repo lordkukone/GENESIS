@@ -64,7 +64,9 @@ def main():
     pruebas.append((gen_tipos.info_array_ir is comun.info_array_ir and
                     gen_tipos.nombre_array_ir is comun.nombre_array_ir and
                     gen_c.info_array_ir is comun.info_array_ir and
-                    gen_llvm.info_array_ir is comun.info_array_ir,
+                    gen_llvm.info_array_ir is comun.info_array_ir and
+                    gen_c.registra_arrays_ir is comun.registra_arrays_ir and
+                    gen_llvm.registra_arrays_ir is comun.registra_arrays_ir,
                     'helpers de arrays compartidos y reexportados'))
 
     # Predicados y nombres legibles/canonicos de la semantica.
@@ -143,6 +145,14 @@ def main():
     except comun.ErrorTipoInvalido:
         err_comun = True
     pruebas.append((err_comun, 'normalizador comun rechaza payload invalido'))
+    err_void = False
+    try:
+        gen_tipos._valida_tipo_concreto('void', None, 'prueba')
+    except gen_tipos.ErrorTipos:
+        err_void = True
+    ok_fn = gen_tipos._valida_tipo_concreto('fn', None, 'prueba') is None
+    pruebas.append((err_void and ok_fn,
+                    'tipo concreto sigue rechazando void y aceptando fn'))
 
     # Parseo/formateo de arrays y compatibilidad con el formato heredado.
     pruebas.append((comun.nombre_array_ir('i32', 3) == 'array__i32__3' and
@@ -174,6 +184,14 @@ def main():
                     comun.registra_array_ir('array__malo', arrays, orden) is None
                     and len(orden) == 2,
                     'registro de arrays idempotente y seguro'))
+    arrays_ir = {}
+    orden_ir = []
+    comun.registra_arrays_ir(
+        'slot array i32[2] %a\n%t1 = getfield %p, x ; array__array__i32__2__4',
+        arrays_ir, orden_ir)
+    pruebas.append((orden_ir == ['array__i32__2', 'array__array__i32__2__4'] and
+                    arrays_ir['array__array__i32__2__4'] == ('array__i32__2', 4),
+                    'registro de arrays desde texto IR compartido'))
 
     # Traduccion a C/LLVM con los mismos fallbacks que antes.
     structs = {'Caja': [('x', 'i32')]}

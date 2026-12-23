@@ -58,17 +58,19 @@ ATRIBUTOS_REQUERIDOS = {
     'propagar': ('valor',),
     'structlit': ('tipo', 'campos'),
     'arraylit': ('items',),
-    'constructor': ('variante', 'tipo'),
+    'constructor': ('variante', 'valor', 'tipo'),
     'enumvar': ('enum', 'variante'),
     'enumctor': ('variante', 'tipo', 'valores'),
     'lambda': ('params', 'cuerpo'),
 }
 
-# Listas que deben contener Nodo si tienen elementos (o tuplas de Nodo).
-LISTAS_NODO = (
+# Atributos que, si existen, deben ser listas.
+ATRIBUTOS_LISTA = (
     'decls', 'params', 'metodos', 'campos', 'sentencias', 'args', 'items',
-    'brazos', 'cuerpo', 'variantes', 'valores',
+    'brazos', 'variantes', 'valores', 'genericos',
 )
+# Listas de pares (nombre/patron, valor) que se validan como tuplas de 2.
+PARES_LISTA = ('campos', 'brazos', 'valores')
 
 
 class DiagnosticoAST(object):
@@ -118,7 +120,8 @@ def verificar_ast(ast, exigir_span=True, comprobar_json=True):
     visitados = set()
 
     def diag(codigo, mensaje, nodo):
-        span = nodo.span if isinstance(nodo, Nodo) and nodo.span else {}
+        span = nodo.span if isinstance(nodo, Nodo) and isinstance(
+            nodo.span, dict) else {}
         diagnosticos.append(DiagnosticoAST(
             codigo, mensaje, span.get('linea'), span.get('columna')))
 
@@ -129,35 +132,39 @@ def verificar_ast(ast, exigir_span=True, comprobar_json=True):
         if not isinstance(s, dict):
             diag('AST003', 'nodo %s sin span valido' % n.kind, n)
             return
-        faltan = [k for k in ('linea', 'columna', 'linea_fin', 'columna_fin')
-                  if k not in s]
+        claves = ('linea', 'columna', 'linea_fin', 'columna_fin')
+        faltan = [k for k in claves if k not in s]
         if faltan:
             diag('AST003', 'span de %s sin claves: %s' % (
                 n.kind, ', '.join(faltan)), n)
             return
-        try:
-            li, co, lf, cf = s['linea'], s['columna'], s['linea_fin'], s['columna_fin']
-            if not all(isinstance(x, int) and not isinstance(x, bool)
-                       for x in (li, co, lf, cf)):
-                raise TypeError('no enteros')
-            if li < 1 or co < 1 or (lf, cf) < (li, co):
-                raise ValueError('fuera de rango')
-        except Exception:
+        valores = [s[k] for k in claves]
+        if not all(isinstance(x, int) and not isinstance(x, bool)
+                   for x in valores):
+            diag('AST003', 'span invalido en %s: %r' % (n.kind, s), n)
+            return
+        li, co, lf, cf = valores
+        if li < 1 or co < 1 or lf < 1 or cf < 1 or (lf, cf) < (li, co):
             diag('AST003', 'span invalido en %s: %r' % (n.kind, s), n)
 
-    def revisa_valor(valor, padre, clave):
+    def revisa_valor(valor, nodo):
         if isinstance(valor, Nodo):
             revisa_nodo(valor)
-        elif isinstance(valor, (list, tuple)):
-            for i, x in enumerate(valor):
-                if isinstance(x, (list, tuple)):
-                    revisa_valor(x, padre, '%s[%d]' % (clave, i))
-                elif isinstance(x, Nodo):
-                    revisa_nodo(x)
-        elif isinstance(valor, dict):
-            for k, x in valor.items():
-                if isinstance(x, Nodo):
-                    revisa_nodo(x)
+            return
+        if not isinstance(valor, (list, tuple, dict)):
+            return
+        oid = id(valor)
+        if oid in en_pila:
+            diag('AST005', 'ciclo detectado en la estructura de %s' % (
+                nodo.kind), nodo)
+            return
+        en_pila.add(oid)
+        try:
+            elementos = valor.values() if isinstance(valor, dict) else valor
+            for x in elementos:
+                revisa_valor(x, nodo)
+        finally:
+            en_pila.discard(oid)
 
     def revisa_nodo(n):
         if not isinstance(n, Nodo):
@@ -175,6 +182,9 @@ def verificar_ast(ast, exigir_span=True, comprobar_json=True):
             if not isinstance(n.kind, str) or not n.kind:
                 diag('AST001', 'nodo sin kind valido', n)
                 return
+            if not isinstance(n.attrs, dict):
+                diag('AST002', 'atributos de %s no son dict' % n.kind, n)
+                return
             req = ATRIBUTOS_REQUERIDOS.get(n.kind)
             if req is None:
                 diag('AST001', 'kind de nodo desconocido: %r' % n.kind, n)
@@ -183,43 +193,28 @@ def verificar_ast(ast, exigir_span=True, comprobar_json=True):
                     if clave not in n.attrs:
                         diag('AST002', 'nodo %s sin atributo %s' % (
                             n.kind, clave), n)
-            if n.kind == 'programa':
-                decls = n.attrs.get('decls')
-                if not isinstance(decls, list):
-                    diag('AST004', 'programa.decls no es lista', n)
-            elif n.kind == 'fn':
-                if n.attrs.get('params') is not None and not isinstance(
-                        n.attrs.get('params'), list):
-                    diag('AST004', 'fn.params no es lista', n)
-                if n.attrs.get('genericos') is not None and not isinstance(
-                        n.attrs.get('genericos'), list):
-                    diag('AST004', 'fn.genericos no es lista', n)
-            elif n.kind == 'bloque':
-                if not isinstance(n.attrs.get('sentencias'), list):
-                    diag('AST004', 'bloque.sentencias no es lista', n)
-            elif n.kind == 'match':
-                if not isinstance(n.attrs.get('brazos'), list):
-                    diag('AST004', 'match.brazos no es lista', n)
-            for clave in LISTAS_NODO:
+            for clave in ATRIBUTOS_LISTA:
+                if clave in n.attrs and not isinstance(n.attrs[clave], list):
+                    diag('AST004', '%s.%s no es lista' % (n.kind, clave), n)
+            for clave in PARES_LISTA:
                 v = n.attrs.get(clave)
-                if isinstance(v, list) and v:
-                    if n.kind == 'match' and clave == 'brazos':
-                        for arm in v:
-                            if not isinstance(arm, (tuple, list)) or len(arm) != 2:
-                                diag('AST004',
-                                     'brazo de match mal formado', n)
-                    elif n.kind in ('struct', 'variante') and clave == 'campos':
-                        for campo in v:
-                            if not isinstance(campo, (tuple, list)) or len(campo) != 2:
-                                diag('AST004', 'campo de struct mal formado', n)
-                            elif not isinstance(campo[0], str):
-                                diag('AST004', 'nombre de campo no es str', n)
-                    elif n.kind == 'enumctor' and clave == 'valores':
-                        for item in v:
-                            if not isinstance(item, (tuple, list)) or len(item) != 2:
-                                diag('AST004', 'valor de enum mal formado', n)
-            for clave, v in n.attrs.items():
-                revisa_valor(v, n, clave)
+                if not isinstance(v, list):
+                    continue
+                for par in v:
+                    if not isinstance(par, (tuple, list)) or len(par) != 2:
+                        diag('AST004', '%s.%s mal formado' % (
+                            n.kind, clave), n)
+                        continue
+                    if clave in ('campos', 'valores') and not isinstance(
+                            par[0], str):
+                        diag('AST004', 'nombre de %s no es str en %s' % (
+                            clave, n.kind), n)
+                    if n.kind in ('match', 'structlit', 'enumctor') and not isinstance(
+                            par[1], Nodo):
+                        diag('AST004', '%s de %s sin Nodo' % (
+                            clave, n.kind), n)
+            for v in n.attrs.values():
+                revisa_valor(v, n)
         finally:
             en_pila.discard(oid)
 
@@ -228,10 +223,10 @@ def verificar_ast(ast, exigir_span=True, comprobar_json=True):
         try:
             json.dumps(ast.to_dict(), ensure_ascii=False)
         except Exception as e:
+            span = ast.span if isinstance(ast.span, dict) else {}
             diagnosticos.append(DiagnosticoAST(
                 'AST006', 'AST no serializable a JSON: %s' % e,
-                ast.span.get('linea') if ast.span else None,
-                ast.span.get('columna') if ast.span else None))
+                span.get('linea'), span.get('columna')))
     return diagnosticos
 
 

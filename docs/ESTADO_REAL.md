@@ -12,9 +12,9 @@ LLVM 83/83 + 7/7 regresiones, SSA+LLVM 83/83 + 4/4 regresiones, diferencial
 83/83, verificador 61/61 + 33 negativos, optimizador 39/39, constantes 85/85,
 genéricos 111/111, Option/Result 53/53, enums 65/65, efectos 56/56,
 memoria mutable y ownership 22/22, buffering GPU 38/38 y
-Vulkan 18/18; verificador AST 21/21, fuzzing/propiedades 10/10 (83 programas
+Vulkan 18/18; verificador AST 17/17, fuzzing/propiedades 10/10 (83 programas
 `.gen` revisados; 2×320 entradas de fuzzing frontend y 500 mutaciones de IR) y
-tipos comunes 29/29, tipos IR 9/9 (golden de IR/C/LLVM para 60 programas) y span del AST OK.
+tipos comunes 31/31, tipos IR 9/9 (golden de IR/C/LLVM para 60 programas) y span del AST OK.
 
 ## Lo medido
 
@@ -36,9 +36,9 @@ tipos comunes 29/29, tipos IR 9/9 (golden de IR/C/LLVM para 60 programas) y span
 | Buffering GPU fase 1 (`tests/correr_gpu_buffering.py`) | 38/38 pruebas · biblioteca CUDA de buffering y backend directo |
 | Medición de buffering (`benchmarks/bench_buffering.py`) | 25 corridas en RTX 5070 y RTX 5060 Ti (SM 12.0): single/double/triple, 3 políticas adaptive + reeval, 60/144/240 Hz simulados, 0 errores de comprobación, fuga 0 bytes; revisión de cierre corrigió drift cronológico e histéresis de reeval; detalle en `docs/OMEGA_BUFFERING.md` |
 | Gráficos Vulkan fase 2 inicial (`tests/correr_graphics_vulkan.py`) | 18/18 pruebas: compilación de shaders, ventana/swapchain real, FIFO 60, ritmo 45, IMMEDIATE, entrada sintética y modo inválido; detalle en `docs/OMEGA_GRAPHICS.md` |
-| Verificador AST (`tests/correr_verificador_ast.py`) | 21/21 pruebas · nodos, atributos, spans, ciclos y JSON |
+| Verificador AST (`tests/correr_verificador_ast.py`) | 17/17 pruebas · nodos, atributos, spans, ciclos y JSON |
 | Fuzzing y propiedades (`tests/correr_fuzz.py`) | 10/10 pruebas · 83 programas `.gen`, 2×320 entradas de frontend y 500 mutaciones de IR |
-| Tipos comunes (`tests/correr_tipos_comun.py`) | 29/29 pruebas · mapas, helpers i32 y reexportaciones |
+| Tipos comunes (`tests/correr_tipos_comun.py`) | 31/31 pruebas · mapas, helpers i32 y reexportaciones |
 | Tipos IR (`tests/correr_tipos_ir.py`) | 9/9 pruebas · golden de IR/C/LLVM idéntico en 60/60 programas |
 | Span del AST (`tests/correr_span.py`) | OK · posiciones exactas |
 | Medición gráfica (`benchmarks/bench_graphics.py`) | 5 corridas en RTX 5070: FIFO 60 Hz fijo (171/174 intervalos cerca del refresco), VRR no activo (`fixed_refresh`), IMMEDIATE/MAILBOX sin bloqueo de host (3.672/4.176 FPS) pero sin marcas por frame por coalescencia, entrada sintética FIFO 60 ~49 ms entrada->presentación (120/120 eventos); CSV/JSON en `benchmarks/resultados_omega/graphics_*` |
@@ -134,7 +134,7 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 - Verificador estructural del AST y AST JSON recursivo en
   `src/parser/gen_verificador_ast.py`: kinds, atributos, spans, ciclos y JSON;
   corrige la serialización de tuplas con nodos (antes fallaba en 10 de los 83
-  `.gen`). Pruebas en `tests/correr_verificador_ast.py` (21/21).
+  `.gen`). Pruebas en `tests/correr_verificador_ast.py` (17/17).
 - Fuzzing determinista del frontend/IR y programas generados con intérprete
   de referencia y ejecución diferencial C/C-opt/LLVM/SSA en
   `tests/correr_fuzz.py` (10/10, semilla 20261223).
@@ -143,7 +143,7 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
   representación canónica, nombres IR, mangle/claves, arrays `array__...`
   (con formato heredado `array:` solo en el verificador) y helpers i32; los
   módulos previos conservan sus reexportaciones y fallbacks. Pruebas en
-  `tests/correr_tipos_comun.py` (29/29) y golden de IR/C/LLVM para los 60
+  `tests/correr_tipos_comun.py` (31/31) y golden de IR/C/LLVM para los 60
   programas válidos en `tests/correr_tipos_ir.py` (9/9).
 
 ## Limitaciones actuales de Option/Result y ?

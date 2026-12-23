@@ -27,7 +27,7 @@ from gen_tipos_ir import (  # noqa: E402
     CONV_FORMATO, PRIMITIVOS_BASE as PRIMITIVOS, es_array as _es_array,
     es_option as _es_option, es_result as _es_result,
     es_struct_generico as _es_struct_generico, es_tipo_fn as _es_tipo_fn,
-    nombre_array_ir)
+    nombre_array_ir, registra_array_ir)
 
 
 class Baja:
@@ -80,11 +80,8 @@ class Baja:
         return tipo or 'i32'
 
     def _registra_array_ir(self, elem, n):
-        nombre = nombre_array_ir(elem, n)
-        if nombre not in self.arrays:
-            self.arrays[nombre] = (elem, n)
-            self.orden_arrays.append(nombre)
-        return nombre
+        return registra_array_ir(
+            nombre_array_ir(elem, n), self.arrays, self.orden_arrays)
 
     def _registra_compuesto(self, tipo):
         nombre = nombre_ir_tipo(tipo)

@@ -16,8 +16,8 @@ en las suites se queda como pendiente.
 - Genéricos y structs genéricos 111/111; `Option`/`Result` y `?` 53/53; enums
   y `match` exhaustivo 65/65; efectos y paralelismo 56/56; memoria mutable y
   ownership mínimo 22/22.
-- Buffering GPU 38/38; Vulkan 18/18; verificador AST 21/21; fuzzing 10/10;
-  tipos comunes 29/29; tipos IR 9/9 (golden 60/60); span OK.
+- Buffering GPU 38/38; Vulkan 18/18; verificador AST 17/17; fuzzing 10/10;
+  tipos comunes 31/31; tipos IR 9/9 (golden 60/60); span OK.
 
 ## Estado de partida (auditoría histórica, 22/12/2026)
 
@@ -55,7 +55,7 @@ en las suites se queda como pendiente.
 ## Fase B — Correctitud, verificación y fuzzing (avance 1)
 
 - [x] AST JSON canónico recursivo y verificador estructural de AST
-      (`src/parser/gen_verificador_ast.py`, 21 pruebas).
+      (`src/parser/gen_verificador_ast.py`, 17 pruebas).
 - [x] Fuzzing determinista de parser/semántica/IR y programas generados con
       comparación diferencial C/C-opt/LLVM/SSA (`tests/correr_fuzz.py`, 10 pruebas).
 - [~] SSA completa para structs, arrays y valores `fn`: avance con promoción de slots de valor (`phi P`, `phi array__...`, `phi fn`) y 7/7 regresiones SSA de valores; los agregados accedidos por campos/índices y los `fn` usados como destino de llamada indirecta directa siguen en memoria.
@@ -67,7 +67,7 @@ en las suites se queda como pendiente.
 - [x] Mapas y helpers de tipos unificados en `src/ir/gen_tipos_ir.py`
       (primitivos, `TIPO_C`, `TIPO_LLVM`, arrays, nombres canónicos y helpers
       i32), con reexportaciones compatibles, `tests/correr_tipos_comun.py`
-      (29 pruebas) y golden de IR/C/LLVM para 60 programas en
+      (31 pruebas) y golden de IR/C/LLVM para 60 programas en
       `tests/correr_tipos_ir.py` (9 pruebas).
 - [x] Genéricos reales con monomorfización por llamada, incluidos structs genéricos; resolver `$T` en IR y backends (`tests/correr_genericos.py`, 111/111).
 - [~] Funciones, métodos y traits genéricos monomorfizados; faltan usar funciones/métodos genéricos como valor, traits genéricos de tipo, associated types y const generics.

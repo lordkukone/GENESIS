@@ -133,6 +133,17 @@ def registra_array_ir(nombre, arrays, orden_arrays):
     return nombre
 
 
+def registra_arrays_ir(ir_texto, arrays, orden_arrays):
+    """Registra los arrays declarados y referenciados en texto IR."""
+    for linea in ir_texto.splitlines():
+        msa = re.match(r'slot array (\w+)\[(\d+)\] %(\w+)', linea.strip())
+        if msa:
+            registra_array_ir('array__%s__%s' % (
+                msa.group(1), msa.group(2)), arrays, orden_arrays)
+    for tok in re.findall(r'\barray__\w+', ir_texto):
+        registra_array_ir(tok, arrays, orden_arrays)
+
+
 def tipo_a_c(tipo, structs=(), arrays=()):
     if tipo in TIPO_C:
         return TIPO_C[tipo]
@@ -172,9 +183,9 @@ def _falla_tipo(mensaje, nodo, error):
 
 
 def valida_payload_op(tipo, interno, nodo=None, error=None):
-    if interno == 'void' or es_tipo_fn(interno) or interno == 'fn':
-        nombre = nombre_tipo(interno) if interno != 'fn' else 'fn'
-        _falla_tipo('%s no admite %s como tipo interno' % (tipo, nombre), nodo, error)
+    if interno == 'void' or es_tipo_fn(interno):
+        _falla_tipo('%s no admite %s como tipo interno' % (
+            tipo, nombre_tipo(interno)), nodo, error)
 
 
 def normaliza_tipo(t, nodo=None, error=None):
@@ -189,7 +200,7 @@ def normaliza_tipo(t, nodo=None, error=None):
     if isinstance(t, str):
         return t
     if isinstance(t, tuple):
-        if len(t) == 3 and t[0] == 'fn':
+        if es_tipo_fn(t):
             return ('fn', normaliza_tipo(t[1], nodo, error),
                     tuple(normaliza_tipo(p, nodo, error) for p in t[2]))
         if es_option(t):
@@ -254,7 +265,7 @@ def nombre_ir_tipo(t, nodo=None, error=None):
     if es_struct_generico(t):
         sufijo = '__'.join(componente_ir(a, nodo=nodo, error=error) for a in t[2])
         return t[1] + ('__' + sufijo if sufijo else '')
-    if isinstance(t, tuple) and len(t) == 3 and t[0] == 'fn':
+    if es_tipo_fn(t):
         return 'fn'
     if es_array(t):
         return nombre_array_ir(componente_ir(t['array'], nodo=nodo, error=error), t.get('n'))

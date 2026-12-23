@@ -18,7 +18,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ir'))
 from gen_parser import parsear  # noqa: E402
 from gen_tipos_ir import (  # noqa: E402
-    I32_MIN, I32_MAX, cabe_i32 as _cabe_i32, div_entera as _div_entera,
+    I32_MIN, I32_MAX, TIPOS_ESCALARES as _TIPOS_ESCALARES,
+    cabe_i32 as _cabe_i32, div_entera as _div_entera,
     desplazamiento_valido as _desplazamiento_valido,
     valor_desplazamiento as _valor_desplazamiento,
     clave_tipo as _clave_tipo, componente_ir as componente_ir_comun, es_array as _es_array,
@@ -128,9 +129,7 @@ def _normaliza_tipos_ast(nodo):
               'tipo_retorno', 'tipo_valor', 'tipo_var')
     if hasattr(nodo, 'attrs'):
         for k, v in list(nodo.attrs.items()):
-            if k in claves and not hasattr(v, 'kind') and not isinstance(v, (list, tuple)):
-                nodo.attrs[k] = normaliza_tipo(v, nodo=nodo)
-            elif k in claves and isinstance(v, tuple):
+            if k in claves and not hasattr(v, 'kind') and not isinstance(v, list):
                 nodo.attrs[k] = normaliza_tipo(v, nodo=nodo)
             elif k == 'campos' and isinstance(v, list):
                 nuevos = []
@@ -965,7 +964,7 @@ def _comprueba_expr(n, amb, esperado=None):
                 raise ErrorTipos('println necesita un str primero')
             for a in args[1:]:
                 ta = comprueba_expr(a, amb)
-                if ta not in ('i32', 'f32', 'f64', 'bool', 'str'):
+                if ta not in _TIPOS_ESCALARES:
                     raise ErrorTipos('println no admite %s' % _nombre_tipo(ta), nodo=a)
             n.attrs['tipo_ret'] = 'void'
             return 'void'
@@ -1600,7 +1599,7 @@ def _valida_tipo_concreto(t, nodo, contexto):
             raise ErrorTipos('%s: tipo generico sin concretar: %s' % (contexto, t), nodo=nodo)
         if t in STRUCT_PLANTILLAS or t in ENUM_PLANTILLAS:
             raise ErrorTipos('%s necesita argumentos de tipo' % t, nodo=nodo)
-        if t in ('i32', 'f32', 'f64', 'bool', 'str', 'fn'):
+        if t in _TIPOS_ESCALARES or t == 'fn':
             return
         if t in ESTRUCTURAS or t in ENUMS:
             return
@@ -2088,7 +2087,7 @@ def analiza(ast):
         mapa = _marcadores(d.attrs.get('genericos'))
         params = [_sustituir_tipo(p.attrs['tipo'], mapa) for p in d.attrs['params']]
         ret = d.attrs['ret']
-        if _es_tipo_fn(ret) or ret == 'fn':
+        if _es_tipo_fn(ret):
             raise ErrorTipos('%s: retorno de tipo fn no soportado' % d.attrs['nombre'], nodo=d)
         if ret is None and d.attrs['cuerpo'] is not None and d.attrs['cuerpo'].kind != 'bloque':
             ret = '$INF'

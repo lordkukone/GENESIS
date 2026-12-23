@@ -56,19 +56,6 @@ def main():
     pruebas.append((not malos, 'todos los AST parseados son validos %r' % (malos[:2],)))
     pruebas.append((not no_json, 'todos los AST son JSON canonico %r' % (no_json[:2],)))
 
-    # Casos que antes fallaban por tuplas con Nodo en to_dict().
-    for nombre in ('structs.gen', 'dos_structs.gen', 'match_simple.gen',
-                   'traits.gen', 'generico_struct.gen', 'metodo_struct.gen'):
-        ruta = os.path.join(CARPETA, nombre)
-        try:
-            ast = parsear(open(ruta, encoding='utf-8').read())
-            texto = json.dumps(ast.to_dict(), ensure_ascii=False)
-            ok = ('"kind"' in texto and '"span"' in texto)
-        except Exception as e:
-            ok = False
-            texto = str(e)
-        pruebas.append((ok, 'AST JSON de %s sin Nodo crudo' % nombre))
-
     # Valido simple, antes y despues de analiza.
     ast = parsear(_fuente_minima())
     pruebas.append((verificar_ast(ast) == [], 'AST valido simple sin diagnosticos'))
@@ -108,10 +95,28 @@ def main():
 
     ast = parsear(_fuente_minima())
     nodo_num = ast.attrs['decls'][1].attrs['cuerpo'].attrs['sentencias'][0]
-    nodo_num.span = {'linea': 0, 'columna': 1, 'linea_fin': 1, 'columna_fin': 1}
+    nodo_num.span = {'linea': 1, 'columna': 1, 'linea_fin': 1, 'columna_fin': 0}
+    ok_col0 = any(d.codigo == 'AST003' for d in verificar_ast(ast))
+    ast = parsear(_fuente_minima())
+    ast.span = [1]
+    ok_nodict = any(d.codigo == 'AST003' for d in verificar_ast(ast))
+    pruebas.append((ok_col0 and ok_nodict,
+                    'detecta spans invalidos: columna_fin 0 y span no dict'))
+
+    ast = parsear(_fuente_minima())
+    ast.attrs['decls'].append(Nodo('constructor', span=SPAN_OK,
+                                   variante='Some', tipo='Option<i32>'))
     ds = verificar_ast(ast)
-    pruebas.append((any(d.codigo == 'AST003' for d in ds),
-                    'detecta span invalido'))
+    pruebas.append((any(d.codigo == 'AST002' and 'valor' in d.mensaje
+                        for d in ds),
+                    'detecta constructor sin valor'))
+
+    ast = parsear(_fuente_minima())
+    ast.attrs['decls'].append(Nodo('structlit', span=SPAN_OK,
+                                   tipo='P', campos=[('x', 'no_nodo')]))
+    ds = verificar_ast(ast)
+    pruebas.append((any(d.codigo == 'AST004' for d in ds),
+                    'detecta par de structlit sin Nodo'))
 
     ast = parsear(_fuente_minima())
     ast.attrs['decls'].append(Nodo('inventado', span=SPAN_OK))
@@ -132,9 +137,12 @@ def main():
     ds = verificar_ast(ast)
     pruebas.append((any(d.codigo == 'AST006' for d in ds),
                     'detecta AST no serializable a JSON'))
-    pruebas.append((len(verificar_ast(parsear(_fuente_minima()),
-                                      exigir_span=False)) == 0,
-                    'modo sin exigir span funciona'))
+    ast = parsear(_fuente_minima())
+    ast.span = None
+    pruebas.append((
+        any(d.codigo == 'AST003' for d in verificar_ast(ast)) and
+        verificar_ast(ast, exigir_span=False) == [],
+        'modo sin exigir span acepta raiz sin span'))
 
     # Diagnostico serializable y CLI.
     d = DiagnosticoAST('AST000', 'prueba', 1, 2)

@@ -21,7 +21,7 @@
 [x] Monomorfización real de funciones, métodos y structs genéricos por llamada (impl/traits, IR/backends sin `$T`/`T`, `tests/correr_genericos.py` 111/111)
 [x] `Option`/`Result` con `?` (`tests/correr_option_result.py` 53/53) y enums generales con `match` exhaustivo, patrones de structs y variantes con `..` (`tests/correr_enums.py` 65/65)
 [x] Memoria mutable indexada segura y ownership mínimo: `a[i] = v`, campos anidados, límites en compilación/ejecución, raíz `mut` explícita, copia sin alias mutables y diferencial C/LLVM/SSA (`tests/correr_memoria.py` 22/22)
-[x] Efectos, alias por raíz y seguridad de bucles (`tests/correr_efectos.py` 56/56); integración de pureza/escrituras en la DCE del optimizador; verificador AST 21/21, fuzzing 10/10 y mapas/helpers de tipos 29/29
+[x] Efectos, alias por raíz y seguridad de bucles (`tests/correr_efectos.py` 56/56); integración de pureza/escrituras en la DCE del optimizador; verificador AST 17/17, fuzzing 10/10 y mapas/helpers de tipos 31/31
 [x] Seguridad aritmética: IR104, pánicos `PANIC: desplazamiento fuera de rango`, `PANIC: cast a i32 con NaN`, `PANIC: cast a i32 con infinito` y `PANIC: cast a i32 fuera de rango` en C/LLVM/SSA (`tests/correr_constantes.py` 85/85)
 [~] Traits/impl con resolución estática y métodos genéricos monomorfizados; faltan traits genéricos de tipo, despacho dinámico, associated types, const generics y genéricos como valor
 

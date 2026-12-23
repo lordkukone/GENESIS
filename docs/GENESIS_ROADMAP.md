@@ -62,7 +62,7 @@ verificador 61/61 IR validas, 33 casos invalidos rechazados y 4 regresiones CFG;
 optimizador 39/39 (DCE con efectos, compatible sin efectos); constantes 85/85;
 genericos y structs genericos 111/111;
 `Option`/`Result` 53/53; enums 65/65; efectos 56/56; memoria y ownership 22/22; buffering GPU 38/38; Vulkan 18/18;
-verificador AST 21/21; fuzzing 10/10; tipos comunes 29/29; tipos IR 9/9 (golden 60/60);
+verificador AST 17/17; fuzzing 10/10; tipos comunes 31/31; tipos IR 9/9 (golden 60/60);
 span OK. Constantes incluye IR104, desplazamientos sin UB y panicos de desplazamientos y
 casts flotante→i32 en C/LLVM/SSA.
 Implementado: IR tipada (i32/f32/f64/bool/str/struct/array), casts `as`, CFG,

@@ -7,7 +7,6 @@ Semilla fija para reproducibilidad. Cubre:
   referencia, comparados en C, LLVM, SSA+LLVM y C optimizado;
 - validez de la IR optimizada y del AST JSON.
 """
-import json
 import os
 import random
 import re
@@ -71,7 +70,7 @@ def _muta_texto(rng, texto, tokens):
 
 
 def fuzz_frontend(rng, textos, casos=320):
-    """Devuelve lista de fallos; solo SyntaxError/ErrorTipos son normales."""
+    """Devuelve lista de fallos; solo SyntaxError/RecursionError/ErrorTipos son normales."""
     fallos = []
     for i in range(casos):
         if i % 2 == 0:
@@ -89,11 +88,6 @@ def fuzz_frontend(rng, textos, casos=320):
         ds = verificar_ast(ast)
         if ds:
             fallos.append(('ast', ds[0].codigo, str(ds[0])[:120], src[:120]))
-            continue
-        try:
-            json.dumps(ast.to_dict(), ensure_ascii=False)
-        except Exception as e:
-            fallos.append(('json', type(e).__name__, str(e)[:120], src[:120]))
             continue
         try:
             analiza(ast)
@@ -128,7 +122,7 @@ def fuzz_frontend(rng, textos, casos=320):
 def _ir_de_texto(texto):
     ast = parsear(texto)
     analiza(ast)
-    return ast, a_ir(ast)
+    return a_ir(ast)
 
 
 def fuzz_ir(rng, textos, casos=500):
@@ -136,11 +130,13 @@ def fuzz_ir(rng, textos, casos=500):
     bases = []
     for t in textos[:12]:
         try:
-            _, ir = _ir_de_texto(t)
+            ir = _ir_de_texto(t)
             if ir.strip():
                 bases.append(ir)
         except Exception:
             pass
+    if not bases:
+        return [('sin_bases', 'no se pudo generar IR base', '', '')]
     fallos = []
     fragmentos = [
         '%t1 = const 1', '%t2 = + %t1, %t1', 'ret %t1', 'jump .L1',
@@ -209,10 +205,6 @@ def _gen_expr(rng, x, y, profundidad=3):
         val = _div_entera(izq_v, der_v)
     else:
         val = _mod_entera(izq_v, der_v)
-    if val < -1000000 or val > 1000000:
-        # Los limites de i32 no se alcanzan con profundidad 3 y |val|<=4,
-        # pero se mantiene una guarda defensiva.
-        return ('(1)', 1)
     return ('(%s %s %s)' % (izq_s, op, der_s), val)
 
 
@@ -352,7 +344,7 @@ def main():
             analiza(ast)
             ir = a_ir(ast)
             ok = ds == [] and verificar_ir(ir) == []
-        except Exception as e:
+        except Exception:
             ok = False
         pruebas.append((ok, 'programa solo modulo genera AST/IR valida'))
     finally:

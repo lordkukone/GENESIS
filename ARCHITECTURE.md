@@ -76,7 +76,7 @@ está en `docs/GENESIS_PLAN_10.md`.
   habilita solo en el verificador.
 - Traducción segura a C/LLVM con los fallbacks históricos y helpers i32
   (`I32_MIN`, `I32_MAX`, `cabe_i32`, `div_entera`).
-- Pruebas de equivalencia y API en `tests/correr_tipos_comun.py` (29 pruebas);
+- Pruebas de equivalencia y API en `tests/correr_tipos_comun.py` (31 pruebas);
   `tests/correr_tipos_ir.py` (9 pruebas) compara hashes SHA-256 y longitudes de
   IR, C y LLVM para los 60 programas válidos contra `tests/golden_tipos_ir.json`.
 - `src/tipos/gen_tipos_comun.py` es solo una reexportación compatible de
@@ -245,9 +245,9 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
 
 - `tests/programas/*.gen` con comentarios `// esperado: N`, `// error: tipo`,
   `// panico: mensaje`, `// argv:`.
-- `tests/correr_verificador_ast.py` (21 pruebas), `tests/correr_fuzz.py`
+- `tests/correr_verificador_ast.py` (17 pruebas), `tests/correr_fuzz.py`
   (10 pruebas con semilla fija y diferencial generado),
-  `tests/correr_tipos_comun.py` (29 pruebas de mapas/helpers de tipos) y
+  `tests/correr_tipos_comun.py` (31 pruebas de mapas/helpers de tipos) y
   `tests/correr_tipos_ir.py` (9 pruebas con golden de IR/C/LLVM para 60 programas).
 - Runners C, LLVM, SSA+LLVM, diferencial, verificador y optimizador; el runner
   diferencial compara código de salida y salida impresa entre C, LLVM y

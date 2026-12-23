@@ -26,9 +26,9 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 | Genéricos y structs genéricos (`correr_genericos.py`) | 111/111 |
 | `Option`/`Result` y `?` (`correr_option_result.py`) | 53/53 |
 | Enums (`correr_enums.py`) | 65/65 |
-| Verificador AST (`correr_verificador_ast.py`) | 21/21 |
+| Verificador AST (`correr_verificador_ast.py`) | 17/17 |
 | Fuzzing y propiedades (`correr_fuzz.py`) | 10/10 |
-| Tipos comunes (`correr_tipos_comun.py`) | 29/29 |
+| Tipos comunes (`correr_tipos_comun.py`) | 31/31 |
 | Tipos IR (`correr_tipos_ir.py`) | 9/9 · golden 60/60 |
 | Span del AST (`correr_span.py`) | OK |
 | Buffering GPU (`correr_gpu_buffering.py`) | 38/38 |
@@ -49,8 +49,8 @@ hizo commit ni push.
 | Componente | Archivo principal | Líneas | Qué hace de verdad |
 |---|---|---:|---|
 | Lexer/parser/AST | `src/parser/gen_parser.py` | 824 | Tokens con línea/columna; AST `Nodo` con `span` y JSON recursivo; `struct`, `trait`, `impl`, `fn`, `let/mut`, `if`, `while`, `for`, `match`, `assert`, `panic`, `gpu`, `rt`; lambdas sin captura; `use` local |
-| Verificador AST | `src/parser/gen_verificador_ast.py` | 252 | Valida nodos, atributos requeridos, spans, ciclos y serialización JSON del AST; no modifica el AST |
-| Tipos compartidos | `src/ir/gen_tipos_ir.py` | 257 | Fuente única de primitivos/escalares, mapas `TIPO_C`/`TIPO_LLVM`, representación canónica, nombres legibles/IR, mangle, claves, arrays IR y helpers i32; `src/tipos/gen_tipos_comun.py` queda como reexportación compatible |
+| Verificador AST | `src/parser/gen_verificador_ast.py` | 255 | Valida nodos, atributos requeridos, spans, ciclos, listas/pares y serialización JSON del AST; no modifica el AST |
+| Tipos compartidos | `src/ir/gen_tipos_ir.py` | 283 | Fuente única de primitivos/escalares, mapas `TIPO_C`/`TIPO_LLVM`, representación canónica, nombres legibles/IR, mangle, claves, arrays IR (incluido registro desde texto IR) y helpers i32; `src/tipos/gen_tipos_comun.py` queda como reexportación compatible |
 | Semántica y tipos | `src/semantica/gen_tipos.py` | 2216 | Tipos estrictos, inferencia local, structs, structs genéricos monomorfizados, arrays fijos, `fn` como valor, traits estáticos, `Option`/`Result`, `?`, `match` exhaustivo de variantes y comodín, control de flujo, constantes y límites; reexporta y valida sobre `gen_tipos_ir` |
 | Efectos y alias | `src/semantica/gen_efectos.py` | 551 | Análisis estático de pureza, IO, entorno, pánico explícito, pánico aritmético, GPU, llamadas directas/indirectas, lecturas/escrituras por raíz y seguridad conservadora de bucles; API JSON y CLI |
 | IR tipada | `src/ir/gen_ir.py` | 1015 | IR textual de tres direcciones con slots, etiquetas, saltos, llamadas, structs, arrays, `getfield`/`setfield`, `getindex`/`setindex`, `global`/`firma_fn`, `printf`, `phi` |
@@ -237,16 +237,20 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   atributos requeridos, spans con línea/columna válidas, ciclos, formas de
   listas y serialización JSON; expone `verificar_ast`, `exige_ast_valida`,
   diagnósticos con código `AST001`–`AST006` y CLI.
-- Añadido `tests/correr_verificador_ast.py`: 21 pruebas; revisa los 83 `.gen`,
-  los casos antes fallidos de JSON, AST antes y después de semántica, `use`
-  real y negativos estructurales.
+- Añadido `tests/correr_verificador_ast.py`: 17 pruebas; revisa los 83 `.gen`
+  (incluida la serialización JSON que antes fallaba en tuplas con `Nodo`),
+  AST antes y después de semántica, `use` real y negativos estructurales.
 - Añadido `tests/correr_fuzz.py`: 10 pruebas con semilla fija `20261223`:
   - fuzzing de parser/semántica/IR con 320 entradas por semilla y dos semillas;
   - 500 mutaciones de IR comprobadas por `verificar_ir`;
   - generador determinista de programas válidos con intérprete de referencia;
   - ejecución diferencial de los programas generados en C, C optimizado,
     LLVM y SSA+LLVM, además de verificación de AST e IR optimizada.
-- Resultado: 31 pruebas nuevas, 0 fallos; las suites previas siguen en verde.
+- Revisión posterior: verificador simplificado con listas/pares unificados,
+  recorrido de diccionarios y ciclos en contenedores; exige `valor` en
+  `constructor`, rechaza columnas 0 y spans no dict, y elimina 6 pruebas
+  redundantes.
+- Resultado: 27 pruebas nuevas, 0 fallos; las suites previas siguen en verde.
 - Queda pendiente de Fase B: SSA completa para agregados accedidos por
   campos/índices y `fn` usados como destino de llamada directa, más fuzzing
   prolongado, property-based testing de más pases y validación con
@@ -273,11 +277,14 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   (`TIPO_C`, `TIPO`, `PRIMITIVOS`, `CONV_FORMATO`, `info_array_ir`,
   `nombre_ir_tipo`, `normaliza_tipo`, `_cabe_i32`, `_div_entera`, etc.) para
   no romper consumidores ni runners.
-- Añadido `tests/correr_tipos_comun.py`: 29 pruebas que comprueban mapas
+- Añadido `tests/correr_tipos_comun.py`: 31 pruebas que comprueban mapas
   exactos, reexportaciones, nombres, normalización y errores, arrays canónicos y
   heredados, fallbacks C/LLVM y equivalencia de helpers i32.
+- Revisión posterior: registro de arrays desde IR compartido en C/LLVM/IR,
+  primitivos de semántica tomados del módulo común y ramas repetidas
+  eliminadas; golden 60/60 y diferencial 83/83 sin cambios.
 - Resultado medido actual (19 suites): ver tabla de estado base al inicio;
-  incluye tipos comunes 29/29, constantes 85/85, Option/Result 53/53, enums
+  incluye tipos comunes 31/31, constantes 85/85, Option/Result 53/53, enums
   65/65, memoria y ownership 22/22, Vulkan 18/18 y tipos IR 9/9 (golden 60/60).
 
 ## Fase B — Avance 3: mapas de tipos en la IR y golden de salidas

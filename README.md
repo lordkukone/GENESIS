@@ -66,9 +66,9 @@ Medido el 23/12/2026 en `feat/genesis-arquitectura-10`:
 | Memoria mutable y ownership mínimo (`tests/correr_memoria.py`) | 22/22 pruebas · asignación indexada y campos anidados, límites en compilación/ejecución, raíz `mut` explícita, sin alias mutables (copia por valor) y diferencial C/LLVM/SSA |
 | Buffering GPU (`tests/correr_gpu_buffering.py`) | 38/38 pruebas · biblioteca CUDA de buffering y backend directo |
 | Gráficos Vulkan (`tests/correr_graphics_vulkan.py`) | 18/18 pruebas · shaders, ventana/swapchain, FIFO, IMMEDIATE, entrada sintética y modo inválido |
-| Verificador AST (`tests/correr_verificador_ast.py`) | 21/21 pruebas · nodos, atributos, spans, ciclos y JSON |
+| Verificador AST (`tests/correr_verificador_ast.py`) | 17/17 pruebas · nodos, atributos, spans, ciclos y JSON |
 | Fuzzing y propiedades (`tests/correr_fuzz.py`) | 10/10 pruebas · 83 programas `.gen`, 2×320 entradas de frontend y 500 mutaciones de IR |
-| Tipos comunes (`tests/correr_tipos_comun.py`) | 29/29 pruebas · mapas, helpers i32 y reexportaciones |
+| Tipos comunes (`tests/correr_tipos_comun.py`) | 31/31 pruebas · mapas, helpers i32 y reexportaciones |
 | Tipos IR (`tests/correr_tipos_ir.py`) | 9/9 pruebas · golden de IR/C/LLVM idéntico en 60/60 programas |
 | Span del AST (`tests/correr_span.py`) | OK · posiciones exactas |
 | Ejecución `arrays_bucle` (2M iter, -O2, mediana) | C 15,89 ms · LLVM 16,91 ms · SSA+LLVM 17,03 ms; working set pico 3,67 / 3,85 / 3,85 MiB |
@@ -97,9 +97,9 @@ python tests/correr_efectos.py        # efectos: 56 pruebas · 0 fallos
 python tests/correr_memoria.py        # memoria y ownership: 22 pruebas · 0 fallos
 python tests/correr_gpu_buffering.py  # buffering GPU: 38 pruebas · 0 fallos
 python tests/correr_graphics_vulkan.py # Vulkan: 18 pruebas · 0 fallos
-python tests/correr_verificador_ast.py # verificador AST: 21 pruebas · 0 fallos
+python tests/correr_verificador_ast.py # verificador AST: 17 pruebas · 0 fallos
 python tests/correr_fuzz.py           # fuzzing: 10 pruebas · 0 fallos
-python tests/correr_tipos_comun.py    # tipos comunes: 29 pruebas · 0 fallos
+python tests/correr_tipos_comun.py    # tipos comunes: 31 pruebas · 0 fallos
 python tests/correr_tipos_ir.py       # tipos IR: 9 pruebas · golden 60/60
 python tests/correr_span.py           # span del AST: OK
 python tests/correr_diferencial.py  # 83/83 C == LLVM == SSA+LLVM
