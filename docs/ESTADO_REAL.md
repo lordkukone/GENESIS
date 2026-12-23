@@ -21,6 +21,7 @@ implementadas. La auditoría y el plan están en `AUDIT.md`, `ARCHITECTURE.md`,
 | Verificador de IR (`tests/correr_verificador.py`) | 56/56 IR válidas (normal y optimizada) + 33 casos inválidos rechazados + 4 regresiones CFG |
 | Optimizador (`tests/correr_optimizador.py`) | 33/33 pruebas · 0 fallos |
 | Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 45/45 pruebas · 0 fallos |
+| Monomorfización (`tests/correr_genericos.py`) | 24/24 pruebas · C/LLVM/SSA con genéricos i32/f32/f64/bool/str y errores de inferencia |
 | Benchmark de ejecución (`benchmarks/bench_ejecucion.py`) | 2 workloads × 3 vías: misma salida validada; 2M iteraciones, `-O2`, 5 ejecuciones cronometradas |
 
 Los tests de error incluyen los casos de `fn` como valor (`error_fn_*`),
@@ -69,7 +70,8 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
     en modulo`, `PANIC: desbordamiento en suma`, `PANIC: desbordamiento en resta`,
     `PANIC: desbordamiento en multiplicacion` o `PANIC: desbordamiento en
     negacion`.
-- Genéricos simples y traits/impl básicos con resolución estática; sin monomorfización real.
+- Monomorfización real de funciones genéricas por llamada: `id<T>`, `suma<T>`, varios parámetros de tipo, retorno inferido en forma corta, cuerpos en bloque y parámetros `fn(T) -> T`; la IR y los backends reciben solo tipos concretos (sin `$T`/`T`). Los métodos genéricos y usar una función genérica como valor se rechazan.
+- Traits/impl básicos con resolución estática; faltan traits/métodos genéricos, associated types y const generics.
 - IR tipada de tres direcciones (`gen_ir.py`).
 - Verificador de invariantes (`gen_verificador.py`): slots, definición única,
   tipos, dominancia, saltos, terminadores, llamadas, `firma_fn` en llamadas
@@ -94,7 +96,7 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 - Las lambdas sin captura solo se admiten como `let nombre = |...| ...;` y se convierten en funciones con nombre; no se pueden pasar directamente como argumento.
 - En SSA los slots `fn` permanecen en memoria; no se promueven a `phi`.
 - El verificador comprueba `firma_fn` en llamadas indirectas (presencia, aridad y tipos) y valida duplicados, tipos y consistencia de firma con `global`/`store`/`phi` (IR096–IR100).
-- Los genéricos no se monomorfizan; usar una función genérica como valor no está soportado de forma general.
+- Las funciones genéricas se monomorfizan por tipos concretos; usar una función genérica como valor o métodos genéricos no está soportado todavía.
 
 ## No implementado (pendiente)
 
@@ -112,8 +114,8 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
   existen y las funciones como valor están soportadas con las limitaciones
   indicadas arriba; las lambdas que capturan variables y los closures siguen
   pendientes.
-- **Traits con despacho dinámico**, **associated types**, **const generics** y
-  **monomorfización real**.
+- **Traits con despacho dinámico**, **associated types** y **const generics**;
+  los métodos genéricos y las funciones genéricas como valor siguen pendientes.
 - **GPU / Tensor Cores / RT en el pipeline**: los bloques `gpu(...)` y `rt { }`
   se reconocen, pero no se bajan a IR. Hay prototipos separados que no se
   verifican en este estado.
@@ -132,9 +134,10 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 ## Benchmark del compilador (medido)
 
 Medido el 22/12/2026 en `feat/p0-p1-genesis` con
-`benchmarks/bench_compilador.py` corregido (5 ejecuciones; mediana y rango).
-Entorno: Intel Core i9-10900K (10 núcleos, 20 hilos lógicos), Windows 11 Pro
-10.0.26300, Python 3.12.9, gcc de MSYS2 y clang 23.1.7.
+`PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_compilador.py` (5 ejecuciones;
+mediana y rango), tras los cambios de constantes, división y overflow aritmético
+en ejecución. Entorno: Intel Core i9-10900K (10 núcleos, 20 hilos lógicos),
+Windows 11 Pro 10.0.26300, Python 3.12.9, gcc de MSYS2 y clang 23.1.7.
 Alcance: tres pipelines sobre los 56 ficheros válidos (549 líneas GENESIS) de
 `tests/programas`: C (parser, tipos, IR, optimizador y generación C), LLVM
 (parser, tipos, IR y generación LLVM) y SSA+LLVM (parser, tipos, IR, SSA y
@@ -142,35 +145,37 @@ generación LLVM). No incluye gcc, clang ni verificación de IR.
 
 | Vía | Programas | Tiempo mediana (mín–máx) | Velocidad mediana |
 |---|---:|---:|---:|
-| C | 56 (549 líneas) | 43,6 ms (42,0–64,2 ms) | 1.285 prog/s · 12.595 líneas/s |
-| LLVM | 56 (549 líneas) | 39,1 ms (36,1–44,1 ms) | 1.432 prog/s · 14.044 líneas/s |
-| SSA+LLVM | 56 (549 líneas) | 53,8 ms (49,5–73,3 ms) | 1.041 prog/s · 10.202 líneas/s |
+| C | 56 (549 líneas) | 42,1 ms (41,6–47,2 ms) | 1.332 prog/s · 13.054 líneas/s |
+| LLVM | 56 (549 líneas) | 37,5 ms (36,4–37,9 ms) | 1.494 prog/s · 14.642 líneas/s |
+| SSA+LLVM | 56 (549 líneas) | 47,8 ms (46,8–48,7 ms) | 1.172 prog/s · 11.489 líneas/s |
 
 El baseline anterior (54 válidos, 535 líneas) fue C 36,7 ms, LLVM 31,1 ms y
 SSA+LLVM 40,8 ms. El conjunto cambió al añadir pruebas de límites; las cifras
-no deben interpretarse como mejora o regresión de velocidad. Esta medición es
-anterior al ciclo de constantes/división y no se re-midió; el conjunto de 56
-ficheros válidos no cambió. Detalle en `BENCHMARKS_BASELINE.md`.
+no deben interpretarse como mejora o regresión de velocidad. La medición previa
+del mismo conjunto fue C 43,6 ms, LLVM 39,1 ms y SSA+LLVM 53,8 ms. El conjunto
+de 56 ficheros válidos no cambió. Detalle en `BENCHMARKS_BASELINE.md`.
 
 ## Benchmark de ejecución (medido)
 
 Medido el 22/12/2026 con
 `PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_ejecucion.py` (2 workloads,
 2.000.000 iteraciones, `-O2`, validación de salida, 2 calentamientos y 5
-ejecuciones cronometradas). Mide tiempo de pared y memoria pico del proceso
-completo; C usa gcc y LLVM/SSA+LLVM usan clang.
+ejecuciones cronometradas), tras los cambios de constantes, división y overflow
+aritmético en ejecución. Mide tiempo de pared y memoria pico del proceso
+completo; C usa gcc y LLVM/SSA+LLVM usan clang. Salidas comunes validadas:
+`249706` en `arrays_bucle` y `257117` en `bucle_entero`.
 
 | Workload | C (gcc) | LLVM (clang) | SSA+LLVM (clang) |
 |---|---:|---:|---:|
-| `arrays_bucle` tiempo mediano | 13,95 ms | 16,78 ms | 16,65 ms |
-| `bucle_entero` tiempo mediano | 25,03 ms | 24,98 ms | 25,07 ms |
-| Working set pico (rango de medianas) | 3,66–3,67 MiB | 3,84–3,85 MiB | 3,84–3,85 MiB |
+| `arrays_bucle` tiempo mediano | 15,89 ms | 16,91 ms | 17,03 ms |
+| `bucle_entero` tiempo mediano | 21,55 ms | 21,41 ms | 21,85 ms |
+| Working set pico (rango de medianas) | 3,66–3,67 MiB | 3,85–3,85 MiB | 3,85–3,85 MiB |
 
 Las diferencias son pequeñas y están dominadas por arranque/runtime; las tres
 vías no asignan memoria dinámica en estos workloads. No se concluye mejora ni
-regresión. Esta medición es anterior al ciclo de constantes/división y no se
-re-midió tras añadir los helpers de pánico runtime. Rangos, commit pico y método
-completo en `BENCHMARKS_BASELINE.md`.
+regresión frente a la medición anterior (arrays 13,95–16,78 ms; bucle
+24,98–25,07 ms). Rangos, commit pico y método completo en
+`BENCHMARKS_BASELINE.md`.
 
 ## Cifras no medidas en este estado
 
@@ -189,6 +194,7 @@ python tests/correr_tests_ssa.py
 python tests/correr_verificador.py
 python tests/correr_optimizador.py
 python tests/correr_constantes.py
+python tests/correr_genericos.py
 python tests/correr_diferencial.py
 python benchmarks/bench_ejecucion.py
 ```

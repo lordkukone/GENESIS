@@ -117,6 +117,7 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 | `tests/correr_verificador.py` | 56/56 IR validas (normal y optimizada) + 33 casos invalidos rechazados + 4 regresiones CFG |
 | `tests/correr_optimizador.py` | 33/33 pruebas del optimizador (plegado, DCE, copias, promocion y C optimizado) |
 | `tests/correr_constantes.py` | 45/45 pruebas de constantes, IR095/IR101–IR103 y panico runtime C/LLVM/SSA |
+| `tests/correr_genericos.py` | 24/24 pruebas de monomorfizacion (IR sin `$T`/`T`, C/LLVM/SSA y errores de inferencia) |
 
 Tests nuevos de P1: `floats_ops.gen`, `floats64.gen`, `casts.gen`, `error_cast.gen`,
 `error_mezcla.gen`. Integrados de OpenCode: `lambda.gen`, `argv_test.gen`,
@@ -129,8 +130,9 @@ de linea de comandos declarados en el comentario `// argv:` para las cuatro suit
 
 - SSA solo se consume en la via LLVM; el backend C usa la IR de slots.
 - No hay Memory SSA, alias analysis ni analisis de flujo de datos adicionales.
-- Los genericos no se monomorfizan: una funcion generica usada con `f64`
-  no produce una instancia `f64` (fase P2).
+- Las funciones genericas se especializan por llamada antes de bajar a IR
+  (monomorfizacion en `gen_tipos.py`); quedan fuera metodos genericos, usar una
+  funcion generica como valor, associated types y const generics.
 - El optimizador (`gen_opt.py`) trabaja sobre la IR de slots, no sobre la SSA;
   el plegado entero trunca hacia cero y evita division por cero/overflow.
 - No hay intrinsics/SIMD, informacion de depuracion, ABI avanzada ni enlazado

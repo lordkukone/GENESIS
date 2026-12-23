@@ -51,7 +51,7 @@ Medido con el mismo conjunto de ficheros válidos que había al inicio
 
 No incluye gcc, clang ni la verificación de IR.
 
-## 4. Medición tras los ciclos 1 y 2
+## 4. Medición de compilación tras los ciclos 1–5
 
 Comando reproducible:
 
@@ -61,25 +61,24 @@ PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_compilador.py
 
 Conjunto actual: 74 ficheros `.gen` totales; 56 válidos compilados (549 líneas
 GENESIS); 5 ejecuciones. Los 18 restantes son tests de error que no llegan a IR.
+Medición del 22/12/2026 tras los cambios de constantes, división y overflow
+aritmético en ejecución:
 
 | Vía | Mediana | Mín–máx | Velocidad mediana |
 |---|---:|---:|---:|
-| C (parser, tipos, IR, optimizador y generación C) | 43,6 ms | 42,0–64,2 ms | 1.285 prog/s · 12.595 líneas/s |
-| LLVM (parser, tipos, IR y generación LLVM) | 39,1 ms | 36,1–44,1 ms | 1.432 prog/s · 14.044 líneas/s |
-| SSA+LLVM (parser, tipos, IR, SSA y generación LLVM) | 53,8 ms | 49,5–73,3 ms | 1.041 prog/s · 10.202 líneas/s |
+| C (parser, tipos, IR, optimizador y generación C) | 42,1 ms | 41,6–47,2 ms | 1.332 prog/s · 13.054 líneas/s |
+| LLVM (parser, tipos, IR y generación LLVM) | 37,5 ms | 36,4–37,9 ms | 1.494 prog/s · 14.642 líneas/s |
+| SSA+LLVM (parser, tipos, IR, SSA y generación LLVM) | 47,8 ms | 46,8–48,7 ms | 1.172 prog/s · 11.489 líneas/s |
 
-La medición de compilación corresponde al estado previo a los ciclos de plegado
-seguro del optimizador, de colocación de `alloca` en el bloque `entry` de LLVM
-y de endurecimiento de constantes/división; el conjunto de 56 ficheros y 549
-líneas no cambió.
+Esta medición sustituye a la anterior del mismo conjunto (C 43,6 ms, LLVM 39,1 ms,
+SSA+LLVM 53,8 ms); el conjunto de 56 ficheros y 549 líneas no cambió.
 
 **Advertencia de comparación:** el conjunto de programas cambió entre baseline y
 esta medición (54 → 56 válidos; 535 → 549 líneas) porque se añadieron pruebas de
-límites de arrays. Por tanto, las diferencias de tiempo total no demuestran una
-regresión ni una mejora de velocidad. En esta máquina la variación entre
-ejecuciones es apreciable (por ejemplo LLVM 36,1–44,1 ms). La medición se
-presenta como línea base reproducible del estado actual, no como comparativa de
-rendimiento.
+límites de arrays. Las diferencias respecto al baseline de la sección 3 no
+demuestran una regresión ni una mejora de velocidad. En esta máquina la
+variación entre ejecuciones es apreciable; la medición se presenta como línea
+base reproducible del estado actual, no como comparativa de rendimiento.
 
 ## 5. Estado de las suites tras los cambios
 
@@ -123,33 +122,35 @@ Alcance y método:
 - Incluye el arranque del proceso y el runtime del sistema. C usa gcc y
   LLVM/SSA+LLVM usan clang; no es una comparación aislada de un solo backend.
 
-Medición del 22/12/2026 en el entorno indicado arriba (Windows 11, Python
-3.12.9, gcc 16.2.0, clang 23.1.7):
+Medición del 22/12/2026 tras los cambios de constantes, división y overflow
+aritmético en ejecución, en el entorno indicado arriba (Windows 11, Python
+3.12.9, gcc 16.2.0, clang 23.1.7). Salidas comunes validadas: `249706` en
+`arrays_bucle` y `257117` en `bucle_entero`:
 
 | Workload | Vía | Tiempo mediano (mín–máx) | Working set pico mediano (mín–máx) | Commit pico mediano (mín–máx) |
 |---|---|---:|---:|---:|
-| `arrays_bucle` | C (gcc) | 13,95 ms (13,60–14,48) | 3,67 MiB (3,66–3,67) | 0,58 MiB (0,58–0,59) |
-| `arrays_bucle` | LLVM (clang) | 16,78 ms (13,89–18,20) | 3,85 MiB (3,84–3,85) | 0,61 MiB (0,61–0,62) |
-| `arrays_bucle` | SSA+LLVM (clang) | 16,65 ms (14,57–18,64) | 3,85 MiB (3,84–3,85) | 0,62 MiB (0,61–0,62) |
-| `bucle_entero` | C (gcc) | 25,03 ms (20,59–34,48) | 3,66 MiB (3,66–3,67) | 0,58 MiB (0,57–0,58) |
-| `bucle_entero` | LLVM (clang) | 24,98 ms (24,75–40,34) | 3,85 MiB (3,84–3,85) | 0,62 MiB (0,61–0,62) |
-| `bucle_entero` | SSA+LLVM (clang) | 25,07 ms (23,75–35,14) | 3,85 MiB (3,84–3,85) | 0,62 MiB (0,61–0,62) |
+| `arrays_bucle` | C (gcc) | 15,89 ms (13,07–22,42) | 3,67 MiB (3,66–3,67) | 0,58 MiB (0,58–0,59) |
+| `arrays_bucle` | LLVM (clang) | 16,91 ms (13,75–20,19) | 3,85 MiB (3,85–3,85) | 0,62 MiB (0,61–0,62) |
+| `arrays_bucle` | SSA+LLVM (clang) | 17,03 ms (14,50–27,37) | 3,85 MiB (3,85–3,85) | 0,62 MiB (0,61–0,62) |
+| `bucle_entero` | C (gcc) | 21,55 ms (20,28–21,63) | 3,67 MiB (3,66–3,67) | 0,58 MiB (0,58–0,59) |
+| `bucle_entero` | LLVM (clang) | 21,41 ms (20,39–21,79) | 3,85 MiB (3,85–3,85) | 0,62 MiB (0,62–0,62) |
+| `bucle_entero` | SSA+LLVM (clang) | 21,85 ms (21,01–22,55) | 3,85 MiB (3,85–3,85) | 0,62 MiB (0,62–0,63) |
 
 Lectura de esta medición, sin afirmar mejoras:
 
-- Los tiempos medianos de `arrays_bucle` quedaron entre 13,95 y 16,78 ms; los
-  de `bucle_entero`, entre 24,98 y 25,07 ms. La variación entre ejecuciones es
+- Los tiempos medianos de `arrays_bucle` quedaron entre 15,89 y 17,03 ms; los
+  de `bucle_entero`, entre 21,41 y 21,85 ms. La variación entre ejecuciones es
   apreciable y en este entorno aparecieron picos aislados; no se concluye
-  mejora ni regresión con estos datos.
-- El working set pico estuvo entre 3,66 y 3,85 MiB y el commit pico entre 0,57
-  y 0,62 MiB. Las diferencias son pequeñas y están dominadas por el arranque y
+  mejora ni regresión con estos datos frente a la medición anterior.
+- El working set pico estuvo entre 3,66 y 3,85 MiB y el commit pico entre 0,58
+  y 0,63 MiB. Las diferencias son pequeñas y están dominadas por el arranque y
   el runtime; los workloads no asignan memoria dinámica.
 - También se probó `--opt 0` con 200.000 iteraciones en ambos workloads: las
-  tres vías coinciden en salida. Durante este ciclo se corrigió que LLVM
+  tres vías coinciden en salida. Durante un ciclo anterior se corrigió que LLVM
   emitiera `alloca` dentro de bucles (desbordaba la pila a `-O0`); ahora todos
   los `alloca` van al bloque `entry`.
-- Estas cifras de ejecución se midieron antes del ciclo de constantes y
-  división segura; no se re-midieron tras añadir los helpers de pánico runtime.
+- Esta medición es posterior a los helpers de pánico runtime de división/resto
+  y overflow aritmético; no se concluye mejora ni regresión de rendimiento.
 - Estas cifras son una línea base reproducible, no una demostración de mejora
   de rendimiento.
 

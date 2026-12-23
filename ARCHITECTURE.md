@@ -62,6 +62,10 @@ central de verificación, optimización y bajada.
     explícita; sin retorno de tipo `fn`, sin tipos anidados, sin closures;
   - control de flujo: `break`/`continue` solo dentro de bucle;
   - `return` coherente con el tipo de retorno (incluido `void`/sin retorno).
+- Monomorfización de funciones genéricas: cada llamada infiere los tipos
+  concretos, registra/crea una especialización (`id__i32`, `suma__f32`, ...) con
+  el AST sustituido, comprueba su cuerpo y elimina la plantilla de la IR. Los
+  métodos genéricos y el uso de una función genérica como valor se rechazan.
 - Los errores son `ErrorTipos` con `linea` y `columna` (inicio del nodo que falla);
   `str(e)` las incluye en el mensaje.
 
@@ -159,7 +163,9 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
   diferencial compara código de salida y salida impresa entre C, LLVM y
   SSA+LLVM; `correr_optimizador.py` prueba los pases y ejecuta C optimizado;
   `correr_constantes.py` cubre evaluación de constantes, IR095/IR101–IR103 y
-  pánico runtime de división/resto y overflow aritmético en las tres vías.
+  pánico runtime de división/resto y overflow aritmético en las tres vías;
+  `correr_genericos.py` cubre la monomorfización (IR sin `$T`/`T`, ejecución
+  C/LLVM/SSA y errores de inferencia).
 - `benchmarks/bench_compilador.py` mide compilación (parser, tipos, IR,
   optimizador/SSA y generación C/LLVM) sobre los `.gen` que compilan.
 - `benchmarks/bench_ejecucion.py` mide ejecución y memoria pico de C, LLVM y

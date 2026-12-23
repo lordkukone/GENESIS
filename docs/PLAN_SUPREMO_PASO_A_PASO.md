@@ -18,7 +18,8 @@
 [x] Limites de arrays: rechazo en compilacion de indices constantes fuera de rango y panico en ejecucion (C/LLVM/SSA)
 [x] Validacion semantica de `break`/`continue` fuera de bucle y `return` incompatible con el retorno
 [~] Paquetes, biblioteca estándar y enlazado general entre módulos: pendientes
-[~] Genéricos simples y traits/impl básicos con resolución estática; sin inferencia global ni monomorfización
+[x] Monomorfización real de funciones genéricas por llamada (IR/backends sin `$T`/`T`, `tests/correr_genericos.py` 24/24)
+[~] Traits/impl básicos con resolución estática; faltan traits/métodos genéricos, associated types, const generics y genéricos como valor
 
 ## FASE 2 - GENESIS IR
 [x] IR propia de tres direcciones

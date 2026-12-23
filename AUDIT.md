@@ -113,10 +113,11 @@ Dependencias cruzadas y deuda visibles:
    la propagación/promoción son conservadoras. Sigue sin haber optimización
    sobre SSA, inlining, desenrollado, vectorización, DCE interprocedural ni
    caché incremental.
-7. **Genéricos y traits incompletos (alto, pendiente).** Genéricos con
-   marcadores `$T`, sin monomorfización real; traits/impl con resolución
-   estática básica; faltan associated types y const generics. Usar funciones
-   genéricas como valor no está soportado de forma general.
+7. **Genéricos y traits incompletos (alto, parcial).** Las funciones
+   genéricas ya se monomorfizan por llamada: cada combinación de tipos concretos
+   produce una función especializada y la IR/backends no reciben `$T`/`T`.
+   Quedan métodos genéricos, usar una función genérica como valor, associated
+   types, const generics y traits con resolución más completa.
 8. **Modelo de memoria y errores incompleto (alto, pendiente).** No hay
    ownership, borrowing, lifetimes, alias analysis ni `Option`/`Result`.
    Ahora hay comprobación de límites de arrays, rechazo de índices constantes
@@ -251,6 +252,34 @@ verificador 56/56, optimizador 33/33.
 Resultado de ciclo 5: constantes 45/45; suites 74/74 C/LLVM/SSA, 74/74
 diferencial, verificador 56/56, 33 negativos, optimizador 33/33, span OK.
 
+Re-medición de benchmarks tras estos cambios (detalle y rangos en
+`BENCHMARKS_BASELINE.md`): compilación C 42,1 ms, LLVM 37,5 ms, SSA+LLVM
+47,8 ms (56 válidos, 549 líneas, 5 ejecuciones); ejecución medianas
+`arrays_bucle` C 15,89 / LLVM 16,91 / SSA+LLVM 17,03 ms y `bucle_entero` C
+21,55 / LLVM 21,41 / SSA+LLVM 21,85 ms, con working set pico 3,67–3,85 MiB y
+commit 0,58–0,63 MiB. No se afirma mejora ni regresión.
+
+### Ciclo 6 — Monomorfización real de funciones genéricas
+
+- `src/semantica/gen_tipos.py`: monomorfización lazy al comprobar llamadas
+  genéricas. Infiere los tipos ligando cada parámetro `$Tn` contra el tipo real
+  del argumento, rechaza ligaduras inconsistentes o no inferibles, crea una
+  especialización (`id__i32`, `suma__f32`, `primero__i32_bool`, ...) con el AST
+  sustituido, comprueba su cuerpo con tipos concretos y reutiliza la instancia
+  en llamadas posteriores. Soporta varios parámetros de tipo, retorno inferido en
+  forma corta, cuerpos en bloque y parámetros `fn(T) -> T`. Las plantillas
+  genéricas se eliminan de la IR; los métodos genéricos y el uso de funciones
+  genéricas como valor se rechazan con `ErrorTipos`.
+- `tests/correr_genericos.py`: 24 pruebas; comprueba especializaciones en IR,
+  ausencia de `$T`/`T` en todos los programas válidos, verificación normal,
+  optimizada y SSA, ejecución equivalente en C/LLVM/SSA con `i32`, `f32`, `f64`,
+  `bool` y `str`, caché de instancias y errores de tipos/inferencia con línea y
+  columna.
+
+Resultado de ciclo 6: `tests/correr_genericos.py` 24/24; suites 74/74 C/LLVM/SSA,
+74/74 diferencial, verificador 56/56, 33 negativos, optimizador 33/33,
+constantes 45/45 y span OK.
+
 ## 6. Problemas pendientes inmediatos
 
 Orden recomendado para los próximos ciclos (sin fingir que están hechos):
@@ -261,7 +290,9 @@ Orden recomendado para los próximos ciclos (sin fingir que están hechos):
 3. [Hecho] Corregir y probar el plegado de división entera negativa y
    endurecer los pases actuales del optimizador. Queda llevar los pases a SSA
    y medir su efecto real.
-4. Definir y probar monomorfización de genéricos y traits.
+4. [Hecho] Monomorfización de funciones genéricas por llamada (IR/backends sin
+   `$T`/`T`, `tests/correr_genericos.py` 24/24). Quedan traits/métodos
+   genéricos, funciones genéricas como valor, associated types y const generics.
 5. Diseñar ownership/borrowing/lifetimes y `Option`/`Result` con pruebas
    negativas; no mezclarlo con features no relacionadas.
 6. [Hecho] Benchmark reproducible de ejecución y memoria C/LLVM/SSA+LLVM.

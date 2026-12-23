@@ -40,7 +40,8 @@ en las suites se queda como pendiente.
 
 ## Fase B — Núcleo de tipos (siguiente prioridad alta)
 
-- [ ] Genéricos reales con monomorfización; resolver `$T0` en IR y backends.
+- [x] Genéricos reales con monomorfización por llamada; resolver `$T` en IR y backends (`tests/correr_genericos.py`, 24/24).
+- [ ] Métodos genéricos, funciones genéricas como valor, associated types y const generics.
 - [ ] Traits/impl coherentes con resolución estática; detectar ambigüedades.
 - [ ] Associated types y const generics cuando la base anterior esté estable.
 - [ ] `Option`/`Result` y propagación de errores `?` con pruebas positivas y
