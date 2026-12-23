@@ -50,10 +50,11 @@ en las suites se queda como pendiente.
 
 ## Fase B2 — Núcleo de tipos (siguiente prioridad alta)
 
-- [x] Mapas y helpers de tipos unificados en `src/tipos/gen_tipos_comun.py`
+- [x] Mapas y helpers de tipos unificados en `src/ir/gen_tipos_ir.py`
       (primitivos, `TIPO_C`, `TIPO_LLVM`, arrays, nombres canónicos y helpers
-      i32), con reexportaciones compatibles y `tests/correr_tipos_comun.py`
-      (29 pruebas).
+      i32), con reexportaciones compatibles, `tests/correr_tipos_comun.py`
+      (29 pruebas) y golden de IR/C/LLVM para 60 programas en
+      `tests/correr_tipos_ir.py` (9 pruebas).
 - [x] Genéricos reales con monomorfización por llamada; resolver `$T` en IR y backends (`tests/correr_genericos.py`, 85/85).
 - [~] Métodos genéricos en `impl` y traits monomorfizados; faltan usar funciones/métodos genéricos como valor, associated types y const generics.
 - [ ] Traits/impl coherentes con resolución estática; detectar ambigüedades.

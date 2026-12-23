@@ -44,8 +44,8 @@ hizo commit ni push.
 |---|---|---:|---|
 | Lexer/parser/AST | `src/parser/gen_parser.py` | 824 | Tokens con línea/columna; AST `Nodo` con `span` y JSON recursivo; `struct`, `trait`, `impl`, `fn`, `let/mut`, `if`, `while`, `for`, `match`, `assert`, `panic`, `gpu`, `rt`; lambdas sin captura; `use` local |
 | Verificador AST | `src/parser/gen_verificador_ast.py` | 252 | Valida nodos, atributos requeridos, spans, ciclos y serialización JSON del AST; no modifica el AST |
-| Tipos compartidos | `src/tipos/gen_tipos_comun.py` | 257 | Fuente única de primitivos/escalares, mapas `TIPO_C`/`TIPO_LLVM`, representación canónica, nombres legibles/IR, mangle, claves, arrays IR y helpers i32 |
-| Semántica y tipos | `src/semantica/gen_tipos.py` | 1629 | Tipos estrictos, inferencia local, structs, structs genéricos monomorfizados, arrays fijos, `fn` como valor, traits estáticos, `Option`/`Result`, `?`, `match` exhaustivo de variantes y comodín, control de flujo, constantes y límites; reexporta y valida sobre `gen_tipos_comun` |
+| Tipos compartidos | `src/ir/gen_tipos_ir.py` | 257 | Fuente única de primitivos/escalares, mapas `TIPO_C`/`TIPO_LLVM`, representación canónica, nombres legibles/IR, mangle, claves, arrays IR y helpers i32; `src/tipos/gen_tipos_comun.py` queda como reexportación compatible |
+| Semántica y tipos | `src/semantica/gen_tipos.py` | 1629 | Tipos estrictos, inferencia local, structs, structs genéricos monomorfizados, arrays fijos, `fn` como valor, traits estáticos, `Option`/`Result`, `?`, `match` exhaustivo de variantes y comodín, control de flujo, constantes y límites; reexporta y valida sobre `gen_tipos_ir` |
 | Efectos y alias | `src/semantica/gen_efectos.py` | 555 | Análisis estático de pureza, IO, entorno, pánico explícito, pánico aritmético, GPU, llamadas directas/indirectas, lecturas/escrituras por raíz y seguridad de bucles; API JSON y CLI |
 | IR tipada | `src/ir/gen_ir.py` | 815 | IR textual de tres direcciones con slots, etiquetas, saltos, llamadas, structs, arrays, `getfield`/`setfield`, `getindex`/`setindex`, `global`/`firma_fn`, `printf`, `phi` |
 | CFG y dominancia | `src/ir/gen_cfg.py` | 209 | Bloques, aristas, dominadores, `idom`, fronteras de dominancia |
@@ -267,6 +267,27 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   verificador 61/61 + 33 negativos + 4 CFG, optimizador 33/33, constantes
   81/81, genéricos 111/111, efectos 46/46, Option/Result 47/47, span OK,
   verificador AST 21/21, fuzz 10/10, buffering GPU 38/38 y Vulkan 21/21.
+
+## Fase B — Avance 3: mapas de tipos en la IR y golden de salidas
+
+Fecha: 23/12/2026. Estado: implementado y validado.
+
+- Movida la implementación canónica a `src/ir/gen_tipos_ir.py`; los
+  consumidores (semántica, IR, verificador, optimizador y backends C/LLVM)
+  importan esa fuente. `src/tipos/gen_tipos_comun.py` conserva la API anterior
+  como reexportación compatible.
+- Añadidos `tests/golden_tipos_ir.json` y `tests/correr_tipos_ir.py`
+  (9 pruebas). La línea base se tomó antes de mover el código para los 60
+  programas `.gen` válidos con `main`: compara SHA-256 y longitud de la IR, el
+  C y el LLVM generados. Resultado: 60/60 idénticos en las tres salidas y
+  mismas huellas; también comprueba mapas exactos y que todos los consumidores
+  usan los objetos comunes.
+- Resultado medido: 17 suites en verde; la nueva suite 9/9 y las 16 previas sin
+  fallos (C 83/83, LLVM 83/83 + 7/7, SSA+LLVM 83/83 + 4/4, diferencial 83/83,
+  verificador 61/61 + 33 negativos + 4 CFG, optimizador 33/33, constantes
+  81/81, genéricos 111/111, efectos 46/46, Option/Result 47/47, span OK,
+  verificador AST 21/21, fuzz 10/10, buffering GPU 38/38, Vulkan 20/20 y
+  tipos comunes 29/29).
 
 ## Registro de decisiones de este ciclo
 

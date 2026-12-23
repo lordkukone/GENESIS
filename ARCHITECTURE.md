@@ -36,7 +36,7 @@ Hoy no existe una capa HIR ni MIR separada, ni MLIR. El AST tipado hace de HIR
 y la IR propia es el punto central de verificación, optimización y bajada. El
 análisis de efectos (`gen_efectos.py`) es una capa separada que no modifica el
 AST ni la IR. Los tipos y mapas de tipos compartidos viven en
-`src/tipos/gen_tipos_comun.py`; semántica, IR, verificador y backends lo usan
+`src/ir/gen_tipos_ir.py`; semántica, IR, verificador y backends lo usan
 directamente o a través de reexportaciones compatibles. El plan de evolución
 está en `docs/GENESIS_PLAN_10.md`.
 
@@ -61,7 +61,7 @@ está en `docs/GENESIS_PLAN_10.md`.
   programas generados con comparación C/C-opt/LLVM/SSA contra un intérprete
   de referencia.
 
-### Tipos compartidos (`src/tipos/gen_tipos_comun.py`)
+### Tipos compartidos (`src/ir/gen_tipos_ir.py`)
 
 - Fuente única de `PRIMITIVOS_BASE`/`PRIMITIVOS_IR`, `TIPOS_ESCALARES`,
   `CONV_FORMATO`, `TIPO_C` y `TIPO_LLVM` (con tipos GPU/cuantización).
@@ -73,7 +73,11 @@ está en `docs/GENESIS_PLAN_10.md`.
   habilita solo en el verificador.
 - Traducción segura a C/LLVM con los fallbacks históricos y helpers i32
   (`I32_MIN`, `I32_MAX`, `cabe_i32`, `div_entera`).
-- Pruebas de equivalencia y API en `tests/correr_tipos_comun.py` (29 pruebas).
+- Pruebas de equivalencia y API en `tests/correr_tipos_comun.py` (29 pruebas);
+  `tests/correr_tipos_ir.py` (9 pruebas) compara hashes SHA-256 y longitudes de
+  IR, C y LLVM para los 60 programas válidos contra `tests/golden_tipos_ir.json`.
+- `src/tipos/gen_tipos_comun.py` es solo una reexportación compatible de
+  `gen_tipos_ir`.
 
 ### Semántica y tipos (`src/semantica/gen_tipos.py`)
 
@@ -214,8 +218,9 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
 - `tests/programas/*.gen` con comentarios `// esperado: N`, `// error: tipo`,
   `// panico: mensaje`, `// argv:`.
 - `tests/correr_verificador_ast.py` (21 pruebas), `tests/correr_fuzz.py`
-  (10 pruebas con semilla fija y diferencial generado) y
-  `tests/correr_tipos_comun.py` (29 pruebas de mapas/helpers de tipos).
+  (10 pruebas con semilla fija y diferencial generado),
+  `tests/correr_tipos_comun.py` (29 pruebas de mapas/helpers de tipos) y
+  `tests/correr_tipos_ir.py` (9 pruebas con golden de IR/C/LLVM para 60 programas).
 - Runners C, LLVM, SSA+LLVM, diferencial, verificador y optimizador; el runner
   diferencial compara código de salida y salida impresa entre C, LLVM y
   SSA+LLVM; `correr_optimizador.py` prueba los pases y ejecuta C optimizado;
@@ -238,7 +243,7 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
    aplican también a SSA con análisis de alcanzabilidad.
 2. Diagnósticos: `span` por nodo, línea/columna uniformes en lexer/parser/tipos.
 3. [Resuelto] Mapas y helpers de tipos unificados en
-   `src/tipos/gen_tipos_comun.py` para semántica, IR, C, LLVM y verificador.
+   `src/ir/gen_tipos_ir.py` para semántica, IR, C, LLVM y verificador.
 4. Separar explícitamente responsabilidades de futuras capas (HIR/MIR) solo si
    aportan análisis reales; no añadir capas vacías.
 5. Hacer portátil la configuración de compiladores y herramientas; hoy hay
