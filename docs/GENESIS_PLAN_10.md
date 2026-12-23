@@ -24,7 +24,7 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 | Optimizador (`correr_optimizador.py`) | 33/33 |
 | Constantes (`correr_constantes.py`) | 81/81 |
 | Genéricos y structs genéricos (`correr_genericos.py`) | 111/111 |
-| `Option`/`Result` y `?` (`correr_option_result.py`) | 50/50 |
+| `Option`/`Result` y `?` (`correr_option_result.py`) | 53/53 |
 | Span del AST (`correr_span.py`) | OK |
 | Buffering GPU (`correr_gpu_buffering.py`) | 38/38 |
 | Gráficos Vulkan (`correr_graphics_vulkan.py`) | 21/21; una ejecución previa falló en la prueba de `SendInput` y pasó al reintentar |

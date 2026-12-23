@@ -314,13 +314,7 @@ class Baja:
                         self.emite('jump ' + l_fin)
                         break
                     c = self.temp()
-                    if isinstance(patron, int):
-                        self.emite('%s = == %s, %d' % (c, t, patron))
-                    else:
-                        p = self.temp()
-                        self.emite('%s = const "%s"' % (p, patron))
-                        self.tipos[p] = 'str'
-                        self.emite('%s = == %s, %s' % (c, t, p))
+                    self.emite('%s = == %s, %d' % (c, t, patron))
                     self.tipos[c] = 'bool'
                     l_sig = self.etiqueta()
                     self.emite('brfalse %s, %s' % (c, l_sig))

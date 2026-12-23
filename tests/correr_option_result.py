@@ -2,8 +2,9 @@
 """GENESIS - pruebas de Option, Result y propagacion con `?`.
 
 Cubre construccion (Some/None/Ok/Err), match con variantes y exhaustividad,
-match sobre i32 con comodin obligatorio y rechazo de duplicados o ramas
-posteriores al comodin, propagacion temprana con `?` en Option y Result, tipos
+match sobre i32 con comodin obligatorio, rechazo de duplicados, ramas
+posteriores al comodin y patrones o tipos no validos, propagacion temprana
+con `?` en Option y Result, tipos
 anidados, structs como payload, funciones y metodos genericos, y errores
 semanticos explicitos.
 Verifica IR normal, optimizada y SSA, y ejecuta en C, LLVM y SSA+LLVM.
@@ -666,6 +667,38 @@ fn main() -> i32 {
     return 0;
 }
 ''', 'patron de variante no corresponde a i32'),
+    ('match i32 con patron identificador',
+     '''module t;
+fn main() -> i32 {
+    let x = 1;
+    match x {
+        foo => println("foo"),
+        _ => println("default"),
+    }
+    return 0;
+}
+''', "patron 'foo' no corresponde a i32"),
+    ('match i32 con patron fuera de rango',
+     '''module t;
+fn main() -> i32 {
+    let x = 1;
+    match x {
+        2147483648 => println("grande"),
+        _ => println("default"),
+    }
+    return 0;
+}
+''', 'patron 2147483648 fuera de rango i32'),
+    ('match sobre tipo no soportado',
+     '''module t;
+fn main() -> i32 {
+    let b = true;
+    match b {
+        _ => println("bool"),
+    }
+    return 0;
+}
+''', 'match sobre bool no soportado'),
     ('argumento Option incorrecto',
      '''module t;
 fn use(o: Option<i32>) -> i32 { return 0; }

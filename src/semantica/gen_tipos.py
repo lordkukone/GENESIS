@@ -1392,19 +1392,25 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
             if not hay_exhaustivo:
                 raise ErrorTipos('match sobre %s requiere comodin _ o patron de struct' % tv_nombre, nodo=s)
             return todos_terminan
+        if tv != 'i32':
+            raise ErrorTipos('match sobre %s no soportado' % _nombre_tipo(tv), nodo=s)
         todos_terminan = True
         hay_comodin = False
         vistos = set()
         for patron, cuerpo in s.attrs['brazos']:
             if hay_comodin:
                 raise ErrorTipos('rama despues del comodin _ en match', nodo=s)
-            if isinstance(patron, tuple):
+            if isinstance(patron, (tuple, list)):
                 raise ErrorTipos('patron de variante no corresponde a %s' % _nombre_tipo(tv), nodo=s)
             if patron == '_':
                 hay_comodin = True
+            elif not isinstance(patron, int) or isinstance(patron, bool):
+                raise ErrorTipos('patron %r no corresponde a %s' % (patron, _nombre_tipo(tv)), nodo=s)
+            elif not _cabe_i32(patron):
+                raise ErrorTipos('patron %d fuera de rango i32' % patron, nodo=s)
+            elif patron in vistos:
+                raise ErrorTipos('patron %s duplicado en match' % patron, nodo=s)
             else:
-                if patron in vistos:
-                    raise ErrorTipos('patron %s duplicado en match' % patron, nodo=s)
                 vistos.add(patron)
             if cuerpo.kind == 'bloque':
                 termina = comprueba_bloque(cuerpo, amb, tipo_ret, en_bucle)
