@@ -22,7 +22,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
 from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import (analiza, FUNCIONES, normaliza_tipo, _es_option,
-                       _es_result, nombre_ir_tipo, campos_ir_compuesto)  # noqa: E402
+                       _es_result, _es_array, _es_struct_generico,
+                       nombre_ir_tipo, campos_ir_compuesto,
+                       nombre_array_ir)  # noqa: E402
 
 PRIMITIVOS = ('i32', 'f32', 'f64', 'bool', 'str', 'void')
 CONV_FORMATO = {'str': '%s', 'f32': '%f', 'f64': '%f', 'bool': '%d'}
@@ -36,11 +38,12 @@ class Baja:
         self.slots = []
         self.pila_bucles = []
         self.tipos = {}        # '%t1' -> tipo genesis
-        self.tipos_slot = {}   # 'x' -> tipo genesis (o 'array:<tipo>:<n>')
+        self.tipos_slot = {}   # 'x' -> tipo canonico de la IR
         self.structs = {}      # nombre -> {campo: tipo}
         self.campos_orden = {}  # nombre -> [(campo, tipo)] en orden
         self.orden_structs = []
-        self.compuestos = {}
+        self.arrays = {}       # nombre IR -> (elem IR, n)
+        self.orden_arrays = []
         self.contador_ocultos = 0
         self.renombres = {}
 
@@ -65,25 +68,33 @@ class Baja:
         tipo = normaliza_tipo(tipo)
         if _es_option(tipo) or _es_result(tipo):
             return self._registra_compuesto(tipo)
+        if _es_struct_generico(tipo):
+            return nombre_ir_tipo(tipo)
         if isinstance(tipo, tuple) and len(tipo) == 3 and tipo[0] == 'fn':
             return 'fn'
+        if _es_array(tipo):
+            return self._registra_array_ir(self._tipo_ast(tipo['array']), tipo.get('n'))
         if isinstance(tipo, dict):
             return 'i32'
         return tipo or 'i32'
+
+    def _registra_array_ir(self, elem, n):
+        nombre = nombre_array_ir(elem, n)
+        if nombre not in self.arrays:
+            self.arrays[nombre] = (elem, n)
+            self.orden_arrays.append(nombre)
+        return nombre
 
     def _registra_compuesto(self, tipo):
         nombre = nombre_ir_tipo(tipo)
         if not (_es_option(tipo) or _es_result(tipo)):
             return nombre
-        if nombre in self.compuestos:
+        if nombre in self.structs:
             return nombre
-        if _es_option(tipo):
-            self._registra_compuesto(tipo[1])
-        elif _es_result(tipo):
-            self._registra_compuesto(tipo[1])
-            self._registra_compuesto(tipo[2])
+        for interno in ((tipo[1],) if _es_option(tipo) else (tipo[1], tipo[2])):
+            if _es_option(interno) or _es_result(interno):
+                self._registra_compuesto(interno)
         campos = campos_ir_compuesto(tipo)
-        self.compuestos[nombre] = campos
         self.structs[nombre] = dict(campos)
         self.campos_orden[nombre] = campos
         self.orden_structs.append(nombre)
@@ -192,6 +203,14 @@ class Baja:
     def _slot_visible(self, nombre):
         return self.renombres.get(nombre, nombre)
 
+    def _inicializa_array(self, nombre, items):
+        temps = [self.baja_expr(it) for it in items]
+        elem = self.tip(temps[0]) if temps else 'i32'
+        self.tipos_slot[nombre] = self._registra_array_ir(elem, len(items))
+        self.emite('slot array %s[%d] %%%s' % (elem, len(items), nombre))
+        for i, v in enumerate(temps):
+            self.emite('setindex %%%s, %d, %s' % (nombre, i, v))
+
     def baja_cuerpo(self, cuerpo):
         if cuerpo.kind == 'bloque':
             self.baja_bloque(cuerpo)
@@ -210,7 +229,8 @@ class Baja:
             nombre = s.attrs['nombre']
             self.renombres.pop(nombre, None)
             if valor.kind == 'structlit':
-                tipo = valor.attrs['tipo'].attrs['nombre']
+                tipo = self._tipo_ast(valor.attrs.get('tipo_struct',
+                                                     valor.attrs['tipo'].attrs['nombre']))
                 self.slots.append(nombre)
                 self.tipos_slot[nombre] = tipo
                 self.emite('slot %s %%%s' % (tipo, nombre))
@@ -219,14 +239,8 @@ class Baja:
                     self.emite('setfield %%%s, %s, %s' % (nombre, cn, v))
                 return
             if valor.kind == 'arraylit':
-                items = valor.attrs['items']
-                temps = [self.baja_expr(it) for it in items]
-                elem = self.tip(temps[0]) if temps else 'i32'
                 self.slots.append(nombre)
-                self.tipos_slot[nombre] = 'array:%s:%d' % (elem, len(items))
-                self.emite('slot array %s[%d] %%%s' % (elem, len(items), nombre))
-                for i, v in enumerate(temps):
-                    self.emite('setindex %%%s, %d, %s' % (nombre, i, v))
+                self._inicializa_array(nombre, valor.attrs['items'])
                 return
             v = self.baja_expr(valor)
             tipo = self._tipo_ast(s.attrs.get('tipo')) if s.attrs.get('tipo') else self.tip(v)
@@ -607,34 +621,55 @@ class Baja:
                     self.tipos[t] = 'i32'
             return t
         if k == 'arraylit':
-            return 'undef'
+            slot = self._nuevo_oculto('arr')
+            self.slots.append(slot)
+            self._inicializa_array(slot, n.attrs['items'])
+            t = self.temp()
+            self.emite('%s = load %%%s' % (t, slot))
+            self.tipos[t] = self.tipos_slot[slot]
+            return t
         if k == 'index':
             base = n.attrs['base']
             idx = self.baja_expr(n.attrs['indice'])
-            if base.kind != 'id':
-                return 'undef'
-            nombre = self._slot_visible(base.attrs['nombre'])
-            ts = self.tipos_slot.get(nombre, 'array:i32:0')
-            partes = ts.split(':')
-            elem = partes[1] if len(partes) >= 2 else 'i32'
+            if base.kind == 'id':
+                nombre = self._slot_visible(base.attrs['nombre'])
+                ts = self.tipos_slot.get(nombre)
+            else:
+                bv = self.baja_expr(base)
+                ts = self.tip(bv)
+                nombre = self._crea_slot_oculto(ts, 'ix')
+                self.emite('store %%%s, %s' % (nombre, bv))
+            elem = self.arrays[ts][0] if ts in self.arrays else 'i32'
             t = self.temp()
             self.emite('%s = getindex %%%s, %s' % (t, nombre, idx))
             self.tipos[t] = elem
             return t
         if k == 'campo':
             base = n.attrs['base']
-            if base.kind != 'id':
-                return 'undef'
-            nombre = self._slot_visible(base.attrs['nombre'])
-            tb = self.tipos_slot.get(nombre, 'i32')
             campo = n.attrs['nombre']
+            if base.kind == 'id':
+                nombre = self._slot_visible(base.attrs['nombre'])
+                tb = self.tipos_slot.get(nombre, 'i32')
+            else:
+                bv = self.baja_expr(base)
+                tb = self.tip(bv)
+                nombre = self._crea_slot_oculto(tb, 'g')
+                self.emite('store %%%s, %s' % (nombre, bv))
             t = self.temp()
             self.emite('%s = getfield %%%s, %s' % (t, nombre, campo))
             ft = self.structs.get(tb, {}).get(campo, 'i32')
             self.tipos[t] = ft
             return t
         if k == 'structlit':
-            return 'undef'
+            tipo = self._tipo_ast(n.attrs.get('tipo_struct', n.attrs['tipo'].attrs['nombre']))
+            slot = self._crea_slot_oculto(tipo, 'st')
+            for cn, ce in n.attrs['campos']:
+                v = self.baja_expr(ce)
+                self.emite('setfield %%%s, %s, %s' % (slot, cn, v))
+            t = self.temp()
+            self.emite('%s = load %%%s' % (t, slot))
+            self.tipos[t] = tipo
+            return t
         if k == 'llamada':
             fn = n.attrs['fn']
             if fn.kind == 'campo':

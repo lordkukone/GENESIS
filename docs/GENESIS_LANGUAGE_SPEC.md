@@ -4,9 +4,9 @@ Lenguaje universal, de tipado estático con inferencia, seguro por defecto y de 
 Autor: Xoxete · 20/12/2026 · Estado: propuesta, pendiente de aprobación de Kuki.
 
 > **Aviso de estado real:** este documento es una propuesta de diseño, no una lista
-de características implementadas. Hoy no existen `Option`/`Result`, préstamos ni
-lifetimes, `async`/`await`, módulos reales (`use` solo se parsea), enums, tensores
-ni inferencia global. Lo implementado y lo que falta está en
+de características implementadas. Hoy no existen préstamos, lifetimes,
+`async`/`await`, enums, tensores ni inferencia global. `Option<T>`, `Result<T, E>`
+y `?` ya existen en el subconjunto actual. Lo implementado y lo que falta está en
 `docs/ESTADO_REAL.md`.
 
 ## Principios

@@ -15,6 +15,7 @@ Un subconjunto pequeño de lenguaje con:
 - backend C (gcc) y backend LLVM (clang);
 - módulos locales (`use`), lambdas sin captura y `argv(i)`;
 - funciones como valor en parámetros y variables locales `fn` (firma explícita o inferida);
+- `Option<T>` y `Result<T, E>` con `Some`/`None`/`Ok`/`Err`, `match` exhaustivo sobre variantes y propagación temprana con `?`;
 - monomorfización real de funciones genéricas: cada llamada concreta genera una función especializada y la IR y los backends solo reciben tipos concretos (sin `$T`/`T`);
 - comprobación de límites de arrays: rechazo en compilación de índices constantes fuera de rango y pánico en ejecución para índices dinámicos en C y LLVM/SSA;
 - comprobación de constantes y aritmética segura: índices constantes derivados, rechazo en compilación de división/resto por cero, `INT_MIN / -1`, `INT_MIN % -1` y overflow constante de `+ - *`; pánico en ejecución en C y LLVM/SSA para división/resto por cero, `INT_MIN / -1`, overflow de `+`, `-`, `*` y negación;
@@ -58,7 +59,8 @@ Medido el 22/12/2026 en `feat/p0-p1-genesis` (base `a7564d2` + ciclos de límite
 | Verificador de IR | 56/56 IR válidas (normal y optimizada) + 33 casos inválidos rechazados + 4 regresiones CFG |
 | Optimizador (`tests/correr_optimizador.py`) | 33/33 pruebas · división negativa truncada hacia cero, DCE seguro y propagación conservadora |
 | Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 45/45 pruebas · 0 fallos · semántica, IR095/IR101–IR103 y pánico runtime C/LLVM/SSA |
-| Monomorfización (`tests/correr_genericos.py`) | 24/24 pruebas · funciones genéricas especializadas por tipos concretos en C/LLVM/SSA; IR sin marcadores `$T`/`T` |
+| Monomorfización (`tests/correr_genericos.py`) | 85/85 pruebas · funciones y métodos genéricos (impl/traits) especializados por tipos concretos en C/LLVM/SSA; IR sin marcadores `$T`/`T` |
+| `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 43/43 pruebas · constructores, `match` exhaustivo, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
 | Ejecución `arrays_bucle` (2M iter, -O2, mediana) | C 15,89 ms · LLVM 16,91 ms · SSA+LLVM 17,03 ms; working set pico 3,67 / 3,85 / 3,85 MiB |
 | Ejecución `bucle_entero` (2M iter, -O2, mediana) | C 21,55 ms · LLVM 21,41 ms · SSA+LLVM 21,85 ms; working set pico 3,67 / 3,85 / 3,85 MiB |
 | Compilación C (56 ficheros válidos, 549 líneas) | mediana 42,1 ms · 1.332 programas/s · 13.054 líneas/s (5 ejecuciones; rango 41,6–47,2 ms) |
@@ -78,7 +80,8 @@ python tests/correr_tests_ssa.py    # SSA+LLVM: 74 OK · 30 phis · 4/4 regresio
 python tests/correr_verificador.py  # verificador: 56 IR válidas + 33 negativos + 4 regresiones CFG
 python tests/correr_optimizador.py  # optimizador: 33 pruebas · 0 fallos
 python tests/correr_constantes.py    # constantes/división: 45 pruebas · 0 fallos
-python tests/correr_genericos.py      # monomorfización: 24 pruebas · 0 fallos
+python tests/correr_genericos.py      # monomorfización: 85 pruebas · 0 fallos
+python tests/correr_option_result.py  # Option/Result y ?: 43 pruebas · 0 fallos
 python tests/correr_diferencial.py  # C == LLVM == SSA+LLVM
 python benchmarks/bench_compilador.py  # C, LLVM y SSA+LLVM: 5 ejecuciones, mediana y rango
 python benchmarks/bench_ejecucion.py  # ejecución C/LLVM/SSA+LLVM: tiempo y memoria (5 ejecuciones)
@@ -98,16 +101,15 @@ Limitaciones actuales:
 - No hay tipos `fn` anidados ni valores `fn` en campos de struct o arrays.
 - En SSA los slots `fn` quedan en memoria; no se promueven a nodos `phi`.
 - El verificador exige `firma_fn` en llamadas indirectas, comprueba aridad y tipos, y valida duplicados, tipos y consistencia de firma con `store`, `global` y `phi` (IR096–IR100).
-- Las funciones genéricas se monomorfizan por los tipos concretos de sus argumentos; usar una función genérica como valor o métodos genéricos no está soportado todavía.
+- Las funciones genéricas y los métodos genéricos en `impl`/`trait` se monomorfizan por los tipos concretos de sus argumentos; usar una función o método genérico como valor no está soportado todavía.
 
 ## Lo que realmente falta (no implementado)
 
 - **MLIR y pipeline LLVM avanzado**: no se usa MLIR; la IR es propia y textual. En este entorno faltan `opt`, `llc`, `llvm-as`, `llvm-config` y MLIR, por lo que no hay optimización textual LLVM ni MLIR verificable.
 - **Préstamos, ownership y lifetimes**: no existen. Hay límites de arrays y aritmética segura (constantes y runtime, incluido overflow de `+`/`-`/`*` y negación), pero no hay verificación de memoria.
-- **`Option` / `Result`**: no existen en el lenguaje. No hay propagación de errores con `?`.
 - **`async` / `await`, hilos, tareas y canales**: no implementado.
 - **Módulos y paquetes**: `use` carga `modulo.gen` del mismo directorio con detección de ciclos; faltan paquetes, biblioteca estándar y enlazado general.
-- **Tipos y características avanzadas**: faltan enums, std solo tiene `println`/`lee`/`argv`, pattern matching solo para `i32`/identificador, closures, traits con despacho dinámico, genéricos avanzados (métodos genéricos, funciones genéricas como valor, associated types y const generics), SIMD/intrinsics y depuración.
+- **Tipos y características avanzadas**: faltan enums, std solo tiene `println`/`lee`/`argv`, pattern matching solo para `i32`/identificador y variantes `Option`/`Result`, closures, traits con despacho dinámico, genéricos avanzados (funciones y métodos genéricos como valor, traits genéricos de tipo, associated types y const generics), SIMD/intrinsics y depuración.
 - **AST y diagnósticos**: cada nodo del AST tiene `span` (línea/columna de inicio y fin) y los errores semánticos incluyen línea y columna; faltan diagnósticos uniformes en todas las fases del compilador.
 - **Verificador**: comprueba duplicados, tipos y consistencia de `firma_fn` con `global`/`store`/`phi`; los diagnósticos de IR llevan línea.
 - **Optimizador**: limitado a pases sobre slots (promoción conservadora de parámetros, plegado i32 con división/resto truncados hacia cero y sin plegar división por cero/`INT_MIN/-1`/overflow, copias conservadoras y DCE que conserva `lee`/`getindex`); sin optimización SSA, inlining, desenrollado, vectorización, IPO, LTO, PGO ni caché incremental.
@@ -161,6 +163,7 @@ python tests/correr_verificador.py  # invariantes de la IR
 python tests/correr_optimizador.py  # pases del optimizador y C optimizado
 python tests/correr_constantes.py    # constantes, división/resto y desbordamiento
 python tests/correr_genericos.py     # monomorfización de genéricos
+python tests/correr_option_result.py # Option/Result y propagación con ?
 python tests/correr_diferencial.py  # C vs LLVM vs SSA: mismo resultado y salida
 python benchmarks/bench_ejecucion.py  # ejecución C/LLVM/SSA+LLVM: tiempo y memoria
 ```
@@ -169,7 +172,7 @@ python benchmarks/bench_ejecucion.py  # ejecución C/LLVM/SSA+LLVM: tiempo y mem
 
 - La IA **propone**; el compilador y los tests **disponen**.
 - Nada se documenta como hecho sin haberlo medido.
-- La seguridad de memoria y el manejo de errores (`Option`/`Result`) son objetivos pendientes, no características actuales.
+- La seguridad de memoria (préstamos, ownership y lifetimes) es un objetivo pendiente, no una característica actual. `Option`/`Result` y `?` ya existen con las limitaciones indicadas en `docs/ESTADO_REAL.md`.
 
 ## Licencia
 

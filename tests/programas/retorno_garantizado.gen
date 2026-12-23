@@ -1,0 +1,49 @@
+// esperado: 26
+module t;
+
+fn clasifica(x: i32) -> i32 {
+    if x > 0 {
+        return 1;
+    } else {
+        return 2;
+    }
+}
+
+fn con_panico(x: i32) -> i32 {
+    if x < 0 {
+        panic("negativo");
+    } else {
+        return x;
+    }
+}
+
+fn con_match(x: i32) -> i32 {
+    match x {
+        0 => return 10,
+        _ => return 20,
+    }
+}
+
+fn nada() -> void {
+    let x = 1;
+}
+
+struct Caja {
+    v: i32
+}
+
+impl Caja {
+    fn valor(self, x: i32) -> i32 {
+        if x > 0 {
+            return self.v;
+        } else {
+            return 0;
+        }
+    }
+}
+
+fn main() -> i32 {
+    nada();
+    let c = Caja { v: 1 };
+    return clasifica(1) + clasifica(-1) + con_panico(3) + con_match(1) + c.valor(1) - 1;
+}

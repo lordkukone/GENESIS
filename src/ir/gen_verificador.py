@@ -39,11 +39,31 @@ def _div_entera(a, b):
     return -q if (a < 0) != (b < 0) else q
 
 
-def _longitud_array(tipo):
-    partes = tipo.split(':')
-    if len(partes) >= 3 and partes[2].isdigit():
-        return int(partes[2])
+def _info_array_tipo(tipo):
+    if not isinstance(tipo, str):
+        return None
+    if tipo.startswith('array:'):
+        partes = tipo.split(':')
+        if len(partes) >= 3 and partes[2].isdigit():
+            return partes[1], int(partes[2])
+        return None
+    if tipo.startswith('array__'):
+        resto = tipo[len('array__'):]
+        if '__' in resto:
+            elem, n = resto.rsplit('__', 1)
+            if elem and n.isdigit():
+                return elem, int(n)
     return None
+
+
+def _longitud_array(tipo):
+    info = _info_array_tipo(tipo)
+    return info[1] if info else None
+
+
+def _elem_array(tipo):
+    info = _info_array_tipo(tipo)
+    return info[0] if info else None
 
 
 def _texto_firma(firma):
@@ -149,7 +169,7 @@ def _clasificar(s):
                 'params': [x.strip() for x in m.group(3).split(',') if x.strip()], 'args': []}
     m = re.match(r'^slot array (\w+)\[(\d+)\] %(\w+)$', s)
     if m:
-        return {'op': 'slot', 'tipo': 'array:%s:%s' % (m.group(1), m.group(2)),
+        return {'op': 'slot', 'tipo': 'array__%s__%s' % (m.group(1), m.group(2)),
                 'nombre': m.group(3), 'args': [], 'array': True}
     m = re.match(r'^slot (\w+) %(\w+)$', s)
     if m:
@@ -279,9 +299,18 @@ def verificar_ir(texto, exigir_ssa=False):
                 diagnosticos.append(Diagnostico(linea, 'IR011', 'campo duplicado %s.%s' % (nombre, cn)))
             vistos.add(cn)
         structs[nombre] = dict(campos)
+    def tipo_array_conocido(t, extra=()):
+        info = _info_array_tipo(t)
+        if not info:
+            return False
+        elem = info[0]
+        if _info_array_tipo(elem):
+            return tipo_array_conocido(elem, extra)
+        return elem in PRIMITIVOS or elem in structs or elem in extra
+
     for nombre, campos, linea in programa['structs']:
         for cn, ct in campos:
-            if ct not in PRIMITIVOS and ct not in structs:
+            if ct not in PRIMITIVOS and ct not in structs and not tipo_array_conocido(ct):
                 diagnosticos.append(Diagnostico(linea, 'IR012',
                                                 'struct %s: tipo desconocido %s en %s' % (nombre, ct, cn)))
 
@@ -296,9 +325,9 @@ def verificar_ir(texto, exigir_ssa=False):
     for f in programa['funcs']:
         gen = set()
         for pn, pt in f['params']:
-            if pt not in PRIMITIVOS and pt not in structs and not pt.startswith('array:'):
+            if pt not in PRIMITIVOS and pt not in structs and not _info_array_tipo(pt):
                 gen.add(pt)
-        if f['ret'] not in PRIMITIVOS and f['ret'] not in structs and not f['ret'].startswith('array:'):
+        if f['ret'] not in PRIMITIVOS and f['ret'] not in structs and not _info_array_tipo(f['ret']):
             gen.add(f['ret'])
         firmas[f['nombre']] = {'ret': f['ret'], 'params': [pt for _, pt in f['params']],
                                'gen': gen}
@@ -308,11 +337,11 @@ def verificar_ir(texto, exigir_ssa=False):
         genericos = set(firmas[nombre]['gen'])
 
         def conocido(t):
-            if isinstance(t, str) and t.startswith('array:'):
-                partes = t.split(':')
-                return (len(partes) == 3 and partes[2].isdigit()
-                        and (partes[1] in PRIMITIVOS or partes[1] in structs
-                             or partes[1] in genericos))
+            info = _info_array_tipo(t)
+            if info:
+                elem = info[0]
+                return (elem in PRIMITIVOS or elem in structs or elem in genericos
+                        or conocido(elem))
             return t in PRIMITIVOS or t in structs or t in genericos
 
         # ---- firma
@@ -491,8 +520,8 @@ def verificar_ir(texto, exigir_ssa=False):
                             tipo = slots[c['base']]
                     elif op == 'getindex':
                         st = slots.get(c['base'])
-                        if st and st.startswith('array:'):
-                            tipo = st.split(':')[1]
+                        if _info_array_tipo(st):
+                            tipo = _elem_array(st)
                     elif op == 'getfield':
                         st = slots.get(c['base'])
                         if st in structs and c['campo'] in structs[st]:
@@ -560,13 +589,21 @@ def verificar_ir(texto, exigir_ssa=False):
                         v = valor_constante(c['args'][0])
                         if v is not None and _cabe_i32(-v):
                             res = -v
-                    elif c['op'] == 'binop' and c['simbolo'] in ('+', '-', '*', '/', '%'):
+                    elif c['op'] == 'binop' and c['simbolo'] in ('+', '-', '*', '/', '%', '<<', '>>'):
                         a = valor_constante(c['args'][0])
                         b = valor_constante(c['args'][1])
                         if a is not None and b is not None:
                             sim = c['simbolo']
                             if sim in ('/', '%') and (b == 0 or (a == I32_MIN and b == -1)):
                                 res = None
+                            elif sim in ('<<', '>>'):
+                                if not (0 <= b <= 31):
+                                    res = None
+                                elif sim == '<<':
+                                    r = a << b
+                                    res = r if _cabe_i32(r) else None
+                                else:
+                                    res = a >> b
                             elif sim == '+':
                                 res = a + b
                             elif sim == '-':
@@ -662,7 +699,7 @@ def verificar_ir(texto, exigir_ssa=False):
                 if op == 'setindex':
                     base = c['base']
                     st = slots.get(base)
-                    if not st or not st.startswith('array:'):
+                    if not _info_array_tipo(st):
                         diagnosticos.append(Diagnostico(nro, 'IR061', 'setindex sobre algo que no es array: %%%s' % base))
                     else:
                         idx = int(c['indice'])
@@ -670,7 +707,7 @@ def verificar_ir(texto, exigir_ssa=False):
                         if n is not None and idx >= n:
                             diagnosticos.append(Diagnostico(nro, 'IR094',
                                 'setindex %%%s: indice %d fuera de limites para array[%d]' % (base, idx, n)))
-                        comprueba_arg(c['args'][0], st.split(':')[1], 'setindex %%%s' % base)
+                        comprueba_arg(c['args'][0], _elem_array(st), 'setindex %%%s' % base)
                     continue
                 if op == 'setfield':
                     base, campo = c['base'], c['campo']
@@ -813,13 +850,13 @@ def verificar_ir(texto, exigir_ssa=False):
                     elif exigir_ssa:
                         st = slots[c['base']]
                         # arrays, structs y fn quedan en memoria y admiten load en SSA
-                        if not st.startswith('array:') and st not in structs and st != 'fn':
+                        if not _info_array_tipo(st) and st not in structs and st != 'fn':
                             diagnosticos.append(Diagnostico(nro, 'IR078',
                                 'load escalar %%%s prohibido en modo SSA' % c['base']))
                     continue
                 if op == 'getindex':
                     st = slots.get(c['base'])
-                    if not st or not st.startswith('array:'):
+                    if not _info_array_tipo(st):
                         diagnosticos.append(Diagnostico(nro, 'IR079', 'getindex sobre algo que no es array: %%%s' % c['base']))
                     else:
                         idx_txt = c['args'][0].strip()
@@ -908,6 +945,9 @@ def verificar_ir(texto, exigir_ssa=False):
                                 if not _cabe_i32(r):
                                     diagnosticos.append(Diagnostico(nro, 'IR103',
                                         'desbordamiento aritmetico constante: %d %s %d' % (ca, sim, cb)))
+                            elif sim in ('<<', '>>') and cb is not None and not (0 <= cb <= 31):
+                                diagnosticos.append(Diagnostico(nro, 'IR104',
+                                    'desplazamiento fuera de rango 0..31: %s %d' % (sim, cb)))
                     elif sim in ('&&', '||'):
                         comprueba_arg(va, 'bool', 'operacion %s' % sim)
                         comprueba_arg(vb, 'bool', 'operacion %s' % sim)

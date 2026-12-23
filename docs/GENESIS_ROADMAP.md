@@ -62,8 +62,8 @@ y 74/74 en LLVM con 7/7 regresiones LLVM; 74/74 por SSA+LLVM con 30 nodos phi y
 Implementado: IR tipada (i32/f32/f64/bool/str/struct/array), casts `as`, CFG,
 dominadores, SSA con phi (gen_ssa.py), verificador de invariantes (gen_verificador.py),
 modulos locales (`use` carga `modulo.gen` del mismo directorio), lambdas sin captura,
-funciones como valor en parametros y variables locales `fn`, limites de arrays comprobados en compilacion/verificador/ejecucion, validacion de `break`/`continue`/`return`, `argv(i)` y benchmark de ejecucion/memoria C vs LLVM vs SSA+LLVM (`benchmarks/bench_ejecucion.py`).
-Pendiente (no implementado): MLIR, prestamos/ownership, Option/Result, async/await,
+funciones como valor en parametros y variables locales `fn`, `Option`/`Result` con `?`, limites de arrays comprobados en compilacion/verificador/ejecucion, validacion de `break`/`continue`/`return`, `argv(i)` y benchmark de ejecucion/memoria C vs LLVM vs SSA+LLVM (`benchmarks/bench_ejecucion.py`).
+Pendiente (no implementado): MLIR, prestamos/ownership, async/await,
 paquetes/biblioteca estandar/enlazado general, enums, closures, retorno de tipo `fn`,
 tipos `fn` anidados o en arrays/structs, GPU/Tensor/RT en la IR, optimizacion SSA y comparacion de ejecucion frente a C/Rust nativos.
 Ver docs/ESTADO_REAL.md.

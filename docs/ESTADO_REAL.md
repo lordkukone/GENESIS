@@ -1,13 +1,17 @@
 # GENESIS - ESTADO REAL (medido)
 
-Fecha: 22/12/2026
+Fecha: 23/12/2026
 Rama: `feat/p0-p1-genesis` (base `a7564d2` + ciclos de límites de arrays, control de flujo, optimizador seguro, benchmark de ejecución y constantes/división segura)
 
 Este documento es la referencia de lo que existe y lo que falta. Los documentos
 de diseño (`GENESIS_ARCHITECTURE.md`, `GENESIS_LANGUAGE_SPEC.md`,
 `GENESIS_IR_SPEC.md`, etc.) describen objetivos; no son características
-implementadas. La auditoría y el plan están en `AUDIT.md`, `ARCHITECTURE.md`,
-`ROADMAP.md` y `BENCHMARKS_BASELINE.md` en la raíz.
+implementadas. La auditoría y el plan actualizados están en
+`docs/GENESIS_PLAN_10.md`; el estado de suites más reciente es: C 83/83,
+LLVM 83/83 + 7/7 regresiones, SSA+LLVM 83/83 + 4/4 regresiones, diferencial
+83/83, verificador 61/61 + 33 negativos, optimizador 33/33, constantes 81/81,
+genéricos 111/111, Option/Result 47/47, efectos 46/46, buffering GPU 38/38 y
+Vulkan 21/21.
 
 ## Lo medido
 
@@ -21,7 +25,11 @@ implementadas. La auditoría y el plan están en `AUDIT.md`, `ARCHITECTURE.md`,
 | Verificador de IR (`tests/correr_verificador.py`) | 56/56 IR válidas (normal y optimizada) + 33 casos inválidos rechazados + 4 regresiones CFG |
 | Optimizador (`tests/correr_optimizador.py`) | 33/33 pruebas · 0 fallos |
 | Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 45/45 pruebas · 0 fallos |
-| Monomorfización (`tests/correr_genericos.py`) | 24/24 pruebas · C/LLVM/SSA con genéricos i32/f32/f64/bool/str y errores de inferencia |
+| Monomorfización (`tests/correr_genericos.py`) | 85/85 pruebas · C/LLVM/SSA con funciones/métodos genéricos (impl/traits), i32/f32/f64/bool/str, structs, arrays y errores explícitos |
+| `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 43/43 pruebas · constructores, `match` exhaustivo, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
+| Buffering GPU fase 1 (`benchmarks/bench_buffering.py`) | 25 corridas en RTX 5070 y RTX 5060 Ti (SM 12.0): single/double/triple, 3 políticas adaptive + reeval, 60/144/240 Hz simulados, 0 errores de comprobación, fuga 0 bytes; revisión de cierre corrigió drift cronológico e histéresis de reeval; detalle en `docs/OMEGA_BUFFERING.md` |
+| Gráficos Vulkan fase 2 inicial (`tests/correr_graphics_vulkan.py`) | 21/21 pruebas: compilación de shaders, ventana/swapchain real, FIFO 60, ritmo 45, IMMEDIATE, entrada sintética y modo inválido; detalle en `docs/OMEGA_GRAPHICS.md` |
+| Medición gráfica (`benchmarks/bench_graphics.py`) | 5 corridas en RTX 5070: FIFO 60 Hz fijo (171/174 intervalos cerca del refresco), VRR no activo (`fixed_refresh`), IMMEDIATE/MAILBOX sin bloqueo de host (3.672/4.176 FPS) pero sin marcas por frame por coalescencia, entrada sintética FIFO 60 ~49 ms entrada->presentación (120/120 eventos); CSV/JSON en `benchmarks/resultados_omega/graphics_*` |
 | Benchmark de ejecución (`benchmarks/bench_ejecucion.py`) | 2 workloads × 3 vías: misma salida validada; 2M iteraciones, `-O2`, 5 ejecuciones cronometradas |
 
 Los tests de error incluyen los casos de `fn` como valor (`error_fn_*`),
@@ -70,8 +78,28 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
     en modulo`, `PANIC: desbordamiento en suma`, `PANIC: desbordamiento en resta`,
     `PANIC: desbordamiento en multiplicacion` o `PANIC: desbordamiento en
     negacion`.
-- Monomorfización real de funciones genéricas por llamada: `id<T>`, `suma<T>`, varios parámetros de tipo, retorno inferido en forma corta, cuerpos en bloque y parámetros `fn(T) -> T`; la IR y los backends reciben solo tipos concretos (sin `$T`/`T`). Los métodos genéricos y usar una función genérica como valor se rechazan.
-- Traits/impl básicos con resolución estática; faltan traits/métodos genéricos, associated types y const generics.
+- Monomorfización real de funciones y métodos genéricos por llamada: `id<T>`, `suma<T>`, métodos en `impl` y `impl Trait for Tipo`, métodos de trait con cuerpo por defecto, varios parámetros de tipo, retorno inferido en forma corta, cuerpos en bloque y parámetros `fn(T) -> T`; la IR y los backends reciben solo tipos concretos (sin `$T`/`T`). Se rechazan usar una función o método genérico como valor, métodos genéricos sin `self`, traits genéricos de tipo e impls con métodos faltantes, extra o de firma incompatible.
+- `Option<T>` y `Result<T, E>` con constructores `Some`/`None`/`Ok`/`Err`; `match` con patrones de variante (`Some(v)`, `None`, `Ok(v)`, `Err(e)`), comodín `_`, rechazo de patrones duplicados o de otra variante y comprobación de exhaustividad; y propagación temprana con `?` en Option y Result (incluida la expresión `Some(f()?)` y el interior de bucles). Las especializaciones de funciones, métodos y traits genéricos aceptan Option/Result como tipos concretos. La representación en IR son structs cerrados `Option__<T>` y `Result__<T>__<E>` con etiqueta `tag` y campos `valor`/`error`; no hay `null`.
+- Traits/impl con resolución estática y validación de contrato; faltan traits genéricos de tipo, despacho dinámico, associated types y const generics.
+- Structs genéricos definidos por el usuario con monomorfización por argumentos
+  de tipo y nombres canónicos en IR (`Caja__i32`, `Par__i32__f64`,
+  `Caja__Option__i32`); layouts en C/LLVM y rechazo de recursión sin
+  indirección. Pruebas en `tests/correr_genericos.py` (111/111).
+- Análisis estático de efectos, alias por raíz y seguridad de bucles paralelos
+  en `src/semantica/gen_efectos.py`: pureza, IO, entorno, pánico, GPU,
+  llamadas directas/indirectas, lecturas/escrituras y motivos para rechazar
+  paralelización; API JSON y CLI, con 46 pruebas. No implementa hilos ni
+  paralelismo todavía.
+
+## Limitaciones actuales de Option/Result y ?
+
+- `None`, `Ok` y `Err` necesitan un tipo esperado (anotación `let`, retorno, parámetro o argumento); `Some` infiere el tipo de su payload.
+- `?` exige que la función devuelva la misma familia (`Option` con `Option`; `Result` con `Result`) y, en `Result`, el mismo tipo de error. No hay conversión automática entre tipos de error ni entre Option y Result.
+- No hay métodos `unwrap`/`expect` ni operador alternativo; el desempaquetado se hace con `match`.
+- `None` usado directamente como argumento de una función o método genérico no infiere el parámetro de tipo; hay que pasar una variable anotada (`let x: Option<T> = None;`).
+- `Option`/`Result` no admiten `void` ni tipos `fn` como payload. Los structs, los tipos anidados (`Option<Result<T, E>>`) y los genéricos con tipos inferibles están soportados.
+- El `match` de variantes es de un nivel; para anidar se usan `match` anidados.
+- No hay enums generales definidos por el usuario; `Option` y `Result` son los dos tipos variante integrados.
 - IR tipada de tres direcciones (`gen_ir.py`).
 - Verificador de invariantes (`gen_verificador.py`): slots, definición única,
   tipos, dominancia, saltos, terminadores, llamadas, `firma_fn` en llamadas
@@ -85,6 +113,23 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
   (corta en etiquetas/terminadores/llamadas, no toca slots `fn`).
 - Backend C y backend LLVM con f32/f64, casts, structs/arrays tipados, `printf`
   y nodos `phi`; ambos usan comprobación de límites en `getindex`.
+- Biblioteca CUDA de buffering CPU-GPU (`src/backends/cuda/genesis_pipeline.hpp`):
+  1, 2 o 3 slots de buffers, un stream y eventos por slot, pinned memory,
+  pool fijo, comprobación de resultados y cambio de modo en punto seguro.
+  Se usa en el backend directo de `gpu(cuda)` a través de `gen_cuda.py` y
+  `genesis_build.py` (modo binario `a op b`; opciones `--mode`, `--frames`,
+  `--warmup`), con pruebas en `tests/correr_gpu_buffering.py` y medición en
+  `benchmarks/bench_gpu_buffering.py`. Sigue sin bajarse a IR ni ser un motor
+  de renderizado; `gpu(tensor)` conserva su plantilla `wmma` separada. Ver
+  `docs/OMEGA_BUFFERING.md`.
+- Backend gráfico Vulkan independiente (fase 2 inicial,
+  `src/backends/vulkan/genesis_vulkan.hpp`): ventana Win32 propia, swapchain con
+  FIFO/MAILBOX/IMMEDIATE, dynamic rendering, shaders SPIR-V para un triángulo,
+  `VK_EXT_present_timing`/`VK_KHR_present_id2`, timestamps calibrados a QPC y
+  entrada sintética `SendInput`. Mide V-Sync FIFO, clasifica VRR
+  (`fixed_refresh` en la salida actual; no activo), prueba IMMEDIATE/MAILBOX sin
+  afirmar tearing visible y mide latencia de entrada sintética. No está integrado
+  en el lenguaje ni es un motor; límites en `docs/OMEGA_GRAPHICS.md`.
 
 ## Limitaciones actuales de funciones como valor
 
@@ -96,7 +141,7 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 - Las lambdas sin captura solo se admiten como `let nombre = |...| ...;` y se convierten en funciones con nombre; no se pueden pasar directamente como argumento.
 - En SSA los slots `fn` permanecen en memoria; no se promueven a `phi`.
 - El verificador comprueba `firma_fn` en llamadas indirectas (presencia, aridad y tipos) y valida duplicados, tipos y consistencia de firma con `global`/`store`/`phi` (IR096–IR100).
-- Las funciones genéricas se monomorfizan por tipos concretos; usar una función genérica como valor o métodos genéricos no está soportado todavía.
+- Las funciones y métodos genéricos se monomorfizan por tipos concretos; usar una función o método genérico como valor no está soportado todavía.
 
 ## No implementado (pendiente)
 
@@ -105,8 +150,6 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 - **Préstamos / ownership / lifetimes**: no existen. Hay límites de arrays y
   aritmética segura (constantes y runtime, incluido overflow de `+`/`-`/`*` y
   negación), pero no verificación de memoria.
-- **`Option` / `Result`**: no existen en el lenguaje; no hay `?` ni propagación
-  de errores.
 - **`async` / `await`**: no existen. Tampoco hilos, tareas, canales ni runtime escalable.
 - **Paquetes y biblioteca estándar**: `use` solo carga `modulo.gen` del mismo
   directorio; no hay gestor de paquetes, biblioteca estándar ni enlazado general.
@@ -115,10 +158,17 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
   indicadas arriba; las lambdas que capturan variables y los closures siguen
   pendientes.
 - **Traits con despacho dinámico**, **associated types** y **const generics**;
-  los métodos genéricos y las funciones genéricas como valor siguen pendientes.
+  las funciones y métodos genéricos como valor siguen pendientes.
 - **GPU / Tensor Cores / RT en el pipeline**: los bloques `gpu(...)` y `rt { }`
-  se reconocen, pero no se bajan a IR. Hay prototipos separados que no se
-  verifican en este estado.
+  se reconocen, pero no se bajan a IR. `gpu(cuda)` se compila en el backend
+  directo con `gen_cuda.py`/`genesis_build.py` usando la biblioteca de buffering
+  `src/backends/cuda/genesis_pipeline.hpp`; `gpu(tensor)` conserva su plantilla
+  `wmma` separada y no se verifican en las suites de CPU. El backend gráfico
+  Vulkan de fase 2 (`src/backends/vulkan/`) es independiente: tiene ventana y
+  swapchain reales para medir V-Sync/VRR/entrada, pero no está integrado en el
+  lenguaje, no es un motor, no verifica tearing visual, no usa Tensor/RT Cores y
+  no maneja multi-GPU. La biblioteca CUDA de buffering sigue sin swapchain ni
+  renderizado.
 - **SIMD, intrinsics, información de depuración, ABI avanzada, enlazado entre módulos**.
 - **LSP, formateador, debugger, profiler, PGO, autopilot real**.
 - **e-graphs, superoptimizador, STOKE, IA verificada**: prototipos aislados, no
@@ -195,6 +245,12 @@ python tests/correr_verificador.py
 python tests/correr_optimizador.py
 python tests/correr_constantes.py
 python tests/correr_genericos.py
+python tests/correr_option_result.py
 python tests/correr_diferencial.py
+python tests/correr_gpu_buffering.py
+python tests/correr_graphics_vulkan.py
 python benchmarks/bench_ejecucion.py
+PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_buffering.py
+PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_gpu_buffering.py
+PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_graphics.py
 ```

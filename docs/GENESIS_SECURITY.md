@@ -3,9 +3,9 @@
 Seguridad, fiabilidad y verificacion de GENESIS. Autor: Xoxete · 20/12/2026.
 
 > **Aviso de estado real:** estas garantias NO estan implementadas todavia.
-No hay `Option`/`Result`, ni verificacion de prestamos, ni comprobacion de
-limites de arrays, ni `unsafe`. La unica verificacion real hoy es el chequeo de
-tipos y el verificador de invariantes de la IR. Ver `docs/ESTADO_REAL.md`.
+No hay verificacion de prestamos ni `unsafe`. `Option<T>`, `Result<T, E>` y `?`
+ya existen. La verificacion actual incluye tipos, limites de arrays, aritmetica
+segura y el verificador de invariantes de la IR. Ver `docs/ESTADO_REAL.md`.
 
 ## En el lenguaje
 ```

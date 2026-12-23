@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ir'))
 from gen_parser import parsear, parsear_archivo  # noqa: E402
-from gen_tipos import analiza  # noqa: E402
+from gen_tipos import analiza, info_array_ir  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 
 TIPO = {'i32': 'i32', 'void': 'void', 'bool': 'i1', 'str': 'ptr', 'f32': 'float', 'f64': 'double', 'fn': 'ptr',
@@ -81,10 +81,35 @@ def llvm_de_ir(ir_texto):
                     args_tipos.append(pt)
             firmas[mf.group(1)] = (mf.group(3), args_tipos)
 
+    arrays = {}
+    orden_arrays = []
+
+    def registra_array(nombre):
+        if nombre in arrays:
+            return nombre
+        info = info_array_ir(nombre)
+        if not info:
+            return None
+        elem, n = info
+        if elem.startswith('array__'):
+            registra_array(elem)
+        arrays[nombre] = (elem, n)
+        orden_arrays.append(nombre)
+        return nombre
+
+    for linea in lineas:
+        msa = re.match(r'slot array (\w+)\[(\d+)\] %(\w+)', linea.strip())
+        if msa:
+            registra_array('array__%s__%s' % (msa.group(1), msa.group(2)))
+    for tok in re.findall(r'\barray__\w+', ir_texto):
+        registra_array(tok)
+
     def tipo_llvm(t):
         if t in TIPO:
             return TIPO[t]
         if t in structs:
+            return '%' + t
+        if t in arrays or (isinstance(t, str) and t.startswith('array__')):
             return '%' + t
         return 'i32'
 
@@ -114,7 +139,7 @@ def llvm_de_ir(ir_texto):
     esc_bounds = ''.join(chr(92) + '%02X' % b for b in datos_bounds)
     cabecera = ['; generado por GENESIS', 'declare i32 @printf(ptr, ...)',
                 'declare void @abort()', 'declare void @exit(i32)', 'declare i32 @getchar()',
-                'declare i32 @atoi(ptr)',
+                'declare i32 @atoi(ptr)', 'declare i32 @fflush(ptr)',
                 '@.msg_bounds = private constant [%d x i8] c"%s"' % (len(datos_bounds), esc_bounds),
                 _msg('.msg_div_cero', 'PANIC: division por cero'),
                 _msg('.msg_mod_cero', 'PANIC: modulo por cero'),
@@ -124,6 +149,10 @@ def llvm_de_ir(ir_texto):
                 _msg('.msg_resta_over', 'PANIC: desbordamiento en resta'),
                 _msg('.msg_mul_over', 'PANIC: desbordamiento en multiplicacion'),
                 _msg('.msg_neg_over', 'PANIC: desbordamiento en negacion'),
+                _msg('.msg_cast_nan', 'PANIC: cast a i32 con NaN'),
+                _msg('.msg_cast_inf', 'PANIC: cast a i32 con infinito'),
+                _msg('.msg_cast_range', 'PANIC: cast a i32 fuera de rango'),
+                _msg('.msg_shift_range', 'PANIC: desplazamiento fuera de rango'),
                 'define void @__genesis_check_bounds(i32 %idx, i32 %len) {',
                 'entry:',
                 '  %ok = icmp ult i32 %idx, %len',
@@ -131,6 +160,7 @@ def llvm_de_ir(ir_texto):
                 'bad:',
                 '  %%p = getelementptr [%d x i8], ptr @.msg_bounds, i64 0, i64 0' % len(datos_bounds),
                 '  %r = call i32 (ptr, ...) @printf(ptr %p)',
+                '  %fb = call i32 @fflush(ptr null)',
                 '  call void @exit(i32 1)',
                 '  unreachable',
                 'cont:',
@@ -144,6 +174,7 @@ def llvm_de_ir(ir_texto):
                 '  %m0 = icmp ne i32 %es_mod, 0',
                 '  %msg0 = select i1 %m0, ptr @.msg_mod_cero, ptr @.msg_div_cero',
                 '  %r0 = call i32 (ptr, ...) @printf(ptr %msg0)',
+                '  %fd0 = call i32 @fflush(ptr null)',
                 '  call void @exit(i32 1)',
                 '  unreachable',
                 'no_cero:',
@@ -155,6 +186,7 @@ def llvm_de_ir(ir_texto):
                 '  %m1 = icmp ne i32 %es_mod, 0',
                 '  %msg1 = select i1 %m1, ptr @.msg_mod_over, ptr @.msg_div_over',
                 '  %r1 = call i32 (ptr, ...) @printf(ptr %msg1)',
+                '  %fd1 = call i32 @fflush(ptr null)',
                 '  call void @exit(i32 1)',
                 '  unreachable',
                 'ok:',
@@ -190,6 +222,7 @@ def llvm_de_ir(ir_texto):
                 '  %msg_sr = select i1 %m1, ptr @.msg_resta_over, ptr @.msg_mul_over',
                 '  %msg = select i1 %m0, ptr @.msg_suma_over, ptr %msg_sr',
                 '  %r1 = call i32 (ptr, ...) @printf(ptr %msg)',
+                '  %fa = call i32 @fflush(ptr null)',
                 '  call void @exit(i32 1)',
                 '  unreachable',
                 'ok:',
@@ -201,10 +234,58 @@ def llvm_de_ir(ir_texto):
                 '  br i1 %min, label %desborda, label %ok',
                 'desborda:',
                 '  %r = call i32 (ptr, ...) @printf(ptr @.msg_neg_over)',
+                '  %fn = call i32 @fflush(ptr null)',
                 '  call void @exit(i32 1)',
                 '  unreachable',
                 'ok:',
                 '  ret void',
+                '}',
+                'define void @__genesis_check_shift(i32 %b) {',
+                'entry:',
+                '  %ok = icmp ult i32 %b, 32',
+                '  br i1 %ok, label %valido, label %invalido',
+                'invalido:',
+                '  %r = call i32 (ptr, ...) @printf(ptr @.msg_shift_range)',
+                '  %f = call i32 @fflush(ptr null)',
+                '  call void @exit(i32 1)',
+                '  unreachable',
+                'valido:',
+                '  ret void',
+                '}',
+                'define i32 @__genesis_check_fptosi(double %v) {'
+                'entry:',
+                '  %es_nan = fcmp uno double %v, %v',
+                '  br i1 %es_nan, label %c_nan, label %c_no_nan',
+                'c_nan:',
+                '  %rn = call i32 (ptr, ...) @printf(ptr @.msg_cast_nan)',
+                '  %fn = call i32 @fflush(ptr null)',
+                '  call void @exit(i32 1)',
+                '  unreachable',
+                'c_no_nan:',
+                '  %pos_inf = fdiv double 1.0, 0.0',
+                '  %neg_inf = fdiv double -1.0, 0.0',
+                '  %es_pinf = fcmp oeq double %v, %pos_inf',
+                '  %es_ninf = fcmp oeq double %v, %neg_inf',
+                '  %es_inf = or i1 %es_pinf, %es_ninf',
+                '  br i1 %es_inf, label %c_inf, label %c_no_inf',
+                'c_inf:',
+                '  %ri = call i32 (ptr, ...) @printf(ptr @.msg_cast_inf)',
+                '  %fi = call i32 @fflush(ptr null)',
+                '  call void @exit(i32 1)',
+                '  unreachable',
+                'c_no_inf:',
+                '  %alto = fcmp ogt double %v, 2147483647.0',
+                '  %bajo = fcmp olt double %v, -2147483648.0',
+                '  %fuera = or i1 %alto, %bajo',
+                '  br i1 %fuera, label %c_rango, label %c_ok',
+                'c_rango:',
+                '  %rr = call i32 (ptr, ...) @printf(ptr @.msg_cast_range)',
+                '  %fr = call i32 @fflush(ptr null)',
+                '  call void @exit(i32 1)',
+                '  unreachable',
+                'c_ok:',
+                '  %res = fptosi double %v to i32',
+                '  ret i32 %res',
                 '}',
                 '@__gen_argc = internal global i32 0',
                 '@__gen_argv = internal global ptr null',
@@ -226,9 +307,27 @@ def llvm_de_ir(ir_texto):
                 'nada:',
                 '  ret i32 0',
                 '}', '']
+    def emite_tipo(nombre, vistos):
+        if nombre in vistos:
+            return
+        vistos.add(nombre)
+        if nombre in arrays:
+            elem, n = arrays[nombre]
+            if elem in arrays or elem in structs:
+                emite_tipo(elem, vistos)
+            cabecera.append('%%%s = type [%d x %s]' % (nombre, n, tipo_llvm(elem)))
+        elif nombre in structs:
+            for _, ct in structs[nombre]:
+                if ct in structs or ct in arrays:
+                    emite_tipo(ct, vistos)
+            campos = ', '.join(tipo_llvm(ct) for _, ct in structs[nombre]) or ''
+            cabecera.append('%%%s = type { %s }' % (nombre, campos))
+
+    vistos_tipos = set()
     for nombre in orden_structs:
-        campos = ', '.join(tipo_llvm(ct) for _, ct in structs[nombre]) or ''
-        cabecera.append('%%%s = type { %s }' % (nombre, campos))
+        emite_tipo(nombre, vistos_tipos)
+    for nombre in orden_arrays:
+        emite_tipo(nombre, vistos_tipos)
     cabecera.append('')
 
     out = []
@@ -280,6 +379,18 @@ def llvm_de_ir(ir_texto):
         if base in params_fn and ('p_' + base) in slots:
             return '%p_' + base
         return '%' + base
+
+    def info_base_array(base):
+        if base in params_fn and ('p_' + base) in slots:
+            return '%p_' + base, slots['p_' + base]
+        return '%' + base, slots.get(base, '%array__i32__0')
+
+    def datos_array(tipo_arr):
+        info = info_array_ir(tipo_arr.lstrip('%'))
+        if info:
+            elem, n = info
+            return n, tipo_llvm(elem)
+        return None, 'i32'
 
     def busca_campo(base, campo):
         tb = tipo_slot_base(base).lstrip('%')
@@ -375,7 +486,8 @@ def llvm_de_ir(ir_texto):
 
         m = re.match(r'slot array (\w+)\[(\d+)\] %(\w+)', s)
         if m:
-            tipo = '[%s x %s]' % (m.group(2), tipo_llvm(m.group(1)))
+            canon = registra_array('array__%s__%s' % (m.group(1), m.group(2)))
+            tipo = '%' + canon
             slots[m.group(3)] = tipo
             allocas.append('  %%%s = alloca %s' % (m.group(3), tipo))
             continue
@@ -417,23 +529,23 @@ def llvm_de_ir(ir_texto):
         m = re.match(r'setindex %(\w+), (\d+), (.+)', s)
         if m:
             base, idx, v = m.group(1), m.group(2), val_llvm(m.group(3))
-            tipo_arr = slots.get(base, '[1 x i32]')
-            me = re.match(r'\[(\d+) x (.+)\]', tipo_arr)
-            elem = me.group(2) if me else 'i32'
+            ptr_arr, tipo_arr = info_base_array(base)
+            n, elem = datos_array(tipo_arr)
+            lit = '[%d x %s]' % (n, elem) if n is not None else tipo_arr
             gep = nuevo('g')
-            out.append('  %%%s = getelementptr %s, ptr %%%s, i32 0, i32 %s' % (gep, tipo_arr, base, idx))
+            out.append('  %%%s = getelementptr %s, ptr %s, i32 0, i32 %s' % (gep, lit, ptr_arr, idx))
             out.append('  store %s %s, ptr %%%s' % (elem, v, gep))
             continue
         m = re.match(r'(%t\d+) = getindex %(\w+), (.+)', s)
         if m:
             destino, base, idx = m.group(1), m.group(2), val_llvm(m.group(3))
-            tipo_arr = slots.get(base, '[1 x i32]')
-            me = re.match(r'\[(\d+) x (.+)\]', tipo_arr)
-            elem = me.group(2) if me else 'i32'
-            if me:
-                out.append('  call void @__genesis_check_bounds(i32 %s, i32 %s)' % (idx, me.group(1)))
+            ptr_arr, tipo_arr = info_base_array(base)
+            n, elem = datos_array(tipo_arr)
+            lit = '[%d x %s]' % (n, elem) if n is not None else tipo_arr
+            if n is not None:
+                out.append('  call void @__genesis_check_bounds(i32 %s, i32 %d)' % (idx, n))
             gep = nuevo('g')
-            out.append('  %%%s = getelementptr %s, ptr %%%s, i32 0, i32 %s' % (gep, tipo_arr, base, idx))
+            out.append('  %%%s = getelementptr %s, ptr %s, i32 0, i32 %s' % (gep, lit, ptr_arr, idx))
             out.append('  %s = load %s, ptr %%%s' % (destino, elem, gep))
             tipos_temp[destino] = elem
             continue
@@ -546,9 +658,13 @@ def llvm_de_ir(ir_texto):
             elif op == 'sitofp_f64':
                 out.append('  %s = sitofp i32 %s to double' % (destino, v)); tipos_temp[destino] = 'double'
             elif op == 'fptosi_f32':
-                out.append('  %s = fptosi float %s to i32' % (destino, v)); tipos_temp[destino] = 'i32'
+                ext = nuevo('fc')
+                out.append('  %%%s = fpext float %s to double' % (ext, v))
+                out.append('  %s = call i32 @__genesis_check_fptosi(double %%%s)' % (destino, ext))
+                tipos_temp[destino] = 'i32'
             elif op == 'fptosi_f64':
-                out.append('  %s = fptosi double %s to i32' % (destino, v)); tipos_temp[destino] = 'i32'
+                out.append('  %s = call i32 @__genesis_check_fptosi(double %s)' % (destino, v))
+                tipos_temp[destino] = 'i32'
             elif op == 'fpext':
                 out.append('  %s = fpext float %s to double' % (destino, v)); tipos_temp[destino] = 'double'
             elif op == 'fptrunc':
@@ -625,6 +741,8 @@ def llvm_de_ir(ir_texto):
                 elif op in ('/', '%') and t == 'i32':
                     out.append('  call void @__genesis_check_div(i32 %s, i32 %s, i32 %d)' % (
                         a, b, 1 if op == '%' else 0))
+                elif op in ('<<', '>>') and t == 'i32':
+                    out.append('  call void @__genesis_check_shift(i32 %s)' % b)
                 out.append('  %s = %s %s %s, %s' % (destino, BIN_INT[op], t, a, b))
                 tipos_temp[destino] = t
             elif op in ('&&', '||'):
@@ -750,7 +868,12 @@ def llvm_de_ir(ir_texto):
             continue
         m = re.match(r'panic (.+)', s)
         if m:
-            out.append('  call void @abort()')
+            v = val_llvm(m.group(1))
+            r = nuevo('pn')
+            fl = nuevo('fl')
+            out.append('  %%%s = call i32 (ptr, ...) @printf(ptr @.fmt_panico, ptr %s)' % (r, v))
+            out.append('  %%%s = call i32 @fflush(ptr null)' % fl)
+            out.append('  call void @exit(i32 1)')
             out.append('  unreachable')
             terminado = True
             continue
@@ -786,7 +909,8 @@ def llvm_de_ir(ir_texto):
         out.append('  ; no bajado: ' + s)
 
     resultado = out
-    fmt = ['@.fmt = private constant [4 x i8] c"%s\\0A\\00"' % '%s']
+    fmt = ['@.fmt = private constant [4 x i8] c"%s\\0A\\00"' % '%s',
+           '@.fmt_panico = private constant [11 x i8] c"PANIC: %s\\0A\\00"']
     return '\n'.join(cabecera + fmt + cadenas + [''] + resultado)
 
 

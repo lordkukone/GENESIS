@@ -127,6 +127,9 @@ class Parser:
             elif self.es('trait'):
                 self.come('trait')
                 nombre = self.come(tipo='ID')[1]
+                if self.es('<'):
+                    raise SyntaxError('trait generico no soportado (linea %d, columna %d)' % (
+                        self.mira()[2], self.mira()[3]))
                 self.come('{')
                 metodos = []
                 while not self.es('}'):
@@ -135,6 +138,9 @@ class Parser:
                 decls.append(self._nodo('trait', ini, nombre=nombre, metodos=metodos))
             elif self.es('impl'):
                 self.come('impl')
+                if self.es('<'):
+                    raise SyntaxError('impl generico no soportado (linea %d, columna %d)' % (
+                        self.mira()[2], self.mira()[3]))
                 primero = self.come(tipo='ID')[1]
                 rasgo = None
                 if self.es('for'):
@@ -152,6 +158,15 @@ class Parser:
             elif self.es('struct'):
                 self.come('struct')
                 nombre = self.come(tipo='ID')[1]
+                genericos = []
+                if self.es('<'):
+                    self.come('<')
+                    while True:
+                        genericos.append(self.come(tipo='ID')[1])
+                        if not self.es(','):
+                            break
+                        self.come(',')
+                    self._cierra_generico()
                 self.come('{')
                 campos = []
                 while not self.es('}'):
@@ -162,7 +177,7 @@ class Parser:
                     if self.es(','):
                         self.come(',')
                 self.come('}')
-                decls.append(self._nodo('struct', ini, nombre=nombre, campos=campos))
+                decls.append(self._nodo('struct', ini, nombre=nombre, genericos=genericos, campos=campos))
             else:
                 raise SyntaxError('se esperaba module o fn en la linea %d, columna %d, vi %r' % (
                     self.mira()[2], self.mira()[3], self.mira()[1]))
@@ -510,9 +525,44 @@ class Parser:
             n = self._nodo('cast', ini, valor=n, tipo=self.tipo())
         return n
 
+    def _intenta_structlit_generico(self):
+        if not self.es('<'):
+            return None
+        pos = self.i
+        copia = self.t[:]
+        try:
+            self.come('<')
+            args = [self.tipo()]
+            while self.es(','):
+                self.come(',')
+                args.append(self.tipo())
+            self._cierra_generico()
+        except SyntaxError:
+            self.i = pos
+            self.t = copia
+            return None
+        if not (self.es('{') and self.mira(1)[0] == 'ID' and self.mira(2)[1] == ':'):
+            self.i = pos
+            self.t = copia
+            return None
+        return args
+
     def llamada(self):
         ini = self.mira()
         n = self.primario()
+        if n.kind == 'id' and self.es('<'):
+            args_tipo = self._intenta_structlit_generico()
+            if args_tipo is not None:
+                self.come('{')
+                campos = []
+                while not self.es('}'):
+                    cn = self.come(tipo='ID')[1]
+                    self.come(':')
+                    campos.append((cn, self.expr()))
+                    if self.es(','):
+                        self.come(',')
+                self.come('}')
+                n = self._nodo('structlit', ini, tipo=n, campos=campos, tipo_args=args_tipo)
         while True:
             if self.es('('):
                 self.come('(')

@@ -130,9 +130,10 @@ de linea de comandos declarados en el comentario `// argv:` para las cuatro suit
 
 - SSA solo se consume en la via LLVM; el backend C usa la IR de slots.
 - No hay Memory SSA, alias analysis ni analisis de flujo de datos adicionales.
-- Las funciones genericas se especializan por llamada antes de bajar a IR
-  (monomorfizacion en `gen_tipos.py`); quedan fuera metodos genericos, usar una
-  funcion generica como valor, associated types y const generics.
+- Las funciones y metodos genericos (impl y traits) se especializan por llamada
+  antes de bajar a IR (monomorfizacion en `gen_tipos.py`); quedan fuera usar una
+  funcion o metodo generico como valor, traits genericos de tipo, associated types
+  y const generics.
 - El optimizador (`gen_opt.py`) trabaja sobre la IR de slots, no sobre la SSA;
   el plegado entero trunca hacia cero y evita division por cero/overflow.
 - No hay intrinsics/SIMD, informacion de depuracion, ABI avanzada ni enlazado

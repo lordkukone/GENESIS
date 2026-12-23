@@ -1,6 +1,6 @@
 # GENESIS — Arquitectura actual
 
-Fecha: 22/12/2026 · Rama: `feat/p0-p1-genesis`.
+Fecha: 23/12/2026 · Rama: `feat/p0-p1-genesis`.
 
 Este documento describe la arquitectura **real** del compilador en este estado.
 No es la especificación futura; lo aspiracional está en `ROADMAP.md` y en
@@ -14,6 +14,8 @@ texto .gen
        AST (Nodo), módulos locales fusionados, lambdas sin captura desazucaradas
   -> comprobación de tipos (gen_tipos.py)
        firmas, tipos estrictos, structs, arrays, fn como valor
+  -> análisis de efectos y alias (gen_efectos.py)
+       pureza, IO, pánico, GPU, escrituras y seguridad de bucles
   -> IR textual de tres direcciones (gen_ir.py)
        slots, temporales, etiquetas, saltos, llamadas, arrays, structs
   -> gen_verificador.py  (apoyado en gen_cfg.py)
@@ -27,8 +29,10 @@ texto .gen
   -> ejecutable nativo
 ```
 
-Hoy no existe una capa HIR ni MIR separada, ni MLIR. La IR propia es el punto
-central de verificación, optimización y bajada.
+Hoy no existe una capa HIR ni MIR separada, ni MLIR. El AST tipado hace de HIR
+y la IR propia es el punto central de verificación, optimización y bajada. El
+análisis de efectos (`gen_efectos.py`) es una capa separada que no modifica el
+AST ni la IR. El plan de evolución está en `docs/GENESIS_PLAN_10.md`.
 
 ## Componentes y responsabilidades
 
@@ -62,12 +66,27 @@ central de verificación, optimización y bajada.
     explícita; sin retorno de tipo `fn`, sin tipos anidados, sin closures;
   - control de flujo: `break`/`continue` solo dentro de bucle;
   - `return` coherente con el tipo de retorno (incluido `void`/sin retorno).
-- Monomorfización de funciones genéricas: cada llamada infiere los tipos
-  concretos, registra/crea una especialización (`id__i32`, `suma__f32`, ...) con
-  el AST sustituido, comprueba su cuerpo y elimina la plantilla de la IR. Los
-  métodos genéricos y el uso de una función genérica como valor se rechazan.
+- Monomorfización de funciones y métodos genéricos: cada llamada infiere los
+  tipos concretos, registra/crea una especialización (`id__i32`, `P_id__i32`, ...)
+  con el AST sustituido, comprueba su cuerpo y elimina la plantilla de la IR.
+  Incluye métodos genéricos de `impl`, de `impl Trait for Tipo` y métodos de
+  `trait` con cuerpo por defecto; se rechazan usar un método genérico como valor,
+  métodos genéricos sin `self`, traits genéricos y firmas de impl incompatibles.
 - Los errores son `ErrorTipos` con `linea` y `columna` (inicio del nodo que falla);
   `str(e)` las incluye en el mensaje.
+
+### Efectos y alias (`src/semantica/gen_efectos.py`)
+
+- Analiza el AST tipado después de la monomorfización.
+- Calcula por función: pureza, IO, entorno, pánico explícito, pánico aritmético
+  potencial, GPU, llamadas directas, llamadas indirectas, lecturas y
+  escrituras por raíz de memoria.
+- Mide seguridad de bucles `for`/`while`: detecta escrituras compartidas,
+  reducciones, salidas tempranas, `break`/`continue`, IO, pánico, GPU y
+  llamadas impuras o indirectas. Un `for` solo es paralelizable si no tiene
+  motivos de rechazo; las reducciones se informan pero no se paralelizan.
+- API JSON (`analiza_efectos`, `analiza_texto`, `analiza_archivo`) y CLI.
+- Pruebas en `tests/correr_efectos.py` (46 pruebas).
 
 ### IR textual (`src/ir/gen_ir.py`)
 
@@ -144,9 +163,18 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
 
 ### Backends GPU/RT y runtime
 
-- `src/backends/cuda/gen_cuda.py` y plantillas separadas generan kernels CUDA
-  y `wmma` a partir de un subconjunto de bloques `gpu(...)`; no se bajan a la IR
-  principal ni forman parte de las cinco suites.
+- `src/backends/cuda/gen_cuda.py` genera para `gpu(cuda)` un `.cu` que usa
+  `genesis_pipeline.hpp` (`genesis::FramePipeline` en modo binario) y
+  `genesis_build.py` lo compila con nvcc; `gpu(tensor)` conserva su plantilla
+  `wmma` separada. No se bajan a la IR principal; las suites de CPU ignoran el
+  bloque y hay una suite GPU aparte (`tests/correr_gpu_buffering.py`).
+- `src/backends/vulkan/` es un backend gráfico real independiente (fase 2
+  inicial): ventana Win32 propia, swapchain Vulkan con FIFO/MAILBOX/IMMEDIATE,
+  dynamic rendering, shaders SPIR-V, `VK_EXT_present_timing`, timestamps
+  calibrados y entrada sintética `SendInput`; se compila con
+  `build_vulkan.py` y se mide con `benchmarks/omega_graphics.cpp` y
+  `benchmarks/bench_graphics.py`. No se baja desde el lenguaje ni forma parte de
+  `gpu(cuda)`/`gpu(tensor)`/`rt { }`; ver `docs/OMEGA_GRAPHICS.md`.
 - `src/backends/tensor/` y `src/backends/rt/` contienen prototipos/artefactos
   de medición; no están integrados en el pipeline.
 - `src/runtime/gen_runtime.py` reparte ejecución con rutas fijas de Windows y
@@ -165,7 +193,9 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
   `correr_constantes.py` cubre evaluación de constantes, IR095/IR101–IR103 y
   pánico runtime de división/resto y overflow aritmético en las tres vías;
   `correr_genericos.py` cubre la monomorfización (IR sin `$T`/`T`, ejecución
-  C/LLVM/SSA y errores de inferencia).
+  C/LLVM/SSA y errores de inferencia); `correr_gpu_buffering.py` cubre el
+  buffering CUDA y `correr_graphics_vulkan.py` cubre ventana/swapchain Vulkan,
+  timings y entrada sintética (se salta si no hay Vulkan/g++/glslc).
 - `benchmarks/bench_compilador.py` mide compilación (parser, tipos, IR,
   optimizador/SSA y generación C/LLVM) sobre los `.gen` que compilan.
 - `benchmarks/bench_ejecucion.py` mide ejecución y memoria pico de C, LLVM y

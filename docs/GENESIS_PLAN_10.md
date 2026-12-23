@@ -1,0 +1,226 @@
+# GENESIS — Auditoría y plan de arquitectura 10/10
+
+Fecha: 23/12/2026 · Rama de trabajo: `feat/genesis-arquitectura-10`
+
+Este documento registra la auditoría real, las decisiones técnicas y el plan
+incremental. No presenta como implementado nada que no esté en el código y en
+las suites. No afirma superioridad sobre Rust, C++, Python, Mojo ni otro
+lenguaje sin benchmarks reproducibles.
+
+## Fase 0 — Auditoría ejecutada
+
+### Estado base medido
+
+Las suites se ejecutaron desde `/g/GENESIS` con
+`PYTHONDONTWRITEBYTECODE=1 python tests/<runner>.py`:
+
+| Suite | Resultado actual |
+|---|---|
+| C (`correr_tests.py`) | 83 tests · 0 fallos |
+| LLVM (`correr_tests_llvm.py`) | 83 OK · 0 fallos · 0 no soportados · regresiones 7/7 |
+| SSA+LLVM (`correr_tests_ssa.py`) | 83 OK · 0 fallos · 30 `phi` · regresiones 4/4 |
+| Diferencial (`correr_diferencial.py`) | 83/83 C vs LLVM vs SSA+LLVM · argv 1/1 |
+| Verificador (`correr_verificador.py`) | 61/61 IR válidas normal y optimizada · 33 negativos · 4 regresiones CFG |
+| Optimizador (`correr_optimizador.py`) | 33/33 |
+| Constantes (`correr_constantes.py`) | 81/81 |
+| Genéricos y structs genéricos (`correr_genericos.py`) | 111/111 |
+| `Option`/`Result` y `?` (`correr_option_result.py`) | 47/47 |
+| Span del AST (`correr_span.py`) | OK |
+| Buffering GPU (`correr_gpu_buffering.py`) | 38/38 |
+| Gráficos Vulkan (`correr_graphics_vulkan.py`) | 21/21; una ejecución previa falló en la prueba de `SendInput` y pasó al reintentar |
+| Efectos y paralelismo (`correr_efectos.py`) | 46/46 (etapa 1 de este plan) |
+
+Entorno: Python 3.12.9, gcc de MSYS2, clang 23.1.7 (bloque `bin` de LLVM),
+nvcc CUDA 13.4, g++ de MSYS2. No hay `opt`, `llc`, `llvm-as`, `llvm-config` ni
+MLIR accesibles en el entorno.
+
+La rama se creó antes de modificar código y se guardó una copia del árbol de
+trabajo y del diff sin confirmar en el directorio temporal del sistema. No se
+hizo commit ni push.
+
+### Inventario real de componentes
+
+| Componente | Archivo principal | Líneas | Qué hace de verdad |
+|---|---|---:|---|
+| Lexer/parser/AST | `src/parser/gen_parser.py` | 816 | Tokens con línea/columna; AST `Nodo` con `span`; `struct`, `trait`, `impl`, `fn`, `let/mut`, `if`, `while`, `for`, `match`, `assert`, `panic`, `gpu`, `rt`; lambdas sin captura; `use` local |
+| Semántica y tipos | `src/semantica/gen_tipos.py` | 1764 | Tipos estrictos, inferencia local, structs, structs genéricos monomorfizados, arrays fijos, `fn` como valor, traits estáticos, `Option`/`Result`, `?`, `match` exhaustivo de variantes y comodín, control de flujo, constantes y límites |
+| Efectos y alias | `src/semantica/gen_efectos.py` | 555 | Análisis estático de pureza, IO, entorno, pánico explícito, pánico aritmético, GPU, llamadas directas/indirectas, lecturas/escrituras por raíz y seguridad de bucles; API JSON y CLI |
+| IR tipada | `src/ir/gen_ir.py` | 814 | IR textual de tres direcciones con slots, etiquetas, saltos, llamadas, structs, arrays, `getfield`/`setfield`, `getindex`/`setindex`, `global`/`firma_fn`, `printf`, `phi` |
+| CFG y dominancia | `src/ir/gen_cfg.py` | 209 | Bloques, aristas, dominadores, `idom`, fronteras de dominancia |
+| SSA | `src/ir/gen_ssa.py` | 229 | Cytron con `phi` para slots escalares; structs, arrays y `fn` permanecen en memoria |
+| Verificador | `src/ir/gen_verificador.py` | 1030 | Invariantes de IR, tipos, dominancia, llamadas, `firma_fn`, límites de arrays y constantes, reglas SSA |
+| Optimizador | `src/ir/gen_opt.py` | 204 | Promoción conservadora de parámetros, plegado i32 sin overflow, propagación de copias conservadora y DCE seguro |
+| Backend C | `src/compiler/gen_c.py` | 595 | Traduce IR a C; comprobaciones de límites, división/resto y overflow en ejecución; compila con gcc |
+| Backend LLVM | `src/compiler/gen_llvm.py` | 948 | Genera LLVM IR textual; `phi`, helpers de pánico, `alloca` en `entry`; compila con clang |
+| Build/runtime | `src/compiler/genesis_build.py`, `src/runtime/gen_runtime.py` | 201 | Build directo y reparto con rutas fijas de Windows/WinRM; no es un runtime paralelo ni portátil |
+| GPU CUDA | `src/backends/cuda/` | 338 + C++ | `gpu(cuda)` directo con biblioteca de buffering; `gpu(tensor)` con plantilla `wmma` separada; no baja a la IR principal |
+| Gráficos Vulkan | `src/backends/vulkan/` | C++/Python | Backend gráfico independiente: ventana Win32, swapchain, shaders SPIR-V, timings, entrada sintética; no integrado al lenguaje |
+| Herramientas | `src/tools/` | 118 | Formateador mínimo y LSP básico (hover/completado); no tocan el pipeline de compilación |
+| Prototipos de optimización | `src/ir/mini_egraph.py`, `mini_superoptimizador.py`, `stoke_mini.py`, `ia_verificada.py` | 378 | Prototipos aislados, no integrados ni usados por el compilador |
+
+Total Python del pipeline principal más prototipos: ~7.700 líneas antes del
+módulo de efectos.
+
+### Implementado, parcial y solo declarado
+
+**Implementado y probado**
+- Frontend con AST estructurada, spans y errores con línea/columna.
+- Tipos primitivos `i32`, `f32`, `f64`, `bool`, `str`, `void`; structs, structs genéricos, arrays fijos, `fn` como valor con firma, `Option`/`Result`.
+- Genéricos de funciones, métodos y structs por monomorfización; nombres canónicos en IR (`id__i32`, `Caja__i32`, `Par__i32__f64`, `Caja__Option__i32`).
+- Traits e `impl` con resolución estática y validación de contrato; métodos genéricos; rechazo de traits genéricos de tipo e `impl<U>`.
+- IR propia, verificador, CFG, SSA, optimizador conservador y backends C/LLVM con comparación diferencial.
+- Seguridad aritmética: constantes, división/resto, overflow y pánicos en ejecución coherentes en C/LLVM/SSA.
+- Buffering CUDA en backend directo y backend gráfico Vulkan independiente, con pruebas propias.
+- Etapa 1 nueva: análisis de efectos, alias por raíz y seguridad de bucles con API JSON/CLI.
+
+**Parcial**
+- Sistema de tipos: falta enums generales, pattern matching de structs/tuplas, const generics, associated types, tipos de efectos en sintaxis, refinement/units/SIMD/tensores nativos, inferencia global.
+- Traits: sin despacho dinámico, sin resolución de ambigüedades compleja, sin funciones/métodos genéricos como valor.
+- Memoria: no hay ownership, borrowing, lifetimes, RAII, heap/allocators ni `unsafe`; la seguridad actual es de límites y aritmética, no de memoria completa.
+- Optimizador: solo sobre IR de slots; falta optimización SSA real, inlining, desenrollado, vectorización, IPO, LTO, PGO y caché incremental.
+- GPU/heterogéneo: prototipos separados; `gpu(...)` no baja a la IR; no hay streams/eventos/memoria GPU desde el lenguaje, ni Tensor Cores/RT Cores integrados, ni multi-GPU multi-nodo real.
+- Runtime: sin scheduler, hilos, tareas, canales, async/await ni recuperación de fallos.
+- Herramientas: formateador y LSP mínimos; faltan debugger, profiler, gestor de paquetes, documentación automática e instalador.
+
+**Solo declarado en documentos de diseño**
+- HIR y MIR separadas, MLIR, verificación formal, tipos dependientes/refinement/unidades, ownership/borrowing/lifetimes, `async`/`await`, canales, scheduler work-stealing, memoria unificada multi-nodo, Tensor Cores/RT Cores automáticos, autopilot/autoaprendizaje y ecosistema completo. Nada de esto está implementado en el pipeline actual.
+
+### Deuda técnica y riesgos principales
+
+1. Mapas de tipos duplicados entre semántica, IR, verificador, C y LLVM.
+2. Rutas absolutas de Windows y dependencias del entorno en runners, build y runtime.
+3. Estado global mutable en semántica (`FUNCIONES`, `ESTRUCTURAS`, etc.), frágil para compilación concurrente o incremental.
+4. Ausencia de una representación intermedia con memoria explícita que permita análisis de alias, ownership y pases reales.
+5. Documentación de estado desactualizada respecto a los últimos ciclos.
+6. Tests duplican lógica de compilación/ejecución; falta un arnés único y CI reproducible.
+7. Rendimiento del compilador en Python y ausencia de perfilado; benchmarks existentes miden pocos workloads y deben ampliarse antes de comparar con otros lenguajes.
+8. Superficie de lenguaje insuficiente para concurrencia: no hay asignación indexada mutable, referencias, canales ni modelos de efectos en la sintaxis.
+
+### Rutas críticas de rendimiento
+
+- Frontend/semántica: recorridos repetidos del AST, copias profundas de plantillas y mapas de tipos dinámicos.
+- IR/optimizador: pases sobre texto línea a línea, sin análisis de datos ni SSA; no hay pipeline LLVM `opt`/`llc` disponible.
+- Backends: generación textual C/LLVM con comprobaciones en tiempo de ejecución; sin LTO/PGO/vectorización propia.
+- GPU: caminos directos separados (`gpu(cuda)` con buffering, Vulkan independiente), sin planificador común ni medición integrada reproducible para todas las rutas.
+
+### Límites de compatibilidad
+
+Se conservan sintaxis, AST, IR, backends, runners y pruebas existentes. Las
+ampliaciones se añaden como módulos o campos nuevos; no se elimina ni simplifica
+ningún comportamiento funcional. Cada etapa debe añadir pruebas y pasar todas
+las suites previas.
+
+## Fase 1 — Arquitectura objetivo
+
+La arquitectura actual no necesita capas vacías. Se evoluciona el pipeline real
+y se separan responsabilidades solo cuando aporten análisis verificables:
+
+```text
+texto .gen
+  -> lexer/parser -> AST con spans
+  -> semantica/tipos -> AST tipado (HIR de facto actual)
+  -> gen_efectos -> efectos, alias por raiz, seguridad de bucles y carreras
+  -> gen_ir -> IR tipada con slots (base MIR/CFG actual)
+  -> verificador + CFG -> SSA -> optimizador
+  -> backend C / LLVM / GPU
+  -> ejecutable nativo o kernel
+```
+
+Decisiones de arquitectura:
+- **HIR**: el AST tipado actual cumple ese papel. Se creará un módulo HIR
+  separado solo si se necesita una representación normalizada para pases
+  estructurales (desazucarado, resolución de nombres, efectos en nodos).
+- **MIR**: la IR tipada con memoria explícita es la base. Se introducirá una
+  capa MIR propia cuando existan pases que necesiten memoria, préstamos y
+  control de flujo más explícitos, por ejemplo lowering de `parallel for` o
+  verificación de ownership.
+- **Efectos**: `gen_efectos` es la primera capa nueva real. Alimenta al
+  optimizador, al futuro análisis de carreras y a la API para IA. No hay
+  anotaciones de efectos en sintaxis todavía; se analizan efectos inferidos.
+- **Runtime**: la concurrencia nativa se implementará con un runtime portable
+  (hilos/atomics/condvar) detrás de una interfaz común C/LLVM, sin depender de
+  bibliotecas externas no presentes en el entorno.
+- **GPU**: el código `gpu(...)` debe bajar a una representación común antes de
+  afirmar que es parte del lenguaje; mientras tanto los backends directos
+  actuales se mantienen y documentan como están.
+- **IA-native**: la inspección se expone con datos estructurados (JSON) desde
+  el compilador; toda transformación propuesta por una IA debe pasar por
+  parser, tipos, verificador y pruebas antes de aceptarse.
+
+## Plan por etapas
+
+Cada etapa es incremental, conserva compatibilidad, incluye pruebas y
+documentación, y se cierra solo con todas las suites en verde.
+
+### Etapa 1 — Efectos, alias y seguridad de paralelismo (completada en este ciclo)
+- Añadir `src/semantica/gen_efectos.py`: efectos por función con punto fijo de
+  pureza, alias conservador por raíz, detección de escrituras compartidas,
+  reducciones, salidas tempranas y motivos para rechazar paralelización.
+- Exponer `analiza_efectos`, `analiza_texto`, `analiza_archivo` y CLI JSON.
+- Añadir `tests/correr_efectos.py` (46 pruebas).
+- Base para la Fase 4 (carreras y paralelización), Fase 5 (pases que preservan
+  efectos) y Fase 9 (inspección estructurada para IA).
+
+### Etapa 2 — Memoria mutable segura y modelo de ownership mínimo (prioridad alta)
+- Añadir asignación indexada mutable (`a[i] = v`) con comprobación de límites
+  en compilación y ejecución, y acceso por campos anidados si hace falta.
+- Introducir reglas estáticas de préstamos/ownership simplificadas: variables
+  inmutables, mutación exclusiva local, sin referencias colgantes y rechazo de
+  alias mutables; modo explícito para operaciones que lo necesiten.
+- Integrar `gen_efectos` en el verificador/optimizador para demostrar que los
+  pases no cambian efectos ni carreras.
+- Pruebas negativas y diferenciales C/LLVM/SSA.
+
+### Etapa 3 — Paralelismo nativo y runtime portable (Fase 4 prioritaria)
+- Runtime C/LLVM portable con pool de hilos, scheduler, work stealing,
+  fork-join, canales y sincronización básica.
+- Sintaxis `parallel for` con análisis estático previo usando `gen_efectos` y
+  alias: solo se paraleliza lo demostrado seguro; rechazar dependencias,
+  escrituras compartidas no reducibles y efectos no permitidos.
+- Reducciones y tareas estructuradas con cancelación y backpressure.
+- Pruebas de correctitud, carreras, determinismo y escalabilidad medida en
+  varios núcleos; benchmarks reproducibles antes de afirmar mejoras.
+
+### Etapa 4 — Tipos y verificación
+- Enums generales, pattern matching exhaustivo de variantes/structs/tuplas.
+- Const generics, associated types, traits con resolución y ambigüedades.
+- Refinement/units/tipos de efectos cuando exista base comprobable; sin
+  complejidad que dispare tiempos de compilación.
+- Más pruebas negativas de tipos y verificación formal.
+
+### Etapa 5 — Compilador y optimización medible
+- Pases SSA reales, inlining, desenrollado, vectorización y análisis
+  interprocedural; LTO/PGO solo si las herramientas están disponibles.
+- Caché incremental y compilación por módulos.
+- Benchmarks comparativos reproducibles frente a C/C++/Rust/Python nativos;
+  publicar tiempo, memoria, CPU y número de pruebas. No afirmar superioridad
+  sin esos datos.
+
+### Etapa 6 — GPU heterogénea, tensores y distribuido
+- Bajar `gpu(...)`/tensores a una representación común verificada.
+- Streams, eventos, memoria, Tensor Cores y RT Cores solo con APIs compatibles
+  y mediciones reales; no atribuir aceleración general a RT Cores.
+- Multi-GPU y multi-nodo con separación explícita de memoria local/remota,
+  fallback por red y recuperación de fallos.
+
+### Etapa 7 — Ecosistema y AI-native
+- API de inspección/transformación/validación con diagnósticos sugeridos,
+  parches estructurados y pruebas automáticas.
+- Paquetes, módulos, LSP, debugger, profiler, formateador completo, docs,
+  cross-compilation e instalador.
+- Autooptimización reproducible con registro, reversión y verificación de
+  equivalencia; nunca modificar el código fuente en silencio.
+
+## Registro de decisiones de este ciclo
+
+- Se trabaja en `feat/genesis-arquitectura-10` con backup temporal previo.
+- `pura` significa sin IO, entorno, pánico explícito, GPU ni llamadas
+  impuras; el pánico aritmético potencial se informa aparte
+  (`panico_aritmetico`) para no bloquear todos los bucles aritméticos.
+- El alias actual es conservador por nombre raíz porque el lenguaje no tiene
+  aún punteros, referencias ni heap.
+- Las reducciones sobre variables externas se detectan y se informan, pero no
+  se marcan como paralelizables hasta que exista una bajada de reducción
+  verificada.
+- Las suites existentes no se modificaron para esta etapa; solo se añadieron
+  módulo y runner nuevos.

@@ -196,6 +196,7 @@ def _ssa_func(header, cuerpo, structs):
 
 def a_ssa(ir_texto):
     structs = set(re.findall(r'^struct (\w+)', ir_texto, re.M))
+    structs.update(re.findall(r'\barray__\w+', ir_texto))
     lineas = ir_texto.splitlines()
     out = []
     i = 0

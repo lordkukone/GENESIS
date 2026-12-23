@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """GENESIS BUILD - un solo comando para todo: detecta GPU y compila lo que toca.
-   python genesis_build.py programa.gen [--run]
-   - con bloque gpu(...): genera el kernel CUDA y lo compila con nvcc
+   python genesis_build.py programa.gen [--run] [-- args_del_programa_gpu]
+   - con bloque gpu(...): genera el kernel CUDA con el pipeline de buffering y
+     lo compila con nvcc (incluye src/backends/cuda/genesis_pipeline.hpp)
    - sin bloque gpu:     genera C y lo compila con gcc
 """
 import os
@@ -11,6 +12,7 @@ import tempfile
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(RAIZ, '..')
+CUDA_DIR = os.path.join(SRC, 'backends', 'cuda')
 sys.path.insert(0, os.path.join(SRC, 'parser'))
 sys.path.insert(0, os.path.join(SRC, 'semantica'))
 sys.path.insert(0, os.path.join(SRC, 'ir'))
@@ -37,58 +39,65 @@ def tiene_gpu(ast):
 
 def main():
     if len(sys.argv) < 2:
-        print('uso: python genesis_build.py programa.gen [--run]')
+        print('uso: python genesis_build.py programa.gen [--run] [-- args_gpu]')
         return 1
     ruta = sys.argv[1]
     ast = parsear_archivo(ruta)
     analiza(ast)
     d = tempfile.mkdtemp(prefix='genesis_build_')
+    args_gpu = []
+    propios = sys.argv[1:]
+    if '--' in sys.argv:
+        corte = sys.argv.index('--')
+        propios = sys.argv[1:corte]
+        args_gpu = sys.argv[corte + 1:]
+    correr = '--run' in propios
 
     if tiene_gpu(ast):
-        print('== detectado bloque GPU: genero kernel CUDA ==')
-        from gen_cuda import PLANTILLA, PLANTILLA_TENSOR, analiza_gpu, analiza_tensor, busca_gpu
+        print('== detectado bloque GPU: genero CUDA con pipeline de buffering ==')
+        from gen_cuda import genera_cuda, busca_gpu
         gpu = busca_gpu(ast)
-        if gpu.attrs['unidad'] == 'tensor':
-            datos = analiza_tensor(gpu)
-            cu = PLANTILLA_TENSOR.replace('{C}', datos['c']).replace('{A}', datos['a']).replace('{B}', datos['b'])
-        else:
-            datos = analiza_gpu(gpu)
-            cu = PLANTILLA.replace('{N}', str(datos['N'])).replace('{OP}', datos['op'])
-            cu = cu.replace('{{', '{').replace('}}', '}')
+        cu = genera_cuda(gpu)
         fuente = os.path.join(d, 'kernel.cu')
         exe = os.path.join(d, 'kernel.exe')
-        open(fuente, 'w', encoding='utf-8').write(cu)
-        cmd = 'call "%s" >nul 2>&1 && "%s" "%s" -o "%s" -arch=sm_120 -O3' % (VCVARS, NVCC, fuente, exe)
+        with open(fuente, 'w', encoding='utf-8') as f:
+            f.write(cu)
+        cmd = ('call "%s" >nul 2>&1 && "%s" -std=c++17 -O3 -arch=sm_120 '
+               '-I "%s" "%s" -o "%s"' % (VCVARS, NVCC, CUDA_DIR, fuente, exe))
         r = subprocess.run(cmd, capture_output=True, text=True, shell=True)
         if r.returncode != 0:
-            print('NVCC FALLO:', (r.stdout or '')[:500], (r.stderr or '')[:500])
+            print('NVCC FALLO:', (r.stdout or '')[:1000], (r.stderr or '')[:1000])
             return 1
         print('COMPILADO:', exe)
-        if '--run' in sys.argv:
-            subprocess.run([exe])
-    else:
-        print('== sin GPU: genero C y compilo con gcc ==')
-        from gen_c import c_de_ir
-        from gen_verificador import exige_ir_valida
-        ir = a_ir(ast)
-        exige_ir_valida(ir)
-        ir = optimiza(ir)
-        exige_ir_valida(ir)
-        c = c_de_ir(ir)
-        fuente = os.path.join(d, 'prog.c')
-        exe = os.path.join(d, 'prog.exe')
-        open(fuente, 'w', encoding='utf-8').write(c)
-        env = dict(os.environ)
-        env['PATH'] = r'C:\msys64\mingw64\bin;' + env.get('PATH', '')
-        r = subprocess.run([GCC, fuente, '-O3', '-march=native', '-o', exe], capture_output=True, text=True, env=env)
-        if r.returncode != 0:
-            print('GCC FALLO:', (r.stderr or '')[:500])
-            return 1
-        print('COMPILADO:', exe)
-        if '--run' in sys.argv:
-            r = subprocess.run([exe], capture_output=True, text=True)
-            print('SALIDA:', r.stdout.strip())
-            print('CODIGO:', r.returncode)
+        if correr:
+            res = subprocess.run([exe] + args_gpu)
+            return res.returncode
+        return 0
+
+    print('== sin GPU: genero C y compilo con gcc ==')
+    from gen_c import c_de_ir
+    from gen_verificador import exige_ir_valida
+    ir = a_ir(ast)
+    exige_ir_valida(ir)
+    ir = optimiza(ir)
+    exige_ir_valida(ir)
+    c = c_de_ir(ir)
+    fuente = os.path.join(d, 'prog.c')
+    exe = os.path.join(d, 'prog.exe')
+    with open(fuente, 'w', encoding='utf-8') as f:
+        f.write(c)
+    env = dict(os.environ)
+    env['PATH'] = r'C:\msys64\mingw64\bin;' + env.get('PATH', '')
+    r = subprocess.run([GCC, fuente, '-O3', '-march=native', '-o', exe],
+                       capture_output=True, text=True, env=env)
+    if r.returncode != 0:
+        print('GCC FALLO:', (r.stderr or '')[:500])
+        return 1
+    print('COMPILADO:', exe)
+    if correr:
+        res = subprocess.run([exe], capture_output=True, text=True)
+        print('SALIDA:', res.stdout.strip())
+        print('CODIGO:', res.returncode)
     return 0
 
 

@@ -1,0 +1,10 @@
+// error: tipos linea 3 columna 1
+module t;
+fn id<T>(x: T) -> T {
+    if 1 > 0 {
+        return x;
+    }
+}
+fn main() -> i32 {
+    return id(1);
+}

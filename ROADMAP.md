@@ -1,6 +1,6 @@
 # GENESIS — Roadmap técnico priorizado
 
-Fecha: 22/12/2026 · Rama: `feat/p0-p1-genesis`.
+Fecha: 23/12/2026 · Rama: `feat/p0-p1-genesis`.
 
 Criterio: cada punto se considera hecho solo después de implementarlo, probarlo,
 medirlo si aplica y documentar el resultado real. Lo que no esté en el código y
@@ -40,12 +40,12 @@ en las suites se queda como pendiente.
 
 ## Fase B — Núcleo de tipos (siguiente prioridad alta)
 
-- [x] Genéricos reales con monomorfización por llamada; resolver `$T` en IR y backends (`tests/correr_genericos.py`, 24/24).
-- [ ] Métodos genéricos, funciones genéricas como valor, associated types y const generics.
+- [x] Genéricos reales con monomorfización por llamada; resolver `$T` en IR y backends (`tests/correr_genericos.py`, 85/85).
+- [~] Métodos genéricos en `impl` y traits monomorfizados; faltan usar funciones/métodos genéricos como valor, associated types y const generics.
 - [ ] Traits/impl coherentes con resolución estática; detectar ambigüedades.
 - [ ] Associated types y const generics cuando la base anterior esté estable.
-- [ ] `Option`/`Result` y propagación de errores `?` con pruebas positivas y
-      negativas.
+- [x] `Option`/`Result` y propagación de errores `?` con pruebas positivas y
+      negativas (`tests/correr_option_result.py`, 43/43).
 - [ ] Pattern matching exhaustivo y con tipos, no solo `i32`/identificador.
 - [ ] Inferencia local más robusta sin comprometer mensajes precisos.
 
@@ -56,8 +56,8 @@ en las suites se queda como pendiente.
 - [ ] Prevención de use-after-free y data races a nivel de tipos.
 - [ ] Comprobación de límites de arrays completa (ya hay base runtime y
       aritmética segura); añadir tests de estrés y análisis de memoria más amplio.
-- [ ] `Option`/`Result` sin `null`; eliminar el tratamiento actual de `str`
-      como puntero anulable sin control.
+- [ ] Eliminar el tratamiento actual de `str` como puntero anulable sin control
+      (`Option`/`Result` ya existen y no usan `null`).
 
 ## Fase D — Compilador y optimización
 
@@ -76,6 +76,28 @@ en las suites se queda como pendiente.
 
 ## Fase E — GPU y ejecución heterogénea
 
+- [~] Fase 1 de buffering GPU: biblioteca CUDA
+      (`src/backends/cuda/genesis_pipeline.hpp`) con single/double/triple y
+      modo adaptativo, streams/eventos, pinned y pool fijo; integrada en el
+      backend directo de `gpu(cuda)` por `gen_cuda.py`/`genesis_build.py` con
+      pruebas (`tests/correr_gpu_buffering.py`) y medicion
+      (`benchmarks/bench_gpu_buffering.py`); 25 corridas medidas en RTX 5070 y
+      RTX 5060 Ti en `benchmarks/bench_buffering.py` (matriz simplificada y
+      revisión de cierre con drift cronológico e histéresis corregidos); 0
+      errores y fuga 0 bytes (`docs/OMEGA_BUFFERING.md`). Faltan Tensor/RT, multi-GPU y bajada a
+      IR/lenguaje.
+- [~] Fase 2 inicial: backend grafico Vulkan real con ventana Win32 y swapchain
+      (`src/backends/vulkan/genesis_vulkan.hpp`, `benchmarks/omega_graphics.cpp`),
+      pruebas (`tests/correr_graphics_vulkan.py`, 21/21) y medicion
+      (`benchmarks/bench_graphics.py`, CSV/JSON en
+      `benchmarks/resultados_omega/`). Medido en RTX 5070: FIFO 60 Hz fijo con
+      171/174 intervalos cerca del refresco; VRR no activo en la salida actual
+      (`fixed_refresh`; a 45 FPS se cuantiza a 16,67/33,33 ms); `immediate`/
+      `mailbox` sin bloqueo de host (3.672/4.176 FPS) pero sin verificacion
+      visual de tearing; entrada sintetica `SendInput` ~49 ms entrada->presentacion
+      (FIFO 60, 120/120 eventos). Faltan pantalla completa exclusiva, DX12, VRR
+      real, verificacion visual de tearing, entrada de hardware y uso desde el
+      lenguaje (`docs/OMEGA_GRAPHICS.md`).
 - [ ] Definir IR/bajada real para `gpu(...)` y `gpu(tensor)`, o mantener los
       prototipos aislados sin presentarlos como pipeline del lenguaje.
 - [ ] Gestión de memoria GPU, streams, eventos, sincronización y transferencias
@@ -89,6 +111,13 @@ en las suites se queda como pendiente.
 
 ## Fase F — IA nativa, concurrencia y ecosistema
 
+- [x] Etapa 1 de fundamentos (23/12/2026): análisis estático de efectos,
+      alias por raíz y seguridad de bucles en `src/semantica/gen_efectos.py`,
+      API JSON/CLI y 46 pruebas (`tests/correr_efectos.py`). Ver
+      `docs/GENESIS_PLAN_10.md`.
+- [ ] Etapa 2: memoria mutable indexada segura y ownership/préstamos mínimos.
+- [ ] Etapa 3: runtime portable de hilos/tareas y `parallel for` con análisis
+      de carreras; solo se paraleliza lo demostrado seguro.
 - [ ] Tensores nativos, autodiferenciación forward/reverse, operaciones,
       cuantización/precisión mixta, KV cache y atención eficiente.
 - [ ] Concurrencia segura: async/await, tareas, hilos, canales, atomics,

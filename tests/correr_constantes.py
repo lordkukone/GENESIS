@@ -4,11 +4,13 @@
 Cubre:
 - semantica: indices constantes calculados, division/resto por cero y
   desbordamiento i32 en expresiones constantes;
-- verificador: IR094/IR095 con indices constantes derivados, e IR101/IR102/
-  IR103 para division/resto por cero, overflow de division y overflow aritmetico;
+- verificador: IR094/IR095 con indices constantes derivados, IR101/IR102/
+  IR103 para division/resto por cero, overflow de division y overflow aritmetico,
+  e IR104 para desplazamientos constantes fuera de 0..31;
 - ejecucion C, LLVM y SSA+LLVM: mismo resultado en casos validos y panico
-  comun en division/resto por cero, INT_MIN / -1 y overflow de +, -, * y
-  negacion.
+  comun en division/resto por cero, INT_MIN / -1, overflow de +, -, * y
+  negacion, cast de flotante a i32 con NaN, infinito o fuera de rango, y
+  desplazamientos con contador dinamico fuera de 0..31.
 Uso: python correr_constantes.py
 """
 import os
@@ -124,6 +126,85 @@ fn main() -> i32 {
     return x;
 }
 ''', 'desbordamiento aritmetico'),
+    ('cast_const_fuera_rango_f32', '''module t;
+fn main() -> i32 {
+    let x = 3000000000.0 as i32;
+    return x;
+}
+''', 'cast constante fuera de rango i32'),
+    ('cast_const_fuera_rango_f64', '''module t;
+fn main() -> i32 {
+    let x = 3000000000.0f64 as i32;
+    return x;
+}
+''', 'cast constante fuera de rango i32'),
+    ('cast_const_fuera_rango_negativo', '''module t;
+fn main() -> i32 {
+    let x = (-3000000000.0) as i32;
+    return x;
+}
+''', 'cast constante fuera de rango i32'),
+    ('cast_const_f32_borde_redondeado', '''module t;
+fn main() -> i32 {
+    let x = 2147483647.0 as i32;
+    return x;
+}
+''', 'cast constante fuera de rango i32'),
+    ('cast_const_nan', '''module t;
+fn main() -> i32 {
+    let x = (0.0 / 0.0) as i32;
+    return x;
+}
+''', 'cast constante NaN a i32'),
+    ('cast_const_infinito', '''module t;
+fn main() -> i32 {
+    let x = (1.0 / 0.0) as i32;
+    return x;
+}
+''', 'cast constante infinito a i32'),
+    ('cast_const_infinito_negativo', '''module t;
+fn main() -> i32 {
+    let x = (-1.0 / 0.0) as i32;
+    return x;
+}
+''', 'cast constante infinito a i32'),
+    ('shift_izq_const_fuera', '''module t;
+fn main() -> i32 {
+    let x = 1 << 32;
+    return x;
+}
+''', 'desplazamiento fuera de rango 0..31'),
+    ('shift_der_const_fuera', '''module t;
+fn main() -> i32 {
+    let x = 1 >> 32;
+    return x;
+}
+''', 'desplazamiento fuera de rango 0..31'),
+    ('shift_izq_const_negativo', '''module t;
+fn main() -> i32 {
+    let x = 1 << -1;
+    return x;
+}
+''', 'desplazamiento fuera de rango 0..31'),
+    ('shift_der_const_negativo', '''module t;
+fn main() -> i32 {
+    let x = 1 >> -1;
+    return x;
+}
+''', 'desplazamiento fuera de rango 0..31'),
+    ('shift_const_expresion', '''module t;
+fn main() -> i32 {
+    let x = 1 << (1 << 5);
+    return x;
+}
+''', 'desplazamiento fuera de rango 0..31'),
+    ('shift_const_izq_dinamica', '''module t;
+fn main() -> i32 {
+    let x = 1;
+    let y = x << 32;
+    return y;
+}
+''', 'desplazamiento fuera de rango 0..31'),
 ]
 
 SEMANTICA_BIEN = [
@@ -146,6 +227,26 @@ fn main() -> i32 {
     let a = 2147483647 + 0;
     let b = (-2147483647 - 1) % 2;
     return a - 2147483647 + b;
+}
+'''),
+    ('cast_const_validos', '''module t;
+fn main() -> i32 {
+    let a = 3.9 as i32;
+    let b = (-3.9) as i32;
+    let c = 2147483520.0 as i32;
+    let d = 2147483647.0f64 as i32;
+    let e = (-2147483648.0) as i32;
+    let f = (1.5 + 2.5) as i32;
+    return a + b + c + d + e + f - (a + b + c + d + e + f);
+}
+'''),
+    ('shift_const_limites_validos', '''module t;
+fn main() -> i32 {
+    let a = 1 << 0;
+    let b = 1 >> 31;
+    let c = 1 << 31;
+    let d = 1 >> 0;
+    return 0;
 }
 '''),
 ]
@@ -238,6 +339,45 @@ VERIFICADOR_MAL = [
     %t3 = const 0
     ret %t3
 }''', 'IR103'),
+    ('shift_izq_const_fuera', '''fn main() -> i32 {
+    %t1 = const 1
+    %t2 = const 32
+    %t3 = << %t1, %t2
+    %t4 = const 0
+    ret %t4
+}''', 'IR104'),
+    ('shift_der_const_fuera', '''fn main() -> i32 {
+    %t1 = const 1
+    %t2 = const 32
+    %t3 = >> %t1, %t2
+    %t4 = const 0
+    ret %t4
+}''', 'IR104'),
+    ('shift_const_negativo', '''fn main() -> i32 {
+    %t1 = const 1
+    %t2 = const -1
+    %t3 = << %t1, %t2
+    %t4 = const 0
+    ret %t4
+}''', 'IR104'),
+    ('shift_const_derivada_arith', '''fn main() -> i32 {
+    %t1 = const 8
+    %t2 = const 4
+    %t3 = * %t1, %t2
+    %t4 = const 1
+    %t5 = << %t4, %t3
+    %t6 = const 0
+    ret %t6
+}''', 'IR104'),
+    ('shift_const_derivada_shift', '''fn main() -> i32 {
+    %t1 = const 2
+    %t2 = const 5
+    %t3 = << %t1, %t2
+    %t4 = const 1
+    %t5 = >> %t4, %t3
+    %t6 = const 0
+    ret %t6
+}''', 'IR104'),
 ]
 
 VERIFICADOR_BIEN = [
@@ -269,6 +409,13 @@ VERIFICADOR_BIEN = [
     %t1 = const 2147483647
     %t2 = const 0
     %t3 = + %t1, %t2
+    %t4 = const 0
+    ret %t4
+}'''),
+    ('shift_limites_validos', '''fn main() -> i32 {
+    %t1 = const 1
+    %t2 = << %t1, 0
+    %t3 = >> %t1, 31
     %t4 = const 0
     ret %t4
 }'''),
@@ -383,6 +530,140 @@ fn main() -> i32 {
     return 0;
 }
 ''', 0, '2147483647 -2147483647 2147395600 -2147395600'),
+    ('cast_nan_dinamico', '''module t;
+fn main() -> i32 {
+    let z = 0.0;
+    let n = z / z;
+    let x = n as i32;
+    println("{}", x);
+    return 0;
+}
+''', 1, 'PANIC: cast a i32 con NaN'),
+    ('cast_infinito_f32_dinamico', '''module t;
+fn main() -> i32 {
+    let uno = 1.0;
+    let z = 0.0;
+    let inf = uno / z;
+    let x = inf as i32;
+    println("{}", x);
+    return 0;
+}
+''', 1, 'PANIC: cast a i32 con infinito'),
+    ('cast_infinito_negativo_f32_dinamico', '''module t;
+fn main() -> i32 {
+    let uno = 1.0;
+    let z = 0.0;
+    let inf = -uno / z;
+    let x = inf as i32;
+    println("{}", x);
+    return 0;
+}
+''', 1, 'PANIC: cast a i32 con infinito'),
+    ('cast_infinito_f64_dinamico', '''module t;
+fn main() -> i32 {
+    let uno = 1.0f64;
+    let z = 0.0f64;
+    let inf = uno / z;
+    let x = inf as i32;
+    println("{}", x);
+    return 0;
+}
+''', 1, 'PANIC: cast a i32 con infinito'),
+    ('cast_fuera_rango_f32_dinamico', '''module t;
+fn main() -> i32 {
+    let big = 3000000000.0;
+    let x = big as i32;
+    println("{}", x);
+    return 0;
+}
+''', 1, 'PANIC: cast a i32 fuera de rango'),
+    ('cast_fuera_rango_negativo_f32_dinamico', '''module t;
+fn main() -> i32 {
+    let big = -3000000000.0;
+    let x = big as i32;
+    println("{}", x);
+    return 0;
+}
+''', 1, 'PANIC: cast a i32 fuera de rango'),
+    ('cast_fuera_rango_f64_dinamico', '''module t;
+fn main() -> i32 {
+    let big = 3000000000.0f64;
+    let x = big as i32;
+    println("{}", x);
+    return 0;
+}
+''', 1, 'PANIC: cast a i32 fuera de rango'),
+    ('cast_constantes_validas', '''module t;
+fn main() -> i32 {
+    println("{} {} {}", 3.9 as i32, (-3.9) as i32, 2147483520.0 as i32);
+    return 0;
+}
+''', 0, '3 -3 2147483520'),
+    ('cast_validos_dinamicos', '''module t;
+fn main() -> i32 {
+    let a = 3.9;
+    let b = -3.9;
+    let c = 2147483520.0;
+    let d = 2147483647.0f64;
+    let e = -2147483648.0;
+    let f = 12.99f64;
+    println("{} {} {} {} {} {}", a as i32, b as i32, c as i32, d as i32, e as i32, f as i32);
+    return 0;
+}
+''', 0, '3 -3 2147483520 2147483647 -2147483648 12'),
+    ('shift_izq_fuera_rango_dinamico', '''module t;
+fn main() -> i32 {
+    let a = 1;
+    let b = 32;
+    let x = a << b;
+    println("{}", x);
+    return 0;
+}
+''', 1, 'PANIC: desplazamiento fuera de rango'),
+    ('shift_der_fuera_rango_dinamico', '''module t;
+fn main() -> i32 {
+    let a = 1;
+    let b = 32;
+    let x = a >> b;
+    println("{}", x);
+    return 0;
+}
+''', 1, 'PANIC: desplazamiento fuera de rango'),
+    ('shift_izq_negativo_dinamico', '''module t;
+fn main() -> i32 {
+    let a = 1;
+    let b = -1;
+    let x = a << b;
+    println("{}", x);
+    return 0;
+}
+''', 1, 'PANIC: desplazamiento fuera de rango'),
+    ('shift_der_negativo_dinamico', '''module t;
+fn main() -> i32 {
+    let a = 1;
+    let b = -1;
+    let x = a >> b;
+    println("{}", x);
+    return 0;
+}
+''', 1, 'PANIC: desplazamiento fuera de rango'),
+    ('shift_limites_validos_dinamicos', '''module t;
+fn main() -> i32 {
+    let a = 7;
+    let c = 0;
+    let z = 0;
+    let b = 31;
+    let k = 2;
+    println("{} {} {} {} {}", a << z, a >> z, a >> b, c << b, a << k);
+    return 0;
+}
+''', 0, '7 7 0 0 28'),
+    ('shift_constantes_validas', '''module t;
+fn main() -> i32 {
+    println("{} {} {} {}", 8 << 2, 64 >> 3, 1 >> 31, 5 << 0);
+    return 0;
+}
+''', 0, '32 8 0 5'),
 ]
 
 

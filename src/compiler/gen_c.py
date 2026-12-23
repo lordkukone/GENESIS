@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ir'))
 from gen_parser import parsear, parsear_archivo  # noqa: E402
-from gen_tipos import analiza  # noqa: E402
+from gen_tipos import analiza, info_array_ir  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_opt import optimiza  # noqa: E402
 
@@ -62,10 +62,33 @@ def c_de_ir(ir_texto):
                     params.append((pn, pt))
             fns.append((m.group(1), m.group(3), params))
 
+    arrays = {}
+    orden_arrays = []
+
+    def registra_array(nombre):
+        if nombre in arrays:
+            return nombre
+        info = info_array_ir(nombre)
+        if not info:
+            return None
+        elem, n = info
+        if elem.startswith('array__'):
+            registra_array(elem)
+        arrays[nombre] = (elem, n)
+        orden_arrays.append(nombre)
+        return nombre
+
+    for linea in lineas:
+        msa = re.match(r'slot array (\w+)\[(\d+)\] %(\w+)', linea.strip())
+        if msa:
+            registra_array('array__%s__%s' % (msa.group(1), msa.group(2)))
+    for tok in re.findall(r'\barray__\w+', ir_texto):
+        registra_array(tok)
+
     def tc(tipo):
         if tipo in TIPO_C:
             return TIPO_C[tipo]
-        if tipo in structs:
+        if tipo in structs or tipo in arrays or tipo.startswith('array__'):
             return tipo
         return 'int32_t'
 
@@ -138,13 +161,55 @@ def c_de_ir(ir_texto):
            '        puts("PANIC: desbordamiento en negacion");',
            '        exit(1);',
            '    }',
+           '}', '',
+           'static void __genesis_check_shift(int32_t b) {',
+           '    if (b < 0 || b > 31) {',
+           '        puts("PANIC: desplazamiento fuera de rango");',
+           '        exit(1);',
+           '    }',
+           '}', '',
+           'static int32_t __genesis_check_fptosi(double v) {'
+           '    if (v != v) {',
+           '        puts("PANIC: cast a i32 con NaN");',
+           '        exit(1);',
+           '    }',
+           '    if (v > 1.7976931348623157e308 || v < -1.7976931348623157e308) {',
+           '        puts("PANIC: cast a i32 con infinito");',
+           '        exit(1);',
+           '    }',
+           '    if (v > 2147483647.0 || v < -2147483648.0) {',
+           '        puts("PANIC: cast a i32 fuera de rango");',
+           '        exit(1);',
+           '    }',
+           '    return (int32_t)v;',
            '}', '']
+    def emite_tipo(nombre, vistos):
+        if nombre in vistos:
+            return
+        vistos.add(nombre)
+        if nombre in arrays:
+            elem, n = arrays[nombre]
+            if elem in arrays or elem in structs:
+                emite_tipo(elem, vistos)
+            out.append('typedef struct {')
+            out.append('    %s d[%d];' % (tc(elem), n))
+            out.append('} %s;' % nombre)
+            out.append('')
+        elif nombre in structs:
+            for cn, ct in structs[nombre]:
+                if ct in structs or ct in arrays:
+                    emite_tipo(ct, vistos)
+            out.append('typedef struct {')
+            for cn, ct in structs[nombre]:
+                out.append('    %s %s;' % (tc(ct), cn))
+            out.append('} %s;' % nombre)
+            out.append('')
+
+    vistos_tipos = set()
     for nombre in orden_structs:
-        out.append('typedef struct {')
-        for cn, ct in structs[nombre]:
-            out.append('    %s %s;' % (tc(ct), cn))
-        out.append('} %s;' % nombre)
-        out.append('')
+        emite_tipo(nombre, vistos_tipos)
+    for nombre in orden_arrays:
+        emite_tipo(nombre, vistos_tipos)
     for nombre, ret, params in fns:
         partes = []
         for pn, pt in params:
@@ -162,8 +227,6 @@ def c_de_ir(ir_texto):
     tipos_temp = {}       # '%tN' -> tipo C
     tipos_slot = {}       # slot -> tipo C
     tipos_param = {}      # parametro -> tipo C
-    array_elem = {}
-    array_len = {}
     fn_actual = None
 
     for linea in lineas:
@@ -178,6 +241,8 @@ def c_de_ir(ir_texto):
             plist = []
             tipos_param = {}
             fn_actual = nombre
+            tipos_temp.clear()
+            tipos_slot.clear()
             if params.strip():
                 for p in params.split(','):
                     pn, pt = [x.strip() for x in p.split(':', 1)]
@@ -185,8 +250,9 @@ def c_de_ir(ir_texto):
                         plist.append(decl_fn(firmas_fn.get((nombre, pn)), pn, nombre))
                         tipos_param[pn] = 'fn'
                     else:
-                        plist.append('%s %s' % (tc(pt), pn))
-                        tipos_param[pn] = tc(pt)
+                        ctype = tc(pt)
+                        plist.append('%s %s' % (ctype, pn))
+                        tipos_param[pn] = ctype
             es_main = nombre == 'main' and not plist
             if es_main:
                 plist = ['int argc', 'char** argv']
@@ -195,10 +261,6 @@ def c_de_ir(ir_texto):
                 out.append('    k_argc = argc;')
                 out.append('    k_argv = argv;')
             en_fn = True
-            tipos_temp.clear()
-            tipos_slot.clear()
-            array_elem.clear()
-            array_len.clear()
             continue
         if s == '}':
             if en_fn:
@@ -277,7 +339,7 @@ def c_de_ir(ir_texto):
             elif op == 'sitofp_f64':
                 tipo, expr = 'double', '(double)(%s)' % v
             elif op in ('fptosi_f32', 'fptosi_f64'):
-                tipo, expr = 'int32_t', '(int32_t)(%s)' % v
+                tipo, expr = 'int32_t', '__genesis_check_fptosi((double)(%s))' % v
             elif op == 'fpext':
                 tipo, expr = 'double', '(double)(%s)' % v
             elif op == 'fptrunc':
@@ -300,25 +362,26 @@ def c_de_ir(ir_texto):
         # --- arrays y structs
         m = re.match(r'slot array (\w+)\[(\d+)\] %(\w+)', s)
         if m:
-            elem = tc(m.group(1))
-            array_elem[m.group(3)] = elem
-            array_len[m.group(3)] = int(m.group(2))
-            out.append('    %s %s[%s] = {0};' % (elem, m.group(3), m.group(2)))
+            elem_ir, n, nombre = m.group(1), int(m.group(2)), m.group(3)
+            canon = registra_array('array__%s__%d' % (elem_ir, n))
+            tipos_slot[nombre] = canon
+            out.append('    %s %s = {0};' % (canon, nombre))
             continue
         m = re.match(r'setindex %(\w+), (\d+), (.+)', s)
         if m:
-            out.append('    %s[%s] = %s;' % (m.group(1), m.group(2), _ref(m.group(3).strip())))
+            out.append('    %s.d[%s] = %s;' % (m.group(1), m.group(2), _ref(m.group(3).strip())))
             continue
         m = re.match(r'(%t\d+) = getindex %(\w+), (.+)', s)
         if m:
             base = m.group(2)
-            elem = array_elem.get(base, 'int32_t')
+            tipo_base = tipos_slot.get(base) or tipos_param.get(base, 'int32_t')
+            elem_ir, n = arrays.get(tipo_base, ('i32', None))
+            elem = tc(elem_ir)
             idx = _ref(m.group(3).strip())
-            n = array_len.get(base)
             if n is not None:
                 out.append('    __genesis_check_bounds(%s, %d);' % (idx, n))
             destino = _ref(m.group(1))
-            out.append('    %s %s = %s[%s];' % (elem, destino, base, idx))
+            out.append('    %s %s = %s.d[%s];' % (elem, destino, base, idx))
             tipos_temp[m.group(1)] = elem
             continue
         m = re.match(r'setfield %(\w+), (\w+), (.+)', s)
@@ -401,6 +464,8 @@ def c_de_ir(ir_texto):
             elif op in ('+', '-', '*'):
                 out.append('    __genesis_check_arith(%s, %s, %d);' % (
                     _ref(a), _ref(b), {'+': 0, '-': 1, '*': 2}[op]))
+            elif op in ('<<', '>>'):
+                out.append('    __genesis_check_shift(%s);' % _ref(b))
             if op in CMP_OPS:
                 out.append('    bool %s = %s;' % (destino, expr))
                 tipos_temp[m.group(1)] = 'bool'
