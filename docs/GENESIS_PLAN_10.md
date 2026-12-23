@@ -22,12 +22,17 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 | Diferencial (`correr_diferencial.py`) | 83/83 C vs LLVM vs SSA+LLVM · argv 1/1 |
 | Verificador (`correr_verificador.py`) | 61/61 IR válidas normal y optimizada · 33 negativos · 4 regresiones CFG |
 | Optimizador (`correr_optimizador.py`) | 33/33 |
-| Constantes (`correr_constantes.py`) | 83/83 |
+| Constantes (`correr_constantes.py`) | 83/83 · incluye IR104, bordes 0/31 de `<<`/`>>` y pánicos de desplazamientos y casts flotante→i32 |
 | Genéricos y structs genéricos (`correr_genericos.py`) | 111/111 |
 | `Option`/`Result` y `?` (`correr_option_result.py`) | 53/53 |
+| Enums (`correr_enums.py`) | 65/65 |
+| Verificador AST (`correr_verificador_ast.py`) | 21/21 |
+| Fuzzing y propiedades (`correr_fuzz.py`) | 10/10 |
+| Tipos comunes (`correr_tipos_comun.py`) | 29/29 |
+| Tipos IR (`correr_tipos_ir.py`) | 9/9 · golden 60/60 |
 | Span del AST (`correr_span.py`) | OK |
 | Buffering GPU (`correr_gpu_buffering.py`) | 38/38 |
-| Gráficos Vulkan (`correr_graphics_vulkan.py`) | 21/21; una ejecución previa falló en la prueba de `SendInput` y pasó al reintentar |
+| Gráficos Vulkan (`correr_graphics_vulkan.py`) | 20/20 |
 | Efectos y paralelismo (`correr_efectos.py`) | 46/46 (etapa 1 de este plan) |
 
 Entorno: Python 3.12.9, gcc de MSYS2, clang 23.1.7 (bloque `bin` de LLVM),
@@ -262,11 +267,9 @@ Fecha: 23/12/2026. Estado: implementado y validado.
 - Añadido `tests/correr_tipos_comun.py`: 29 pruebas que comprueban mapas
   exactos, reexportaciones, nombres, normalización y errores, arrays canónicos y
   heredados, fallbacks C/LLVM y equivalencia de helpers i32.
-- Resultado medido: 29/29 pruebas nuevas y las 15 suites previas en verde;
-  C 83/83, LLVM 83/83 + 7/7, SSA+LLVM 83/83 + 4/4, diferencial 83/83,
-  verificador 61/61 + 33 negativos + 4 CFG, optimizador 33/33, constantes
-  81/81, genéricos 111/111, efectos 46/46, Option/Result 47/47, span OK,
-  verificador AST 21/21, fuzz 10/10, buffering GPU 38/38 y Vulkan 21/21.
+- Resultado medido actual (18 suites): ver tabla de estado base al inicio;
+  incluye tipos comunes 29/29, constantes 83/83, Option/Result 53/53, enums
+  65/65, Vulkan 20/20 y tipos IR 9/9 (golden 60/60).
 
 ## Fase B — Avance 3: mapas de tipos en la IR y golden de salidas
 
@@ -282,12 +285,8 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   C y el LLVM generados. Resultado: 60/60 idénticos en las tres salidas y
   mismas huellas; también comprueba mapas exactos y que todos los consumidores
   usan los objetos comunes.
-- Resultado medido: 17 suites en verde; la nueva suite 9/9 y las 16 previas sin
-  fallos (C 83/83, LLVM 83/83 + 7/7, SSA+LLVM 83/83 + 4/4, diferencial 83/83,
-  verificador 61/61 + 33 negativos + 4 CFG, optimizador 33/33, constantes
-  81/81, genéricos 111/111, efectos 46/46, Option/Result 47/47, span OK,
-  verificador AST 21/21, fuzz 10/10, buffering GPU 38/38, Vulkan 20/20 y
-  tipos comunes 29/29).
+- Resultado medido actual: 9/9 en tipos IR (golden 60/60) y las 17 suites
+  restantes sin fallos; ver tabla de estado base al inicio.
 
 ## Registro de decisiones de este ciclo
 

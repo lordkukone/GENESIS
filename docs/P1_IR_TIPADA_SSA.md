@@ -1,6 +1,6 @@
 # GENESIS P1 - IR tipada, verificador, CFG/SSA y LLVM f32/f64
 
-Estado medido el 22/12/2026 en la rama `feat/p0-p1-genesis`.
+Estado medido el 23/12/2026 en la rama `feat/genesis-arquitectura-10`.
 
 ## Pipeline real
 
@@ -42,10 +42,12 @@ Cada etapa se puede usar por separado. La CLI de `gen_c.py`, `gen_llvm.py` y
 - Limites de arrays: rechazo en compilacion de indices constantes fuera de rango,
   panico en ejecucion para indices dinamicos en C y LLVM/SSA, e IR094/IR095 en el verificador.
 - Constantes y division segura: evaluacion de constantes i32 (indices, `+ - * / %`,
-  negacion), rechazo de division/resto por cero, `INT_MIN / -1`, `INT_MIN % -1` y
-  overflow constante; IR101–IR103 en el verificador y panico runtime antes de `/`,
-  `%`, `+`, `-`, `*` y la negacion en C y LLVM/SSA para division/resto invalidos,
-  overflow de `+`/`-`/`*` y negacion de `INT_MIN`.
+  negacion y desplazamientos `<<`/`>>`), rechazo de division/resto por cero,
+  `INT_MIN / -1`, `INT_MIN % -1`, overflow constante y desplazamientos fuera de
+  `0..31`; IR101–IR104 en el verificador y panico runtime antes de `/`, `%`, `+`,
+  `-`, `*`, negacion y desplazamientos en C y LLVM/SSA. Mensajes: `PANIC:
+  desplazamiento fuera de rango`, `PANIC: cast a i32 con NaN`, `PANIC: cast a
+  i32 con infinito` y `PANIC: cast a i32 fuera de rango`.
 - Control de flujo: `break`/`continue` fuera de bucle y `return` incompatible con el retorno se rechazan en semantica.
 - Error de tipos si se mezclan tipos sin cast (`1.5 + 2.0f64`).
 - Integrado desde `feat/p0-p1-genesis`: módulos locales (`use` carga `modulo.gen`
@@ -60,9 +62,10 @@ Comprueba por funcion:
 - temporales con una sola definicion;
 - tipos de operandos y resultado en cada operacion;
 - constantes i32: IR095 para `getindex` con indice constante derivado fuera de
-  rango e IR101/IR102/IR103 para division/resto por cero, overflow de division/resto
-  y overflow aritmetico constante (en IR normal; en modo SSA se conserva la
-  comprobacion literal/estructural para no rechazar ramas muertas de cortocircuito);
+  rango, IR101/IR102/IR103 para division/resto por cero, overflow de division/resto
+  y overflow aritmetico constante, e IR104 para desplazamientos constantes fuera
+  de `0..31` (en IR normal; en modo SSA se conserva la comprobacion
+  literal/estructural para no rechazar ramas muertas de cortocircuito);
 - dominancia: toda definicion domina sus usos;
 - destinos de salto existentes y terminadores;
 - firmas de llamada, genericos y retorno;
@@ -110,19 +113,21 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 
 | Suite | Resultado |
 |---|---|
-| `tests/correr_tests.py` (C) | 74/74 tests (56 válidos, incl. `lib.gen` saltado, + 18 tests de error), 0 fallos |
-| `tests/correr_tests_llvm.py` (LLVM) | 74 OK, 0 FALLO, 0 no soportados + 7/7 regresiones LLVM |
-| `tests/correr_tests_ssa.py` (SSA+LLVM) | 74/74 OK - 30 nodos phi + 4/4 regresiones SSA |
-| `tests/correr_diferencial.py` | 74/74 programas iguales en C, LLVM y SSA+LLVM (codigo y salida); argv real 1/1 |
-| `tests/correr_verificador.py` | 56/56 IR validas (normal y optimizada) + 33 casos invalidos rechazados + 4 regresiones CFG |
+| `tests/correr_tests.py` (C) | 83/83 tests (61 válidos, incl. `lib.gen` saltado, + 22 tests de error), 0 fallos |
+| `tests/correr_tests_llvm.py` (LLVM) | 83 OK, 0 FALLO, 0 no soportados + 7/7 regresiones LLVM |
+| `tests/correr_tests_ssa.py` (SSA+LLVM) | 83/83 OK - 30 nodos phi + 4/4 regresiones SSA |
+| `tests/correr_diferencial.py` | 83/83 programas iguales en C, LLVM y SSA+LLVM (codigo y salida); argv real 1/1 |
+| `tests/correr_verificador.py` | 61/61 IR validas (normal y optimizada) + 33 casos invalidos rechazados + 4 regresiones CFG |
 | `tests/correr_optimizador.py` | 33/33 pruebas del optimizador (plegado, DCE, copias, promocion y C optimizado) |
-| `tests/correr_constantes.py` | 45/45 pruebas de constantes, IR095/IR101–IR103 y panico runtime C/LLVM/SSA |
-| `tests/correr_genericos.py` | 24/24 pruebas de monomorfizacion (IR sin `$T`/`T`, C/LLVM/SSA y errores de inferencia) |
+| `tests/correr_constantes.py` | 83/83 pruebas de constantes, IR095/IR101–IR104, casts flotante→i32 y panico runtime C/LLVM/SSA |
+| `tests/correr_genericos.py` | 111/111 pruebas de monomorfizacion (IR sin `$T`/`T`, C/LLVM/SSA y errores de inferencia) |
+| `tests/correr_option_result.py` | 53/53 pruebas de `Option`/`Result`, `match` y `?` |
+| `tests/correr_enums.py` | 65/65 pruebas de enums generales y `match` exhaustivo |
 
 Tests nuevos de P1: `floats_ops.gen`, `floats64.gen`, `casts.gen`, `error_cast.gen`,
 `error_mezcla.gen`. Integrados de OpenCode: `lambda.gen`, `argv_test.gen`,
 `import_real.gen` y la biblioteca `lib.gen`. Las regresiones nuevas cubren los
-diagnosticos IR040, IR043, IR084, IR087 a IR091 y casos limite de CFG, SSA y LLVM.
+diagnosticos IR040, IR043, IR084, IR087 a IR104 y casos limite de CFG, SSA y LLVM.
 Las pruebas de `argv` anaden `argv_usos.gen` y `argv_bordes.gen`, con argumentos
 de linea de comandos declarados en el comentario `// argv:` para las cuatro suites.
 

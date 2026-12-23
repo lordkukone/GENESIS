@@ -18,7 +18,7 @@ Un subconjunto pequeño de lenguaje con:
 - `Option<T>` y `Result<T, E>` con `Some`/`None`/`Ok`/`Err`, `match` exhaustivo sobre variantes y propagación temprana con `?`;
 - monomorfización real de funciones genéricas: cada llamada concreta genera una función especializada y la IR y los backends solo reciben tipos concretos (sin `$T`/`T`);
 - comprobación de límites de arrays: rechazo en compilación de índices constantes fuera de rango y pánico en ejecución para índices dinámicos en C y LLVM/SSA;
-- comprobación de constantes y aritmética segura: índices constantes derivados, rechazo en compilación de división/resto por cero, `INT_MIN / -1`, `INT_MIN % -1` y overflow constante de `+ - *`; pánico en ejecución en C y LLVM/SSA para división/resto por cero, `INT_MIN / -1`, overflow de `+`, `-`, `*` y negación;
+- comprobación de constantes y aritmética segura: índices constantes derivados, rechazo en compilación de división/resto por cero, `INT_MIN / -1`, `INT_MIN % -1`, overflow constante de `+ - *`, desplazamientos `<<`/`>>` fuera de `0..31` (IR104) y casts constantes flotante→i32 con NaN, infinito o fuera de rango; pánico en ejecución en C y LLVM/SSA para división/resto por cero, `INT_MIN / -1`, overflow de `+`, `-`, `*`, negación y desplazamientos fuera de `0..31` (`PANIC: desplazamiento fuera de rango`), y para casts flotante→i32 (`PANIC: cast a i32 con NaN`, `PANIC: cast a i32 con infinito`, `PANIC: cast a i32 fuera de rango`);
 - validación semántica de `break`/`continue` fuera de bucle y de `return` incompatible con el tipo de retorno;
 - pruebas automáticas y suite diferencial entre backends.
 
@@ -47,20 +47,29 @@ fn main() -> i32 {
 
 ## Estado (lo medido)
 
-Medido el 22/12/2026 en `feat/p0-p1-genesis` (base `a7564d2` + ciclos de límites de arrays, control de flujo, optimizador seguro, benchmark de ejecución y constantes/división segura):
+Medido el 23/12/2026 en `feat/genesis-arquitectura-10`:
 
 | Área | Resultado |
 |---|---|
-| Ficheros `.gen` | 74 en total: 56 válidos compilados (incluye `lib.gen`, que se salta) + 18 tests de error |
-| Tests totales en C | 74/74 (0 fallos) |
-| Tests totales en LLVM | 74 OK · 0 FALLO · 0 no soportados · 7/7 regresiones LLVM |
-| IR SSA + LLVM | 74/74 tests · 30 nodos `phi` · 4/4 regresiones SSA |
-| Diferencial C vs LLVM vs SSA+LLVM | 74/74 programas con el mismo código de salida y la misma salida impresa; argv real 1/1 |
-| Verificador de IR | 56/56 IR válidas (normal y optimizada) + 33 casos inválidos rechazados + 4 regresiones CFG |
+| Ficheros `.gen` | 83 en total: 61 válidos (60 con `main` compilados y `lib.gen`, que se salta) + 22 tests de error |
+| Tests totales en C | 83/83 (0 fallos) |
+| Tests totales en LLVM | 83 OK · 0 FALLO · 0 no soportados · 7/7 regresiones LLVM |
+| IR SSA + LLVM | 83/83 tests · 30 nodos `phi` · 4/4 regresiones SSA |
+| Diferencial C vs LLVM vs SSA+LLVM | 83/83 programas con el mismo código de salida y la misma salida impresa; argv real 1/1 |
+| Verificador de IR | 61/61 IR válidas (normal y optimizada) + 33 casos inválidos rechazados + 4 regresiones CFG (IR094/IR095, IR101–IR104) |
 | Optimizador (`tests/correr_optimizador.py`) | 33/33 pruebas · división negativa truncada hacia cero, DCE seguro y propagación conservadora |
-| Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 45/45 pruebas · 0 fallos · semántica, IR095/IR101–IR103 y pánico runtime C/LLVM/SSA |
-| Monomorfización (`tests/correr_genericos.py`) | 85/85 pruebas · funciones y métodos genéricos (impl/traits) especializados por tipos concretos en C/LLVM/SSA; IR sin marcadores `$T`/`T` |
+| Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 83/83 pruebas · 0 fallos · semántica, IR095/IR101–IR104, casts flotante→i32 y pánico runtime C/LLVM/SSA en desplazamientos y casts |
+| Monomorfización (`tests/correr_genericos.py`) | 111/111 pruebas · funciones y métodos genéricos (impl/traits) especializados por tipos concretos en C/LLVM/SSA; IR sin marcadores `$T`/`T` |
 | `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 53/53 pruebas · constructores, `match` exhaustivo con rechazo de ramas tras `_`, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
+| Enums generales y `match` exhaustivo (`tests/correr_enums.py`) | 65/65 pruebas · variantes unitarias/de tupla/struct, enums genéricos monomorfizados, patrones de structs y variantes con `..` en C/LLVM/SSA |
+| Efectos y paralelismo (`tests/correr_efectos.py`) | 46/46 pruebas · pureza, IO, entorno, pánico, GPU, alias por raíz y seguridad de bucles |
+| Buffering GPU (`tests/correr_gpu_buffering.py`) | 38/38 pruebas · biblioteca CUDA de buffering y backend directo |
+| Gráficos Vulkan (`tests/correr_graphics_vulkan.py`) | 20/20 pruebas · shaders, ventana/swapchain, FIFO, IMMEDIATE, entrada sintética y modo inválido |
+| Verificador AST (`tests/correr_verificador_ast.py`) | 21/21 pruebas · nodos, atributos, spans, ciclos y JSON |
+| Fuzzing y propiedades (`tests/correr_fuzz.py`) | 10/10 pruebas · 83 programas `.gen`, 2×320 entradas de frontend y 500 mutaciones de IR |
+| Tipos comunes (`tests/correr_tipos_comun.py`) | 29/29 pruebas · mapas, helpers i32 y reexportaciones |
+| Tipos IR (`tests/correr_tipos_ir.py`) | 9/9 pruebas · golden de IR/C/LLVM idéntico en 60/60 programas |
+| Span del AST (`tests/correr_span.py`) | OK · posiciones exactas |
 | Ejecución `arrays_bucle` (2M iter, -O2, mediana) | C 15,89 ms · LLVM 16,91 ms · SSA+LLVM 17,03 ms; working set pico 3,67 / 3,85 / 3,85 MiB |
 | Ejecución `bucle_entero` (2M iter, -O2, mediana) | C 21,55 ms · LLVM 21,41 ms · SSA+LLVM 21,85 ms; working set pico 3,67 / 3,85 / 3,85 MiB |
 | Compilación C (56 ficheros válidos, 549 líneas) | mediana 42,1 ms · 1.332 programas/s · 13.054 líneas/s (5 ejecuciones; rango 41,6–47,2 ms) |
@@ -74,15 +83,17 @@ Benchmark de ejecución medido con `PYTHONDONTWRITEBYTECODE=1 python benchmarks/
 Comandos que producen estos resultados:
 
 ```bash
-python tests/correr_tests.py        # C: 74 tests · 0 fallos
-python tests/correr_tests_llvm.py   # LLVM: 74 OK · 0 FALLO · 7/7 regresiones
-python tests/correr_tests_ssa.py    # SSA+LLVM: 74 OK · 30 phis · 4/4 regresiones
-python tests/correr_verificador.py  # verificador: 56 IR válidas + 33 negativos + 4 regresiones CFG
+python tests/correr_tests.py        # C: 83 tests · 0 fallos
+python tests/correr_tests_llvm.py   # LLVM: 83 OK · 0 FALLO · 7/7 regresiones
+python tests/correr_tests_ssa.py    # SSA+LLVM: 83 OK · 30 phis · 4/4 regresiones
+python tests/correr_verificador.py  # verificador: 61/61 IR válidas + 33 negativos + 4 regresiones CFG
 python tests/correr_optimizador.py  # optimizador: 33 pruebas · 0 fallos
-python tests/correr_constantes.py    # constantes/división: 45 pruebas · 0 fallos
-python tests/correr_genericos.py      # monomorfización: 85 pruebas · 0 fallos
-python tests/correr_option_result.py  # Option/Result y ?: 50 pruebas · 0 fallos
-python tests/correr_diferencial.py  # C == LLVM == SSA+LLVM
+python tests/correr_constantes.py    # constantes/división: 83 pruebas · 0 fallos
+python tests/correr_genericos.py      # monomorfización: 111 pruebas · 0 fallos
+python tests/correr_option_result.py  # Option/Result y ?: 53 pruebas · 0 fallos
+python tests/correr_enums.py          # enums: 65 pruebas · 0 fallos
+python tests/correr_efectos.py        # efectos: 46 pruebas · 0 fallos
+python tests/correr_diferencial.py  # 83/83 C == LLVM == SSA+LLVM
 python benchmarks/bench_compilador.py  # C, LLVM y SSA+LLVM: 5 ejecuciones, mediana y rango
 python benchmarks/bench_ejecucion.py  # ejecución C/LLVM/SSA+LLVM: tiempo y memoria (5 ejecuciones)
 ```

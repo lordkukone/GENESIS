@@ -16,8 +16,9 @@ Archivos nuevos:
 - `benchmarks/omega_graphics.cpp`: ventana/swapchain real y emisión de `RESULT_JSON`.
 - `benchmarks/bench_graphics.py`: ejecuta la matriz, guarda CSV/JSON en
   `benchmarks/resultados_omega/`.
-- `tests/correr_graphics_vulkan.py`: 21 comprobaciones (compilación, shaders, FIFO,
-  ritmo a 45 FPS, IMMEDIATE, entrada sintética y modo inválido).
+- `tests/correr_graphics_vulkan.py`: 20 comprobaciones ejecutadas en la corrida actual
+  (hasta 21 según VRR/intervalos): compilación, shaders, FIFO, ritmo a 45 FPS,
+  IMMEDIATE, entrada sintética y modo inválido.
 
 ### Backend (`genesis_vulkan.hpp`)
 
@@ -55,7 +56,7 @@ y ejecuta las corridas reales.
 ### Pruebas y medición
 
 - `PYTHONDONTWRITEBYTECODE=1 python tests/correr_graphics_vulkan.py`
-  -> `Vulkan grafico: 21 pruebas · 0 fallos`.
+  -> `Vulkan grafico: 20 pruebas · 0 fallos`.
 - `PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_graphics.py`
   -> 5 corridas completas; CSV/JSON escritos.
 

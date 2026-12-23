@@ -1,7 +1,7 @@
 # GENESIS - ESTADO REAL (medido)
 
 Fecha: 23/12/2026
-Rama: `feat/p0-p1-genesis` (base `a7564d2` + ciclos de límites de arrays, control de flujo, optimizador seguro, benchmark de ejecución y constantes/división segura)
+Rama: `feat/genesis-arquitectura-10` (incluye límites de arrays, control de flujo, optimizador seguro, constantes, división y desplazamientos seguros, Option/Result, enums y tipos IR)
 
 Este documento es la referencia de lo que existe y lo que falta. Los documentos
 de diseño (`GENESIS_ARCHITECTURE.md`, `GENESIS_LANGUAGE_SPEC.md`,
@@ -11,7 +11,7 @@ implementadas. La auditoría y el plan actualizados están en
 LLVM 83/83 + 7/7 regresiones, SSA+LLVM 83/83 + 4/4 regresiones, diferencial
 83/83, verificador 61/61 + 33 negativos, optimizador 33/33, constantes 83/83,
 genéricos 111/111, Option/Result 53/53, enums 65/65, efectos 46/46, buffering GPU 38/38 y
-Vulkan 21/21; verificador AST 21/21, fuzzing/propiedades 10/10 (83 programas
+Vulkan 20/20; verificador AST 21/21, fuzzing/propiedades 10/10 (83 programas
 `.gen` revisados; 2×320 entradas de fuzzing frontend y 500 mutaciones de IR) y
 tipos comunes 29/29 y tipos IR 9/9 (golden de IR/C/LLVM para 60 programas).
 
@@ -19,19 +19,26 @@ tipos comunes 29/29 y tipos IR 9/9 (golden de IR/C/LLVM para 60 programas).
 
 | Prueba | Resultado |
 |---|---|
-| Ficheros `.gen` | 74 totales: 56 válidos compilados (incluye `lib.gen`, que se salta) + 18 tests de error |
-| Ficheros de prueba en C (`tests/correr_tests.py`) | 74/74 (0 fallos) |
-| Ficheros de prueba en LLVM (`tests/correr_tests_llvm.py`) | 74 OK · 0 fallos · 0 no soportados · 7/7 regresiones LLVM |
-| SSA + LLVM (`tests/correr_tests_ssa.py`) | 74/74 · 30 nodos `phi` · 4/4 regresiones SSA |
-| Diferencial C vs LLVM vs SSA+LLVM (`tests/correr_diferencial.py`) | 74/74 con mismo código de salida y misma salida impresa; argv real 1/1 |
-| Verificador de IR (`tests/correr_verificador.py`) | 56/56 IR válidas (normal y optimizada) + 33 casos inválidos rechazados + 4 regresiones CFG |
+| Ficheros `.gen` | 83 totales: 61 válidos (60 con `main` compilados y `lib.gen`, que se salta) + 22 tests de error |
+| Ficheros de prueba en C (`tests/correr_tests.py`) | 83/83 (0 fallos) |
+| Ficheros de prueba en LLVM (`tests/correr_tests_llvm.py`) | 83 OK · 0 fallos · 0 no soportados · 7/7 regresiones LLVM |
+| SSA + LLVM (`tests/correr_tests_ssa.py`) | 83/83 · 30 nodos `phi` · 4/4 regresiones SSA |
+| Diferencial C vs LLVM vs SSA+LLVM (`tests/correr_diferencial.py`) | 83/83 con mismo código de salida y misma salida impresa; argv real 1/1 |
+| Verificador de IR (`tests/correr_verificador.py`) | 61/61 IR válidas (normal y optimizada) + 33 casos inválidos rechazados + 4 regresiones CFG (IR094/IR095 e IR101–IR104) |
 | Optimizador (`tests/correr_optimizador.py`) | 33/33 pruebas · 0 fallos |
-| Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 45/45 pruebas · 0 fallos |
-| Monomorfización (`tests/correr_genericos.py`) | 85/85 pruebas · C/LLVM/SSA con funciones/métodos genéricos (impl/traits), i32/f32/f64/bool/str, structs, arrays y errores explícitos |
+| Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 83/83 pruebas · 0 fallos · semántica, IR095/IR101–IR104, casts flotante→i32 y desplazamientos con pánico runtime C/LLVM/SSA |
+| Monomorfización (`tests/correr_genericos.py`) | 111/111 pruebas · C/LLVM/SSA con funciones/métodos genéricos (impl/traits), i32/f32/f64/bool/str, structs, arrays y errores explícitos |
 | `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 53/53 pruebas · constructores, `match` exhaustivo con rechazo de ramas tras `_`, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
 | Enums generales y `match` exhaustivo (`tests/correr_enums.py`) | 65/65 pruebas · variantes unitarias/de tupla/struct, bindings, enums genéricos monomorfizados, patrones de structs y variantes con `..`, enums anidados en structs/Option/genéricos y negativos en C/LLVM/SSA |
-| Buffering GPU fase 1 (`benchmarks/bench_buffering.py`) | 25 corridas en RTX 5070 y RTX 5060 Ti (SM 12.0): single/double/triple, 3 políticas adaptive + reeval, 60/144/240 Hz simulados, 0 errores de comprobación, fuga 0 bytes; revisión de cierre corrigió drift cronológico e histéresis de reeval; detalle en `docs/OMEGA_BUFFERING.md` |
-| Gráficos Vulkan fase 2 inicial (`tests/correr_graphics_vulkan.py`) | 21/21 pruebas: compilación de shaders, ventana/swapchain real, FIFO 60, ritmo 45, IMMEDIATE, entrada sintética y modo inválido; detalle en `docs/OMEGA_GRAPHICS.md` |
+| Efectos y paralelismo (`tests/correr_efectos.py`) | 46/46 pruebas · pureza, IO, entorno, pánico, GPU, alias por raíz y seguridad de bucles |
+| Buffering GPU fase 1 (`tests/correr_gpu_buffering.py`) | 38/38 pruebas · biblioteca CUDA de buffering y backend directo |
+| Medición de buffering (`benchmarks/bench_buffering.py`) | 25 corridas en RTX 5070 y RTX 5060 Ti (SM 12.0): single/double/triple, 3 políticas adaptive + reeval, 60/144/240 Hz simulados, 0 errores de comprobación, fuga 0 bytes; revisión de cierre corrigió drift cronológico e histéresis de reeval; detalle en `docs/OMEGA_BUFFERING.md` |
+| Gráficos Vulkan fase 2 inicial (`tests/correr_graphics_vulkan.py`) | 20/20 pruebas: compilación de shaders, ventana/swapchain real, FIFO 60, ritmo 45, IMMEDIATE, entrada sintética y modo inválido; detalle en `docs/OMEGA_GRAPHICS.md` |
+| Verificador AST (`tests/correr_verificador_ast.py`) | 21/21 pruebas · nodos, atributos, spans, ciclos y JSON |
+| Fuzzing y propiedades (`tests/correr_fuzz.py`) | 10/10 pruebas · 83 programas `.gen`, 2×320 entradas de frontend y 500 mutaciones de IR |
+| Tipos comunes (`tests/correr_tipos_comun.py`) | 29/29 pruebas · mapas, helpers i32 y reexportaciones |
+| Tipos IR (`tests/correr_tipos_ir.py`) | 9/9 pruebas · golden de IR/C/LLVM idéntico en 60/60 programas |
+| Span del AST (`tests/correr_span.py`) | OK · posiciones exactas |
 | Medición gráfica (`benchmarks/bench_graphics.py`) | 5 corridas en RTX 5070: FIFO 60 Hz fijo (171/174 intervalos cerca del refresco), VRR no activo (`fixed_refresh`), IMMEDIATE/MAILBOX sin bloqueo de host (3.672/4.176 FPS) pero sin marcas por frame por coalescencia, entrada sintética FIFO 60 ~49 ms entrada->presentación (120/120 eventos); CSV/JSON en `benchmarks/resultados_omega/graphics_*` |
 | Benchmark de ejecución (`benchmarks/bench_ejecucion.py`) | 2 workloads × 3 vías: misma salida validada; 2M iteraciones, `-O2`, 5 ejecuciones cronometradas |
 
@@ -41,7 +48,7 @@ Los tests de error incluyen los casos de `fn` como valor (`error_fn_*`),
 de constantes, división/resto y pánico runtime están en el runner dedicado
 `tests/correr_constantes.py` (sin cambiar el número de `.gen`).
 
-Las regresiones cubren diagnósticos IR040, IR043, IR084, IR087 a IR103 y los
+Las regresiones cubren diagnósticos IR040, IR043, IR084, IR087 a IR104 y los
 casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays.
 
 ## Implementado y probado
@@ -82,7 +89,12 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
     en modulo`, `PANIC: desbordamiento en suma`, `PANIC: desbordamiento en resta`,
     `PANIC: desbordamiento en multiplicacion` o `PANIC: desbordamiento en
     negacion`; y para `<<`/`>>`, pánico `PANIC: desplazamiento fuera de rango`
-    con contador fuera de 0..31 y resultados coherentes en los bordes 0 y 31.
+    con contador fuera de 0..31 y resultados coherentes en los bordes 0 y 31;
+  - casts flotante→i32: en constantes se rechazan NaN, infinito y fuera de
+    rango (`cast constante NaN a i32`, `cast constante infinito a i32`,
+    `cast constante fuera de rango i32`), y en ejecución C/LLVM/SSA se lanza
+    `PANIC: cast a i32 con NaN`, `PANIC: cast a i32 con infinito` o
+    `PANIC: cast a i32 fuera de rango`.
 - Monomorfización real de funciones y métodos genéricos por llamada: `id<T>`, `suma<T>`, métodos en `impl` y `impl Trait for Tipo`, métodos de trait con cuerpo por defecto, varios parámetros de tipo, retorno inferido en forma corta, cuerpos en bloque y parámetros `fn(T) -> T`; la IR y los backends reciben solo tipos concretos (sin `$T`/`T`). Se rechazan usar una función o método genérico como valor, métodos genéricos sin `self`, traits genéricos de tipo e impls con métodos faltantes, extra o de firma incompatible.
 - `Option<T>` y `Result<T, E>` con constructores `Some`/`None`/`Ok`/`Err`; `match` con patrones de variante (`Some(v)`, `None`, `Ok(v)`, `Err(e)`), comodín `_`, rechazo de patrones duplicados, de otra variante o de ramas posteriores al comodín y comprobación de exhaustividad; y propagación temprana con `?` en Option y Result (incluida la expresión `Some(f()?)` y el interior de bucles). Las especializaciones de funciones, métodos y traits genéricos aceptan Option/Result como tipos concretos. La representación en IR son structs cerrados `Option__<T>` y `Result__<T>__<E>` con etiqueta `tag` y campos `valor`/`error`; no hay `null`.
 - Enums generales definidos por el usuario (`enum Nombre { ... }`), incluidos enums genéricos monomorfizados (`enum Resultado<T, E> { ... }`), con variantes unitarias, de tupla y de struct; construcción cualificada `Enum::Variante`, `Enum::Variante(...)`, `Enum::Variante { campo: valor }` y `Enum<tipos>::Variante`; inferencia de argumentos de tipo desde el contexto o los valores; `match` exhaustivo con patrones `Enum::Variante`, bindings posicionales o por campo, comodín `_`, rechazo de variantes/campos desconocidos, duplicados, aridad incorrecta, patrones de otro enum y recursión sin indirección. El `match` admite patrones de struct (`P { x: a, .. }`, `Caja { b, .. }`) y patrones de variantes de struct con `..`, además de campos posicionales o por nombre. En IR se bajan a un struct con `tag: i32` y un campo por variante/campo; funcionan anidados en structs genéricos, arrays, `Option` y funciones genéricas. Pruebas en `tests/correr_enums.py` (65/65).
@@ -168,8 +180,9 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 - **MLIR**: no se usa en ninguna etapa. Tampoco hay `opt`, `llc`, `llvm-as`,
   `llvm-config` ni MLIR en el entorno actual.
 - **Préstamos / ownership / lifetimes**: no existen. Hay límites de arrays y
-  aritmética segura (constantes y runtime, incluido overflow de `+`/`-`/`*` y
-  negación), pero no verificación de memoria.
+  aritmética segura (constantes y runtime, incluido overflow de `+`/`-`/`*`,
+  negación, desplazamientos `<<`/`>>` fuera de `0..31` y casts flotante→i32),
+  pero no verificación de memoria.
 - **`async` / `await`**: no existen. Tampoco hilos, tareas, canales ni runtime escalable.
 - **Paquetes y biblioteca estándar**: `use` solo carga `modulo.gen` del mismo
   directorio; no hay gestor de paquetes, biblioteca estándar ni enlazado general.
