@@ -30,3 +30,17 @@ Comparativa (mismo .cu, FP16): CUDA cores clasico 1.355 GFLOPS vs wmma 9.337 GFL
 MULTI-GPU (i9): las 2 GPUs a la vez (FP16/BF16/TF32/INT8 x 10 iter) en 8.5 ms de pared.
 
 Pendiente: FP4 / INT4 (Blackwell tcgen05/PTX: van aparte), y RT Cores.
+
+
+## CUDA cores FP32 (mismo tamano 512x512, 10 iters; banco `bench_cuda_cores.cu`)
+
+| GPU | FP32 naive | FP32 tiled (shared 16x16) |
+|---|---:|---:|
+| RTX 5070 (i9) | 1.435 | 1.915 GFLOPS |
+| RTX 5060 Ti (i9) | 1.110 | 1.483 |
+| RTX 2080 Ti 22 GB (i7) | 860 | 1.325 |
+| RTX 2080 Ti 11 GB (i7) | 857 | 1.312 |
+| **SUMA 4 GPUs** | ? | **~6,0 TFLOPS FP32** |
+
+Tensor Cores (WMMA FP16, 24,6 TFLOPS) = ~4x los CUDA cores en este matmul.
+Compilado sm_120a (i9, ejecutado local) y sm_75 (i7, copiado por W: y lanzado por WinRM).
