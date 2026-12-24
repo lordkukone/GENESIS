@@ -11,16 +11,18 @@ en las suites se queda como pendiente.
 - C/LLVM/SSA+LLVM/diferencial: 88/88 (66 válidos, incl. `lib.gen` saltado, +
   22 tests de error); 30 nodos `phi`; 8/8 regresiones LLVM, 5/5 SSA y 14/14
   regresiones SSA de valores (sin `slot`/`load`/`store`).
-- Verificador 66/66 IR válidas + 39 negativos + 4 regresiones CFG + 9
-  regresiones de efectos (IR108/IR109); optimizador 55/55 (DCE con efectos en
-  slots y SSA, verificación de efectos y compatibilidad sin efectos); constantes
+- Verificador 66/66 IR válidas + 41 negativos + 4 regresiones CFG + 9
+  regresiones de efectos (IR108/IR109); optimizador 73/73 (plegado entero,
+  bool, flotante y casts en SSA, alias y `phi` triviales, DCE a punto fijo con
+  `phi`, inlining encadenado de un bloque, DCE con efectos en slots y SSA,
+  verificación de efectos y compatibilidad sin efectos); constantes
   y seguridad aritmética 85/85.
 - Genéricos y structs genéricos 111/111; `Option`/`Result` y `?` 53/53; enums
   y `match` exhaustivo 127/127 (incluye métodos en `impl` de enums genéricos, acceso `t.0`, destructuring de tuplas y variantes anidadas en variantes/structs/tuplas/Option/Result); efectos y paralelismo 59/59; memoria mutable y
   ownership mínimo 24/24.
 - Faltantes y herramientas 54/54: diagnosticos unificados con codigo/mensaje/linea/columna en parser, semantica, verificadores y backends C/LLVM/MLIR/CUDA con pruebas negativas, emisor MLIR escalar, pipeline LLVM textual, optimizador SSA con inlining/e-graph, `std::math`/`std::io`, paquetes locales, CLI con cache/perfil/PGO/LTO, formateador y LSP con diagnosticos, `rt { }` valido.
 - Herramientas para agentes e IA verificada 96/96: API de lectura/escritura/edicion del AST, reparacion y refactorizacion verificadas, explicaciones de errores generadas y comprobadas, bucle IA verificado integrado en `optimiza_ssa`/CLI, ciclo completo de agente programador (escribe, compila, ejecuta pruebas, lee errores y se corrige hasta pasar; `gen_agente.py`, CLI `agent` y MCP `genesis_agent`), LSP completo (definicion, referencias, rename, code actions, hover, autocompletado, diagnosticos) y MCP propio por stdio.
-- Buffering GPU 48/48 (incluye adaptativo en biblioteca, banco y `gpu(cuda)`); Vulkan 20/20 en la corrida del 23/12/2026; verificador AST 17/17; fuzzing 11/11;
+- Buffering GPU 48/48 (incluye adaptativo en biblioteca, banco y `gpu(cuda)`); Vulkan 20/20 en la corrida del 23/12/2026; verificador AST 17/17; fuzzing 24/24 (incluye programas generados con enums/match y negativos);
   tipos comunes 32/32; tipos IR 9/9 (golden 65/65); span OK.
 - Closures con captura por valor y valores `fn` completos (retorno, structs, enums, arrays, Option/Result, lambdas como argumento y `fn` anidados) en C, LLVM y SSA; mutar una captura se rechaza.
 
@@ -64,7 +66,7 @@ en las suites se queda como pendiente.
 - [x] Fuzzing determinista de parser/semántica/IR y programas generados con
       comparación diferencial C/C-opt/LLVM/SSA y optimización con efectos,
       incluida una regresión que conserva llamadas impuras, con escrituras,
-      con pánico o recursivas (`tests/correr_fuzz.py`, 11 pruebas).
+      con pánico o recursivas (`tests/correr_fuzz.py`, 24 pruebas, incluidos enums/match generados y negativos).
 - [x] SSA completa para structs, arrays y valores `fn`: todos los slots se promueven con `zero`, `setfield`/`setindex` funcionales, `phi P`/`phi array__...`/`phi fn` y `call %valor`; sin `slot`/`load`/`store`; 14/14 regresiones SSA de valores y verificador IR105–IR107. Informe: `docs/INFORME_P0_SSA_COMPLETA.md`.
 - [x] Closures con captura por valor y valores `fn` completos: lambdas con expresión o bloque, entorno copiado, wrappers/thunks en C y LLVM, `make_closure` en IR/SSA, retorno `fn`, `fn` en campos/arrays/enums/`Option`/`Result`, `fn` anidados y lambdas como argumento; pruebas en C/LLVM/SSA y rechazo de mutación de capturas.
 - [ ] Fuzzing prolongado, más propiedades del optimizador y herramientas
@@ -163,7 +165,7 @@ en las suites se queda como pendiente.
       llamadas indirectas, pánico aritmético y pureza (IR108/IR109) y se usa en
       `gen_c`, `genesis_build`, `gen_llvm_pipeline`, `gen_cli`, `diagnostico`
       y el agente; `optimiza_ssa` verifica la SSA resultante con efectos.
-      59 pruebas de efectos, 49 del optimizador y 66 IR válidas + 39 negativos
+      59 pruebas de efectos, 49 del optimizador y 66 IR válidas + 41 negativos
       + 4 regresiones CFG + 9 regresiones de efectos. La revisión de la etapa
       corrigió `rt` válido, dominancia de `setindex` dinámico, asignaciones
       compuestas no numéricas, cadenas SSA y alcance de la DCE SSA por función.
@@ -210,3 +212,16 @@ gen_ia_loop + modelo local), por piezas y con paridad obligatoria contra el comp
       ni que no pasen la prueba de paridad.
 - [ ] Cierre: stage1 (GENESIS compila el compilador GENESIS) + identidad de salida al recompilarse.
 - [ ] Condicion de disparo: cuando TODO este 10/10 (carencias 10/10 + P0-P6 en verde y medidos).
+
+
+## Fisica, precision y computo heterogeneo (pedido de Kuki, 24/12/2026)
+
+- [ ] f32 en Vec<T> (hoy Vec solo admite i32, str, f64): "Vec<f32>: tipo de elemento no soportado".
+- [ ] Fisica en GENESIS en f32 y f64: particulas/SPH propios (base: examples/sangre_sph.gen,
+      rejilla 4x4 con next; y la sangre 2048 con gpu(cuda) a ~11.000 fps en la RTX 5070).
+- [ ] Multihilo en CPU: async/await, tareas, hilos, atomics, parallel for, runtime (P1).
+- [ ] gpu(cuda) general: hoy solo c[i] = a[i] OP b[i] con arrays fijos; anadir bucles, mas
+      operaciones y Vec (hoy con Vec: ErrorIR [IR040] gpu_map invalido).
+- [ ] FFI C (extern "C"/bind) para librerias C; con eso, PhysX SDK (NVIDIA, BSD-3) si se quiere:
+      contactos, ragdolls, vehiculos. Hasta entonces, fisica escrita en GENESIS.
+- [ ] (bug abierto) IR041 slot duplicado: dos 'for i' o dos 'let c' en la misma funcion.
