@@ -16,7 +16,7 @@ en las suites se queda como pendiente.
   slots y SSA, verificación de efectos y compatibilidad sin efectos); constantes
   y seguridad aritmética 85/85.
 - Genéricos y structs genéricos 111/111; `Option`/`Result` y `?` 53/53; enums
-  y `match` exhaustivo 96/96; efectos y paralelismo 59/59; memoria mutable y
+  y `match` exhaustivo 115/115 (incluye métodos en `impl` de enums genéricos, acceso `t.0` y destructuring de tuplas); efectos y paralelismo 59/59; memoria mutable y
   ownership mínimo 24/24.
 - Faltantes y herramientas 54/54: diagnosticos unificados con codigo/mensaje/linea/columna en parser, semantica, verificadores y backends C/LLVM/MLIR/CUDA con pruebas negativas, emisor MLIR escalar, pipeline LLVM textual, optimizador SSA con inlining/e-graph, `std::math`/`std::io`, paquetes locales, CLI con cache/perfil/PGO/LTO, formateador y LSP con diagnosticos, `rt { }` valido.
 - Herramientas para agentes e IA verificada 96/96: API de lectura/escritura/edicion del AST, reparacion y refactorizacion verificadas, explicaciones de errores generadas y comprobadas, bucle IA verificado integrado en `optimiza_ssa`/CLI, ciclo completo de agente programador (escribe, compila, ejecuta pruebas, lee errores y se corrige hasta pasar; `gen_agente.py`, CLI `agent` y MCP `genesis_agent`), LSP completo (definicion, referencias, rename, code actions, hover, autocompletado, diagnosticos) y MCP propio por stdio.
@@ -85,7 +85,8 @@ en las suites se queda como pendiente.
       negativas (`tests/correr_option_result.py`, 53/53).
 - [x] Pattern matching exhaustivo de variantes (`Option`/`Result` y enums de
       usuario) con patrones anidados de structs, tuplas y variantes con `..`; tuplas
-      `(T1, T2)` como tipo y literales, bajadas a structs internos `__tuplaN`.
+      `(T1, T2)` como tipo y literales, acceso a elementos `t.0` y destructuring
+      `let (a, b) = t`, bajadas a structs internos `__tuplaN`.
 - [ ] Inferencia local más robusta sin comprometer mensajes precisos.
 
 ## Fase C — Memoria y seguridad verificable
