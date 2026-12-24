@@ -3,17 +3,22 @@
 [x] lexer parser AST canonico tipos IR 3 direcciones optimizaciones
 [x] backend C (gcc) · backend LLVM (clang) · CUDA (nvcc)
 [x] plegado const · copias · DCE · e-graphs · superopt · STOKE · IA verificada · auto-tuning
-[x] SSA completa de valores (todos los slots promovidos; struct/array/fn con `zero`, `setfield`/`setindex` funcionales, `phi P`/`phi array__...`/`phi fn` y `call %valor`; sin `slot`/`load`/`store`; verificador IR105–IR107 y 11/11 regresiones SSA de valores)
+[x] SSA completa de valores (todos los slots promovidos; struct/array/fn con `zero`, `setfield`/`setindex` funcionales, `phi P`/`phi array__...`/`phi fn`, `make_closure` y `call %valor`; sin `slot`/`load`/`store`; verificador IR105–IR107 y 14/14 regresiones SSA de valores)
+[x] closures con captura por valor y valores `fn` completos (retorno, struct/enum, arrays, Option/Result, `fn` anidados y lambdas como argumento) en C, LLVM y SSA; rechazo de mutar capturas
+[x] optimizador SSA: plegado, DCE con efectos (conserva pánico aritmético y retira solo llamadas descartables), alias, inlining de un bloque, mini e-graph y bucle IA verificado integrado en `optimiza_ssa`; verifica la SSA con efectos (IR108/IR109) (tests/correr_faltantes.py, tests/correr_agentes.py, tests/correr_optimizador.py 55/55)
 [ ] verificador formal de IR · alias analysis · memory SSA
-[ ] PGO (intento fallido, pendiente) · vectorizacion propia · polyhedral (Polly)
-[ ] MLIR de verdad (necesita LLVM dev)
-[ ] mensajes de error con linea y columna exactas en todos
+[ ] captura mutable por referencia y liberacion de entornos de closure
+[~] PGO por flags y perfilado de fases en CLI · vectorizacion propia y polyhedral pendientes
+[~] emisor MLIR escalar (`func`/`arith`/`cf`) y optimizador SSA con inlining/e-graph · MLIR completo necesita LLVM dev/mlir-opt
+[x] diagnosticos unificados con codigo, mensaje y linea/columna en parser, semantica, verificadores AST/IR y backends C/LLVM/MLIR/CUDA (pruebas negativas por fase, 54/54 en `correr_faltantes.py`) · CLI y LSP · explicaciones de causa y sugerencia comprobadas contra el fuente · verificador de IR con contraste opcional de efectos IR108/IR109 (66 IR validas + 39 negativos + 4 CFG + 9 efectos)
+[x] bucle IA verificado integrado en el optimizador SSA y en el CLI (aceptadas, rechazadas y aplicables; tests/correr_agentes.py 96/96)
+[x] ciclo completo del agente programador: escribe o parte de un borrador GENESIS, compila C/LLVM/SSA, ejecuta pruebas reales, lee errores y se corrige con modelo OpenAI-compatible o reparacion local verificada hasta pasar (tests/correr_agentes.py 96/96; CLI `agent` y MCP `genesis_agent`)
 
 ## GPU
 [x] gpu(cuda) -> kernel CUDA · gpu(tensor) -> wmma · rt { } parseado
 [x] Tensor medido: 9.606 -> 14.918 GFLOPS (regtile) · cuBLAS 37.793
 [x] int8: 11,2 TOPS propios · cuBLAS 148,5 · RT OptiX optixTriangle OK
-[x] doble/triple buffer adaptable en biblioteca CUDA y `gpu(cuda)` (single/double/triple/adaptive; politicas throughput/latency/stability; reeval con histeresis; 47/47 pruebas)
+[x] doble/triple buffer adaptable en biblioteca CUDA y `gpu(cuda)` (single/double/triple/adaptive; politicas throughput/latency/stability; reeval con histeresis; 48/48 pruebas)
 [ ] integrar buffering en IR/runtime del lenguaje · tiles 128 · CUTLASS
 [ ] rt { } con codegen OptiX dentro del pipeline
 [ ] thread index / grid / block / shared / barreras expuestos al lenguaje
@@ -24,8 +29,10 @@
 [x] suma entre 4 GPUs de 2 PCs (manual)
 
 ## Herramientas
-[ ] LSP · formatter · debugger · profiler · gestor de paquetes · stdlib
-[ ] documentacion automatica · autopilot real · self-evolving
+[x] LSP completo (diagnosticos, hover, autocompletado, ir a definicion, referencias, rename y code actions) · formatter · CLI con profile/cache/PGO/LTO · paquetes locales (`genesis.json`) · `std::math`/`std::io`; faltan debugger/profiler dedicados y stdlib amplia
+[x] API de lectura/escritura/edicion del AST (`src/ast_api.py`) · reparacion y refactorizacion automatica verificada (`gen_repair.py`) · explicaciones de errores generadas y comprobadas (`gen_explica.py`)
+[x] MCP propio de GENESIS con herramientas para agentes (check, AST, formato, reparacion, refactor, explicaciones, optimizacion, bucle IA y agente) por stdio
+[ ] documentacion automatica · autopilot completo (multiarchivo/empaquetado) · self-evolving
 
 ## Ecosistema
 [ ] biblioteca estandar · red · ficheros · JSON · base de datos · graficos

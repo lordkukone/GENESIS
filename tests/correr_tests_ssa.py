@@ -98,7 +98,7 @@ entry:
 }''',
      'rc': 1, 'salida': 'ASSERT FALLIDO',
      'contiene': ['assert %t1'], 'll_contiene': ['@.fmt_assert'],
-     'll_no_contiene': ['call void @abort()']},
+     'll_no_contiene': ['@abort']},
 ]
 
 

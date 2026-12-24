@@ -82,8 +82,12 @@ Comprueba por funcion:
     `getfield`/`setfield`/`getindex`/`setindex` deben ser valores SSA;
   - llamadas indirectas con target `%valor` y `firma_fn` compatible.
 
-Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
-`verificar_ir(texto, exigir_ssa=False)` y `exige_ir_valida(...)`.
+Cada error es un `Diagnostico(linea, codigo, mensaje, columna=1)` con
+`fase='verificador'` y `to_dict()`; la API es
+`verificar_ir(texto, exigir_ssa=False)` y `exige_ir_valida(...)`. Los
+backends C (`C001`), LLVM (`LLVM001`–`LLVM003`) y MLIR (`MLIR001`) exponen
+errores con codigo, mensaje y linea/columna, y `diagnostico.desde_excepcion`
+los convierte al diagnostico uniforme.
 
 ## CFG, dominancia y SSA (gen_cfg.py, gen_ssa.py)
 
@@ -125,29 +129,29 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 
 | Suite | Resultado |
 |---|---|
-| `tests/correr_tests.py` (C) | 83/83 tests (61 válidos, incl. `lib.gen` saltado, + 22 tests de error), 0 fallos |
-| `tests/correr_tests_llvm.py` (LLVM) | 83 OK, 0 FALLO, 0 no soportados + 8/8 regresiones LLVM (incluye `assert_falla`) |
-| `tests/correr_tests_ssa.py` (SSA+LLVM) | 83/83 OK - 30 nodos phi + 5/5 regresiones SSA (incluye `ssa_assert_falla`) + 11/11 regresiones SSA de valores (structs, arrays y fn; sin `slot`/`load`/`store`) |
-| `tests/correr_diferencial.py` | 83/83 programas iguales en C, LLVM y SSA+LLVM (codigo y salida); argv real 1/1 |
-| `tests/correr_verificador.py` | 61/61 IR validas (normal y optimizada) + 38 casos invalidos rechazados + 4 regresiones CFG |
-| `tests/correr_optimizador.py` | 39/39 pruebas del optimizador (plegado, DCE con y sin efectos, copias, promocion, pipeline y C optimizado) |
+| `tests/correr_tests.py` (C) | 88/88 tests (66 válidos, incl. `lib.gen` saltado, + 22 tests de error), 0 fallos |
+| `tests/correr_tests_llvm.py` (LLVM) | 88 OK, 0 FALLO, 0 no soportados + 8/8 regresiones LLVM |
+| `tests/correr_tests_ssa.py` (SSA+LLVM) | 88/88 OK - 30 nodos phi + 5/5 regresiones SSA + 14/14 regresiones SSA de valores (structs, arrays, closures y fn; sin `slot`/`load`/`store`) |
+| `tests/correr_diferencial.py` | 88/88 programas iguales en C, LLVM y SSA+LLVM (codigo y salida); argv real 1/1 |
+| `tests/correr_verificador.py` | 66/66 IR validas (normal, optimizada y SSA, con y sin efectos) + 39 casos invalidos rechazados + 4 regresiones CFG + 9 regresiones de efectos (IR108/IR109) |
+| `tests/correr_optimizador.py` | 55/55 pruebas del optimizador (plegado, DCE de slots y SSA con y sin efectos, conservacion de panico aritmetico, negacion, escrituras funcionales, `while`, indice potencial, copias, promocion, pipeline C/LLVM optimizado, cadenas y alcance por funcion) |
 | `tests/correr_constantes.py` | 85/85 pruebas de constantes, IR095/IR101–IR104, casts flotante→i32, desplazamientos sin UB y panico runtime C/LLVM/SSA |
 | `tests/correr_genericos.py` | 111/111 pruebas de monomorfizacion (IR sin `$T`/`T`, C/LLVM/SSA y errores de inferencia) |
 | `tests/correr_option_result.py` | 53/53 pruebas de `Option`/`Result`, `match` y `?` |
-| `tests/correr_enums.py` | 65/65 pruebas de enums generales y `match` exhaustivo |
-| `tests/correr_efectos.py` | 56/56 pruebas de efectos, alias por raíz y seguridad de bucles |
-| `tests/correr_memoria.py` | 22/22 pruebas de memoria mutable indexada, ownership mínimo y diferencial C/LLVM/SSA |
-| `tests/correr_gpu_buffering.py` | 47/47 pruebas de buffering CUDA (single/double/triple/adaptive con reeval) y backend directo |
+| `tests/correr_enums.py` | 96/96 pruebas de enums generales, tuplas, `match` exhaustivo con subpatrones anidados de struct/tupla y `..`, y genéricos con inferencia desde retorno |
+| `tests/correr_efectos.py` | 59/59 pruebas de efectos, alias por raíz, seguridad de bucles y pánico aritmético en desplazamientos/casts/asignaciones compuestas |
+| `tests/correr_memoria.py` | 24/24 pruebas de memoria mutable indexada, ownership mínimo, compuestas tipadas y diferencial C/LLVM/SSA |
+| `tests/correr_gpu_buffering.py` | 48/48 pruebas de buffering CUDA (single/double/triple/adaptive con reeval, compartido por banco y backend directo) |
 | `tests/correr_graphics_vulkan.py` | 20/20 pruebas en la corrida del 23/12/2026 de ventana/swapchain Vulkan, timings y entrada sintética |
 | `tests/correr_verificador_ast.py` | 17/17 pruebas del AST, spans, ciclos y JSON |
-| `tests/correr_fuzz.py` | 10/10 pruebas de fuzzing y propiedades |
-| `tests/correr_tipos_comun.py` | 31/31 pruebas de mapas y helpers de tipos |
+| `tests/correr_fuzz.py` | 11/11 pruebas de fuzzing, propiedades y no regresión de optimización con efectos |
+| `tests/correr_tipos_comun.py` | 32/32 pruebas de mapas, helpers de tipos y payloads `fn` |
 | `tests/correr_span.py` | OK · posiciones exactas del AST |
 
 Tests nuevos de P1: `floats_ops.gen`, `floats64.gen`, `casts.gen`, `error_cast.gen`,
 `error_mezcla.gen`. Integrados de OpenCode: `lambda.gen`, `argv_test.gen`,
 `import_real.gen` y la biblioteca `lib.gen`. Las regresiones nuevas cubren los
-diagnosticos IR040, IR043, IR084, IR087 a IR107 y casos limite de CFG, SSA y LLVM.
+diagnosticos IR040, IR043, IR084, IR087 a IR109 y casos limite de CFG, SSA, efectos y LLVM.
 Las pruebas de `argv` anaden `argv_usos.gen` y `argv_bordes.gen`, con argumentos
 de linea de comandos declarados en el comentario `// argv:` para las cuatro suites.
 
@@ -167,12 +171,14 @@ de linea de comandos declarados en el comentario `// argv:` para las cuatro suit
 - No hay intrinsics/SIMD, informacion de depuracion, ABI avanzada ni enlazado
   general entre modulos; `use` solo resuelve `modulo.gen` del mismo directorio.
 - `gpu(...)` y `rt { }` siguen sin bajado en la IR (se tratan en sus backends).
-- Funciones como valor: solo parametros y variables locales `fn`; sin closures,
-  retorno `fn`, tipos `fn` anidados ni `fn` en structs/arrays. En SSA todos los
-  valores `fn` se promueven (incluidos los llamados indirectamente): `phi fn`,
-  `firma_fn` para temporales y `call %valor(...)`. El verificador valida
-  `firma_fn` (duplicados, tipos y consistencia con `store`/`global`/`phi`,
-  IR096–IR100).
+- Valores `fn` completos y closures: captura por valor, lambdas con expresion
+  o bloque, retorno `fn`, `fn` en structs/enums/arrays/`Option`/`Result`, `fn`
+  anidados y lambdas como argumento. En SSA todos los valores `fn` se promueven
+  (incluidos los llamados indirectamente): `make_closure`, `phi fn`, `firma_fn`
+  para temporales y `call %valor(...)`. El verificador valida `firma_fn`
+  (duplicados, tipos y consistencia con `store`/`global`/`make_closure`/`phi`,
+  IR096–IR100). Mutar una captura dentro de la lambda se rechaza; los entornos
+  no se liberan y no hay captura mutable por referencia.
 - Seguridad de memoria parcial: hay limites de arrays, asignacion indexada
   mutable con raiz `mut` y copia por valor, y aritmetica segura (constantes y
   runtime, incluido overflow de `+`/`-`/`*` y negacion), pero no referencias,

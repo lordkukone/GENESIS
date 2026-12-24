@@ -56,13 +56,13 @@ Orden decidido con Kuki para hacer GENESIS "el mejor":
 
 ## P1 - estado real (23/12/2026, rama buffy/p0-ssa-completa, base feat/genesis-arquitectura-10)
 Medido en 19 suites, todas en verde: 83 ficheros `.gen` (61 validos, incl. `lib.gen` saltado,
-+ 22 tests de error) = 83/83 en C y 83/83 en LLVM con 7/7 regresiones LLVM; 83/83 por
-SSA+LLVM con 30 nodos phi, 4/4 regresiones SSA y 11/11 regresiones SSA de valores (structs, arrays y fn; sin `slot`/`load`/`store`); 83/83 en diferencial C vs LLVM vs SSA;
-verificador 61/61 IR validas, 38 casos invalidos rechazados y 4 regresiones CFG;
-optimizador 39/39 (DCE con efectos, compatible sin efectos); constantes 85/85;
++ 22 tests de error) = 83/83 en C y 83/83 en LLVM con 8/8 regresiones LLVM; 83/83 por
+SSA+LLVM con 30 nodos phi, 5/5 regresiones SSA y 11/11 regresiones SSA de valores (structs, arrays y fn; sin `slot`/`load`/`store`); 83/83 en diferencial C vs LLVM vs SSA;
+verificador 66/66 IR validas, 39 casos invalidos rechazados, 4 regresiones CFG y 9 regresiones de efectos;
+optimizador 55/55 (DCE con efectos en slots y SSA, verificación de efectos, compatible sin efectos); constantes 85/85;
 genericos y structs genericos 111/111;
-`Option`/`Result` 53/53; enums 65/65; efectos 56/56; memoria y ownership 22/22; buffering GPU 38/38; Vulkan 20/20 en la corrida del 23/12/2026;
-verificador AST 17/17; fuzzing 10/10; tipos comunes 31/31; tipos IR 9/9 (golden 60/60);
+`Option`/`Result` 53/53; enums y patrones 96/96; efectos 59/59; memoria y ownership 24/24; buffering GPU 48/48; Vulkan 20/20 en la corrida del 23/12/2026;
+verificador AST 17/17; fuzzing 11/11; tipos comunes 32/32; tipos IR 9/9 (golden 60/60);
 span OK. Constantes incluye IR104, desplazamientos sin UB y panicos de desplazamientos y
 casts flotante→i32 en C/LLVM/SSA.
 Implementado: IR tipada (i32/f32/f64/bool/str/struct/array), casts `as`, CFG,
@@ -74,11 +74,11 @@ metodos, traits y structs genericos, `Option`/`Result` con `?`, enums generales 
 limites de arrays comprobados en compilacion/verificador/ejecucion, asignacion indexada mutable y de campos anidados con limites y ownership minimo (raiz mut, sin alias mutables), validacion de
 `break`/`continue`/`return`, seguridad aritmética con desplazamientos sin UB, efectos y
 alias por raiz con seguridad de bucles y DCE del optimizador asistida por efectos
-(pureza, escrituras y pánico aritmético), verificador AST, fuzzing determinista, mapas de
+(pureza, escrituras y pánico aritmético en slots y SSA, conservando pánico potencial), verificador de IR con contraste de efectos IR108/IR109, verificador AST, fuzzing determinista, mapas de
 tipos unificados, buffering CUDA en backend directo, backend grafico Vulkan independiente,
 `argv(i)` y benchmark de ejecucion/memoria C vs LLVM vs SSA+LLVM (`benchmarks/bench_ejecucion.py`).
 Pendiente (no implementado): MLIR, prestamos/lifetimes completos y referencias (ownership minimo ya existe), async/await/hilos/canales,
-paquetes/biblioteca estandar/enlazado general, tuplas, closures con captura, retorno de tipo
+paquetes/biblioteca estandar/enlazado general, closures con captura, retorno de tipo
 `fn`, tipos `fn` anidados o en arrays/structs, traits con despacho dinamico, associated
 types, const generics, funciones/metodos genericos como valor, GPU/Tensor/RT en la IR,
 auto-optimizacion SSA/inlining/vectorizacion, comparacion de ejecucion frente a

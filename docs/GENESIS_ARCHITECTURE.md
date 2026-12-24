@@ -4,7 +4,8 @@ Arquitectura modular del ecosistema GENESIS. Autor: Xoxete · 20/12/2026 · Para
 
 > **Aviso de estado real:** este documento describe la arquitectura objetivo.
 No hay MLIR ni los modulos `genesis-*` de abajo; no hay scheduler, runtime ni
-autopilot integrados. La estructura real esta en `docs/ESTADO_REAL.md`:
+autopilot completo integrados (el ciclo basico del agente programador esta en
+`src/tools/gen_agente.py`). La estructura real esta en `docs/ESTADO_REAL.md`:
 src/parser, src/semantica, src/ir y src/compiler.
 
 ## Visión

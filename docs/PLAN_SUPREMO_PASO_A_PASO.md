@@ -19,29 +19,29 @@
 [x] Validacion semantica de `break`/`continue` fuera de bucle y `return` incompatible con el retorno
 [~] Paquetes, biblioteca estándar y enlazado general entre módulos: pendientes
 [x] Monomorfización real de funciones, métodos y structs genéricos por llamada (impl/traits, IR/backends sin `$T`/`T`, `tests/correr_genericos.py` 111/111)
-[x] `Option`/`Result` con `?` (`tests/correr_option_result.py` 53/53) y enums generales con `match` exhaustivo, patrones de structs y variantes con `..` (`tests/correr_enums.py` 65/65)
-[x] Memoria mutable indexada segura y ownership mínimo: `a[i] = v`, campos anidados, límites en compilación/ejecución, raíz `mut` explícita, copia sin alias mutables y diferencial C/LLVM/SSA (`tests/correr_memoria.py` 22/22)
-[x] Efectos, alias por raíz y seguridad de bucles (`tests/correr_efectos.py` 56/56); integración de pureza/escrituras en la DCE del optimizador; verificador AST 17/17, fuzzing 10/10 y mapas/helpers de tipos 31/31
+[x] `Option`/`Result` con `?` (`tests/correr_option_result.py` 53/53) y enums generales con `match` exhaustivo, patrones de structs y variantes con `..` (`tests/correr_enums.py` 96/96, con tuplas, patrones anidados exhaustivos con `..` e inferencia de genéricos por tipo de retorno)
+[x] Memoria mutable indexada segura y ownership mínimo: `a[i] = v`, campos anidados, límites en compilación/ejecución, raíz `mut` explícita, copia sin alias mutables y diferencial C/LLVM/SSA (`tests/correr_memoria.py` 24/24)
+[x] Efectos, alias por raíz y seguridad de bucles (`tests/correr_efectos.py` 59/59); integración de pureza/escrituras/pánico aritmético en la DCE de slots y SSA, verificación de efectos en `optimiza_ssa`, verificación opcional en el verificador de IR (IR108/IR109) y cableado en el pipeline; verificador AST 17/17, fuzzing 11/11 (con no regresión de optimización con efectos) y mapas/helpers de tipos 32/32
 [x] Seguridad aritmética: IR104, pánicos `PANIC: desplazamiento fuera de rango`, `PANIC: cast a i32 con NaN`, `PANIC: cast a i32 con infinito` y `PANIC: cast a i32 fuera de rango` en C/LLVM/SSA (`tests/correr_constantes.py` 85/85)
 [~] Traits/impl con resolución estática y métodos genéricos monomorfizados; faltan traits genéricos de tipo, despacho dinámico, associated types, const generics y genéricos como valor
 
 ## FASE 2 - GENESIS IR
 [x] IR propia de tres direcciones
 [x] Verificación básica (tipos antes de bajar)
-[x] Optimizaciones sobre IR de slots: promoción de parámetros, plegado de constantes, propagación de copias y DCE; DCE opcional con pureza/escrituras y pánico aritmético de `gen_efectos` (39/39 pruebas del optimizador)
+[x] Optimizaciones sobre IR de slots y SSA: promoción de parámetros, plegado de constantes, propagación de copias y DCE; DCE opcional con pureza/escrituras/pánico aritmético de `gen_efectos`, conservando operaciones con pánico potencial, negación, escrituras funcionales, `while` e índice potencial (55/55 pruebas del optimizador)
 [x] Backend nativo 1: C (gcc)
-[x] Backend nativo 2: LLVM IR (clang) - 83/83 tests (f32 y f64, 0 no soportados) + 7/7 regresiones LLVM
+[x] Backend nativo 2: LLVM IR (clang) - 83/83 tests (f32 y f64, 0 no soportados) + 8/8 regresiones LLVM
 [x] IR tipada: i32/f32/f64/bool/str/struct/array + casts explicitos `as`
-[x] Verificador de invariantes de la IR (61/61 IR validas, 38 casos invalidos rechazados, 4 regresiones CFG, IR101–IR107)
+[x] Verificador de invariantes de la IR (66/66 IR validas normal/optimizada/SSA con y sin efectos, 39 casos invalidos rechazados, 4 regresiones CFG y 9 de efectos, IR101–IR109)
 [x] CFG, dominadores, fronteras de dominancia (gen_cfg.py)
-[x] SSA completa con nodos phi (gen_ssa.py) - 83/83 por SSA+LLVM, 30 phis, 4/4 regresiones SSA y 11/11 regresiones SSA de valores (structs, arrays y fn; sin `slot`/`load`/`store`)
+[x] SSA completa con nodos phi (gen_ssa.py) - 83/83 por SSA+LLVM, 30 phis, 5/5 regresiones SSA y 11/11 regresiones SSA de valores (structs, arrays y fn; sin `slot`/`load`/`store`)
 [x] Suite diferencial C vs LLVM vs SSA+LLVM - 83/83 con mismo codigo y salida
 [~] E-graphs, superoptimizador, STOKE e IA verificada: prototipos aislados, no integrados ni medidos
 [ ] MLIR de verdad (necesita LLVM dev; aparcado)
 [ ] Polyhedral (Polly)
 
 ## FASE 3 - GENESIS GPU
-[~] `gpu(cuda) { }` -> backend directo con biblioteca CUDA de buffering, incluido modo adaptativo y reeval con histeresis (`tests/correr_gpu_buffering.py` 47/47); no bajado a IR y benchmark de ejecución GPU no re-medido en este estado
+[~] `gpu(cuda) { }` -> backend directo con biblioteca CUDA de buffering, incluido modo adaptativo y reeval con histeresis (`tests/correr_gpu_buffering.py` 48/48); no bajado a IR y benchmark de ejecución GPU no re-medido en este estado
 [~] `gpu(tensor) { c = a @ b }` -> prototipo wmma; cifras historicas no re-medidas
 [~] RT: demo optixTriangle separada; no integrada en el lenguaje
 [~] Deteccion de capacidades GPU: prototipo; no verificado en este estado

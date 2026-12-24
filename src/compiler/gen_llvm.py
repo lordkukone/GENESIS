@@ -117,7 +117,7 @@ def llvm_de_ir(ir_texto):
     datos_bounds = msg_bounds.encode('utf-8') + b'\x00'
     esc_bounds = ''.join(chr(92) + '%02X' % b for b in datos_bounds)
     cabecera = ['; generado por GENESIS', 'declare i32 @printf(ptr, ...)',
-                'declare void @abort()', 'declare void @exit(i32)', 'declare i32 @getchar()',
+                'declare void @exit(i32)', 'declare i32 @getchar()',
                 'declare i32 @atoi(ptr)',
                 '@.msg_bounds = private constant [%d x i8] c"%s"' % (len(datos_bounds), esc_bounds),
                 _msg('.msg_div_cero', 'PANIC: division por cero'),
@@ -958,10 +958,9 @@ def llvm_de_ir(ir_texto):
             v = val_llvm(m.group(1))
             ok = nuevo('__gen_ok')
             fallo = nuevo('__gen_fallo')
-            r = nuevo('as')
             out.append('  br i1 %s, label %%%s, label %%%s' % (v, ok, fallo))
             out.append('%s:' % fallo)
-            out.append('  %%%s = call i32 (ptr, ...) @printf(ptr @.fmt_assert)' % r)
+            out.append('  call i32 (ptr, ...) @printf(ptr @.fmt_assert)')
             out.append('  call void @exit(i32 1)')
             out.append('  unreachable')
             out.append('%s:' % ok)

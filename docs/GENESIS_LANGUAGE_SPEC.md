@@ -8,8 +8,8 @@ de características implementadas. Hoy no existen referencias, préstamos ni lif
 (solo reglas mínimas de ownership y asignación indexada mutable), `async`/`await`,
 tensores ni inferencia global. `Option<T>`, `Result<T, E>` y `?`
 ya existen; los enums generales definidos por el usuario (unitarios, de tupla y
-de struct) y el `match` exhaustivo de variantes también están implementados en el
-subconjunto actual. Lo implementado y lo que falta está en `docs/ESTADO_REAL.md`.
+de struct), las tuplas y el `match` exhaustivo con patrones anidados de structs,
+tuplas y variantes con `..` también están implementados en el subconjunto actual. Lo implementado y lo que falta está en `docs/ESTADO_REAL.md`.
 
 ## Principios
 1. Menos código para lo mismo, sin perder control.

@@ -114,7 +114,7 @@ fn main() -> i32 {
     ret %t2
 }''',
      'rc': 1, 'salida': 'ASSERT FALLIDO',
-     'contiene': ['@.fmt_assert'], 'no_contiene': ['call void @abort()']},
+     'contiene': ['@.fmt_assert'], 'no_contiene': ['@abort']},
 ]
 
 

@@ -98,13 +98,16 @@ de recurso en GENESIS. Este ejemplo es una propuesta de diseno.
 
 - `genesis::AdaptiveBuffering` (en `genesis_pipeline.hpp`) sondea 1, 2 y 3
   slots con `set_active_slots()` (punto seguro), puntua segun la politica y
-  devuelve el modo elegido; `reevaluate()` repite el sondeo y aplica histeresis
-  sobre puntuaciones positivas o negativas.
-- `gpu(cuda)` generado integra el controlador con `--mode adaptive`; los frames
-  de sondeo no cuentan en `frames_recorded` y se informan en `probe_frames` y
-  `selected_history`. Probado en `tests/correr_gpu_buffering.py`: 47/47, con
-  `adaptive` (30 frames medidos, 24 de sondeo) y `adaptive --reeval 1` (16
-  medidos, 48 de sondeo), 0 errores de comprobacion.
+  devuelve el modo elegido; `measure()` ejecuta los frames medidos (tramos de
+  `exploit_frames`) y `reevaluate()` repite el sondeo y aplica histeresis sobre
+  puntuaciones positivas o negativas. La cadencia `--hz` se aplica al sondeo y a
+  los tramos medidos.
+- El banco `omega_buffering.cu` y `gpu(cuda)` generado usan el mismo controlador;
+  el banco conserva `--verbose` mediante el callback opcional `on_probe`. Los
+  frames de sondeo no cuentan en `frames_recorded` y se informan en
+  `probe_frames` y `selected_history`. Probado en `tests/correr_gpu_buffering.py`:
+  48/48, con `adaptive` (30 frames medidos, 24 de sondeo) y `adaptive --reeval 1`
+  (16 medidos, 48 de sondeo), 0 errores de comprobacion.
 - `genesis_build.py` compila el `.cu` con `nvcc -std=c++17 -O3 -arch=sm_120
   -I src/backends/cuda` y pasa los argumentos despues de `--` al ejecutable
   cuando se usa `--run`.
@@ -132,10 +135,11 @@ frecuencia de CPU; no afirma una mejora universal. Resultados en
 `benchmarks/resultados_omega/gpu_vec_buffering_runs.csv` y
 `gpu_vec_buffering_summary.json`.
 
-Pruebas: `tests/correr_gpu_buffering.py` (47 comprobaciones: generacion,
+Pruebas: `tests/correr_gpu_buffering.py` (48 comprobaciones: generacion,
 compilacion y ejecucion real con `genesis_build.py`, modos single/double/triple,
-adaptativo y adaptativo con reeval, suma/resta/multiplicacion y conservacion de
-`gpu(tensor)`).
+adaptativo y adaptativo con reeval, suma/resta/multiplicacion, conservacion de
+`gpu(tensor)` y comprobacion estatica de que el banco reutiliza
+`AdaptiveBuffering` sin duplicar sondeo ni puntuacion).
 
 ## 3. Metodo de medicion
 
@@ -231,9 +235,9 @@ en las metricas); luego 400 frames medidos.
 
 En esta corrida las politicas eligieron modos coherentes con su criterio:
 throughput triple, latency single y stability double. No hay un modo ganador
-universal; la seleccion depende de la politica y se mide. El banco de pruebas
-conserva su sondeo propio; la biblioteca y `gpu(cuda)` usan ya el mismo criterio
-en `AdaptiveBuffering` (seccion 2.2).
+universal; la seleccion depende de la politica y se mide. El banco de pruebas y
+`gpu(cuda)` usan el mismo `AdaptiveBuffering` de la biblioteca (seccion 2.2); no
+hay dos implementaciones del sondeo ni de la histeresis.
 
 `--reeval 1` ejecuto 720 frames de sondeo (180 iniciales + 540 de reevaluacion)
 y 500 frames medidos; con histeresis del 3% no cambio de modo
@@ -259,6 +263,11 @@ locales sin cambios. No se probo en las RTX 2080 Ti (SM 75) del i7.
   Memoria libre antes = despues = 11.571.036.160 bytes; delta **0 bytes**;
   `errores=0`. El runner ahora falla si el comando de fuga devuelve error, si
   el delta no es 0 o si hay errores de comprobacion.
+- Revision de integracion: `omega_buffering.cu` y `gpu(cuda)` usan
+  `AdaptiveBuffering::measure()`; se eliminaron del banco el sondeo, `puntua` y
+  los helpers `percentil`/`media` duplicados, y la plantilla CUDA reutiliza
+  `genesis::percentil` y `genesis::media`. `percentil` ordena una copia y la
+  puntuacion de latencia ya no depende de que existan muestras de frametime.
 - Revision de cierre aplicada a `genesis_pipeline.hpp` y `omega_buffering.cu`:
   `drift` cronologico corregido; histeresis de `--reeval` corregida para
   puntuaciones negativas; constructor con liberacion segura si falla una
@@ -281,7 +290,7 @@ real y swapchain; ver `docs/OMEGA_GRAPHICS.md`. Las limitaciones de esta seccion
 son de la biblioteca CUDA de buffering y de la integracion con el lenguaje.
 
 - **Adaptativo fuera de `gpu(cuda)`/banco**: `AdaptiveBuffering` ya esta en la
-  biblioteca y en `--mode adaptive` de `gpu(cuda)` (47/47 pruebas), pero no hay
+  biblioteca y en `--mode adaptive` de `gpu(cuda)` (48/48 pruebas), pero no hay
   monitorizacion continua por ventana movil, politica energetica ni seleccion
   desde el lenguaje o el runtime.
 - **Renderizado real dentro del pipeline CUDA/gpu(cuda)**: no hay ventana,
@@ -317,7 +326,7 @@ son de la biblioteca CUDA de buffering y de la integracion con el lenguaje.
 ## 10. Siguientes fases
 
 1. [Hecho parcial] Integrar esta biblioteca con `gen_cuda.py`/`genesis_build.py`
-   para `gpu(cuda)` real, incluido `--mode adaptive` y `--reeval` (47/47
+   para `gpu(cuda)` real, incluido `--mode adaptive` y `--reeval` (48/48
    pruebas). Falta bajarlo a IR, integrar `gpu(tensor)` y los tipos de recurso
    del lenguaje.
 2. Tipos de recurso con alineacion, uso y pool por tipo; transfers separadas

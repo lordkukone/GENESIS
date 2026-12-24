@@ -131,10 +131,10 @@ Resultado: **0 fallos**.
 | `correr_optimizador.py` | 39/39 |
 | `correr_constantes.py` | 85/85 |
 | `correr_efectos.py` | 56/56 |
-| `correr_enums.py` | 65/65 |
+| `correr_enums.py` | 96/96 (incluye inferencia por retorno, tuplas y patrones con `..`) |
 | `correr_fuzz.py` | 10/10 |
 | `correr_genericos.py` | 111/111 |
-| `correr_gpu_buffering.py` | 47/47 (incluye adaptativo en biblioteca y `gpu(cuda)`) |
+| `correr_gpu_buffering.py` | 48/48 (incluye adaptativo en biblioteca, banco y `gpu(cuda)`) |
 | `correr_memoria.py` | 22/22 |
 | `correr_option_result.py` | 53/53 |
 | `correr_span.py` | OK |

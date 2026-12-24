@@ -16,25 +16,27 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 
 | Suite | Resultado actual |
 |---|---|
-| C (`correr_tests.py`) | 83 tests · 0 fallos |
-| LLVM (`correr_tests_llvm.py`) | 83 OK · 0 fallos · 0 no soportados · regresiones 7/7 |
-| SSA+LLVM (`correr_tests_ssa.py`) | 83 OK · 0 fallos · 30 `phi` · regresiones 4/4 · valores 11/11 |
-| Diferencial (`correr_diferencial.py`) | 83/83 C vs LLVM vs SSA+LLVM · argv 1/1 |
-| Verificador (`correr_verificador.py`) | 61/61 IR válidas normal y optimizada · 38 negativos · 4 regresiones CFG |
-| Optimizador (`correr_optimizador.py`) | 39/39 · DCE asistido por efectos y compatibilidad sin efectos |
+| C (`correr_tests.py`) | 88 tests · 0 fallos |
+| LLVM (`correr_tests_llvm.py`) | 88 OK · 0 fallos · 0 no soportados · regresiones 8/8 |
+| SSA+LLVM (`correr_tests_ssa.py`) | 88 OK · 0 fallos · 30 `phi` · regresiones 5/5 · valores 14/14 |
+| Diferencial (`correr_diferencial.py`) | 88/88 C vs LLVM vs SSA+LLVM · argv 1/1 |
+| Verificador (`correr_verificador.py`) | 66/66 IR válidas normal, optimizada y SSA con y sin efectos · 39 negativos · 4 regresiones CFG · 9 regresiones de efectos (IR108/IR109) |
+| Optimizador (`correr_optimizador.py`) | 55/55 · DCE asistido por efectos en slots y SSA (incluye `while`, índice, negación y escrituras funcionales), verificación de efectos y compatibilidad sin efectos |
 | Constantes (`correr_constantes.py`) | 85/85 · incluye IR104, bordes 0/31 de `<<`/`>>`, desbordamiento/negativos definidos sin UB y pánicos de desplazamientos y casts flotante→i32 |
 | Genéricos y structs genéricos (`correr_genericos.py`) | 111/111 |
 | `Option`/`Result` y `?` (`correr_option_result.py`) | 53/53 |
-| Enums (`correr_enums.py`) | 65/65 |
+| Enums y patrones (`correr_enums.py`) | 96/96 (incluye inferencia por retorno, tuplas y patrones con `..`) |
+| Faltantes y herramientas (`correr_faltantes.py`) | 54/54 (diagnósticos unificados con código/mensaje/línea/columna y pruebas negativas, MLIR escalar, pipeline LLVM, SSA con inlining/e-graph, std/paquetes, CLI, formateador, LSP, `rt` válido) |
+| Herramientas para agentes e IA verificada (`correr_agentes.py`) | 96/96 (API de AST, reparación/refactorización y explicaciones verificadas, bucle IA integrado en `optimiza_ssa`/CLI, ciclo completo del agente programador, LSP completo y MCP propio) |
 | Verificador AST (`correr_verificador_ast.py`) | 17/17 |
-| Fuzzing y propiedades (`correr_fuzz.py`) | 10/10 |
-| Tipos comunes (`correr_tipos_comun.py`) | 31/31 |
-| Tipos IR (`correr_tipos_ir.py`) | 9/9 · golden 60/60 |
+| Fuzzing y propiedades (`correr_fuzz.py`) | 11/11 |
+| Tipos comunes (`correr_tipos_comun.py`) | 32/32 |
+| Tipos IR (`correr_tipos_ir.py`) | 9/9 · golden 65/65 |
 | Span del AST (`correr_span.py`) | OK |
-| Buffering GPU (`correr_gpu_buffering.py`) | 47/47 (incluye `adaptive` y `--reeval` en biblioteca y `gpu(cuda)`) |
+| Buffering GPU (`correr_gpu_buffering.py`) | 48/48 (incluye `adaptive` y `--reeval` en biblioteca, banco y `gpu(cuda)`) |
 | Gráficos Vulkan (`correr_graphics_vulkan.py`) | 20/20 en la corrida del 23/12/2026 |
-| Efectos y paralelismo (`correr_efectos.py`) | 56/56 (etapa 1 de este plan) |
-| Memoria mutable y ownership mínimo (`correr_memoria.py`) | 22/22 (etapa 2 de este plan) |
+| Efectos y paralelismo (`correr_efectos.py`) | 59/59 (etapa 1 y regresiones de integración de la etapa 2) |
+| Memoria mutable y ownership mínimo (`correr_memoria.py`) | 24/24 (etapa 2 de este plan) |
 
 Entorno: Python 3.12.9, gcc de MSYS2, clang 23.1.7 (bloque `bin` de LLVM),
 nvcc CUDA 13.4, g++ de MSYS2. No hay `opt`, `llc`, `llvm-as`, `llvm-config` ni
@@ -52,19 +54,20 @@ hizo commit ni push.
 | Verificador AST | `src/parser/gen_verificador_ast.py` | 255 | Valida nodos, atributos requeridos, spans, ciclos, listas/pares y serialización JSON del AST; no modifica el AST |
 | Tipos compartidos | `src/ir/gen_tipos_ir.py` | 283 | Fuente única de primitivos/escalares, mapas `TIPO_C`/`TIPO_LLVM`, representación canónica, nombres legibles/IR, mangle, claves, arrays IR (incluido registro desde texto IR) y helpers i32; `src/tipos/gen_tipos_comun.py` queda como reexportación compatible |
 | Semántica y tipos | `src/semantica/gen_tipos.py` | 2216 | Tipos estrictos, inferencia local, structs, structs genéricos monomorfizados, arrays fijos, `fn` como valor, traits estáticos, `Option`/`Result`, `?`, `match` exhaustivo de variantes y comodín, control de flujo, constantes y límites; reexporta y valida sobre `gen_tipos_ir` |
-| Efectos y alias | `src/semantica/gen_efectos.py` | 551 | Análisis estático de pureza, IO, entorno, pánico explícito, pánico aritmético, GPU, llamadas directas/indirectas, lecturas/escrituras por raíz y seguridad conservadora de bucles; API JSON y CLI |
+| Efectos y alias | `src/semantica/gen_efectos.py` | 555 | Análisis estático de pureza, IO, entorno, pánico explícito, pánico aritmético (enteras, desplazamientos, casts y compuestas), GPU, llamadas directas/indirectas, lecturas/escrituras por raíz y seguridad conservadora de bucles; API JSON y CLI |
 | IR tipada | `src/ir/gen_ir.py` | 1015 | IR textual de tres direcciones con slots, etiquetas, saltos, llamadas, structs, arrays, `getfield`/`setfield`, `getindex`/`setindex`, `global`/`firma_fn`, `printf`, `phi` |
 | CFG y dominancia | `src/ir/gen_cfg.py` | 209 | Bloques, aristas, dominadores, `idom`, fronteras de dominancia |
 | SSA | `src/ir/gen_ssa.py` | 420 | Cytron con `phi` para todos los slots (escalares, structs, arrays y `fn`); `zero`, `setfield`/`setindex` funcionales, `getfield`/`getindex` SSA, llamadas `call %valor` y `firma_fn`; sin `slot`/`load`/`store` |
-| Verificador | `src/ir/gen_verificador.py` | 1100 | Invariantes de IR, tipos, dominancia, llamadas, `firma_fn`, límites de arrays y constantes, reglas SSA estrictas (IR078/IR105–IR107), `zero` y bases/índices SSA; acepta arrays canónicos y heredados `array:` |
-| Optimizador | `src/ir/gen_opt.py` | 261 | Promoción conservadora de parámetros, plegado i32 sin overflow, propagación de copias conservadora y DCE seguro; DCE opcional con pureza/escrituras de `gen_efectos`; helpers i32 comunes |
+| Verificador | `src/ir/gen_verificador.py` | 1299 | Invariantes de IR, tipos, dominancia, llamadas, `firma_fn`, límites de arrays y constantes, reglas SSA estrictas (IR078/IR105–IR107), `zero` y bases/índices SSA; contraste opcional de efectos (IR108/IR109) contra `gen_efectos`; acepta arrays canónicos y heredados `array:` |
+| Optimizador | `src/ir/gen_opt.py` | 285 | Promoción conservadora de parámetros, plegado i32 sin overflow, propagación de copias conservadora y DCE seguro; DCE opcional con pureza/escrituras/pánico aritmético de `gen_efectos`; conserva aritmética con pánico potencial; helpers i32 comunes |
+| Optimizador SSA | `src/ir/gen_opt_ssa.py` | 613 | Plegado, alias, IA verificada, mini e-graph, inlining y DCE; con `efectos` conserva aritmética con pánico y llamadas no descartables, y verifica la SSA resultante con el verificador y efectos |
 | Backend C | `src/compiler/gen_c.py` | 617 | Traduce IR a C; comprobaciones de límites, división/resto y overflow en ejecución; compila con gcc; mapa `TIPO_C` común |
 | Backend LLVM | `src/compiler/gen_llvm.py` | 1043 | Genera LLVM IR textual; `phi`, `zero` como `freeze`, `insertvalue`/`extractvalue`, `alloca` en `entry` para índices dinámicos, llamadas indirectas SSA, helpers de pánico; compila con clang; mapa `TIPO_LLVM` común |
 | Build/runtime | `src/compiler/genesis_build.py`, `src/runtime/gen_runtime.py` | 201 | Build directo y reparto con rutas fijas de Windows/WinRM; no es un runtime paralelo ni portátil |
 | GPU CUDA | `src/backends/cuda/` | 338 + C++ | `gpu(cuda)` directo con biblioteca de buffering; `gpu(tensor)` con plantilla `wmma` separada; no baja a la IR principal |
 | Gráficos Vulkan | `src/backends/vulkan/` | C++/Python | Backend gráfico independiente: ventana Win32, swapchain, shaders SPIR-V, timings, entrada sintética; no integrado al lenguaje |
-| Herramientas | `src/tools/` | 118 | Formateador mínimo y LSP básico (hover/completado); no tocan el pipeline de compilación |
-| Prototipos de optimización | `src/ir/mini_egraph.py`, `mini_superoptimizador.py`, `stoke_mini.py`, `ia_verificada.py` | 378 | Prototipos aislados, no integrados ni usados por el compilador |
+| Herramientas | `src/ast_api.py`, `src/tools/` | — | API de lectura/escritura/edición del AST y símbolos; formateador, LSP completo (definición, referencias, rename, code actions, hover, autocompletado, diagnósticos), MCP propio por stdio, CLI, paquetes, reparación/refactorización, explicaciones verificadas y agente programador con ciclo completo (`gen_agente.py`) |
+| Optimización con IA | `src/ir/gen_ia_loop.py`, `ia_verificada.py`, `mini_egraph.py`, `mini_superoptimizador.py`, `stoke_mini.py` | — | `gen_ia_loop` integra el bucle IA verificado en `optimiza_ssa` (6 reglas aceptadas, 3 rechazadas, 3 aplicables); `mini_superoptimizador.py` y `stoke_mini.py` siguen aislados |
 
 Total Python del pipeline principal más prototipos: ~7.700 líneas antes del
 módulo de efectos.
@@ -73,7 +76,7 @@ módulo de efectos.
 
 **Implementado y probado**
 - Frontend con AST estructurada, spans y errores con línea/columna.
-- Tipos primitivos `i32`, `f32`, `f64`, `bool`, `str`, `void`; structs, structs genéricos, arrays fijos, `fn` como valor con firma, `Option`/`Result`, enums generales de usuario (incluidos genéricos; variantes unitarias, de tupla y de struct) con `match` exhaustivo, bindings y patrones de structs/variantes con `..`.
+- Tipos primitivos `i32`, `f32`, `f64`, `bool`, `str`, `void`; structs, structs genéricos, tuplas, arrays fijos, `fn` como valor con firma, `Option`/`Result`, enums generales de usuario (incluidos genéricos; variantes unitarias, de tupla y de struct) con `match` exhaustivo, bindings y patrones exhaustivos anidados de structs/tuplas/variantes con `..`.
 - Genéricos de funciones, métodos y structs por monomorfización; nombres canónicos en IR (`id__i32`, `Caja__i32`, `Par__i32__f64`, `Caja__Option__i32`).
 - Traits e `impl` con resolución estática y validación de contrato; métodos genéricos; rechazo de traits genéricos de tipo e `impl<U>`.
 - IR propia, verificador, CFG, SSA, optimizador conservador con DCE asistido por efectos y backends C/LLVM con comparación diferencial.
@@ -82,16 +85,16 @@ módulo de efectos.
 - Etapa 1 nueva: análisis de efectos, alias por raíz y seguridad de bucles con API JSON/CLI.
 
 **Parcial**
-- Sistema de tipos: faltan tuplas como tipo, const generics, associated types, tipos de efectos en sintaxis, refinement/units/SIMD/tensores nativos, inferencia global.
+- Sistema de tipos: faltan const generics, associated types, tipos de efectos en sintaxis, refinement/units/SIMD/tensores nativos, inferencia global.
 - Traits: sin despacho dinámico, sin resolución de ambigüedades compleja, sin funciones/métodos genéricos como valor.
 - Memoria: hay asignación indexada mutable y reglas mínimas de ownership (raíz `mut`, límites y copia por valor); faltan referencias, borrowing, lifetimes, RAII, heap/allocators, `unsafe` y verificación de memoria completa.
-- Optimizador: solo sobre IR de slots; falta optimización SSA real, inlining, desenrollado, vectorización, IPO, LTO, PGO y caché incremental.
+- Optimizador: hay pases sobre slots y sobre SSA (plegado, DCE, alias, inlining de un bloque y e-graph); faltan desenrollado, vectorización, IPO, Memory SSA, LTO/PGO de extremo a extremo y caché para C.
 - GPU/heterogéneo: prototipos separados; `gpu(...)` no baja a la IR; no hay streams/eventos/memoria GPU desde el lenguaje, ni Tensor Cores/RT Cores integrados, ni multi-GPU multi-nodo real.
 - Runtime: sin scheduler, hilos, tareas, canales, async/await ni recuperación de fallos.
-- Herramientas: formateador y LSP mínimos; faltan debugger, profiler, gestor de paquetes, documentación automática e instalador.
+- Herramientas: formateador, LSP completo, MCP propio, API de AST, reparación/refactorización y explicaciones verificadas, CLI con perfil/caché/PGO/LTO y gestor de paquetes locales; faltan debugger/profiler dedicados, documentación automática e instalador.
 
 **Solo declarado en documentos de diseño**
-- HIR y MIR separadas, MLIR, verificación formal, tipos dependientes/refinement/unidades, ownership/borrowing/lifetimes, `async`/`await`, canales, scheduler work-stealing, memoria unificada multi-nodo, Tensor Cores/RT Cores automáticos, autopilot/autoaprendizaje y ecosistema completo. Nada de esto está implementado en el pipeline actual.
+- HIR y MIR separadas, MLIR completo verificado con herramientas, verificación formal, tipos dependientes/refinement/unidades, ownership/borrowing/lifetimes, `async`/`await`, canales, scheduler work-stealing, memoria unificada multi-nodo, Tensor Cores/RT Cores automáticos, autopilot completo/autoaprendizaje y ecosistema completo. Nada de esto está implementado en el pipeline actual; el emisor MLIR escalar, el optimizador SSA con e-graph y el ciclo básico del agente programador son subconjuntos parciales.
 
 ### Deuda técnica y riesgos principales
 
@@ -165,7 +168,7 @@ documentación, y se cierra solo con todas las suites en verde.
   pureza, alias conservador por raíz, detección de escrituras compartidas,
   reducciones, salidas tempranas y motivos para rechazar paralelización.
 - Exponer `analiza_efectos`, `analiza_texto`, `analiza_archivo` y CLI JSON.
-- Añadir `tests/correr_efectos.py` (56 pruebas).
+- Añadir `tests/correr_efectos.py` (59 pruebas).
 - Base para la Fase 4 (carreras y paralelización), Fase 5 (pases que preservan
   efectos) y Fase 9 (inspección estructurada para IA).
 
@@ -176,14 +179,17 @@ documentación, y se cierra solo con todas las suites en verde.
   inmutables, mutación exclusiva local, sin referencias colgantes y rechazo de
   alias mutables; modo explícito para operaciones que lo necesiten.
 - Integrar `gen_efectos` en el verificador/optimizador para demostrar que los
-  pases no cambian efectos ni carreras. (Parcial: el optimizador ya consume
-  pureza y escrituras en la DCE desde `gen_c`, `genesis_build` y `gen_runtime`;
-  falta llevar la información al verificador y a pases SSA.)
+  pases no cambian efectos ni carreras. Completado: la DCE de slots y SSA
+  consume pureza, escrituras y pánico aritmético y conserva las operaciones con
+  pánico potencial; el verificador contrasta opcionalmente el cierre transitivo
+  de IO, entorno, pánico, llamadas indirectas, pánico aritmético y pureza
+  (IR108/IR109) y se usa en los pipelines C/LLVM/CLI/agente; `optimiza_ssa`
+  verifica su salida con efectos.
 - Pruebas negativas y diferenciales C/LLVM/SSA.
 - Resultado medido: `a[i] = v`, campos anidados y compuestos con `setindex`
   dinámico y límites en compilación/ejecución; raíz `mut` obligatoria y
   rechazo de temporales/inmutables; arrays y structs por valor sin alias
-  mutables; `tests/correr_memoria.py` 22/22 y diferencial C/LLVM/SSA verde.
+  mutables; `tests/correr_memoria.py` 24/24 y diferencial C/LLVM/SSA verde.
 
 ### Etapa 3 — Paralelismo nativo y runtime portable (Fase 4 prioritaria)
 - Runtime C/LLVM portable con pool de hilos, scheduler, work stealing,
@@ -196,7 +202,7 @@ documentación, y se cierra solo con todas las suites en verde.
   varios núcleos; benchmarks reproducibles antes de afirmar mejoras.
 
 ### Etapa 4 — Tipos y verificación
-- Enums genéricos y pattern matching exhaustivo de structs con `..` (hecho); faltan tuplas.
+- Enums genéricos, tuplas y pattern matching exhaustivo de structs y tuplas con `..` (hecho).
 - Const generics, associated types, traits con resolución y ambigüedades.
 - Refinement/units/tipos de efectos cuando exista base comprobable; sin
   complejidad que dispare tiempos de compilación.
@@ -240,12 +246,15 @@ Fecha: 23/12/2026. Estado: implementado y validado.
 - Añadido `tests/correr_verificador_ast.py`: 17 pruebas; revisa los 83 `.gen`
   (incluida la serialización JSON que antes fallaba en tuplas con `Nodo`),
   AST antes y después de semántica, `use` real y negativos estructurales.
-- Añadido `tests/correr_fuzz.py`: 10 pruebas con semilla fija `20261223`:
+- Añadido `tests/correr_fuzz.py`: 11 pruebas con semilla fija `20261223`:
   - fuzzing de parser/semántica/IR con 320 entradas por semilla y dos semillas;
   - 500 mutaciones de IR comprobadas por `verificar_ir`;
   - generador determinista de programas válidos con intérprete de referencia;
   - ejecución diferencial de los programas generados en C, C optimizado,
-    LLVM y SSA+LLVM, además de verificación de AST e IR optimizada.
+    LLVM y SSA+LLVM, además de verificación de AST e IR optimizada;
+  - optimización con efectos en C y SSA+LLVM y regresión que conserva la
+    salida, el pánico y las llamadas impuras, con escrituras, con pánico o
+    recursivas, mientras elimina una llamada pura muerta.
 - Revisión posterior: verificador simplificado con listas/pares unificados,
   recorrido de diccionarios y ciclos en contenedores; exige `valor` en
   `constructor`, rechaza columnas 0 y spans no dict, y elimina 6 pruebas
@@ -282,9 +291,9 @@ Fecha: 23/12/2026. Estado: implementado y validado.
 - Revisión posterior: registro de arrays desde IR compartido en C/LLVM/IR,
   primitivos de semántica tomados del módulo común y ramas repetidas
   eliminadas; golden 60/60 y diferencial 83/83 sin cambios.
-- Resultado medido actual (19 suites): ver tabla de estado base al inicio;
+- Resultado medido actual (21 suites): ver tabla de estado base al inicio;
   incluye tipos comunes 31/31, constantes 85/85, Option/Result 53/53, enums
-  65/65, memoria y ownership 22/22, Vulkan 20/20 en la corrida del 23/12/2026 y tipos IR 9/9 (golden 60/60).
+  96/96, memoria y ownership 24/24, Vulkan 20/20 en la corrida del 23/12/2026 y tipos IR 9/9 (golden 60/60).
 
 ## Fase B — Avance 3: mapas de tipos en la IR y golden de salidas
 
@@ -325,9 +334,13 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   conflicto de escritura compartida.
 - Ownership mínimo: sin referencias ni punteros, la copia por valor impide
   alias mutables; las pruebas diferenciales confirman que modificar una copia
-  no altera el original. `tests/correr_memoria.py`: 22 pruebas, 0 fallos.
-- Pendiente de la etapa: integración de efectos en el verificador y en pases
-  SSA (la DCE ya consume efectos desde el ciclo anterior).
+  no altera el original. `tests/correr_memoria.py`: 24 pruebas, 0 fallos.
+- Integración de efectos cerrada: verificador con IR108/IR109 y 9 regresiones
+  de efectos; DCE de slots y SSA con pánico aritmético; `optimiza_ssa` verifica
+  la SSA resultante con efectos y se corrigió la actualización de `firma_fn`
+  al propagar alias; `tests/correr_efectos.py` 59/59,
+  `tests/correr_optimizador.py` 55/55 y `tests/correr_verificador.py`
+  66 IR válidas + 39 negativos + 4 CFG + 9 efectos. Todas las suites en verde.
 
 ## Fase B — Avance 5: SSA de valores struct, array y fn
 
@@ -409,3 +422,106 @@ Estado: implementado, probado y medido; informe completo en
 - El ownership mínimo no añade sintaxis de préstamos: mutación solo sobre
   variable raíz `mut`, sin destinos temporales, límites en compilación y
   ejecución, y copia por valor para impedir alias mutables.
+
+## Fase B — Avance 7: herramientas para agentes e IA verificada integrada
+
+Fecha: 23/12/2026. Estado: implementado, probado y medido; 21 suites en verde.
+
+- `src/ast_api.py`: lectura de código/.gen/JSON, reconstrucción de `Nodo`,
+  recorrido/búsqueda, tabla de símbolos con spans, guardado JSON, clonado,
+  renombrado, sustitución de nodos, edición y validación.
+- `src/tools/gen_repair.py`: reparación verificada de variable no declarada,
+  retorno faltante, `match` no exhaustivo, punto y coma y `mut`; cada
+  candidato solo se acepta si `analiza_fuente` queda sin diagnósticos.
+  Refactorización verificada de rename y anotación de tipos.
+- `src/ir/ia_verificada.py` y `src/ir/gen_ia_loop.py`: la IA propone 9 reglas;
+  6 se aceptan por equivalencia exhaustiva y por el compilador (parser, tipos,
+  IR y SSA), 3 se rechazan con contraejemplo o motivo; 3 son aplicables sin
+  cambiar pánicos de overflow y se aplican por defecto en `optimiza_ssa`. La
+  demo de `ia_verificada.py` ya no se ejecuta al importar.
+- `src/tools/gen_explica.py`: explicación de causa, sugerencia y ejemplo por
+  diagnóstico; comprueba que el diagnóstico existe en el fuente y que la
+  reparación propuesta elimina todos los diagnósticos.
+- `src/tools/gen_lsp.py`: definición, referencias con ámbito local, rename
+  verificado, code actions quickfix/formatear, hover con tipo, autocompletado
+  contextual y diagnósticos por JSON-RPC.
+- `src/tools/gen_agente.py`: ciclo completo del agente programador;
+  escribe o parte de un borrador GENESIS, compila con C/LLVM/SSA, ejecuta
+  pruebas reales contra el ejecutable, lee diagnósticos y fallos, y se corrige
+  con un modelo OpenAI-compatible o con reparación local verificada hasta que
+  todas las pruebas pasan o se agotan los intentos. No declara éxito sin
+  compilar y ejecutar las pruebas; probado con generador guionizado, reparación
+  local sin modelo, endpoint OpenAI local HTTP, CLI `agent` y MCP
+  `genesis_agent`.
+- `src/tools/gen_mcp.py`: MCP por stdio con diez herramientas (check, AST,
+  edición de AST, formato, reparación, refactor, explicaciones, optimización
+  con IA, bucle IA y agente).
+- `src/tools/gen_cli.py`: `explain`, `repair`, `refactor`, `ast`, `agent`,
+  `mcp` y `emit ssa-opt`; `profile` incluye el resumen de reglas IA verificadas.
+- Resultado medido: `tests/correr_agentes.py` 96/96 y las 20 suites previas en
+  verde (21/21, 0 fallos); no se usan herramientas externas ausentes
+  (`mlir-opt`, `opt`, `llc`, `gdb`, `lldb`).
+
+## Fase B — Avance 8: closures con captura por valor y valores `fn` completos
+
+Fecha: 23/12/2026. Estado: implementado, probado y medido; 21 suites en verde.
+
+- Parser: lambdas con cuerpo de expresión o bloque; las lambdas sin captura
+  conservan el desazucarado histórico a función sintética y las capturadoras se
+  mantienen como nodo `lambda`.
+- Semántica: captura por valor de escalares, structs, arrays, `fn` y closures;
+  se rechaza mutar una variable capturada dentro de la lambda; los parámetros
+  `fn` sin firma se infieren desde argumentos identificador, variable `fn` o
+  lambda; retorno `fn`, campos de struct/enum, arrays, `Option`/`Result` y `fn`
+  anidados soportados.
+- IR/SSA: `__env_lambdaN`, `make_closure`, `global %fn`, `firma_fn` sobre
+  temporales y enlaces de patrón, llamadas a capturas `fn` y accesos a campos o
+  índices de capturas; `a_ssa` promueve los tipos `fn` y el verificador
+  valida `make_closure` y firmas de temporales.
+- C y LLVM: modo closures con par `{code, env}` (`{ ptr, ptr }` en LLVM),
+  wrappers de funciones normales, thunks de lambdas capturadoras, entorno
+  copiado con `malloc` y llamadas directas/indirectas; los programas sin
+  closures mantienen la salida byte a byte de la línea base.
+- Pruebas nuevas: `fn_retorno_fn.gen`, `closure_captura.gen`,
+  `closure_anidada.gen`, `closure_valores.gen`,
+  `closure_captura_compuesta.gen`, `error_closure_mutar_captura.gen`, casos de
+  `Option<fn>` y tres regresiones SSA en C/LLVM/SSA.
+- Resultado medido: 21/21 suites en verde; C/LLVM/SSA/diferencial 88/88,
+  verificador 66/66, fuzzing 88 programas, tipos comunes 32/32, golden 65/65,
+  regresiones SSA de valores 14/14.
+- Limitaciones: no se liberan los entornos de closure, no hay captura mutable
+  por referencia y no se usan funciones/métodos genéricos como valor.
+
+## Fase B — Avance 9: integración de efectos en verificador y pases SSA
+
+Fecha: 23/12/2026. Estado: implementado, probado y medido; 21 suites en verde.
+
+- Verificador (`src/ir/gen_verificador.py`): `verificar_ir` y `exige_ir_valida`
+  aceptan `efectos` opcional; resumen de efectos por función con cierre
+  transitivo de llamadas y contraste con `analiza_efectos` en IO, entorno,
+  pánico, llamada indirecta, pánico aritmético y pureza. Nuevos diagnósticos
+  IR108 (divergencia de efectos o pánico aritmético no previsto) e IR109
+  (pureza divergente). Sin `efectos` no cambia el comportamiento histórico.
+- Pipeline: el verificador con efectos se cablea en `gen_c`, `genesis_build`,
+  `gen_llvm_pipeline`, `gen_cli`, `gen_ia_loop`, `diagnostico` y `gen_agente`.
+- Pases SSA y slots: la DCE con efectos conserva las operaciones aritméticas
+  con pánico potencial propio o por llamada directa; la DCE SSA retira solo
+  llamadas directas descartables y `optimiza_ssa` verifica la salida con
+  `exige_ir_valida(..., exigir_ssa=True, efectos=...)`. `propaga_alias_ssa`
+  actualiza `firma_fn` y la DCE elimina `firma_fn` huérfanos.
+- `gen_efectos`: `panico_aritmetico` incluye `<<`/`>>`, casts y asignaciones
+  compuestas.
+- Pruebas: `tests/correr_efectos.py` 59/59; `tests/correr_verificador.py`
+  66/66 IR válidas + 39 negativos + 4 CFG + 9 regresiones de efectos;
+  `tests/correr_optimizador.py` 55/55 con DCE de slots/SSA y ejecución C/LLVM.
+  Revisión de integración en optimizador y pipeline: `panico_indice` y
+  `bucle_while` conservan llamadas con índice o `while`; la DCE conserva
+  `-%t` con pánico y `setfield`/`setindex`/`phi`; se validan efectos en
+  `emite_llvm` sin SSA, `gen_cli profile`, `gen_mcp` y `gen_runtime`; se
+  simplificaron `_prepara`, la optimización MCP y las importaciones SSA.
+  Las 21 suites quedaron en verde.
+- Revisión posterior de la Etapa 2: corregidos los efectos de `rt` válido, la
+  dominancia del índice dinámico de `setindex`, el rechazo semántico de
+  compuestas no numéricas o `%=` sobre flotantes, la sustitución SSA fuera de
+  cadenas y la DCE SSA por función; simplificados pureza del verificador y
+  helpers/constantes del optimizador. `correr_memoria.py` 24/24.
