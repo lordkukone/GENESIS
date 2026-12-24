@@ -16,7 +16,7 @@ en las suites se queda como pendiente.
   slots y SSA, verificación de efectos y compatibilidad sin efectos); constantes
   y seguridad aritmética 85/85.
 - Genéricos y structs genéricos 111/111; `Option`/`Result` y `?` 53/53; enums
-  y `match` exhaustivo 115/115 (incluye métodos en `impl` de enums genéricos, acceso `t.0` y destructuring de tuplas); efectos y paralelismo 59/59; memoria mutable y
+  y `match` exhaustivo 127/127 (incluye métodos en `impl` de enums genéricos, acceso `t.0`, destructuring de tuplas y variantes anidadas en variantes/structs/tuplas/Option/Result); efectos y paralelismo 59/59; memoria mutable y
   ownership mínimo 24/24.
 - Faltantes y herramientas 54/54: diagnosticos unificados con codigo/mensaje/linea/columna en parser, semantica, verificadores y backends C/LLVM/MLIR/CUDA con pruebas negativas, emisor MLIR escalar, pipeline LLVM textual, optimizador SSA con inlining/e-graph, `std::math`/`std::io`, paquetes locales, CLI con cache/perfil/PGO/LTO, formateador y LSP con diagnosticos, `rt { }` valido.
 - Herramientas para agentes e IA verificada 96/96: API de lectura/escritura/edicion del AST, reparacion y refactorizacion verificadas, explicaciones de errores generadas y comprobadas, bucle IA verificado integrado en `optimiza_ssa`/CLI, ciclo completo de agente programador (escribe, compila, ejecuta pruebas, lee errores y se corrige hasta pasar; `gen_agente.py`, CLI `agent` y MCP `genesis_agent`), LSP completo (definicion, referencias, rename, code actions, hover, autocompletado, diagnosticos) y MCP propio por stdio.
@@ -84,7 +84,8 @@ en las suites se queda como pendiente.
 - [x] `Option`/`Result` y propagación de errores `?` con pruebas positivas y
       negativas (`tests/correr_option_result.py`, 53/53).
 - [x] Pattern matching exhaustivo de variantes (`Option`/`Result` y enums de
-      usuario) con patrones anidados de structs, tuplas y variantes con `..`; tuplas
+      usuario) con patrones anidados de structs, tuplas y variantes con `..`
+      (incluidas variantes anidadas refutables con cobertura recursiva); tuplas
       `(T1, T2)` como tipo y literales, acceso a elementos `t.0` y destructuring
       `let (a, b) = t`, bajadas a structs internos `__tuplaN`.
 - [ ] Inferencia local más robusta sin comprometer mensajes precisos.
@@ -190,3 +191,22 @@ en las suites se queda como pendiente.
 - No romper las suites existentes ni borrar tests para pasar.
 - No inventar resultados ni declarar implementado lo que solo está diseñado.
 - No hacer cambios destructivos ni alterar instalaciones externas.
+
+
+## Compilador autocomoilado IA (decision de Kuki, 24/12/2026)
+
+La migracion a GENESIS no se hace a teclado: la hace el bucle IA verificado (gen_agente /
+gen_ia_loop + modelo local), por piezas y con paridad obligatoria contra el compilador Python:
+
+- [ ] Por piezas: lexer -> parser/AST -> semantica/tipos -> IR/verificador -> backends.
+      Cada pieza la escribe el bucle IA EN GENESIS.
+- [ ] Paridad obligatoria con el Python de referencia: mismos .gen -> misma IR, mismo rc y
+      misma salida, en las 4 vias.
+- [ ] Nada entra sin check + 4 vias + diferencial + suites; la IA propone, la verificacion dispone.
+- [ ] Autoanalisis: el compilador ya en GENESIS detecta el fallo, propone parche, se verifica y
+      se aplica; si no pasa, REVERSION.
+- [ ] Catraca: cada pieza que pasa queda y sostiene la siguiente.
+- [ ] Prohibido el cheque en blanco: no valen "soluciones" que encojan el programa (287->5 lineas)
+      ni que no pasen la prueba de paridad.
+- [ ] Cierre: stage1 (GENESIS compila el compilador GENESIS) + identidad de salida al recompilarse.
+- [ ] Condicion de disparo: cuando TODO este 10/10 (carencias 10/10 + P0-P6 en verde y medidos).
