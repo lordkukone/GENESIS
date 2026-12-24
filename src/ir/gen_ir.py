@@ -20,20 +20,22 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
-from gen_parser import parsear, parsear_archivo  # noqa: E402
+from gen_parser import Nodo, parsear, parsear_archivo, nombres_patron  # noqa: E402
 from gen_tipos import (analiza, FUNCIONES, normaliza_tipo, nombre_ir_tipo,
                        campos_ir_compuesto)  # noqa: E402
 from gen_tipos_ir import (  # noqa: E402
     CONV_FORMATO, PRIMITIVOS_BASE as PRIMITIVOS, es_array as _es_array,
     es_option as _es_option, es_result as _es_result,
     es_struct_generico as _es_struct_generico, es_tipo_fn as _es_tipo_fn,
-    nombre_array_ir, registra_array_ir)
+    es_ref as _es_ref, nombre_array_ir, registra_array_ir)
+from gen_stdlib_rt import BUF_METODOS, ELEM_SFX  # noqa: E402
 
 
 class Baja:
-    def __init__(self):
+    def __init__(self, nombres_reservados=None):
         self.lineas = []
         self.t = 0
+        self.nombres_reservados = set(nombres_reservados or ())
         self.etiquetas = 0
         self.slots = []
         self.pila_bucles = []
@@ -47,11 +49,18 @@ class Baja:
         self.orden_arrays = []
         self.contador_ocultos = 0
         self.renombres = {}
+        self.capturas = {}
+        self.firmas_patron = {}
+        self.ref_fns = {}
+        self.fn_ref_meta = None
 
     # ------------------------------------------------------------ utilidades
     def temp(self):
-        self.t += 1
-        return '%t' + str(self.t)
+        while True:
+            self.t += 1
+            nombre = '%t' + str(self.t)
+            if nombre not in self.nombres_reservados:
+                return nombre
 
     def etiqueta(self):
         self.etiquetas += 1
@@ -67,6 +76,8 @@ class Baja:
         if tipo is None:
             return 'i32'
         tipo = normaliza_tipo(tipo)
+        if _es_ref(tipo):
+            return self._tipo_ast(tipo[2])
         if _es_option(tipo) or _es_result(tipo):
             return self._registra_compuesto(tipo)
         if _es_struct_generico(tipo):
@@ -132,24 +143,173 @@ class Baja:
         params_ir = [self._tipo_ast(p) for p in params]
         self.emite('firma_fn %s: %s(%s)' % (nombre, ret_ir, ', '.join(params_ir)))
 
+    # ------------------------------------------------------------ referencias
+    def _prepara_ref_fn(self, fn):
+        nombre = fn.attrs['nombre']
+        if nombre in self.ref_fns:
+            return self.ref_fns[nombre]
+        params = fn.attrs['params']
+        refs = []
+        for i, p in enumerate(params):
+            tp = normaliza_tipo(p.attrs['tipo'])
+            if _es_ref(tp):
+                refs.append({'idx': i, 'nombre': p.attrs['nombre'],
+                             'mut': bool(tp[1]), 'tipo': self._tipo_ast(tp[2])})
+        ret_ast = normaliza_tipo(fn.attrs['ret'] or 'void')
+        ret_ir = self._tipo_ast(ret_ast)
+        mut_refs = [r for r in refs if r['mut']]
+        abi = None
+        if mut_refs:
+            abi = '__refret_' + nombre
+            base = abi
+            n = 2
+            while abi in self.structs:
+                abi = '%s_%d' % (base, n)
+                n += 1
+            campos = []
+            if ret_ir != 'void':
+                campos.append(('ret', ret_ir))
+            for r in mut_refs:
+                campos.append(('p_' + r['nombre'], r['tipo']))
+            self.structs[abi] = dict(campos)
+            self.campos_orden[abi] = campos
+            self.orden_structs.append(abi)
+        meta = {'nombre': nombre, 'refs': {r['idx']: r for r in refs},
+                'mut_refs': mut_refs, 'abi_ret': abi,
+                'ret_ir': ret_ir, 'ret_ast': ret_ast}
+        self.ref_fns[nombre] = meta
+        return meta
+
+    def _emite_ret(self, valor=None, implicito=False):
+        meta = self.fn_ref_meta
+        if meta is not None and meta['abi_ret']:
+            abi = meta['abi_ret']
+            slot = self._crea_slot_oculto(abi, 'rr')
+            if meta['ret_ir'] != 'void':
+                if valor is None:
+                    v = self._cero(meta['ret_ir'])
+                else:
+                    v = valor
+                self.emite('setfield %%%s, ret, %s' % (slot, v))
+            for r in meta['mut_refs']:
+                t = self.temp()
+                self.emite('%s = load %%%s' % (t, self._slot_visible(r['nombre'])))
+                self.tipos[t] = r['tipo']
+                self.emite('setfield %%%s, p_%s, %s' % (slot, r['nombre'], t))
+            rt = self.temp()
+            self.emite('%s = load %%%s' % (rt, slot))
+            self.tipos[rt] = abi
+            self.emite('ret %s' % rt)
+            return
+        ret_ir = meta['ret_ir'] if meta is not None else None
+        if valor is not None:
+            self.emite('ret %s' % valor)
+            return
+        if implicito and ret_ir is not None and ret_ir != 'void':
+            if ret_ir in PRIMITIVOS:
+                self.emite('ret %s' % self._cero(ret_ir))
+            else:
+                slot = self._crea_slot_oculto(ret_ir, 'ret')
+                t = self.temp()
+                self.emite('%s = load %%%s' % (t, slot))
+                self.tipos[t] = ret_ir
+                self.emite('ret %s' % t)
+            return
+        self.emite('ret void')
+
+    def _escribe_target_ref(self, target, valor):
+        if target.kind == 'index' and target.attrs.get('builtin_index_vec'):
+            tb = target.attrs['builtin_index_vec']
+            elem = tb[2][0]
+            sfx = ELEM_SFX[elem]
+            p = self._extrae_ptr_struct(target.attrs['base'])
+            idx = self.baja_expr(target.attrs['indice'])
+            self._llama_rt('__rt_vec_set_' + sfx, [p, idx, valor], 'void')
+            return
+        root_slot, pasos = self._pasos_lvalue(target)
+        if not pasos:
+            self.emite('store %%%s, %s' % (root_slot, valor))
+            return
+        pasos_info = self._tipos_lvalue(root_slot, pasos)
+        self._escribe_lvalue(root_slot, pasos_info, valor)
+
+    def _llama_con_refs(self, nombre, temps, ret_ast, ref_args, offset, ret_ir):
+        meta = self.ref_fns.get(nombre)
+        if not meta or not meta['abi_ret']:
+            if ret_ir == 'void':
+                self.emite('call %s(%s)' % (nombre, ', '.join(temps)))
+                return ''
+            t = self.temp()
+            self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(temps)))
+            self.tipos[t] = ret_ir
+            return t
+        abi = meta['abi_ret']
+        res = self.temp()
+        self.emite('%s = call %s(%s)' % (res, nombre, ', '.join(temps)))
+        self.tipos[res] = abi
+        slot = self._crea_slot_oculto(abi, 'rc')
+        self.emite('store %%%s, %s' % (slot, res))
+        for info in ref_args or []:
+            if not info.get('param_mut'):
+                continue
+            r = meta['refs'].get(info['idx'] + offset)
+            if r is None:
+                continue
+            v = self.temp()
+            self.emite('%s = getfield %%%s, p_%s' % (v, slot, r['nombre']))
+            self.tipos[v] = r['tipo']
+            self._escribe_target_ref(info['target'], v)
+        if meta['ret_ir'] != 'void' and ret_ir != 'void':
+            t = self.temp()
+            self.emite('%s = getfield %%%s, ret' % (t, slot))
+            self.tipos[t] = ret_ir
+            return t
+        return ''
+
     # ------------------------------------------------------------ funciones
     def baja_fn(self, fn):
+        meta_ref = self._prepara_ref_fn(fn)
+        self.fn_ref_meta = meta_ref
         ret = fn.attrs['ret'] or 'void'
         ret = self._tipo_ast(ret)
+        ret_hdr = meta_ref['abi_ret'] or ret
         params = fn.attrs['params']
         self.tipos = {}
         self.tipos_slot = {}
         self.slots = []
         self.renombres = {}
+        self.capturas = {}
+        self.firmas_patron = {}
         self.contador_ocultos = 0
         plist = []
-        for p in params:
+        capturas = fn.attrs.get('capturas') or []
+        if capturas:
+            env_tipo = fn.attrs['env_tipo']
+            envp = '__env'
+            self.tipos_slot[envp] = env_tipo
+            self.slots.append(envp)
+            plist.append('%s: %s' % (envp, env_tipo))
+            for i, (cn, ct) in enumerate(capturas):
+                self.capturas[cn] = (envp, 'c%d' % i, self._tipo_ast(ct))
+        for i, p in enumerate(params):
             pt = self._tipo_ast(p.attrs['tipo'])
-            plist.append('%s: %s' % (p.attrs['nombre'], pt))
-        self.lineas.append('fn %s(%s) -> %s {' % (fn.attrs['nombre'], ', '.join(plist), ret))
-        for p in params:
+            pn = p.attrs['nombre']
+            rinfo = meta_ref['refs'].get(i)
+            if rinfo is not None and rinfo['mut']:
+                plist.append('%s: %s' % ('__in_' + pn, pt))
+            else:
+                plist.append('%s: %s' % (pn, pt))
+        self.lineas.append('fn %s(%s) -> %s {' % (fn.attrs['nombre'], ', '.join(plist), ret_hdr))
+        for i, p in enumerate(params):
             pn = p.attrs['nombre']
             pt = self._tipo_ast(p.attrs['tipo'])
+            rinfo = meta_ref['refs'].get(i)
+            if rinfo is not None and rinfo['mut']:
+                self.slots.append(pn)
+                self.tipos_slot[pn] = pt
+                self.emite('slot %s %%%s' % (pt, pn))
+                self.emite('store %%%s, %%%s' % (pn, '__in_' + pn))
+                continue
             self.slots.append(pn)
             self.tipos_slot[pn] = pt
             self.tipos['%p_' + pn] = pt
@@ -164,23 +324,17 @@ class Baja:
             self.baja_bloque(cuerpo)
         else:
             v = self.baja_expr(cuerpo)
-            self.emite('ret %s' % v)
+            self._emite_ret(v)
         ultimo = ''
         for l in reversed(self.lineas):
             if l.strip():
                 ultimo = l.strip()
                 break
         if not ultimo.startswith('ret'):
-            if ret == 'void':
-                self.emite('ret void')
-            elif ret in PRIMITIVOS:
-                self.emite('ret %s' % self._cero(ret))
+            if meta_ref['abi_ret'] or ret != 'void':
+                self._emite_ret(None, implicito=True)
             else:
-                slot = self._crea_slot_oculto(ret, 'ret')
-                t = self.temp()
-                self.emite('%s = load %%%s' % (t, slot))
-                self.tipos[t] = ret
-                self.emite('ret %s' % t)
+                self.emite('ret void')
         self.lineas.append('}')
         self.lineas.append('')
 
@@ -200,6 +354,9 @@ class Baja:
 
     def _slot_visible(self, nombre):
         return self.renombres.get(nombre, nombre)
+
+    def _nombre_id(self, nodo):
+        return nodo.attrs.get('alias_de') or nodo.attrs['nombre']
 
     def _tipo_structlit(self, n):
         return self._tipo_ast(n.attrs.get('tipo_struct') or n.attrs['tipo'].attrs['nombre'])
@@ -230,7 +387,7 @@ class Baja:
             else:
                 raise NotImplementedError('lvalue no soportado: ' + target.kind)
         pasos.reverse()
-        return self._slot_visible(target.attrs['nombre']), pasos
+        return self._slot_visible(self._nombre_id(target)), pasos
 
     def _tipos_lvalue(self, root_slot, pasos):
         tipo = self.tipos_slot.get(root_slot, 'i32')
@@ -306,8 +463,19 @@ class Baja:
         k = s.kind
         if k == 'let':
             valor = s.attrs['valor']
+            if s.attrs.get('patron') is not None:
+                v = self.baja_expr(valor)
+                if s.attrs.get('tipo') is not None:
+                    tipo = self._tipo_ast(s.attrs['tipo'])
+                else:
+                    tipo = self.tip(v)
+                self._liga_let_patron(s.attrs['patron'], v, tipo,
+                                      s.attrs.get('firmas_patron') or {})
+                return
             nombre = s.attrs['nombre']
             self.renombres.pop(nombre, None)
+            if s.attrs.get('es_referencia'):
+                return
             if valor.kind == 'structlit':
                 tipo = self._tipo_structlit(valor)
                 self.slots.append(nombre)
@@ -331,7 +499,7 @@ class Baja:
             target = s.attrs['target']
             op = s.attrs['op']
             if target.kind == 'id':
-                destino = self._slot_visible(target.attrs['nombre'])
+                destino = self._slot_visible(self._nombre_id(target))
                 v = self.baja_expr(s.attrs['valor'])
                 if op != '=':
                     actual = self.baja_expr(target)
@@ -340,7 +508,7 @@ class Baja:
                     if tipo in ('f32', 'f64'):
                         pref = 'f' if tipo == 'f32' else 'd'
                         opmap = {'+=': 'add', '-=': 'sub', '*=': 'mul', '/=': 'div'}
-                        self.emite('%s = %s%s %s, %s' % (nuevo, pref, opmap.get(op, 'add'), actual, v))
+                        self.emite('%s = %s%s %s, %s' % (nuevo, pref, opmap[op], actual, v))
                         self.tipos[nuevo] = tipo
                     else:
                         sym = {'+=': '+', '-=': '-', '*=': '*', '/=': '/', '%=': '%'}[op]
@@ -348,6 +516,27 @@ class Baja:
                         self.tipos[nuevo] = 'i32'
                     v = nuevo
                 self.emite('store %%%s, %s' % (destino, v))
+            elif target.kind == 'index' and target.attrs.get('builtin_index_vec'):
+                tb = target.attrs['builtin_index_vec']
+                elem = tb[2][0]
+                sfx = ELEM_SFX[elem]
+                p = self._extrae_ptr_struct(target.attrs['base'])
+                idx = self.baja_expr(target.attrs['indice'])
+                v = self.baja_expr(s.attrs['valor'])
+                if op != '=':
+                    actual = self._llama_rt('__rt_vec_get_' + sfx, [p, idx], elem)
+                    nuevo = self.temp()
+                    sym = op[0]
+                    if elem == 'f64':
+                        opmap = {'+': 'add', '-': 'sub', '*': 'mul', '/': 'div'}
+                        self.emite('%s = d%s %s, %s' % (nuevo, opmap[sym], actual, v))
+                        self.tipos[nuevo] = 'f64'
+                    else:
+                        sym2 = {'+': '+', '-': '-', '*': '*', '/': '/', '%': '%'}[sym]
+                        self.emite('%s = %s %s, %s' % (nuevo, sym2, actual, v))
+                        self.tipos[nuevo] = 'i32'
+                    v = nuevo
+                self._llama_rt('__rt_vec_set_' + sfx, [p, idx, v], 'void')
             else:
                 root_slot, pasos = self._pasos_lvalue(target)
                 pasos_info = self._tipos_lvalue(root_slot, pasos)
@@ -359,7 +548,7 @@ class Baja:
                     if tipo in ('f32', 'f64'):
                         pref = 'f' if tipo == 'f32' else 'd'
                         opmap = {'+=': 'add', '-=': 'sub', '*=': 'mul', '/=': 'div'}
-                        self.emite('%s = %s%s %s, %s' % (nuevo, pref, opmap.get(op, 'add'), actual, v))
+                        self.emite('%s = %s%s %s, %s' % (nuevo, pref, opmap[op], actual, v))
                         self.tipos[nuevo] = tipo
                     else:
                         sym = {'+=': '+', '-=': '-', '*=': '*', '/=': '/', '%=': '%'}[op]
@@ -464,24 +653,174 @@ class Baja:
         elif k == 'return':
             if s.attrs['valor'] is not None:
                 v = self.baja_expr(s.attrs['valor'])
-                self.emite('ret %s' % v)
+                self._emite_ret(v)
             else:
-                self.emite('ret void')
+                self._emite_ret(None)
         elif k == 'gpu':
-            # bloque GPU: lo trata el backend CUDA; aqui no se baja
+            # rt { ... } valido se baja como bloque de host; gpu(cuda/tensor)
+            # y rt simbolico se bajan a una instruccion descriptora GPU.
+            if s.attrs.get('unidad') == 'rt' and s.attrs.get('rt_valido'):
+                self.baja_bloque(s.attrs['cuerpo'])
+                return
+            from gen_gpu_ir import describe_gpu_block, ErrorGpuIR, linea_ir_gpu
+            desc = s.attrs.get('gpu_desc')
+            if desc is None:
+                try:
+                    desc = describe_gpu_block(s)
+                except ErrorGpuIR as e:
+                    raise NotImplementedError(e.mensaje)
+            linea = linea_ir_gpu(desc)
+            if linea:
+                self.emite(linea)
             return
         else:
             self.emite('# (no bajado: %s)' % k)
 
-    def _liga_var_patron(self, slot_m, campo, interior_ir, var):
+    def _liga_let_patron(self, pat, valor, tipo_ir, firmas):
+        """Baja un `let (a, b) = t`: slot oculto para el patron y visibles
+        para cada binding, extrayendo campos con getfield."""
+        if pat is None:
+            return
+        if isinstance(pat, str):
+            if pat in ('_', '..'):
+                return
+            self.renombres.pop(pat, None)
+            self.slots.append(pat)
+            self.tipos_slot[pat] = tipo_ir
+            self.emite('slot %s %%%s' % (tipo_ir, pat))
+            self.emite('store %%%s, %s' % (pat, valor))
+            if tipo_ir == 'fn':
+                firma = firmas.get(pat)
+                if firma is not None:
+                    self._declara_firma_fn(pat, firma)
+            return
+        if not isinstance(pat, (tuple, list)) or not pat:
+            return
+        if pat[0] == 'tuplepat':
+            campos = [('_%d' % i, sub)
+                      for i, sub in enumerate(pat[1] or [])
+                      if sub is not None and nombres_patron(sub)]
+        elif pat[0] == 'structpat':
+            campos = [(cn, sub) for cn, sub in pat[2] or []
+                      if cn != '..' and sub is not None and nombres_patron(sub)]
+        else:
+            return
+        if not campos:
+            return
+        fmap = self.structs.get(tipo_ir, {})
+        base_slot = self._crea_slot_oculto(tipo_ir, 'lt')
+        self.emite('store %%%s, %s' % (base_slot, valor))
+        for cn, sub in campos:
+            ft = fmap.get(cn, 'i32')
+            pv = self.temp()
+            self.emite('%s = getfield %%%s, %s' % (pv, base_slot, cn))
+            self.tipos[pv] = ft
+            self._liga_let_patron(sub, pv, ft, firmas)
+
+    def _liga_patron_valor(self, valor, interior_ir, pat, l_fallo=None):
+        if pat is None or pat == ('..', None):
+            return
+        slot = self._crea_slot_oculto(interior_ir, 'bp')
+        self.emite('store %%%s, %s' % (slot, valor))
+        self._liga_patron_slot(pat, slot, interior_ir, l_fallo)
+
+    def _liga_patron_variante_enum(self, pat, slot, tipo_ir, l_fallo):
+        _, _p_enum, p_var, p_forma, binds = pat
+        info = self.enums.get(tipo_ir)
+        if info is None or l_fallo is None:
+            return
+        vinfo = info['variantes'][p_var]
+        tagv = self.temp()
+        self.emite('%s = getfield %%%s, tag' % (tagv, slot))
+        self.tipos[tagv] = 'i32'
+        cond = self.temp()
+        self.emite('%s = == %s, %d' % (cond, tagv, vinfo['tag']))
+        self.tipos[cond] = 'bool'
+        self.emite('brfalse %s, %s' % (cond, l_fallo))
+        campos_meta = vinfo['campos']
+        if p_forma == 'tupla':
+            for (_, fname, ir_ct), sub in zip(campos_meta, list(binds or [])):
+                if sub is None or sub == ('..', None):
+                    continue
+                self._liga_var_patron(slot, fname, ir_ct, sub, l_fallo)
+        elif p_forma == 'struct':
+            fmap = {cn: (fname, ir_ct) for cn, fname, ir_ct in campos_meta}
+            for cn, sub in list(binds or []):
+                if cn == '..' or sub is None:
+                    continue
+                fname, ir_ct = fmap[cn]
+                self._liga_var_patron(slot, fname, ir_ct, sub, l_fallo)
+
+    def _liga_patron_variante_builtin(self, pat, slot, tipo_ir, l_fallo):
+        variante, sub = pat
+        if l_fallo is None:
+            return
+        tag_esp = 1 if variante in ('Some', 'Ok') else 0
+        tagv = self.temp()
+        self.emite('%s = getfield %%%s, tag' % (tagv, slot))
+        self.tipos[tagv] = 'i32'
+        cond = self.temp()
+        self.emite('%s = == %s, %d' % (cond, tagv, tag_esp))
+        self.tipos[cond] = 'bool'
+        self.emite('brfalse %s, %s' % (cond, l_fallo))
+        if sub is not None:
+            campo = 'valor' if variante in ('Some', 'Ok') else 'error'
+            ft = self.structs.get(tipo_ir, {}).get(campo, 'i32')
+            self._liga_var_patron(slot, campo, ft, sub, l_fallo)
+
+    def _liga_patron_slot(self, pat, slot, tipo_ir, l_fallo=None):
+        if pat is None:
+            return
+        if isinstance(pat, str):
+            self.renombres[pat] = slot
+            if tipo_ir == 'fn' and pat in self.firmas_patron:
+                self._declara_firma_fn(slot, self.firmas_patron[pat])
+            return
+        if not isinstance(pat, (tuple, list)) or not pat:
+            return
+        if pat[0] == '..':
+            return
+        fmap = self.structs.get(tipo_ir, {})
+        if pat[0] == 'tuplepat':
+            _, binds, _extends = pat
+            for i, sub in enumerate(binds or []):
+                if sub is None:
+                    continue
+                cn = '_%d' % i
+                ft = fmap.get(cn, 'i32')
+                pv = self.temp()
+                self.emite('%s = getfield %%%s, %s' % (pv, slot, cn))
+                self.tipos[pv] = ft
+                self._liga_patron_valor(pv, ft, sub, l_fallo)
+            return
+        if pat[0] == 'structpat':
+            _, _p_nombre, binds, _extends = pat
+            for cn, sub in binds or []:
+                if cn == '..' or sub is None:
+                    continue
+                ft = fmap.get(cn, 'i32')
+                pv = self.temp()
+                self.emite('%s = getfield %%%s, %s' % (pv, slot, cn))
+                self.tipos[pv] = ft
+                self._liga_patron_valor(pv, ft, sub, l_fallo)
+            return
+        if pat[0] == 'enum':
+            self._liga_patron_variante_enum(pat, slot, tipo_ir, l_fallo)
+            return
+        if (len(pat) == 2 and isinstance(pat[0], str)
+                and pat[0] in ('Some', 'None', 'Ok', 'Err')):
+            self._liga_patron_variante_builtin(pat, slot, tipo_ir, l_fallo)
+
+    def _liga_var_patron(self, slot_m, campo, interior_ir, pat, l_fallo=None):
+        if pat is None or pat == ('..', None):
+            return
         pv = self.temp()
         self.emite('%s = getfield %%%s, %s' % (pv, slot_m, campo))
         self.tipos[pv] = interior_ir
-        slot_b = self._crea_slot_oculto(interior_ir, 'bd')
-        self.emite('store %%%s, %s' % (slot_b, pv))
-        self.renombres[var] = slot_b
+        self._liga_patron_valor(pv, interior_ir, pat, l_fallo)
 
     def _inicia_match_etiqueta(self, s):
+        self.firmas_patron = s.attrs.get('firmas_patron', {})
         tv = normaliza_tipo(s.attrs['tipo_valor'])
         tipo_ir = self._tipo_ast(tv)
         t = self.baja_expr(s.attrs['valor'])
@@ -492,14 +831,19 @@ class Baja:
         self.tipos[tag] = 'i32'
         return tv, tipo_ir, slot_m, tag
 
+    def _baja_brazo_comodin(self, patron, cuerpo, l_fin):
+        if patron != '_':
+            return False
+        self.baja_cuerpo(cuerpo)
+        self.emite('jump ' + l_fin)
+        return True
+
     def _baja_match_enum(self, s):
         _tv, tipo_ir, slot_m, tag = self._inicia_match_etiqueta(s)
         info = self.enums[tipo_ir]
         l_fin = self.etiqueta()
         for patron, cuerpo in s.attrs['brazos']:
-            if patron == '_':
-                self.baja_cuerpo(cuerpo)
-                self.emite('jump ' + l_fin)
+            if self._baja_brazo_comodin(patron, cuerpo, l_fin):
                 break
             _, _p_enum, p_var, p_forma, p_binds = patron
             vinfo = info['variantes'][p_var]
@@ -511,15 +855,17 @@ class Baja:
             previos = dict(self.renombres)
             campos_meta = vinfo['campos']
             if p_forma == 'tupla':
-                for (_, fname, ir_ct), var in zip(campos_meta, list(p_binds or [])):
-                    if var is not None:
-                        self._liga_var_patron(slot_m, fname, ir_ct, var)
+                for (_, fname, ir_ct), sub in zip(campos_meta, list(p_binds or [])):
+                    if sub is None or sub == ('..', None):
+                        continue
+                    self._liga_var_patron(slot_m, fname, ir_ct, sub, l_sig)
             elif p_forma == 'struct':
                 fmap = {cn: (fname, ir_ct) for cn, fname, ir_ct in campos_meta}
-                for cn, var in list(p_binds or []):
-                    if var is not None:
-                        fname, ir_ct = fmap[cn]
-                        self._liga_var_patron(slot_m, fname, ir_ct, var)
+                for cn, sub in list(p_binds or []):
+                    if cn == '..' or sub is None:
+                        continue
+                    fname, ir_ct = fmap[cn]
+                    self._liga_var_patron(slot_m, fname, ir_ct, sub, l_sig)
             self.baja_cuerpo(cuerpo)
             self.renombres = previos
             self.emite('jump ' + l_fin)
@@ -548,6 +894,7 @@ class Baja:
         return self._baja_valor_etiquetado(tipo_ir, vinfo['tag'], campos, 'e')
 
     def _baja_match_struct(self, s):
+        self.firmas_patron = s.attrs.get('firmas_patron', {})
         tv = normaliza_tipo(s.attrs.get('tipo_valor'))
         tipo_ir = self._tipo_ast(tv)
         t = self.baja_expr(s.attrs['valor'])
@@ -555,32 +902,24 @@ class Baja:
         self.emite('store %%%s, %s' % (slot_m, t))
         l_fin = self.etiqueta()
         for patron, cuerpo in s.attrs['brazos']:
-            if patron == '_':
-                self.baja_cuerpo(cuerpo)
-                self.emite('jump ' + l_fin)
+            if self._baja_brazo_comodin(patron, cuerpo, l_fin):
                 break
-            _, _p_nombre, binds, _extends = patron
+            l_sig = self.etiqueta()
             previos = dict(self.renombres)
-            fmap = self.structs.get(tipo_ir, {})
-            for cn, var in binds:
-                if cn == '..' or var is None:
-                    continue
-                self._liga_var_patron(slot_m, cn, fmap.get(cn, 'i32'), var)
+            self._liga_patron_slot(patron, slot_m, tipo_ir, l_sig)
             self.baja_cuerpo(cuerpo)
             self.renombres = previos
             self.emite('jump ' + l_fin)
-            break
+            self.lineas.append(l_sig + ':')
         self.lineas.append(l_fin + ':')
 
     def _baja_match_variante(self, s):
         tv, _tipo_ir, slot_m, tag = self._inicia_match_etiqueta(s)
         l_fin = self.etiqueta()
         for patron, cuerpo in s.attrs['brazos']:
-            if patron == '_':
-                self.baja_cuerpo(cuerpo)
-                self.emite('jump ' + l_fin)
+            if self._baja_brazo_comodin(patron, cuerpo, l_fin):
                 break
-            variante, var = patron
+            variante, sub = patron
             tag_esperado = 1 if variante in ('Some', 'Ok') else 0
             c = self.temp()
             self.emite('%s = == %s, %d' % (c, tag, tag_esperado))
@@ -588,10 +927,10 @@ class Baja:
             l_sig = self.etiqueta()
             self.emite('brfalse %s, %s' % (c, l_sig))
             previos = dict(self.renombres)
-            if var is not None:
+            if sub is not None:
                 campo = 'valor' if variante in ('Some', 'Ok') else 'error'
                 interior = tv[1] if variante in ('Some', 'Ok') else tv[2]
-                self._liga_var_patron(slot_m, campo, self._tipo_ast(interior), var)
+                self._liga_var_patron(slot_m, campo, self._tipo_ast(interior), sub, l_sig)
             self.baja_cuerpo(cuerpo)
             self.renombres = previos
             self.emite('jump ' + l_fin)
@@ -645,9 +984,108 @@ class Baja:
         self.tipos[good] = self._tipo_ast(t_op[1])
         return good
 
+    # ------------------------------------------------------ stdlib integrada
+    def _extrae_ptr_struct(self, expr):
+        v = self.baja_expr(expr)
+        tipo = self.tip(v)
+        slot = self._crea_slot_oculto(tipo, 'sp')
+        self.emite('store %%%s, %s' % (slot, v))
+        t = self.temp()
+        self.emite('%s = getfield %%%s, _ptr' % (t, slot))
+        self.tipos[t] = 'str'
+        return t
+
+    def _llama_rt(self, nombre, args, ret_tipo=None):
+        if ret_tipo in (None, 'void'):
+            self.emite('call %s(%s)' % (nombre, ', '.join(args)))
+            return ''
+        t = self.temp()
+        self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(args)))
+        self.tipos[t] = ret_tipo
+        return t
+
+    def _baja_ctor_stdlib(self, n):
+        info = n.attrs['builtin_ctor']
+        tipo = n.attrs['tipo_ret']
+        tipo_ir = self._tipo_ast(tipo)
+        args = [self.baja_expr(a) for a in n.attrs['args']]
+        if info['kind'] == 'buf':
+            if info['metodo'] == 'nuevo':
+                p = self._llama_rt('__rt_buf_nuevo', [], 'str')
+            else:
+                p = self._llama_rt('__rt_buf_desde', [args[0]], 'str')
+        else:
+            p = self._llama_rt('__rt_vec_nuevo', [], 'str')
+        slot = self._crea_slot_oculto(tipo_ir, 'ctor')
+        self.emite('setfield %%%s, _ptr, %s' % (slot, p))
+        t = self.temp()
+        self.emite('%s = load %%%s' % (t, slot))
+        self.tipos[t] = tipo_ir
+        return t
+
+    def _baja_metodo_buf(self, n, fn, nombre_completo):
+        if nombre_completo.startswith('String_'):
+            alias = nombre_completo[len('String_'):]
+        else:
+            alias = nombre_completo[len('Buffer_'):]
+        canon = BUF_METODOS.get(alias, (alias,))[0]
+        p = self._extrae_ptr_struct(fn.attrs['base'])
+        args = [self.baja_expr(a) for a in n.attrs['args']]
+        ret = n.attrs.get('tipo_ret') or 'void'
+        rts = {
+            'push_str': '__rt_buf_push_str',
+            'push': '__rt_buf_push_char',
+            'len': '__rt_buf_len',
+            'clear': '__rt_buf_limpiar',
+            'set_str': '__rt_buf_pon',
+            'to_str': '__rt_buf_a_str',
+            'contains': '__rt_buf_contiene',
+            'equals': '__rt_buf_igual',
+            'is_empty': '__rt_buf_vacio',
+            'char_at': '__rt_buf_char_en',
+        }
+        rt = rts.get(canon)
+        if rt is None:
+            raise NotImplementedError('metodo String/Buffer no soportado: ' + canon)
+        return self._llama_rt(rt, [p] + args, None if ret == 'void' else ret)
+
+    def _baja_metodo_vec(self, n, fn, info):
+        p = self._extrae_ptr_struct(fn.attrs['base'])
+        args = [self.baja_expr(a) for a in n.attrs['args']]
+        elem = info['elem']
+        sfx = ELEM_SFX.get(elem, 'i32')
+        canon = info['metodo']
+        if canon == 'push':
+            self._llama_rt('__rt_vec_push_' + sfx, [p, args[0]], 'void')
+            return ''
+        if canon == 'pop':
+            return self._llama_rt('__rt_vec_pop_' + sfx, [p], elem)
+        if canon == 'get':
+            return self._llama_rt('__rt_vec_get_' + sfx, [p, args[0]], elem)
+        if canon == 'set':
+            self._llama_rt('__rt_vec_set_' + sfx, [p, args[0], args[1]], 'void')
+            return ''
+        if canon == 'len':
+            return self._llama_rt('__rt_vec_len', [p], 'i32')
+        if canon == 'clear':
+            self._llama_rt('__rt_vec_limpiar', [p], 'void')
+            return ''
+        if canon == 'is_empty':
+            l = self._llama_rt('__rt_vec_len', [p], 'i32')
+            z = self.temp()
+            self.emite('%s = const 0' % z)
+            self.tipos[z] = 'i32'
+            b = self.temp()
+            self.emite('%s = == %s, %s' % (b, l, z))
+            self.tipos[b] = 'bool'
+            return b
+        raise NotImplementedError('metodo Vec no soportado: ' + canon)
+
     # ------------------------------------------------------------ expresiones
     def baja_expr(self, n):
         k = n.kind
+        if k == 'ref':
+            return self.baja_expr(n.attrs['valor'])
         if k == 'constructor':
             return self._baja_constructor(n)
         if k == 'enumctor':
@@ -679,13 +1117,39 @@ class Baja:
             self.emite('%s = const "%s"' % (t, n.attrs['valor']))
             self.tipos[t] = 'str'
             return t
-        if k == 'id':
+        if k == 'lambda':
             nombre = n.attrs['nombre']
+            capturas = n.attrs.get('capturas') or []
+            if not capturas:
+                t = self.temp()
+                self.emite('%s = global %%%s' % (t, nombre))
+                self.tipos[t] = 'fn'
+                return t
+            env_tipo = n.attrs['env_tipo']
+            slot = self._crea_slot_oculto(env_tipo, 'env')
+            for i, (orig, _) in enumerate(capturas):
+                vo = self.baja_expr(Nodo('id', span=n.span, nombre=orig))
+                self.emite('setfield %%%s, c%d, %s' % (slot, i, vo))
+            ev = self.temp()
+            self.emite('%s = load %%%s' % (ev, slot))
+            self.tipos[ev] = env_tipo
+            t = self.temp()
+            self.emite('%s = make_closure %%%s, %s' % (t, nombre, ev))
+            self.tipos[t] = 'fn'
+            return t
+        if k == 'id':
+            nombre = self._nombre_id(n)
             slot = self._slot_visible(nombre)
             if self.busca_slot(slot):
                 t = self.temp()
                 self.emite('%s = load %%%s' % (t, slot))
                 self.tipos[t] = self.tipos_slot.get(slot, 'i32')
+                return t
+            if nombre in self.capturas:
+                envp, campo, ct = self.capturas[nombre]
+                t = self.temp()
+                self.emite('%s = getfield %%%s, %s' % (t, envp, campo))
+                self.tipos[t] = ct
                 return t
             t = self.temp()
             self.emite('%s = global %%%s' % (t, nombre))
@@ -777,6 +1241,15 @@ class Baja:
             ta = self.tip(a)
             tb = self.tip(b)
             t = self.temp()
+            if ta == 'str' and tb == 'str' and op in ('==', '!='):
+                self.emite('%s = streq %s, %s' % (t, a, b))
+                self.tipos[t] = 'bool'
+                if op == '!=':
+                    u = self.temp()
+                    self.emite('%s = !%s' % (u, t))
+                    self.tipos[u] = 'bool'
+                    return u
+                return t
             if ta in ('f32', 'f64') or tb in ('f32', 'f64'):
                 ft = ta if ta in ('f32', 'f64') else tb
                 pref = 'f' if ft == 'f32' else 'd'
@@ -805,9 +1278,19 @@ class Baja:
             return t
         if k == 'index':
             base = n.attrs['base']
+            if n.attrs.get('builtin_index_vec'):
+                tb = n.attrs['builtin_index_vec']
+                elem = tb[2][0]
+                sfx = ELEM_SFX.get(elem, 'i32')
+                p = self._extrae_ptr_struct(base)
+                idx = self.baja_expr(n.attrs['indice'])
+                return self._llama_rt('__rt_vec_get_' + sfx, [p, idx], elem)
             idx = self.baja_expr(n.attrs['indice'])
-            if base.kind == 'id':
-                nombre = self._slot_visible(base.attrs['nombre'])
+            base_nombre = self._nombre_id(base) if base.kind == 'id' else None
+            visible = self._slot_visible(base_nombre) if base.kind == 'id' else None
+            if base.kind == 'id' and not (base_nombre in self.capturas
+                                          and not self.busca_slot(visible)):
+                nombre = visible
                 ts = self.tipos_slot.get(nombre)
             else:
                 bv = self.baja_expr(base)
@@ -822,8 +1305,11 @@ class Baja:
         if k == 'campo':
             base = n.attrs['base']
             campo = n.attrs['nombre']
-            if base.kind == 'id':
-                nombre = self._slot_visible(base.attrs['nombre'])
+            base_nombre = self._nombre_id(base) if base.kind == 'id' else None
+            visible = self._slot_visible(base_nombre) if base.kind == 'id' else None
+            if base.kind == 'id' and not (base_nombre in self.capturas
+                                          and not self.busca_slot(visible)):
+                nombre = visible
                 tb = self.tipos_slot.get(nombre, 'i32')
             else:
                 bv = self.baja_expr(base)
@@ -835,6 +1321,16 @@ class Baja:
             ft = self.structs.get(tb, {}).get(campo, 'i32')
             self.tipos[t] = ft
             return t
+        if k == 'tuplelit':
+            tipo = self._tipo_ast(normaliza_tipo(n.attrs.get('tipo')))
+            slot = self._crea_slot_oculto(tipo, 'tp')
+            for i, it in enumerate(n.attrs['items']):
+                v = self.baja_expr(it)
+                self.emite('setfield %%%s, _%d, %s' % (slot, i, v))
+            t = self.temp()
+            self.emite('%s = load %%%s' % (t, slot))
+            self.tipos[t] = tipo
+            return t
         if k == 'structlit':
             tipo = self._tipo_structlit(n)
             slot = self._crea_slot_oculto(tipo, 'st')
@@ -845,14 +1341,41 @@ class Baja:
             return t
         if k == 'llamada':
             fn = n.attrs['fn']
+            if n.attrs.get('builtin_ctor'):
+                return self._baja_ctor_stdlib(n)
+            if fn.kind == 'campo' and n.attrs.get('builtin_metodo'):
+                info = n.attrs['builtin_metodo']
+                if info.get('kind') == 'vec':
+                    return self._baja_metodo_vec(n, fn, info)
+            if fn.kind == 'campo' and n.attrs.get('campo_fn'):
+                cfn = Nodo('campo', span=fn.span, base=fn.attrs['base'], nombre=fn.attrs['nombre'])
+                callee = self.baja_expr(cfn)
+                temps = [self.baja_expr(a) for a in n.attrs['args']]
+                firma = n.attrs.get('firma_callee')
+                if firma is not None:
+                    self._declara_firma_fn(callee.lstrip('%'), firma)
+                ret = n.attrs['tipo_ret']
+                if ret == 'void':
+                    self.emite('call %s(%s)' % (callee, ', '.join(temps)))
+                    return ''
+                t = self.temp()
+                self.emite('%s = call %s(%s)' % (t, callee, ', '.join(temps)))
+                self.tipos[t] = self._tipo_ast(ret)
+                return t
             if fn.kind == 'campo':
                 base = fn.attrs['base']
                 nombre = fn.attrs['nombre']
+                if nombre.startswith('String_') or nombre.startswith('Buffer_'):
+                    return self._baja_metodo_buf(n, fn, nombre)
                 base_t = self.baja_expr(base)
                 temps = [base_t]
                 for a in n.attrs['args']:
                     temps.append(self.baja_expr(a))
                 ret = n.attrs['tipo_ret']
+                meta_m = self.ref_fns.get(nombre)
+                if meta_m and meta_m['abi_ret']:
+                    ret_ir_m = self._tipo_ast(ret)
+                    return self._llama_con_refs(nombre, temps, ret, n.attrs.get('ref_args'), 1, ret_ir_m)
                 if ret == 'void':
                     self.emite('call %s(%s)' % (nombre, ', '.join(temps)))
                     return ''
@@ -861,8 +1384,37 @@ class Baja:
                 self.tipos[t] = self._tipo_ast(ret)
                 return t
             if fn.kind != 'id':
-                return 'undef'
-            nombre = fn.attrs['nombre']
+                callee = self.baja_expr(fn)
+                temps = [self.baja_expr(a) for a in n.attrs['args']]
+                firma = n.attrs.get('firma_callee')
+                if firma is not None:
+                    self._declara_firma_fn(callee.lstrip('%'), firma)
+                ret = n.attrs['tipo_ret']
+                if ret == 'void':
+                    self.emite('call %s(%s)' % (callee, ', '.join(temps)))
+                    return ''
+                t = self.temp()
+                self.emite('%s = call %s(%s)' % (t, callee, ', '.join(temps)))
+                self.tipos[t] = self._tipo_ast(ret)
+                return t
+            nombre = self._nombre_id(fn)
+            visible = self._slot_visible(nombre)
+            if nombre in self.capturas and not self.busca_slot(visible):
+                callee = self.baja_expr(fn)
+                temps = [self.baja_expr(a) for a in n.attrs['args']]
+                firma = n.attrs.get('firma_callee')
+                if firma is not None:
+                    self._declara_firma_fn(callee.lstrip('%'), firma)
+                ret = n.attrs['tipo_ret']
+                if ret == 'void':
+                    self.emite('call %s(%s)' % (callee, ', '.join(temps)))
+                    return ''
+                t = self.temp()
+                self.emite('%s = call %s(%s)' % (t, callee, ', '.join(temps)))
+                self.tipos[t] = self._tipo_ast(ret)
+                return t
+            if visible != nombre:
+                nombre = visible
             if nombre == 'println':
                 return self._baja_println(n)
             if nombre == 'argv':
@@ -880,10 +1432,21 @@ class Baja:
                 self.emite('%s = lee' % t)
                 self.tipos[t] = 'i32'
                 return t
+            if nombre == 'leer_fichero':
+                argf = self.baja_expr(n.attrs['args'][0])
+                return self._llama_rt('__rt_fs_leer', [argf], 'str')
+            if nombre == 'escribir_fichero':
+                rutaf = self.baja_expr(n.attrs['args'][0])
+                textof = self.baja_expr(n.attrs['args'][1])
+                return self._llama_rt('__rt_fs_escribir', [rutaf, textof], 'i32')
             temps = []
             for a in n.attrs['args']:
                 temps.append(self.baja_expr(a))
             ret = n.attrs['tipo_ret']
+            meta_d = self.ref_fns.get(nombre)
+            if meta_d and meta_d['abi_ret']:
+                ret_ir_d = self._tipo_ast(ret)
+                return self._llama_con_refs(nombre, temps, ret, n.attrs.get('ref_args'), 0, ret_ir_d)
             if ret == 'void':
                 self.emite('call %s(%s)' % (nombre, ', '.join(temps)))
                 return ''
@@ -946,8 +1509,35 @@ def _registra_enum_ir(b, d):
     b.orden_structs.append(nombre)
 
 
+def _recolecta_temporales_reservados(ast):
+    """Nombres %tN de usuario que los temporales internos no deben usar."""
+    res = set()
+    vistos = set()
+    pila = [ast]
+    while pila:
+        x = pila.pop()
+        if isinstance(x, str):
+            if x[:1] == 't' and x[1:].isdigit():
+                res.add('%' + x)
+            continue
+        if x is None or isinstance(x, (int, float, bool)):
+            continue
+        oid = id(x)
+        if oid in vistos:
+            continue
+        vistos.add(oid)
+        if isinstance(x, Nodo):
+            pila.extend(x.attrs.values())
+        elif isinstance(x, dict):
+            pila.extend(x.keys())
+            pila.extend(x.values())
+        elif isinstance(x, (list, tuple, set)):
+            pila.extend(x)
+    return res
+
+
 def a_ir(ast):
-    b = Baja()
+    b = Baja(_recolecta_temporales_reservados(ast))
     for d in ast.attrs['decls']:
         if d.kind == 'struct':
             nombre = d.attrs['nombre']
@@ -960,6 +1550,19 @@ def a_ir(ast):
     for d in ast.attrs['decls']:
         if d.kind == 'enum':
             _registra_enum_ir(b, d)
+    for d in ast.attrs['decls']:
+        if d.kind == 'fn' and d.attrs.get('capturas'):
+            env_tipo = d.attrs['env_tipo']
+            campos = [('c%d' % i, b._tipo_ast(ct)) for i, (_, ct) in enumerate(d.attrs['capturas'])]
+            b.structs[env_tipo] = dict(campos)
+            b.campos_orden[env_tipo] = campos
+            b.orden_structs.append(env_tipo)
+    for d in ast.attrs['decls']:
+        if d.kind == 'fn':
+            b._prepara_ref_fn(d)
+        elif d.kind == 'impl':
+            for m in d.attrs['metodos']:
+                b._prepara_ref_fn(m)
     for d in ast.attrs['decls']:
         if d.kind == 'fn':
             b.baja_fn(d)

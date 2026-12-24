@@ -14,13 +14,17 @@ Efectos de funcion:
   io              println / lee
   entorno         argv / lee
   panico          panic(...) o assert(...) explicitos
-  panico_aritmetico  operaciones que pueden fallar en ejecucion (/, %, enteros)
-  gpu             bloque gpu(...) o rt { ... }
+  panico_aritmetico  operaciones que pueden fallar en ejecucion (enteras,
+                     desplazamientos y casts)
+  panico_indice    acceso indexado dinamico con comprobacion de limites
+  gpu             bloque gpu(...) o rt { ... }; el cuerpo de un rt valido se
+                  analiza como host y suma sus efectos
   llamada_indirecta  llamada a variable fn o a funcion desconocida
   llamadas        nombres de funciones llamadas directamente
   lecturas        variables raiz leidas
   escrituras      variables raiz asignadas
   retorno_temprano   uso de ? (salida anticipada de la funcion)
+  bucle_while     contiene un while (puede no terminar; la DCE conserva llamadas)
 
 Seguridad de bucle:
   Un `for` es paralelizable solo si los limites son limpios y el cuerpo no
@@ -44,10 +48,10 @@ import sys
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(RAIZ, '..', 'parser'))
-from gen_parser import parsear, parsear_archivo  # noqa: E402
+from gen_parser import parsear, parsear_archivo, nombres_patron  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
 
-BUILTINS = ('println', 'lee', 'argv')
+BUILTINS = ('println', 'lee', 'argv', 'leer_fichero', 'escribir_fichero')
 OPERADORES_REDUCCION = ('+=', '-=', '*=', '/=', '%=')
 ASOCIATIVOS = ('+=', '*=')
 
@@ -61,7 +65,9 @@ class _Ef(object):
         self.panico = False
         self.gpu = False
         self.panico_aritmetico = False
+        self.panico_indice = False
         self.retorno_temprano = False
+        self.bucle_while = False
         self.llamadas = set()
         self.llamadas_indirectas = set()
         self.lecturas = set()
@@ -73,7 +79,9 @@ class _Ef(object):
         self.panico = self.panico or otro.panico
         self.gpu = self.gpu or otro.gpu
         self.panico_aritmetico = self.panico_aritmetico or otro.panico_aritmetico
+        self.panico_indice = self.panico_indice or otro.panico_indice
         self.retorno_temprano = self.retorno_temprano or otro.retorno_temprano
+        self.bucle_while = self.bucle_while or otro.bucle_while
         self.llamadas.update(otro.llamadas)
         self.llamadas_indirectas.update(otro.llamadas_indirectas)
         self.lecturas.update(otro.lecturas)
@@ -152,7 +160,7 @@ class _Analizador(object):
         if k in ('num', 'float', 'bool', 'str'):
             return ef
         if k == 'id':
-            nombre = n.attrs['nombre']
+            nombre = n.attrs.get('alias_de') or n.attrs['nombre']
             if self._busca(self.ambitos, nombre) is not None or nombre not in self.defs:
                 ef.lecturas.add(nombre)
             return ef
@@ -164,11 +172,12 @@ class _Analizador(object):
         if k == 'binop':
             ef.une(self._analiza_expr(n.attrs['izq']))
             ef.une(self._analiza_expr(n.attrs['der']))
-            if n.attrs.get('op') in ('/', '%', '+', '-', '*'):
+            if n.attrs.get('op') in ('/', '%', '+', '-', '*', '<<', '>>'):
                 ef.panico_aritmetico = True
             return ef
         if k == 'cast':
             ef.une(self._analiza_expr(n.attrs['valor']))
+            ef.panico_aritmetico = True
             return ef
         if k == 'campo':
             ef.une(self._analiza_expr(n.attrs['base']))
@@ -176,6 +185,7 @@ class _Analizador(object):
         if k == 'index':
             ef.une(self._analiza_expr(n.attrs['base']))
             ef.une(self._analiza_expr(n.attrs['indice']))
+            ef.panico_indice = True
             return ef
         if k == 'arraylit':
             for item in n.attrs['items']:
@@ -209,6 +219,14 @@ class _Analizador(object):
                 elif nombre == 'argv':
                     ef.entorno = True
                     ef.llamadas.add(nombre)
+                elif nombre == 'leer_fichero':
+                    ef.io = True
+                    ef.llamadas.add(nombre)
+                    ef.llamadas_indirectas.add(nombre)
+                elif nombre == 'escribir_fichero':
+                    ef.io = True
+                    ef.llamadas.add(nombre)
+                    ef.llamadas_indirectas.add(nombre)
                 elif nombre in self.defs:
                     ef.llamadas.add(nombre)
                 elif self._busca(self.ambitos, nombre) is not None:
@@ -241,10 +259,11 @@ class _Analizador(object):
         """Analiza los indices de un destino y devuelve su variable raiz."""
         k = target.kind
         if k == 'id':
-            return target.attrs['nombre']
+            return target.attrs.get('alias_de') or target.attrs['nombre']
         if k == 'index':
             raiz = self._analiza_lvalue_target(target.attrs['base'], ef)
             ef.une(self._analiza_expr(target.attrs['indice']))
+            ef.panico_indice = True
             return raiz
         if k == 'campo':
             return self._analiza_lvalue_target(target.attrs['base'], ef)
@@ -271,7 +290,11 @@ class _Analizador(object):
             return self._analiza_bloque(s)
         if k == 'let':
             ef.une(self._analiza_expr(s.attrs['valor']))
-            self._declara(self.ambitos, s.attrs['nombre'])
+            if s.attrs.get('patron') is not None:
+                for nombre in nombres_patron(s.attrs['patron']):
+                    self._declara(self.ambitos, nombre)
+            else:
+                self._declara(self.ambitos, s.attrs['nombre'])
             return ef
         if k == 'assign':
             target = s.attrs['target']
@@ -280,6 +303,8 @@ class _Analizador(object):
             op = s.attrs.get('op', '=')
             if op != '=':
                 ef.lecturas.add(nombre)
+                if op in ('+=', '-=', '*=', '/=', '%='):
+                    ef.panico_aritmetico = True
             self._anota_escritura(nombre, op, s, ef)
             return ef
         if k == 'exprstmt':
@@ -297,10 +322,8 @@ class _Analizador(object):
             for patron, cuerpo in s.attrs['brazos']:
                 self.ambitos.append({})
                 try:
-                    if isinstance(patron, tuple) and len(patron) == 2:
-                        var = patron[1]
-                        if var is not None:
-                            self._declara(self.ambitos, var)
+                    for nombre in nombres_patron(patron):
+                        self._declara(self.ambitos, nombre)
                     if cuerpo.kind == 'bloque':
                         ef.une(self._analiza_bloque(cuerpo))
                     else:
@@ -325,6 +348,11 @@ class _Analizador(object):
             ef.panico = True
             return ef
         if k == 'gpu':
+            if s.attrs.get('unidad') == 'rt' and s.attrs.get('rt_valido'):
+                # rt valido es codigo de host: sus efectos son los del cuerpo,
+                # sin marcar efecto GPU.
+                ef.une(self._analiza_bloque(s.attrs['cuerpo']))
+                return ef
             ef.gpu = True
             return ef
         return ef
@@ -380,6 +408,8 @@ class _Analizador(object):
         registro['flags'] = set(self._flags_loop[lid])
         ef_total.une(ef_limites)
         ef_total.une(ef_cuerpo)
+        if tipo == 'while':
+            ef_total.bucle_while = True
         return ef_total
 
     # --------------------------------------------------------------- funciones
@@ -458,8 +488,10 @@ def analiza_efectos(ast):
             'entorno': ef.entorno,
             'panico': ef.panico,
             'panico_aritmetico': ef.panico_aritmetico,
+            'panico_indice': ef.panico_indice,
             'gpu': ef.gpu,
             'retorno_temprano': ef.retorno_temprano,
+            'bucle_while': ef.bucle_while,
             'llamada_indirecta': bool(ef.llamadas_indirectas),
             'llamadas': sorted(ef.llamadas),
             'llamadas_indirectas': sorted(ef.llamadas_indirectas),
