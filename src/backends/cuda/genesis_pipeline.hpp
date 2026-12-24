@@ -452,4 +452,149 @@ private:
     size_t device_total_ = 0;
 };
 
+// Politica y controlador adaptativo reutilizable por el banco de pruebas y por
+// los ejecutables generados por gpu(cuda). Sondea single/double/triple en
+// puntos seguros y elige segun throughput, latencia o estabilidad (frametime
+// p95). Con reeval=true vuelve a sondear por tramos y aplica histeresis.
+enum class BufferingPolicy { Throughput = 0, Latency = 1, Stability = 2 };
+
+inline const char* nombre_politica(BufferingPolicy p) {
+    switch (p) {
+        case BufferingPolicy::Throughput: return "throughput";
+        case BufferingPolicy::Latency: return "latency";
+        case BufferingPolicy::Stability: return "stability";
+    }
+    return "?";
+}
+
+inline bool politica_desde_texto(const std::string& s, BufferingPolicy& out) {
+    if (s == "throughput") { out = BufferingPolicy::Throughput; return true; }
+    if (s == "latency") { out = BufferingPolicy::Latency; return true; }
+    if (s == "stability") { out = BufferingPolicy::Stability; return true; }
+    return false;
+}
+
+struct AdaptiveConfig {
+    BufferingPolicy policy = BufferingPolicy::Throughput;
+    int probe_rounds = 2;
+    int probe_window = 60;
+    int exploit_frames = 60;
+    bool reeval = false;
+    double hysteresis = 0.03;
+};
+
+inline double percentil_adaptativo(const std::vector<double>& v, double p) {
+    if (v.empty()) return 0.0;
+    double pos = p * (double)(v.size() - 1);
+    size_t lo = (size_t)pos;
+    size_t hi = std::min(v.size() - 1, lo + 1);
+    double frac = pos - (double)lo;
+    return v[lo] * (1.0 - frac) + v[hi] * frac;
+}
+
+inline double puntua_muestras_adaptativo(const std::vector<FrameSample>& muestras,
+                                          BufferingPolicy policy) {
+    std::vector<double> ft, lat;
+    for (const auto& m : muestras) {
+        if (m.frame_time_ms > 0.0) ft.push_back(m.frame_time_ms);
+        lat.push_back(m.latency_ms);
+    }
+    if (ft.empty()) return -1e300;
+    std::sort(ft.begin(), ft.end());
+    double suma = 0.0;
+    for (double x : ft) suma += x;
+    double fps = 1000.0 / (suma / (double)ft.size());
+    if (policy == BufferingPolicy::Latency) {
+        std::sort(lat.begin(), lat.end());
+        return -percentil_adaptativo(lat, 0.50);
+    }
+    if (policy == BufferingPolicy::Stability) {
+        return -percentil_adaptativo(ft, 0.95);
+    }
+    return fps;
+}
+
+class AdaptiveBuffering {
+public:
+    explicit AdaptiveBuffering(FramePipeline& pipe,
+                               const AdaptiveConfig& cfg = AdaptiveConfig())
+        : pipe_(pipe), cfg_(cfg) {
+        if (cfg_.probe_rounds < 1 || cfg_.probe_window < 8 ||
+            cfg_.exploit_frames < 1 || cfg_.hysteresis < 0.0)
+            throw std::runtime_error("configuracion adaptativa fuera de rango");
+        for (int c = 0; c < 4; ++c) { suma_[c] = 0.0; n_[c] = 0; }
+    }
+
+    // Sondeo inicial y eleccion del numero de slots.
+    int choose(uint64_t& next_frame, int cpu_iters) {
+        probe_all(next_frame, cpu_iters);
+        active_ = best();
+        history_.push_back(active_);
+        pipe_.set_active_slots(active_);
+        return active_;
+    }
+
+    // Re-sondeo en punto seguro; cambia solo si la mejora supera la histeresis.
+    int reevaluate(uint64_t& next_frame, int cpu_iters) {
+        probe_all(next_frame, cpu_iters);
+        int nuevo = best();
+        double sa = score_avg(active_);
+        double sn = score_avg(nuevo);
+        bool mejora = sn > sa + std::fabs(sa) * cfg_.hysteresis;
+        if (nuevo != active_ && mejora) {
+            active_ = nuevo;
+            history_.push_back(active_);
+        }
+        pipe_.set_active_slots(active_);
+        return active_;
+    }
+
+    int active_slots() const { return active_; }
+    uint64_t probe_frames() const { return probe_frames_; }
+    const std::vector<int>& history() const { return history_; }
+    const AdaptiveConfig& config() const { return cfg_; }
+
+private:
+    void probe_all(uint64_t& next_frame, int cpu_iters) {
+        int maxc = std::min(3, pipe_.max_slots());
+        for (int c = 0; c < 4; ++c) { suma_[c] = 0.0; n_[c] = 0; }
+        for (int r = 0; r < cfg_.probe_rounds; ++r) {
+            for (int c = 1; c <= maxc; ++c) {
+                pipe_.set_active_slots(c);
+                pipe_.start_recording();
+                for (int i = 0; i < cfg_.probe_window; ++i) {
+                    pipe_.submit(next_frame++, cpu_iters);
+                    probe_frames_++;
+                }
+                std::vector<FrameSample> m = pipe_.finish();
+                suma_[c] += puntua_muestras_adaptativo(m, cfg_.policy);
+                n_[c]++;
+            }
+        }
+    }
+
+    double score_avg(int c) const {
+        return n_[c] > 0 ? suma_[c] / (double)n_[c] : -1e300;
+    }
+
+    int best() const {
+        int maxc = std::min(3, pipe_.max_slots());
+        int best_c = 1;
+        double mb = -1e300;
+        for (int c = 1; c <= maxc; ++c) {
+            double s = score_avg(c);
+            if (s > mb) { mb = s; best_c = c; }
+        }
+        return best_c;
+    }
+
+    FramePipeline& pipe_;
+    AdaptiveConfig cfg_;
+    int active_ = 2;
+    uint64_t probe_frames_ = 0;
+    std::vector<int> history_;
+    double suma_[4] = {0.0, 0.0, 0.0, 0.0};
+    int n_[4] = {0, 0, 0, 0};
+};
+
 } // namespace genesis

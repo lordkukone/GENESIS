@@ -64,7 +64,7 @@ Medido el 23/12/2026 en `buffy/p0-ssa-completa` (base `feat/genesis-arquitectura
 | Enums generales y `match` exhaustivo (`tests/correr_enums.py`) | 65/65 pruebas · variantes unitarias/de tupla/struct, enums genéricos monomorfizados, patrones de structs y variantes con `..` en C/LLVM/SSA |
 | Efectos y paralelismo (`tests/correr_efectos.py`) | 56/56 pruebas · pureza, IO, entorno, pánico, GPU, alias por raíz, seguridad de bucles y motivos de rechazo conservadores |
 | Memoria mutable y ownership mínimo (`tests/correr_memoria.py`) | 22/22 pruebas · asignación indexada y campos anidados, límites en compilación/ejecución, raíz `mut` explícita, sin alias mutables (copia por valor) y diferencial C/LLVM/SSA |
-| Buffering GPU (`tests/correr_gpu_buffering.py`) | 38/38 pruebas · biblioteca CUDA de buffering y backend directo |
+| Buffering GPU (`tests/correr_gpu_buffering.py`) | 47/47 pruebas · biblioteca CUDA con single/double/triple/adaptive (politicas y reeval) y backend directo |
 | Gráficos Vulkan (`tests/correr_graphics_vulkan.py`) | 20/20 pruebas en la corrida del 23/12/2026 · shaders, ventana/swapchain, FIFO, IMMEDIATE, entrada sintética y modo inválido |
 | Verificador AST (`tests/correr_verificador_ast.py`) | 17/17 pruebas · nodos, atributos, spans, ciclos y JSON |
 | Fuzzing y propiedades (`tests/correr_fuzz.py`) | 10/10 pruebas · 83 programas `.gen`, 2×320 entradas de frontend y 500 mutaciones de IR |
@@ -95,7 +95,7 @@ python tests/correr_option_result.py  # Option/Result y ?: 53 pruebas · 0 fallo
 python tests/correr_enums.py          # enums: 65 pruebas · 0 fallos
 python tests/correr_efectos.py        # efectos: 56 pruebas · 0 fallos
 python tests/correr_memoria.py        # memoria y ownership: 22 pruebas · 0 fallos
-python tests/correr_gpu_buffering.py  # buffering GPU: 38 pruebas · 0 fallos
+python tests/correr_gpu_buffering.py  # buffering GPU: 47 pruebas · 0 fallos
 python tests/correr_graphics_vulkan.py # Vulkan: 20 pruebas · 0 fallos (corrida 23/12/2026)
 python tests/correr_verificador_ast.py # verificador AST: 17 pruebas · 0 fallos
 python tests/correr_fuzz.py           # fuzzing: 10 pruebas · 0 fallos

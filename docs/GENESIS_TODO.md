@@ -13,7 +13,8 @@
 [x] gpu(cuda) -> kernel CUDA · gpu(tensor) -> wmma · rt { } parseado
 [x] Tensor medido: 9.606 -> 14.918 GFLOPS (regtile) · cuBLAS 37.793
 [x] int8: 11,2 TOPS propios · cuBLAS 148,5 · RT OptiX optixTriangle OK
-[ ] doble/triple buffer (encargado) · tiles 128 · CUTLASS
+[x] doble/triple buffer adaptable en biblioteca CUDA y `gpu(cuda)` (single/double/triple/adaptive; politicas throughput/latency/stability; reeval con histeresis; 47/47 pruebas)
+[ ] integrar buffering en IR/runtime del lenguaje · tiles 128 · CUTLASS
 [ ] rt { } con codegen OptiX dentro del pipeline
 [ ] thread index / grid / block / shared / barreras expuestos al lenguaje
 [ ] planificador heterogeneo CPU/GPU/Tensor/RT

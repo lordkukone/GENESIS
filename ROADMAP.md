@@ -17,7 +17,7 @@ en las suites se queda como pendiente.
 - Genéricos y structs genéricos 111/111; `Option`/`Result` y `?` 53/53; enums
   y `match` exhaustivo 65/65; efectos y paralelismo 56/56; memoria mutable y
   ownership mínimo 22/22.
-- Buffering GPU 38/38; Vulkan 20/20 en la corrida del 23/12/2026; verificador AST 17/17; fuzzing 10/10;
+- Buffering GPU 47/47 (incluye adaptativo en biblioteca y `gpu(cuda)`); Vulkan 20/20 en la corrida del 23/12/2026; verificador AST 17/17; fuzzing 10/10;
   tipos comunes 31/31; tipos IR 9/9 (golden 60/60); span OK.
 
 ## Estado de partida (auditoría histórica, 22/12/2026)
@@ -112,7 +112,7 @@ en las suites se queda como pendiente.
       (`src/backends/cuda/genesis_pipeline.hpp`) con single/double/triple y
       modo adaptativo, streams/eventos, pinned y pool fijo; integrada en el
       backend directo de `gpu(cuda)` por `gen_cuda.py`/`genesis_build.py` con
-      pruebas (`tests/correr_gpu_buffering.py`, 38/38) y medicion
+      pruebas (`tests/correr_gpu_buffering.py`, 47/47) y medicion
       (`benchmarks/bench_gpu_buffering.py`); 25 corridas medidas en RTX 5070 y
       RTX 5060 Ti en `benchmarks/bench_buffering.py` (matriz simplificada y
       revisión de cierre con drift cronológico e histéresis corregidos); 0

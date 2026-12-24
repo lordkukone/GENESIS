@@ -89,6 +89,16 @@ entry:
     ret %t1
 }''',
      'rc': 6, 'contiene': ['ret %t1'], 'no_contiene': ['jump entry']},
+    {'nombre': 'ssa_assert_falla',
+     'ir': '''fn main() -> i32 {
+    %t1 = boolconst 0
+    assert %t1
+    %t2 = const 0
+    ret %t2
+}''',
+     'rc': 1, 'salida': 'ASSERT FALLIDO',
+     'contiene': ['assert %t1'], 'll_contiene': ['@.fmt_assert'],
+     'll_no_contiene': ['call void @abort()']},
 ]
 
 
@@ -335,6 +345,12 @@ def corre_regresion(caso):
             if texto in ssa:
                 return 'FALLO', 'no deberia estar en SSA: ' + texto
         ll = llvm_de_ir(ssa)
+        for texto in caso.get('ll_contiene', []):
+            if texto not in ll:
+                return 'FALLO', 'falta en LLVM: ' + texto
+        for texto in caso.get('ll_no_contiene', []):
+            if texto in ll:
+                return 'FALLO', 'no deberia estar en LLVM: ' + texto
         d = tempfile.mkdtemp(prefix='genesis_ssa_reg_')
         try:
             src = os.path.join(d, 'p.ll')
@@ -349,8 +365,11 @@ def corre_regresion(caso):
             r = subprocess.run([exe], capture_output=True, text=True)
             if r.returncode != caso['rc']:
                 return 'FALLO', 'devolvio %s, esperaba %d' % (r.returncode, caso['rc'])
-            if caso.get('salida') is not None and caso['salida'] not in r.stdout:
-                return 'FALLO', 'salida sin %r: %r' % (caso['salida'], r.stdout[:80])
+            salida = (r.stdout or '') + (r.stderr or '')
+            if caso.get('salida') is not None and caso['salida'] not in salida:
+                return 'FALLO', 'salida sin %r: %r' % (caso['salida'], salida[:80])
+            if caso.get('salida') is not None:
+                return 'OK', 'salida=%r rc=%d' % (caso['salida'], r.returncode)
             return 'OK', 'devuelve %d' % r.returncode
         finally:
             shutil.rmtree(d, ignore_errors=True)

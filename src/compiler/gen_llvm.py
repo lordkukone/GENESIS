@@ -303,6 +303,7 @@ def llvm_de_ir(ir_texto):
     out = []
     cadenas = []
     contador = [0]
+    usa_assert = False
 
     def nuevo(prefijo):
         contador[0] += 1
@@ -953,12 +954,15 @@ def llvm_de_ir(ir_texto):
         # --- control de flujo
         m = re.match(r'assert (.+)', s)
         if m:
+            usa_assert = True
             v = val_llvm(m.group(1))
             ok = nuevo('__gen_ok')
             fallo = nuevo('__gen_fallo')
+            r = nuevo('as')
             out.append('  br i1 %s, label %%%s, label %%%s' % (v, ok, fallo))
             out.append('%s:' % fallo)
-            out.append('  call void @abort()')
+            out.append('  %%%s = call i32 (ptr, ...) @printf(ptr @.fmt_assert)' % r)
+            out.append('  call void @exit(i32 1)')
             out.append('  unreachable')
             out.append('%s:' % ok)
             terminado = False
@@ -1006,6 +1010,8 @@ def llvm_de_ir(ir_texto):
     resultado = out
     fmt = ['@.fmt = private constant [4 x i8] c"%s\\0A\\00"' % '%s',
            '@.fmt_panico = private constant [11 x i8] c"PANIC: %s\\0A\\00"']
+    if usa_assert:
+        fmt.append(_msg('.fmt_assert', 'ASSERT FALLIDO'))
     return '\n'.join(cabecera + fmt + cadenas + [''] + resultado)
 
 

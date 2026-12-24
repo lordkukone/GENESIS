@@ -74,7 +74,11 @@ def prueba_estatica():
     check('cfg.binary = true;' in cu, 'gpu(cuda) activa el modo binario')
     check('#define OP_CODE (0)' in cu and 'cfg.op = OP_CODE;' in cu,
           'gpu(cuda) mapea + a la operacion 0')
-    check('RESULT_JSON' in cu and '--mode' in cu, 'el ejecutable generado permite medir modos')
+    check('RESULT_JSON' in cu and '--mode single|double|triple|adaptive' in cu,
+          'el ejecutable generado permite medir modos y adaptativo')
+    check('genesis::AdaptiveBuffering selector(pipe, acfg);' in cu and
+          '--policy throughput|latency|stability' in cu,
+          'gpu(cuda) integra el controlador adaptativo de la biblioteca')
 
     for op, codigo in (('-', 1), ('*', 2)):
         fuente = '''module demo;
@@ -173,6 +177,42 @@ fn main() -> i32 {
                   'pipeline %s mide FPS y latencia' % modo,
                   'fps=%.1f lat_p95=%.2f ms' % (datos.get('fps_mean', 0),
                                                 datos.get('latency_p95_ms', 0)))
+        r = subprocess.run([exe, '--mode', 'adaptive', '--policy', 'stability',
+                            '--frames', '30', '--warmup', '4', '--cpu-iters', '2',
+                            '--probe-rounds', '1', '--probe-frames', '8'],
+                           capture_output=True, text=True, timeout=180)
+        datos = parse_json(r.stdout)
+        check(r.returncode == 0 and datos is not None,
+              'pipeline adaptive ejecuta', 'rc=%d' % r.returncode)
+        if datos:
+            elegido = datos.get('adaptive_chosen')
+            check(datos.get('mode') == 'adaptive' and datos.get('policy') == 'stability',
+                  'adaptive conserva modo y politica')
+            check(datos.get('frames_recorded') == 30 and datos.get('probe_frames') == 24,
+                  'adaptive separa sondeo y frames medidos',
+                  'frames=%s sondeo=%s' % (datos.get('frames_recorded'), datos.get('probe_frames')))
+            check(datos.get('checksum_errors') == 0,
+                  'adaptive sin errores de comprobacion', 'errores=%s' % datos.get('checksum_errors'))
+            check(elegido in (1, 2, 3) and datos.get('slots') == elegido and
+                  datos.get('selected_history') == [elegido],
+                  'adaptive elige un modo valido y lo registra',
+                  'elegido=%s historial=%s' % (elegido, datos.get('selected_history')))
+        r = subprocess.run([exe, '--mode', 'adaptive', '--policy', 'throughput',
+                            '--frames', '16', '--warmup', '2', '--cpu-iters', '1',
+                            '--probe-rounds', '1', '--probe-frames', '8',
+                            '--exploit', '8', '--reeval', '1'],
+                           capture_output=True, text=True, timeout=180)
+        datos = parse_json(r.stdout)
+        check(r.returncode == 0 and datos is not None,
+              'pipeline adaptive con reeval ejecuta', 'rc=%d' % r.returncode)
+        if datos:
+            check(datos.get('frames_recorded') == 16 and datos.get('probe_frames') == 48,
+                  'adaptive con reeval mantiene frames y sondeos',
+                  'frames=%s sondeo=%s' % (datos.get('frames_recorded'), datos.get('probe_frames')))
+            hist = datos.get('selected_history') or []
+            check(len(hist) >= 1 and datos.get('checksum_errors') == 0,
+                  'adaptive con reeval registra historial y comprueba resultados',
+                  'historial=%s errores=%s' % (hist, datos.get('checksum_errors')))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

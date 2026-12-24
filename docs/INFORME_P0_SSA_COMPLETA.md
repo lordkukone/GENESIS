@@ -110,8 +110,8 @@ Sin cambios en `gen_c.py` ni en la IR de slots (`gen_ir.py`, `gen_opt.py`):
   funcional, 6 con `setindex` funcional y 2 con `firma_fn` para temporales;
   los 60 pasan `verificar_ir(..., exigir_ssa=True)`.
 - SSA+LLVM ejecuta los 83 programas (61 válidos, incluido `lib.gen` saltado, y
-  22 errores): 83 OK, 0 fallo, 30 `phi`; regresiones SSA 4/4 y regresiones SSA
-  de valores 11/11 (structs, arrays con índice constante y dinámico, `fn`,
+  22 errores): 83 OK, 0 fallo, 30 `phi`; regresiones SSA 5/5 (incluye `ssa_assert_falla`
+  añadida después) y regresiones SSA de valores 11/11 (structs, arrays con índice constante y dinámico, `fn`,
   mutaciones y llamadas indirectas).
 - La verificación SSA rechaza `slot`, `store`, `load` y `setfield`/`setindex`
   sin destino, además de comprobar dominancia, tipos y firmas `fn`.
@@ -124,8 +124,8 @@ Resultado: **0 fallos**.
 | Suite | Resultado |
 |---|---|
 | `correr_tests.py` (C) | 83/83 · 0 fallos |
-| `correr_tests_llvm.py` | 83 OK · 0 fallo · 7/7 regresiones LLVM |
-| `correr_tests_ssa.py` | 83 OK · 0 fallo · 30 `phi` · 4/4 regresiones SSA · 11/11 regresiones SSA de valores |
+| `correr_tests_llvm.py` | 83 OK · 0 fallo · 8/8 regresiones LLVM (incluye `assert_falla`) |
+| `correr_tests_ssa.py` | 83 OK · 0 fallo · 30 `phi` · 5/5 regresiones SSA (incluye `ssa_assert_falla`) · 11/11 regresiones SSA de valores |
 | `correr_diferencial.py` | 83/83 C == LLVM == SSA+LLVM · argv 1/1 |
 | `correr_verificador.py` | 61/61 válidas · 38 negativos · 4 regresiones CFG |
 | `correr_optimizador.py` | 39/39 |
@@ -134,7 +134,7 @@ Resultado: **0 fallos**.
 | `correr_enums.py` | 65/65 |
 | `correr_fuzz.py` | 10/10 |
 | `correr_genericos.py` | 111/111 |
-| `correr_gpu_buffering.py` | 38/38 |
+| `correr_gpu_buffering.py` | 47/47 (incluye adaptativo en biblioteca y `gpu(cuda)`) |
 | `correr_memoria.py` | 22/22 |
 | `correr_option_result.py` | 53/53 |
 | `correr_span.py` | OK |

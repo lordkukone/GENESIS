@@ -41,7 +41,7 @@
 [ ] Polyhedral (Polly)
 
 ## FASE 3 - GENESIS GPU
-[~] `gpu(cuda) { }` -> backend directo con biblioteca CUDA de buffering (`tests/correr_gpu_buffering.py` 38/38); no bajado a IR y benchmark de ejecución GPU no re-medido en este estado
+[~] `gpu(cuda) { }` -> backend directo con biblioteca CUDA de buffering, incluido modo adaptativo y reeval con histeresis (`tests/correr_gpu_buffering.py` 47/47); no bajado a IR y benchmark de ejecución GPU no re-medido en este estado
 [~] `gpu(tensor) { c = a @ b }` -> prototipo wmma; cifras historicas no re-medidas
 [~] RT: demo optixTriangle separada; no integrada en el lenguaje
 [~] Deteccion de capacidades GPU: prototipo; no verificado en este estado

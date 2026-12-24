@@ -6,7 +6,7 @@ Reconoce:
            c[i] = a[i] + b[i];
        }
    }
-y genera un .cu que usa genesis::FramePipeline (single/double/triple,
+y genera un .cu que usa genesis::FramePipeline (single/double/triple/adaptive,
 streams, eventos, memoria pinned y comprobacion de resultados).
 
 Uso: python gen_cuda.py [archivo.gen]   -> imprime el .cu
@@ -51,35 +51,61 @@ static double percentil(std::vector<double> v, double p) {
 }
 
 static void uso(const char* prog) {
-    std::printf("uso: %s [--mode single|double|triple] [--frames N] [--warmup N]\n"
-                "          [--cpu-iters N] [--threads N] [--no-pinned]\n", prog);
+    std::printf("uso: %s [--mode single|double|triple|adaptive] [--frames N] [--warmup N]\n"
+                "          [--policy throughput|latency|stability] [--probe-rounds N]\n"
+                "          [--probe-frames N] [--exploit N] [--reeval 0|1]\n"
+                "          [--hysteresis X] [--cpu-iters N] [--threads N] [--no-pinned]\n", prog);
 }
 
 int main(int argc, char** argv) {
     const char* modo = "double";
+    const char* politica_txt = "throughput";
     int frames = 60;
     int warmup = 10;
     int cpu_iters = 0;
     int threads = 256;
+    int probe_rounds = 2;
+    int probe_ventana = 30;
+    int exploit = 60;
+    int reeval = 0;
+    double hysteresis = 0.03;
     bool use_pinned = true;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--mode") == 0 && i + 1 < argc) modo = argv[++i];
         else if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) frames = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--warmup") == 0 && i + 1 < argc) warmup = std::atoi(argv[++i]);
+        else if (std::strcmp(argv[i], "--policy") == 0 && i + 1 < argc) politica_txt = argv[++i];
+        else if (std::strcmp(argv[i], "--probe-rounds") == 0 && i + 1 < argc) probe_rounds = std::atoi(argv[++i]);
+        else if (std::strcmp(argv[i], "--probe-frames") == 0 && i + 1 < argc) probe_ventana = std::atoi(argv[++i]);
+        else if (std::strcmp(argv[i], "--exploit") == 0 && i + 1 < argc) exploit = std::atoi(argv[++i]);
+        else if (std::strcmp(argv[i], "--reeval") == 0 && i + 1 < argc) reeval = std::atoi(argv[++i]);
+        else if (std::strcmp(argv[i], "--hysteresis") == 0 && i + 1 < argc) hysteresis = std::atof(argv[++i]);
         else if (std::strcmp(argv[i], "--cpu-iters") == 0 && i + 1 < argc) cpu_iters = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--threads") == 0 && i + 1 < argc) threads = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--no-pinned") == 0) use_pinned = false;
         else if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) { uso(argv[0]); return 0; }
         else { std::fprintf(stderr, "argumento desconocido: %s\n", argv[i]); uso(argv[0]); return 2; }
     }
+    bool adaptativo = (std::strcmp(modo, "adaptive") == 0);
     int slots = 0;
     if (std::strcmp(modo, "single") == 0) slots = 1;
     else if (std::strcmp(modo, "double") == 0) slots = 2;
     else if (std::strcmp(modo, "triple") == 0) slots = 3;
+    else if (adaptativo) slots = 2;
     else { std::fprintf(stderr, "modo invalido: %s\n", modo); return 2; }
+    genesis::BufferingPolicy policy;
+    if (!genesis::politica_desde_texto(politica_txt, policy)) {
+        std::fprintf(stderr, "politica invalida: %s\n", politica_txt);
+        return 2;
+    }
     if (frames < 1 || warmup < 0) { std::fprintf(stderr, "frames debe ser >= 1 y warmup >= 0\n"); return 2; }
     if (cpu_iters < 0 || threads < 1 || threads > 1024) {
         std::fprintf(stderr, "cpu-iters/threads fuera de rango\n");
+        return 2;
+    }
+    if (probe_rounds < 1 || probe_ventana < 8 || exploit < 1 || hysteresis < 0.0 ||
+        (reeval != 0 && reeval != 1)) {
+        std::fprintf(stderr, "parametros adaptativos fuera de rango\n");
         return 2;
     }
 
@@ -94,6 +120,9 @@ int main(int argc, char** argv) {
     double lat_mean = 0.0, lat_p95 = 0.0;
     double gpu_mean = 0.0, h2d_mean = 0.0, ker_mean = 0.0, d2h_mean = 0.0;
     unsigned long long reuse_waits = 0;
+    unsigned long long probe_total = 0;
+    int adapt_elegido = 0;
+    std::vector<int> historial;
     size_t host_bytes = 0, dev_bytes = 0;
     size_t libre_antes = 0, libre_despues = 0;
     bool pinned_real = false;
@@ -107,11 +136,43 @@ int main(int argc, char** argv) {
         cfg.binary = true;
         cfg.op = OP_CODE;
         genesis::FramePipeline pipe(cfg);
-        for (int f = 0; f < warmup; ++f) pipe.submit((uint64_t)f, cpu_iters);
+        uint64_t siguiente_frame = 0;
+        for (int f = 0; f < warmup; ++f) pipe.submit(siguiente_frame++, cpu_iters);
         pipe.drain();
-        pipe.start_recording();
-        for (int f = 0; f < frames; ++f) pipe.submit((uint64_t)(warmup + f), cpu_iters);
-        std::vector<genesis::FrameSample> muestras = pipe.finish();
+        std::vector<genesis::FrameSample> muestras;
+        if (!adaptativo) {
+            pipe.start_recording();
+            for (int f = 0; f < frames; ++f) pipe.submit(siguiente_frame++, cpu_iters);
+            muestras = pipe.finish();
+        } else {
+            genesis::AdaptiveConfig acfg;
+            acfg.policy = policy;
+            acfg.probe_rounds = probe_rounds;
+            acfg.probe_window = probe_ventana;
+            acfg.exploit_frames = exploit;
+            acfg.reeval = (reeval != 0);
+            acfg.hysteresis = hysteresis;
+            genesis::AdaptiveBuffering selector(pipe, acfg);
+            int actual = selector.choose(siguiente_frame, cpu_iters);
+            int restantes = frames;
+            while (restantes > 0) {
+                int tramo = restantes;
+                if (acfg.reeval && restantes > exploit) tramo = exploit;
+                pipe.set_active_slots(actual);
+                pipe.start_recording();
+                for (int f = 0; f < tramo; ++f) pipe.submit(siguiente_frame++, cpu_iters);
+                std::vector<genesis::FrameSample> parcial = pipe.finish();
+                muestras.insert(muestras.end(), parcial.begin(), parcial.end());
+                restantes -= tramo;
+                if (acfg.reeval && restantes > 0) {
+                    actual = selector.reevaluate(siguiente_frame, cpu_iters);
+                }
+            }
+            slots = selector.active_slots();
+            adapt_elegido = slots;
+            probe_total = (unsigned long long)selector.probe_frames();
+            historial = selector.history();
+        }
 
         std::vector<double> ft, lat, gpu, h2d, ker, d2h;
         for (const auto& m : muestras) {
@@ -159,6 +220,12 @@ int main(int argc, char** argv) {
     std::printf("comprobacion: errores=%d esperas_reuso=%llu\n", errores, reuse_waits);
     std::printf("memoria: host=%zu device=%zu libre_antes=%zu libre_despues=%zu delta=%lld bytes\n",
                 host_bytes, dev_bytes, libre_antes, libre_despues, libre_delta);
+    if (adaptativo) {
+        std::printf("adaptive: elegido=%d politica=%s sondeo_frames=%llu seleccion_historial =",
+                    adapt_elegido, genesis::nombre_politica(policy), probe_total);
+        for (int m : historial) std::printf(" %d", m);
+        std::printf("\n");
+    }
     std::printf("RESULT_JSON {\"mode\":\"%s\",\"slots\":%d,\"pinned\":%s,\"elements\":%d,"
                 "\"op\":\"@@OP@@\",\"frames\":%d,\"warmup\":%d,\"cpu_iters\":%d,\"threads\":%d,"
                 "\"frames_recorded\":%d,\"fps_mean\":%.3f,\"frametime_mean_ms\":%.4f,"
@@ -166,11 +233,19 @@ int main(int argc, char** argv) {
                 "\"gpu_mean_ms\":%.4f,\"h2d_mean_ms\":%.4f,\"kernel_mean_ms\":%.4f,"
                 "\"d2h_mean_ms\":%.4f,\"checksum_errors\":%d,\"reuse_waits\":%llu,"
                 "\"host_bytes\":%zu,\"device_bytes\":%zu,\"device_free_before\":%zu,"
-                "\"device_free_after\":%zu,\"device_free_delta\":%lld}\n",
+                "\"device_free_after\":%zu,\"device_free_delta\":%lld,"
+                "\"policy\":\"%s\",\"probe_frames\":%llu,\"adaptive_chosen\":%d,"
+                "\"selected_history\":[",
                 modo, slots, pinned_real ? "true" : "false", N, frames, warmup, cpu_iters,
                 threads, frames_registrados, fps, ft_mean, ft_p95, lat_mean, lat_p95,
                 gpu_mean, h2d_mean, ker_mean, d2h_mean, errores, reuse_waits,
-                host_bytes, dev_bytes, libre_antes, libre_despues, libre_delta);
+                host_bytes, dev_bytes, libre_antes, libre_despues, libre_delta,
+                genesis::nombre_politica(policy), probe_total, adapt_elegido);
+    for (size_t i = 0; i < historial.size(); ++i) {
+        if (i) std::printf(",");
+        std::printf("%d", historial[i]);
+    }
+    std::printf("]}\n");
     return errores == 0 ? 0 : 4;
 }
 '''

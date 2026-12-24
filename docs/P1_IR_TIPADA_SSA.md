@@ -117,7 +117,7 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 - Structs con campos tipados (GEP + load/store del tipo real del campo).
 - Arrays tipados (elemento `i32`, `f32`, `f64`, `bool`, ...).
 - `printf` variadico: enteros, cadenas, booleanos (`zext`) y flotantes (`fpext`).
-- `println`, `assert`, `panic`, `lee`, llamadas, retornos de structs por valor.
+- `println`, `assert` (fallo imprime `ASSERT FALLIDO` y sale con código 1), `panic`, `lee`, llamadas, retornos de structs por valor.
 - Nodos `phi` con predecesores del CFG.
 - Codigo muerto tras un terminador se omite hasta la siguiente etiqueta.
 
@@ -126,8 +126,8 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 | Suite | Resultado |
 |---|---|
 | `tests/correr_tests.py` (C) | 83/83 tests (61 válidos, incl. `lib.gen` saltado, + 22 tests de error), 0 fallos |
-| `tests/correr_tests_llvm.py` (LLVM) | 83 OK, 0 FALLO, 0 no soportados + 7/7 regresiones LLVM |
-| `tests/correr_tests_ssa.py` (SSA+LLVM) | 83/83 OK - 30 nodos phi + 4/4 regresiones SSA + 11/11 regresiones SSA de valores (structs, arrays y fn; sin `slot`/`load`/`store`) |
+| `tests/correr_tests_llvm.py` (LLVM) | 83 OK, 0 FALLO, 0 no soportados + 8/8 regresiones LLVM (incluye `assert_falla`) |
+| `tests/correr_tests_ssa.py` (SSA+LLVM) | 83/83 OK - 30 nodos phi + 5/5 regresiones SSA (incluye `ssa_assert_falla`) + 11/11 regresiones SSA de valores (structs, arrays y fn; sin `slot`/`load`/`store`) |
 | `tests/correr_diferencial.py` | 83/83 programas iguales en C, LLVM y SSA+LLVM (codigo y salida); argv real 1/1 |
 | `tests/correr_verificador.py` | 61/61 IR validas (normal y optimizada) + 38 casos invalidos rechazados + 4 regresiones CFG |
 | `tests/correr_optimizador.py` | 39/39 pruebas del optimizador (plegado, DCE con y sin efectos, copias, promocion, pipeline y C optimizado) |
@@ -137,7 +137,7 @@ Cada error es un `Diagnostico(linea, codigo, mensaje)`. La API es
 | `tests/correr_enums.py` | 65/65 pruebas de enums generales y `match` exhaustivo |
 | `tests/correr_efectos.py` | 56/56 pruebas de efectos, alias por raíz y seguridad de bucles |
 | `tests/correr_memoria.py` | 22/22 pruebas de memoria mutable indexada, ownership mínimo y diferencial C/LLVM/SSA |
-| `tests/correr_gpu_buffering.py` | 38/38 pruebas de buffering CUDA y backend directo |
+| `tests/correr_gpu_buffering.py` | 47/47 pruebas de buffering CUDA (single/double/triple/adaptive con reeval) y backend directo |
 | `tests/correr_graphics_vulkan.py` | 20/20 pruebas en la corrida del 23/12/2026 de ventana/swapchain Vulkan, timings y entrada sintética |
 | `tests/correr_verificador_ast.py` | 17/17 pruebas del AST, spans, ciclos y JSON |
 | `tests/correr_fuzz.py` | 10/10 pruebas de fuzzing y propiedades |

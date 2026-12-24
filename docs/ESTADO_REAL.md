@@ -11,7 +11,7 @@ implementadas. La auditoría y el plan actualizados están en
 LLVM 83/83 + 7/7 regresiones, SSA+LLVM 83/83 + 4/4 regresiones + 11/11 valores SSA, diferencial
 83/83, verificador 61/61 + 38 negativos, optimizador 39/39, constantes 85/85,
 genéricos 111/111, Option/Result 53/53, enums 65/65, efectos 56/56,
-memoria mutable y ownership 22/22, buffering GPU 38/38 y
+memoria mutable y ownership 22/22, buffering GPU 47/47 y
 Vulkan 20/20 en la corrida del 23/12/2026; verificador AST 17/17, fuzzing/propiedades 10/10 (83 programas
 `.gen` revisados; 2×320 entradas de fuzzing frontend y 500 mutaciones de IR) y
 tipos comunes 31/31, tipos IR 9/9 (golden de IR/C/LLVM para 60 programas) y span del AST OK.
@@ -22,8 +22,8 @@ tipos comunes 31/31, tipos IR 9/9 (golden de IR/C/LLVM para 60 programas) y span
 |---|---|
 | Ficheros `.gen` | 83 totales: 61 válidos (60 con `main` compilados y `lib.gen`, que se salta) + 22 tests de error |
 | Ficheros de prueba en C (`tests/correr_tests.py`) | 83/83 (0 fallos) |
-| Ficheros de prueba en LLVM (`tests/correr_tests_llvm.py`) | 83 OK · 0 fallos · 0 no soportados · 7/7 regresiones LLVM |
-| SSA + LLVM (`tests/correr_tests_ssa.py`) | 83/83 · 30 nodos `phi` · 4/4 regresiones SSA · 11/11 regresiones SSA de valores (structs, arrays y fn; sin `slot`/`load`/`store`) |
+| Ficheros de prueba en LLVM (`tests/correr_tests_llvm.py`) | 83 OK · 0 fallos · 0 no soportados · 8/8 regresiones LLVM (incluye `assert_falla`) |
+| SSA + LLVM (`tests/correr_tests_ssa.py`) | 83/83 · 30 nodos `phi` · 5/5 regresiones SSA (incluye `ssa_assert_falla`) · 11/11 regresiones SSA de valores (structs, arrays y fn; sin `slot`/`load`/`store`) |
 | Diferencial C vs LLVM vs SSA+LLVM (`tests/correr_diferencial.py`) | 83/83 con mismo código de salida y misma salida impresa; argv real 1/1 |
 | Verificador de IR (`tests/correr_verificador.py`) | 61/61 IR válidas (normal y optimizada) + 38 casos inválidos rechazados + 4 regresiones CFG (IR094/IR095, IR101–IR107) |
 | Optimizador (`tests/correr_optimizador.py`) | 39/39 pruebas · 0 fallos · DCE con efectos (pureza/escrituras), compatibilidad sin efectos, plegado, copias, promoción y C optimizado |
@@ -33,7 +33,7 @@ tipos comunes 31/31, tipos IR 9/9 (golden de IR/C/LLVM para 60 programas) y span
 | Enums generales y `match` exhaustivo (`tests/correr_enums.py`) | 65/65 pruebas · variantes unitarias/de tupla/struct, bindings, enums genéricos monomorfizados, patrones de structs y variantes con `..`, enums anidados en structs/Option/genéricos y negativos en C/LLVM/SSA |
 | Efectos y paralelismo (`tests/correr_efectos.py`) | 56/56 pruebas · pureza, IO, entorno, pánico, GPU, alias por raíz, seguridad de bucles y motivos de rechazo conservadores |
 | Memoria mutable y ownership mínimo (`tests/correr_memoria.py`) | 22/22 pruebas · asignación indexada y campos anidados, límites en compilación/ejecución, raíz `mut` explícita, sin alias mutables (copia por valor) y diferencial C/LLVM/SSA |
-| Buffering GPU fase 1 (`tests/correr_gpu_buffering.py`) | 38/38 pruebas · biblioteca CUDA de buffering y backend directo |
+| Buffering GPU fase 1 (`tests/correr_gpu_buffering.py`) | 47/47 pruebas · biblioteca CUDA con single/double/triple/adaptive (throughput/latency/stability, reeval con histeresis) y backend directo `gpu(cuda)` |
 | Medición de buffering (`benchmarks/bench_buffering.py`) | 25 corridas en RTX 5070 y RTX 5060 Ti (SM 12.0): single/double/triple, 3 políticas adaptive + reeval, 60/144/240 Hz simulados, 0 errores de comprobación, fuga 0 bytes; revisión de cierre corrigió drift cronológico e histéresis de reeval; detalle en `docs/OMEGA_BUFFERING.md` |
 | Gráficos Vulkan fase 2 inicial (`tests/correr_graphics_vulkan.py`) | 20/20 pruebas en la corrida del 23/12/2026: compilación de shaders, ventana/swapchain real, FIFO 60, ritmo 45, IMMEDIATE, entrada sintética y modo inválido; detalle en `docs/OMEGA_GRAPHICS.md` |
 | Verificador AST (`tests/correr_verificador_ast.py`) | 17/17 pruebas · nodos, atributos, spans, ciclos y JSON |
@@ -173,13 +173,17 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
   propagación de copias y promoción de parámetros conservadoras (corta en
   etiquetas/terminadores/llamadas, no toca slots `fn`).
 - Backend C y backend LLVM con f32/f64, casts, structs/arrays tipados, `printf`
-  y nodos `phi`; ambos usan comprobación de límites en `getindex`.
+  y nodos `phi`; ambos usan comprobación de límites en `getindex`. `assert`
+  fallido imprime `ASSERT FALLIDO` y sale con código 1 en C, LLVM y SSA
+  (regresión negativa en LLVM y SSA).
 - Biblioteca CUDA de buffering CPU-GPU (`src/backends/cuda/genesis_pipeline.hpp`):
   1, 2 o 3 slots de buffers, un stream y eventos por slot, pinned memory,
   pool fijo, comprobación de resultados y cambio de modo en punto seguro.
   Se usa en el backend directo de `gpu(cuda)` a través de `gen_cuda.py` y
   `genesis_build.py` (modo binario `a op b`; opciones `--mode`, `--frames`,
-  `--warmup`), con pruebas en `tests/correr_gpu_buffering.py` y medición en
+  `--warmup`; con `--mode adaptive`, `--policy`, `--probe-rounds`,
+  `--probe-frames`, `--exploit`, `--reeval` y `--hysteresis`),
+  con pruebas en `tests/correr_gpu_buffering.py` (47/47) y medición en
   `benchmarks/bench_gpu_buffering.py`. Sigue sin bajarse a IR ni ser un motor
   de renderizado; `gpu(tensor)` conserva su plantilla `wmma` separada. Ver
   `docs/OMEGA_BUFFERING.md`.

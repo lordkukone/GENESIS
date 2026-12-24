@@ -31,7 +31,7 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 | Tipos comunes (`correr_tipos_comun.py`) | 31/31 |
 | Tipos IR (`correr_tipos_ir.py`) | 9/9 · golden 60/60 |
 | Span del AST (`correr_span.py`) | OK |
-| Buffering GPU (`correr_gpu_buffering.py`) | 38/38 |
+| Buffering GPU (`correr_gpu_buffering.py`) | 47/47 (incluye `adaptive` y `--reeval` en biblioteca y `gpu(cuda)`) |
 | Gráficos Vulkan (`correr_graphics_vulkan.py`) | 20/20 en la corrida del 23/12/2026 |
 | Efectos y paralelismo (`correr_efectos.py`) | 56/56 (etapa 1 de este plan) |
 | Memoria mutable y ownership mínimo (`correr_memoria.py`) | 22/22 (etapa 2 de este plan) |

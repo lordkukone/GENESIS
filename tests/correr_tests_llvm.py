@@ -106,6 +106,15 @@ fn main() -> i32 {
     ret %t4
 }''',
      'rc': 0, 'contiene': ['phi ptr', 'null']},
+    {'nombre': 'assert_falla',
+     'ir': '''fn main() -> i32 {
+    %t1 = boolconst 0
+    assert %t1
+    %t2 = const 0
+    ret %t2
+}''',
+     'rc': 1, 'salida': 'ASSERT FALLIDO',
+     'contiene': ['@.fmt_assert'], 'no_contiene': ['call void @abort()']},
 ]
 
 
@@ -170,11 +179,18 @@ def corre_regresion(caso):
         for texto in caso.get('contiene', []):
             if texto not in ll:
                 return 'FALLO', 'falta en LLVM: ' + texto
-        rc, error, _ = ejecuta_llvm(ll, 'genesis_llvm_reg_')
+        for texto in caso.get('no_contiene', []):
+            if texto in ll:
+                return 'FALLO', 'no deberia estar en LLVM: ' + texto
+        rc, error, salida = ejecuta_llvm(ll, 'genesis_llvm_reg_')
         if error:
             return 'FALLO', error
         if rc != caso['rc']:
             return 'FALLO', 'devolvio %s, esperaba %d' % (rc, caso['rc'])
+        if caso.get('salida') is not None and caso['salida'] not in salida:
+            return 'FALLO', 'salida sin %r: %r' % (caso['salida'], salida[:120])
+        if caso.get('salida') is not None:
+            return 'OK', 'salida=%r rc=%d' % (caso['salida'], rc)
         return 'OK', 'devuelve %d' % rc
     except Exception as e:
         return 'FALLO', 'generacion: ' + type(e).__name__ + ': ' + str(e)[:100]
