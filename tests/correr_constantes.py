@@ -205,6 +205,39 @@ fn main() -> i32 {
     return y;
 }
 ''', 'desplazamiento fuera de rango 0..31'),
+    ('const_global_tipo_malo', '''module t;
+const A: i32 = "x";
+fn main() -> i32 = 0
+''', 'const A: el valor debe ser una constante de tipo i32'),
+    ('const_global_no_constante', '''module t;
+const A: i32 = B;
+fn main() -> i32 = 0
+''', 'const A: B no es constante'),
+    ('const_global_circular', '''module t;
+const A: i32 = B + 1;
+const B: i32 = A + 1;
+fn main() -> i32 = 0
+''', 'const A: referencia circular'),
+    ('const_global_duplicado', '''module t;
+const A: i32 = 1;
+const A: i32 = 2;
+fn main() -> i32 = 0
+''', 'const duplicado: A'),
+    ('const_global_asignacion', '''module t;
+const A: i32 = 1;
+fn main() -> i32 {
+    A = 2;
+    return A;
+}
+''', 'no se puede modificar la constante global: A'),
+    ('const_global_array_longitud', '''module t;
+const A: [i32; 3] = [1, 2];
+fn main() -> i32 = 0
+''', 'const A: array de longitud 3, das 2'),
+    ('const_global_array_abierto', '''module t;
+const A: [i32] = [1, 2];
+fn main() -> i32 = 0
+''', 'const A: los arrays necesitan longitud fija ([T; N])'),
 ]
 
 SEMANTICA_BIEN = [
@@ -710,6 +743,19 @@ fn main() -> i32 {
     return 0;
 }
 ''', 0, '-1 -2 -1073741824 -1 -1'),
+    ('const_globales', '''module t;
+const BASE: i32 = 2;
+const DOBLE: i32 = BASE * 4;
+const NEG: i32 = -3;
+const OK: bool = BASE < DOBLE;
+const MSG: str = "const" + "-ok";
+const F: f64 = 1.5;
+const ARR: [i32; 3] = [1, BASE, DOBLE];
+fn main() -> i32 {
+    println("{} {} {} {}", MSG, OK, F, ARR[BASE]);
+    return DOBLE + NEG + ARR[0];
+}
+''', 6, 'const-ok 1 1.500000 8'),
 ]
 
 

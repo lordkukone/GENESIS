@@ -77,11 +77,32 @@ def es_array(t):
     return isinstance(t, dict) and 'array' in t
 
 
+def es_tupla(t):
+    return (isinstance(t, tuple) and len(t) == 3 and t[0] == 'struct'
+            and isinstance(t[1], str) and t[1].startswith('__tupla')
+            and t[1][7:].isdigit())
+
+
+def es_ref(t):
+    """Referencia inmutable o mutable: ('ref', mut, T)."""
+    return isinstance(t, tuple) and len(t) == 3 and t[0] == 'ref'
+
+
+def es_ref_mut(t):
+    return es_ref(t) and bool(t[1])
+
+
+def tipo_ref(t):
+    return t[2] if es_ref(t) else t
+
+
 def es_primitivo(t, incluir_fn=False):
     return t in (PRIMITIVOS_IR if incluir_fn else PRIMITIVOS_BASE)
 
 
 def nombre_array_ir(elem_ir, n):
+    if n is None:
+        raise ErrorTipoInvalido('array sin longitud fija: [%s]' % elem_ir)
     return 'array__%s__%s' % (elem_ir, n)
 
 
@@ -140,8 +161,8 @@ def registra_arrays_ir(ir_texto, arrays, orden_arrays):
         if msa:
             registra_array_ir('array__%s__%s' % (
                 msa.group(1), msa.group(2)), arrays, orden_arrays)
-    for tok in re.findall(r'\barray__\w+', ir_texto):
-        registra_array_ir(tok, arrays, orden_arrays)
+    for tok in re.findall(r'\b(?:ref__)?array__\w+', ir_texto):
+        registra_array_ir(tok[5:] if tok.startswith('ref__') else tok, arrays, orden_arrays)
 
 
 def tipo_a_c(tipo, structs=(), arrays=()):
@@ -169,9 +190,18 @@ def nombre_tipo(t):
         return 'Option<%s>' % nombre_tipo(t[1])
     if es_result(t):
         return 'Result<%s, %s>' % (nombre_tipo(t[1]), nombre_tipo(t[2]))
+    if es_tupla(t):
+        elems = ', '.join(nombre_tipo(a) for a in t[2])
+        if len(t[2]) == 1:
+            elems += ','
+        return '(%s)' % elems
+    if es_ref(t):
+        return ('&mut ' if t[1] else '&') + nombre_tipo(t[2])
     if es_struct_generico(t):
         return '%s<%s>' % (t[1], ', '.join(nombre_tipo(a) for a in t[2]))
     if es_array(t):
+        if t.get('n') is None:
+            return '[%s]' % nombre_tipo(t['array'])
         return '[%s; %s]' % (nombre_tipo(t['array']), t.get('n'))
     return str(t)
 
@@ -183,7 +213,7 @@ def _falla_tipo(mensaje, nodo, error):
 
 
 def valida_payload_op(tipo, interno, nodo=None, error=None):
-    if interno == 'void' or es_tipo_fn(interno):
+    if interno == 'void':
         _falla_tipo('%s no admite %s como tipo interno' % (
             tipo, nombre_tipo(interno)), nodo, error)
 
@@ -200,6 +230,11 @@ def normaliza_tipo(t, nodo=None, error=None):
     if isinstance(t, str):
         return t
     if isinstance(t, tuple):
+        if len(t) == 2 and t[0] == 'tuple':
+            elems = tuple(normaliza_tipo(x, nodo, error) for x in t[1])
+            if not elems:
+                _falla_tipo('tupla vacia no permitida', nodo, error)
+            return ('struct', '__tupla%d' % len(elems), elems)
         if es_tipo_fn(t):
             return ('fn', normaliza_tipo(t[1], nodo, error),
                     tuple(normaliza_tipo(p, nodo, error) for p in t[2]))
@@ -213,8 +248,22 @@ def normaliza_tipo(t, nodo=None, error=None):
             valida_payload_op('Result', ok_t, nodo=nodo, error=error)
             valida_payload_op('Result', err_t, nodo=nodo, error=error)
             return ('result', ok_t, err_t)
+        if es_ref(t):
+            interno = normaliza_tipo(t[2], nodo, error)
+            if es_ref(interno):
+                _falla_tipo('referencia a referencia no soportada', nodo, error)
+            if interno == 'void':
+                _falla_tipo('referencia a void no permitida', nodo, error)
+            return ('ref', bool(t[1]), interno)
         return t
     if isinstance(t, dict):
+        if 'ref' in t:
+            interno = normaliza_tipo(t['ref'], nodo, error)
+            if es_ref(interno):
+                _falla_tipo('referencia a referencia no soportada', nodo, error)
+            if interno == 'void':
+                _falla_tipo('referencia a void no permitida', nodo, error)
+            return ('ref', bool(t.get('mut')), interno)
         if 'base' in t:
             base = t['base']
             args = t.get('generico') or []
@@ -234,7 +283,10 @@ def normaliza_tipo(t, nodo=None, error=None):
                 return ('result', ok_t, err_t)
             return ('struct', base, tuple(normaliza_tipo(a, nodo, error) for a in args))
         if 'array' in t:
-            return {'array': normaliza_tipo(t['array'], nodo, error), 'n': t.get('n')}
+            n = t.get('n')
+            if n is not None and (not isinstance(n, int) or isinstance(n, bool) or n <= 0):
+                _falla_tipo('longitud de array invalida: %r' % (n,), nodo, error)
+            return {'array': normaliza_tipo(t['array'], nodo, error), 'n': n}
         return {k: normaliza_tipo(v, nodo, error) for k, v in t.items()}
     if isinstance(t, list):
         return [normaliza_tipo(x, nodo, error) for x in t]
@@ -243,7 +295,11 @@ def normaliza_tipo(t, nodo=None, error=None):
 
 def mangle_tipo(t):
     if es_array(t):
-        return 'array_%s_%s' % (mangle_tipo(t['array']), t.get('n'))
+        elem = mangle_tipo(t['array'])
+        n = t.get('n')
+        return 'array_%s_%s' % (elem, n) if n is not None else 'array_%s' % elem
+    if es_ref(t):
+        return ('refmut_' if t[1] else 'ref_') + mangle_tipo(t[2])
     txt = t if isinstance(t, str) else nombre_tipo(t)
     return re.sub(r'[^A-Za-z0-9]+', '_', txt).strip('_') or 't'
 
@@ -267,8 +323,14 @@ def nombre_ir_tipo(t, nodo=None, error=None):
         return t[1] + ('__' + sufijo if sufijo else '')
     if es_tipo_fn(t):
         return 'fn'
+    if es_ref(t):
+        return ('refmut__' if t[1] else 'ref__') + componente_ir(t[2], nodo=nodo, error=error)
     if es_array(t):
-        return nombre_array_ir(componente_ir(t['array'], nodo=nodo, error=error), t.get('n'))
+        n = t.get('n')
+        if n is None:
+            _falla_tipo('array sin longitud fija no tiene nombre IR: %s' % nombre_tipo(t),
+                        nodo, error)
+        return nombre_array_ir(componente_ir(t['array'], nodo=nodo, error=error), n)
     if isinstance(t, str):
         return t
     return mangle_tipo(t)

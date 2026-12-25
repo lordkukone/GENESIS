@@ -15,6 +15,8 @@ import tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ir'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from diagnostico import ErrorBackendNoSoportado  # noqa: E402
 from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
 from gen_tipos_ir import (  # noqa: E402
@@ -22,6 +24,7 @@ from gen_tipos_ir import (  # noqa: E402
     TIPO_C, info_array_ir, registra_array_ir, registra_arrays_ir, tipo_a_c)
 from gen_ir import a_ir  # noqa: E402
 from gen_opt import optimiza  # noqa: E402
+from gen_stdlib_rt import RT_FIRMAS, usa_runtime, rt_c_code, mem_c_code  # noqa: E402
 
 CMP_OPS = ('==', '!=', '<', '>', '<=', '>=', '&&', '||')
 
@@ -37,8 +40,24 @@ def _ref(x):
     return x.replace('%', '')
 
 
+def _usa_closures(ir_texto):
+    if 'make_closure ' in ir_texto:
+        return True
+    if re.search(r'fn \w+\(.*?\) -> fn \{', ir_texto):
+        return True
+    if re.search(r'struct \w+ \{[^}]*: fn[ ,}]', ir_texto):
+        return True
+    if 'array__fn' in ir_texto or re.search(r'\bslot array fn\[', ir_texto):
+        return True
+    if re.search(r'__fn\b', ir_texto):
+        return True
+    return False
+
+
 def c_de_ir(ir_texto):
     lineas = ir_texto.splitlines()
+    modo_closures = _usa_closures(ir_texto)
+    usa_mem = bool(modo_closures or ' = alloc ' in ir_texto or '__rt_memoria_' in ir_texto)
     structs = {}
     orden_structs = []
     fns = []
@@ -72,9 +91,17 @@ def c_de_ir(ir_texto):
     registra_arrays_ir(ir_texto, arrays, orden_arrays)
 
     def tc(tipo):
+        if tipo.startswith('ref__'):
+            return tc(tipo[5:]) + '*'
+        if modo_closures and tipo == 'fn':
+            return '__gen_fn'
         return tipo_a_c(tipo, structs, arrays)
 
     firmas_c = {n: (tc(r), [tc(pt) for _, pt in ps]) for n, r, ps in fns}
+    usa_rt = usa_runtime(ir_texto)
+    if usa_rt:
+        for n_rt, (r_rt, ps_rt) in RT_FIRMAS.items():
+            firmas_c[n_rt] = (tc(r_rt), [tc(pt) for pt in ps_rt])
     firmas_fn = {}
     actual = None
     for linea in lineas:
@@ -91,9 +118,13 @@ def c_de_ir(ir_texto):
             params_fn = [tc(p.strip()) for p in mfs.group(3).split(',') if p.strip()]
             firmas_fn[(actual, mfs.group(1))] = (tc(mfs.group(2)), params_fn)
 
+    linea_actual = 1
+
     def decl_fn(sig, nombre, contexto):
         if sig is None:
-            raise NotImplementedError('falta la firma de fn %s en %s' % (nombre, contexto))
+            raise ErrorBackendNoSoportado(
+                'falta la firma de fn %s en %s' % (nombre, contexto),
+                linea=linea_actual, columna=1, codigo='C001', fase='backend_c')
         ret_c, params_c = sig
         return '%s (*%s)(%s)' % (ret_c, nombre, ', '.join(params_c) or 'void')
 
@@ -101,8 +132,18 @@ def c_de_ir(ir_texto):
         return firmas_fn.get((fn_actual, nombre))
 
     out = ['#include <stdint.h>', '#include <stdbool.h>', '#include <stdio.h>',
-           '#include <stdlib.h>', '',
-           'static int k_argc = 0;', 'static char** k_argv = NULL;',
+           '#include <stdlib.h>', '']
+    if usa_rt or 'streq' in ir_texto:
+        out.insert(4, '#include <string.h>')
+    if usa_mem:
+        out.extend(mem_c_code().strip('\n').splitlines())
+        out.append('')
+    if usa_rt:
+        out.extend(rt_c_code().strip('\n').splitlines())
+        out.append('')
+    if modo_closures:
+        out.extend(['typedef struct { void *code; void *env; } __gen_fn;', ''])
+    out.extend(['static int k_argc = 0;', 'static char** k_argv = NULL;',
            'static int k_arg = 0;', '',
            'static void __genesis_check_bounds(int32_t idx, int32_t len) {',
            '    if ((uint32_t)idx >= (uint32_t)len) {',
@@ -164,7 +205,7 @@ def c_de_ir(ir_texto):
            '        exit(1);',
            '    }',
            '    return (int32_t)v;',
-           '}', '']
+           '}', ''])
     if re.search(r'^\s*%t\d+\s*=\s*(?:<<|>>)\s', ir_texto, re.M):
         out.extend([
             'static int32_t __genesis_shift_left(int32_t a, int32_t b) {',
@@ -200,8 +241,9 @@ def c_de_ir(ir_texto):
             out.append('')
         elif nombre in structs:
             for cn, ct in structs[nombre]:
-                if ct in structs or ct in arrays:
-                    emite_tipo(ct, vistos)
+                ct_base = ct[5:] if ct.startswith('ref__') else ct
+                if ct_base in structs or ct_base in arrays:
+                    emite_tipo(ct_base, vistos)
             out.append('typedef struct {')
             for cn, ct in structs[nombre]:
                 out.append('    %s %s;' % (tc(ct), cn))
@@ -216,7 +258,7 @@ def c_de_ir(ir_texto):
     for nombre, ret, params in fns:
         partes = []
         for pn, pt in params:
-            if pt == 'fn':
+            if pt == 'fn' and not modo_closures:
                 partes.append(decl_fn(firmas_fn.get((nombre, pn)), pn, nombre))
             else:
                 partes.append('%s %s' % (tc(pt), pn))
@@ -225,14 +267,63 @@ def c_de_ir(ir_texto):
             plist = 'int argc, char** argv'
         out.append('%s %s(%s);' % (tc(ret), nombre, plist))
     out.append('')
+    if modo_closures:
+        def _params_c(ps):
+            return ', '.join('%s %s' % (tc(pt), pn) for pn, pt in ps)
+        for nombre, ret, params in fns:
+            if nombre == 'main':
+                continue
+            ret_c = tc(ret)
+            es_lam_cap = nombre.startswith('__gen_lam') and params and params[0][0] == '__env'
+            if not es_lam_cap:
+                pc = _params_c(params)
+                pre = 'void* __env' + ((', ' + pc) if pc else '')
+                out.append('%s __gen_wrap_%s(%s);' % (ret_c, nombre, pre))
+            if es_lam_cap:
+                th_params = _params_c(params[1:])
+                th_pre = 'void* __envp' + ((', ' + th_params) if th_params else '')
+                out.append('%s __gen_thunk_%s(%s);' % (ret_c, nombre, th_pre))
+        out.append('')
+        for nombre, ret, params in fns:
+            if nombre == 'main':
+                continue
+            ret_c = tc(ret)
+            es_lam_cap = nombre.startswith('__gen_lam') and params and params[0][0] == '__env'
+            if not es_lam_cap:
+                pc = _params_c(params)
+                pre = 'void* __env' + ((', ' + pc) if pc else '')
+                argn = ', '.join(pn for pn, _ in params)
+                out.append('%s __gen_wrap_%s(%s) {' % (ret_c, nombre, pre))
+                out.append('    (void)__env;')
+                if ret == 'void':
+                    out.append('    %s(%s);' % (nombre, argn))
+                else:
+                    out.append('    return %s(%s);' % (nombre, argn))
+                out.append('}')
+            if es_lam_cap:
+                env_t = params[0][1]
+                th_params = _params_c(params[1:])
+                th_pre = 'void* __envp' + ((', ' + th_params) if th_params else '')
+                argn2 = ', '.join(pn for pn, _ in params[1:])
+                out.append('%s __gen_thunk_%s(%s) {' % (ret_c, nombre, th_pre))
+                call_args = ('*((%s*)__envp)' % tc(env_t)) + ((', ' + argn2) if argn2 else '')
+                if ret == 'void':
+                    out.append('    %s(%s);' % (nombre, call_args))
+                else:
+                    out.append('    return %s(%s);' % (nombre, call_args))
+                out.append('}')
+        out.append('')
 
     en_fn = False
+    contador_calls = [0]
     tipos_temp = {}       # '%tN' -> tipo C
+    tipos_ref = {}        # '%tN' -> tipo IR base de referencia
     tipos_slot = {}       # slot -> tipo C
     tipos_param = {}      # parametro -> tipo C
     fn_actual = None
 
-    for linea in lineas:
+    for nro, linea in enumerate(lineas, 1):
+        linea_actual = nro
         s = linea.strip()
         if not s or s.startswith(';') or s.startswith('#'):
             continue
@@ -245,12 +336,16 @@ def c_de_ir(ir_texto):
             tipos_param = {}
             fn_actual = nombre
             tipos_temp.clear()
+            tipos_ref.clear()
             tipos_slot.clear()
             if params.strip():
                 for p in params.split(','):
                     pn, pt = [x.strip() for x in p.split(':', 1)]
                     if pt == 'fn':
-                        plist.append(decl_fn(firmas_fn.get((nombre, pn)), pn, nombre))
+                        if modo_closures:
+                            plist.append('__gen_fn %s' % pn)
+                        else:
+                            plist.append(decl_fn(firmas_fn.get((nombre, pn)), pn, nombre))
                         tipos_param[pn] = 'fn'
                     else:
                         ctype = tc(pt)
@@ -267,6 +362,8 @@ def c_de_ir(ir_texto):
             continue
         if s == '}':
             if en_fn:
+                if fn_actual == 'main' and usa_mem:
+                    out.append('    __gen_mem_liberar_todo();')
                 out.append('}')
                 out.append('')
             en_fn = False
@@ -276,6 +373,15 @@ def c_de_ir(ir_texto):
             continue
         if s.endswith(':') and s.startswith('.'):
             out.append(s[:-1].lstrip('.') + ':;')
+            continue
+
+        # --- igualdad de cadenas por contenido
+        m = re.match(r'(%t\d+) = streq ([^,]+), (.+)$', s)
+        if m:
+            destino = _ref(m.group(1))
+            out.append('    bool %s = strcmp(%s, %s) == 0;' % (
+                destino, _ref(m.group(2).strip()), _ref(m.group(3).strip())))
+            tipos_temp[m.group(1)] = 'bool'
             continue
 
         # --- constantes y flotantes
@@ -360,6 +466,56 @@ def c_de_ir(ir_texto):
             destino = _ref(m.group(1))
             out.append('    %s %s = %s;' % (tipo, destino, v))
             tipos_temp[m.group(1)] = tipo
+            if fuente in tipos_ref:
+                tipos_ref[m.group(1)] = tipos_ref[fuente]
+            continue
+
+        # --- referencias a celdas
+        m = re.match(r'(%t\d+) = alloc (\w+)$', s)
+        if m:
+            destino, base = _ref(m.group(1)), m.group(2)
+            cb = tc(base)
+            out.append('    %s* %s = (%s*)__gen_mem_alloc(sizeof(%s));' % (cb, destino, cb, cb))
+            tipos_temp[m.group(1)] = cb + '*'
+            tipos_ref[m.group(1)] = base
+            continue
+        m = re.match(r'(%t\d+) = deref (%\w+)$', s)
+        if m:
+            fuente = m.group(2)
+            base = tipos_ref.get(fuente, 'i32')
+            cb = tc(base)
+            destino = _ref(m.group(1))
+            out.append('    %s %s = *%s;' % (cb, destino, _ref(fuente)))
+            tipos_temp[m.group(1)] = cb
+            continue
+        m = re.match(r'deref_store (%\w+), (.+)$', s)
+        if m:
+            out.append('    *%s = %s;' % (_ref(m.group(1)), _ref(m.group(2).strip())))
+            continue
+        m = re.match(r'(%t\d+) = ref_field (%\w+), (\w+)$', s)
+        if m:
+            fuente, campo = m.group(2), m.group(3)
+            base = tipos_ref.get(fuente, 'i32')
+            ft_ir = dict(structs.get(base, [])).get(campo, 'i32')
+            cft = tc(ft_ir)
+            destino = _ref(m.group(1))
+            out.append('    %s* %s = &(%s)->%s;' % (cft, destino, _ref(fuente), campo))
+            tipos_temp[m.group(1)] = cft + '*'
+            tipos_ref[m.group(1)] = ft_ir
+            continue
+        m = re.match(r'(%t\d+) = ref_index (%\w+), (.+)$', s)
+        if m:
+            fuente = m.group(2)
+            base = tipos_ref.get(fuente, 'i32')
+            elem_ir, n = arrays.get(base, ('i32', None))
+            ce = tc(elem_ir)
+            idx = _ref(m.group(3).strip())
+            if n is not None:
+                out.append('    __genesis_check_bounds(%s, %d);' % (idx, n))
+            destino = _ref(m.group(1))
+            out.append('    %s* %s = &(%s)->d[%s];' % (ce, destino, _ref(fuente), idx))
+            tipos_temp[m.group(1)] = ce + '*'
+            tipos_ref[m.group(1)] = elem_ir
             continue
 
         # --- arrays y structs
@@ -370,17 +526,14 @@ def c_de_ir(ir_texto):
             tipos_slot[nombre] = canon
             out.append('    %s %s = {0};' % (canon, nombre))
             continue
-        m = re.match(r'setindex %(\w+), (\d+), (.+)', s)
-        if m:
-            out.append('    %s.d[%s] = %s;' % (m.group(1), m.group(2), _ref(m.group(3).strip())))
-            continue
-        m = re.match(r'setindex %(\w+), (%\w+), (.+)', s)
+        m = re.match(r'setindex %(\w+), ([^,]+), (.+)', s)
         if m:
             base = m.group(1)
-            idx = _ref(m.group(2))
+            idx_raw = m.group(2).strip()
+            idx = _ref(idx_raw)
             tipo_base = tipos_slot.get(base) or tipos_param.get(base, 'int32_t')
             elem_ir, n = arrays.get(tipo_base, ('i32', None))
-            if n is not None:
+            if n is not None and not idx_raw.isdigit():
                 out.append('    __genesis_check_bounds(%s, %d);' % (idx, n))
             out.append('    %s.d[%s] = %s;' % (base, idx, _ref(m.group(3).strip())))
             continue
@@ -406,13 +559,17 @@ def c_de_ir(ir_texto):
             base, campo = m.group(2), m.group(3)
             tipo_base = tipos_slot.get(base) or tipos_param.get(base, 'int32_t')
             ft = 'int32_t'
+            ft_ir = None
             for n, campos in structs.items():
                 if tipo_base == n:
-                    ft = tc(dict(campos).get(campo, 'i32'))
+                    ft_ir = dict(campos).get(campo, 'i32')
+                    ft = tc(ft_ir)
                     break
             destino = _ref(m.group(1))
             out.append('    %s %s = %s.%s;' % (ft, destino, base, campo))
-            tipos_temp[m.group(1)] = ft
+            if ft_ir is not None and ft_ir.startswith('ref__'):
+                tipos_ref[m.group(1)] = ft_ir[5:]
+            tipos_temp[m.group(1)] = 'fn' if ft == '__gen_fn' else ft
             continue
 
         # --- slots, load y store
@@ -420,8 +577,11 @@ def c_de_ir(ir_texto):
         if m:
             tipo, nombre = m.group(1), m.group(2)
             if tipo == 'fn':
-                sig = firma_local(nombre)
-                out.append('    %s = NULL;' % decl_fn(sig, nombre, fn_actual))
+                if modo_closures:
+                    out.append('    __gen_fn %s = {NULL, NULL};' % nombre)
+                else:
+                    sig = firma_local(nombre)
+                    out.append('    %s = NULL;' % decl_fn(sig, nombre, fn_actual))
                 tipos_slot[nombre] = 'fn'
                 continue
             ctype = tc(tipo)
@@ -441,8 +601,11 @@ def c_de_ir(ir_texto):
             ctype = tipos_slot.get(nombre) or tipos_param.get(nombre, 'int32_t')
             destino = _ref(m.group(1))
             if ctype == 'fn':
-                sig = firma_local(nombre)
-                out.append('    %s = %s;' % (decl_fn(sig, destino, fn_actual), nombre))
+                if modo_closures:
+                    out.append('    __gen_fn %s = %s;' % (destino, nombre))
+                else:
+                    sig = firma_local(nombre)
+                    out.append('    %s = %s;' % (decl_fn(sig, destino, fn_actual), nombre))
                 tipos_temp[m.group(1)] = 'fn'
                 continue
             out.append('    %s %s = %s;' % (ctype, destino, nombre))
@@ -490,23 +653,55 @@ def c_de_ir(ir_texto):
             continue
 
         # --- llamadas e IO
-        m = re.match(r'(%t\d+) = call (\w+)\((.*)\)', s)
+        m = re.match(r'(%t\d+) = call (%?\w+)\((.*)\)', s)
         if m:
             nombre = m.group(2)
             args = _ref(m.group(3))
             if nombre in firmas_c:
                 ret = firmas_c[nombre][0]
-            else:
-                sig_actual = firma_local(nombre)
-                if sig_actual is None:
-                    raise NotImplementedError('falta la firma de fn %s en %s' % (nombre, fn_actual))
-                ret = sig_actual[0]
+                out.append('    %s %s = %s(%s);' % (ret, _ref(m.group(1)), nombre, args))
+                tipos_temp[m.group(1)] = 'fn' if ret == '__gen_fn' else ret
+                continue
+            sig_actual = firma_local(nombre.lstrip('%'))
+            if sig_actual is None:
+                raise ErrorBackendNoSoportado(
+                    'falta la firma de fn %s en %s' % (nombre, fn_actual),
+                    linea=nro, columna=1, codigo='C001', fase='backend_c')
+            ret = sig_actual[0]
+            if modo_closures:
+                obj = _ref(nombre)
+                params_fn = ', '.join(sig_actual[1])
+                cast = '%s (*)(void*%s)' % (ret, (', ' + params_fn) if params_fn else '')
+                contador_calls[0] += 1
+                cv = '__gen_call%d' % contador_calls[0]
+                out.append('    __gen_fn %s = %s;' % (cv, obj))
+                out.append('    %s %s = ((%s)%s.code)(%s.env%s);' % (
+                    ret, _ref(m.group(1)), cast, cv, cv, (', ' + args) if args else ''))
+                tipos_temp[m.group(1)] = 'fn' if ret == '__gen_fn' else ret
+                continue
             out.append('    %s %s = %s(%s);' % (ret, _ref(m.group(1)), nombre, args))
             tipos_temp[m.group(1)] = ret
             continue
-        m = re.match(r'call (\w+)\((.*)\)', s)
+        m = re.match(r'call (%?\w+)\((.*)\)', s)
         if m:
-            out.append('    %s(%s);' % (m.group(1), _ref(m.group(2))))
+            nombre = m.group(1)
+            if modo_closures and nombre not in firmas_c:
+                sig_actual = firma_local(nombre.lstrip('%'))
+                if sig_actual is None:
+                    raise ErrorBackendNoSoportado(
+                        'falta la firma de fn %s en %s' % (nombre, fn_actual),
+                        linea=nro, columna=1, codigo='C001', fase='backend_c')
+                ret, params_fn = sig_actual
+                obj = _ref(nombre)
+                cast = '%s (*)(void*%s)' % (ret, (', ' + ', '.join(params_fn)) if params_fn else '')
+                args = _ref(m.group(2))
+                contador_calls[0] += 1
+                cv = '__gen_call%d' % contador_calls[0]
+                out.append('    __gen_fn %s = %s;' % (cv, obj))
+                out.append('    ((%s)%s.code)(%s.env%s);' % (
+                    cast, cv, cv, (', ' + args) if args else ''))
+                continue
+            out.append('    %s(%s);' % (nombre, _ref(m.group(2))))
             continue
         m = re.match(r'argv (.+)', s)
         if m:
@@ -520,8 +715,22 @@ def c_de_ir(ir_texto):
         m = re.match(r'(%t\d+) = global %(\w+)', s)
         if m:
             destino, objetivo = _ref(m.group(1)), m.group(2)
+            if modo_closures:
+                out.append('    __gen_fn %s = { (void*)__gen_wrap_%s, NULL };' % (destino, objetivo))
+                tipos_temp[m.group(1)] = 'fn'
+                continue
             sig = firmas_c.get(objetivo)
             out.append('    %s = %s;' % (decl_fn(sig, destino, fn_actual), objetivo))
+            tipos_temp[m.group(1)] = 'fn'
+            continue
+        m = re.match(r'(%t\d+) = make_closure %(\w+), (%\w+)', s)
+        if m and modo_closures:
+            destino, lam, envv = _ref(m.group(1)), m.group(2), _ref(m.group(3))
+            env_t = tipos_temp.get(m.group(3), 'int32_t')
+            out.append('    __gen_fn %s;' % destino)
+            out.append('    %s.code = (void*)__gen_thunk_%s;' % (destino, lam))
+            out.append('    %s.env = __gen_mem_alloc(sizeof(%s));' % (destino, env_t))
+            out.append('    *((%s*)%s.env) = %s;' % (env_t, destino, envv))
             tipos_temp[m.group(1)] = 'fn'
             continue
         m = re.match(r'(%t\d+) = lee', s)
@@ -557,9 +766,14 @@ def c_de_ir(ir_texto):
         m = re.match(r'ret(?:\s+(.+))?$', s)
         if m:
             v = (m.group(1) or '').strip()
+            if fn_actual == 'main' and usa_mem:
+                out.append('    __gen_mem_liberar_todo();')
             out.append('    return;' if v in ('', 'void') else '    return %s;' % _ref(v))
             continue
-        out.append('    /* no bajado: %s */' % s)
+        if s.startswith('gpu_'):
+            out.append('    /* GPU IR (sin ejecucion CUDA en host): %s */' % s)
+        else:
+            out.append('    /* no bajado: %s */' % s)
     return '\n'.join(out)
 
 
@@ -587,9 +801,9 @@ if __name__ == '__main__':
     efectos = analiza_efectos(ast)
     ir = a_ir(ast)
     try:
-        exige_ir_valida(ir)
+        exige_ir_valida(ir, efectos=efectos)
         ir = optimiza(ir, efectos=efectos)
-        exige_ir_valida(ir)
+        exige_ir_valida(ir, efectos=efectos)
     except ErrorIR as e:
         print('IR INVALIDA:', e, file=sys.stderr)
         raise SystemExit(2)

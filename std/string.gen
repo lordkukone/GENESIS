@@ -1,0 +1,36 @@
+// Biblioteca estandar GENESIS: cadenas mutables
+// El tipo integrado String se usa con String::nuevo() y metodos como
+// push_str, len, clear, to_str o igual_a.
+module string;
+
+fn cadena_nueva() -> String = String::nuevo()
+fn cadena_desde(s: str) -> String = String::desde(s)
+fn cadena_len(s: String) -> i32 = s.len()
+fn cadena_longitud(s: String) -> i32 = s.len()
+fn cadena_vacia(s: String) -> bool = s.is_empty()
+
+fn cadena_push_str(s: String, x: str) {
+    s.push_str(x);
+}
+
+fn cadena_concatenar(a: str, b: str) -> str {
+    let s = String::nuevo();
+    s.push_str(a);
+    s.push_str(b);
+    return s.to_str();
+}
+
+fn cadena_a_str(s: String) -> str = s.to_str()
+fn cadena_igual(a: str, b: str) -> bool = a == b
+
+fn cadena_contiene(s: str, sub: str) -> bool {
+    let b = String::desde(s);
+    return b.contains(sub);
+}
+
+fn cadena_len_str(s: str) -> i32 = __rt_str_len(s)
+
+fn cadena_char_en(s: str, i: i32) -> str {
+    let b = String::desde(s);
+    return b.char_at(i);
+}

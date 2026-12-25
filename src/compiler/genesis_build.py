@@ -23,6 +23,8 @@ from gen_tipos import analiza  # noqa: E402
 from gen_efectos import analiza_efectos  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_opt import optimiza  # noqa: E402
+from gen_verificador import exige_ir_valida  # noqa: E402
+from gen_gpu_ir import hay_kernels_gpu  # noqa: E402
 
 GCC = r'C:\msys64\mingw64\bin\gcc.exe'
 VCVARS = r'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat'
@@ -45,6 +47,11 @@ def main():
     ruta = sys.argv[1]
     ast = parsear_archivo(ruta)
     analiza(ast)
+    efectos = analiza_efectos(ast)
+    ir = a_ir(ast)
+    exige_ir_valida(ir, efectos=efectos)
+    ir = optimiza(ir, efectos=efectos)
+    exige_ir_valida(ir, efectos=efectos)
     d = tempfile.mkdtemp(prefix='genesis_build_')
     args_gpu = []
     propios = sys.argv[1:]
@@ -54,11 +61,10 @@ def main():
         args_gpu = sys.argv[corte + 1:]
     correr = '--run' in propios
 
-    if tiene_gpu(ast):
-        print('== detectado bloque GPU: genero CUDA con pipeline de buffering ==')
-        from gen_cuda import genera_cuda, busca_gpu
-        gpu = busca_gpu(ast)
-        cu = genera_cuda(gpu)
+    if hay_kernels_gpu(ir):
+        print('== detectado kernel GPU en IR: genero CUDA con pipeline de buffering ==')
+        from gen_cuda import genera_cuda_desde_ir
+        cu = genera_cuda_desde_ir(ir)
         fuente = os.path.join(d, 'kernel.cu')
         exe = os.path.join(d, 'kernel.exe')
         with open(fuente, 'w', encoding='utf-8') as f:
@@ -75,14 +81,8 @@ def main():
             return res.returncode
         return 0
 
-    print('== sin GPU: genero C y compilo con gcc ==')
+    print('== sin kernel GPU en IR: genero C y compilo con gcc ==')
     from gen_c import c_de_ir
-    from gen_verificador import exige_ir_valida
-    efectos = analiza_efectos(ast)
-    ir = a_ir(ast)
-    exige_ir_valida(ir)
-    ir = optimiza(ir, efectos=efectos)
-    exige_ir_valida(ir)
     c = c_de_ir(ir)
     fuente = os.path.join(d, 'prog.c')
     exe = os.path.join(d, 'prog.exe')

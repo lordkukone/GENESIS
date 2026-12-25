@@ -1,0 +1,10 @@
+// carencia: Canal<T> (nuevo, enviar, recibir)
+// esperado: 7
+module t;
+
+fn main() -> i32 {
+    let c: Canal<i32> = Canal<i32>::nuevo();
+    c.enviar(7);
+    let x = c.recibir();
+    return x;
+}

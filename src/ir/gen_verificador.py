@@ -10,11 +10,13 @@ Comprueba, por funcion:
   - destinos de salto y terminadores
   - firmas de llamadas y genericos
   - en modo SSA: phi al inicio de bloque, predecesores validos y sin load/store escalar
+  - con `efectos`: contraste de IO, entorno, panico, llamada indirecta, panico
+    aritmetico y pureza contra el resultado de `gen_efectos.analiza_efectos`
 
 API:
-    diagnosticos = verificar_ir(texto, exigir_ssa=False)   # lista de Diagnosticos
-    exige_ir_valida(texto, exigir_ssa=False)                # lanza ErrorIR si hay fallos
-    programa = analizar_ir(texto)                           # representacion estructurada
+    diagnosticos = verificar_ir(texto, exigir_ssa=False, efectos=None)
+    exige_ir_valida(texto, exigir_ssa=False, efectos=None)
+    programa = analizar_ir(texto)
 """
 import os
 import re
@@ -27,6 +29,8 @@ from gen_tipos_ir import (  # noqa: E402
     desplazamiento_valido as _desplazamiento_valido,
     valor_desplazamiento as _valor_desplazamiento,
     div_entera as _div_entera, elem_array, info_array_tipo, longitud_array)
+from gen_stdlib_rt import RT_FIRMAS  # noqa: E402
+from gen_gpu_ir import parse_linea_gpu, es_prefijo_gpu  # noqa: E402
 
 CONST_INT = re.compile(r'^-?\d+$')
 CONST_FLT = re.compile(r'^-?\d+\.\d+([eE][+-]?\d+)?$')
@@ -49,19 +53,32 @@ def _texto_firma(firma):
 
 
 class Diagnostico:
-    def __init__(self, linea, codigo, mensaje):
+    fase = 'verificador'
+
+    def __init__(self, linea, codigo, mensaje, columna=1):
         self.linea = linea
+        self.columna = columna
         self.codigo = codigo
         self.mensaje = mensaje
 
+    def to_dict(self):
+        return {'fase': self.fase, 'codigo': self.codigo,
+                'mensaje': self.mensaje, 'linea': self.linea,
+                'columna': self.columna}
+
     def __str__(self):
-        return 'linea %s [%s]: %s' % (self.linea or '?', self.codigo, self.mensaje)
+        return 'linea %s, columna %s [%s]: %s' % (
+            self.linea or '?', self.columna if self.columna is not None else '?',
+            self.codigo, self.mensaje)
 
     def __repr__(self):
-        return 'Diagnostico(%r, %r, %r)' % (self.linea, self.codigo, self.mensaje)
+        return 'Diagnostico(%r, %r, %r, %r)' % (
+            self.linea, self.columna, self.codigo, self.mensaje)
 
 
 class ErrorIR(Exception):
+    fase = 'verificador'
+
     def __init__(self, diagnosticos):
         self.diagnosticos = diagnosticos
         super().__init__('; '.join(str(d) for d in diagnosticos))
@@ -114,6 +131,11 @@ def analizar_ir(texto):
 
 def _clasificar(s):
     """Devuelve un dict con {op, dest, args, ...} o None si la linea no es valida."""
+    dg = parse_linea_gpu(s)
+    if dg is not None:
+        return {'op': 'gpu_' + dg['kind'], 'gpu': dg, 'args': []}
+    if es_prefijo_gpu(s):
+        return {'op': 'gpu_malformada', 'args': []}
     if es_etiqueta(s):
         return {'op': 'label'}
     m = re.match(r'^jump (\.\w+)$', s)
@@ -170,6 +192,10 @@ def _clasificar(s):
     if m:
         return {'op': 'call', 'fn': m.group(1), 'dest': None,
                 'args': [x.strip() for x in m.group(2).split(',') if x.strip()]}
+    m = re.match(r'^deref_store (%\w+), (.+)$', s)
+    if m:
+        return {'op': 'deref_store', 'ptr': m.group(1),
+                'args': [m.group(2).strip()]}
     m = re.match(r'^(%\w+) = (.+)$', s)
     if not m:
         return None
@@ -203,6 +229,20 @@ def _clasificar(s):
     mc = re.match(r'^boolconst ([01])$', resto)
     if mc:
         return {'op': 'const', 'dest': dest, 'tipo': 'bool', 'args': []}
+    mc = re.match(r'^alloc (\w+)$', resto)
+    if mc:
+        return {'op': 'alloc', 'dest': dest, 'tipo': mc.group(1), 'args': []}
+    mc = re.match(r'^deref (%\w+)$', resto)
+    if mc:
+        return {'op': 'deref', 'dest': dest, 'ptr': mc.group(1), 'args': []}
+    mc = re.match(r'^ref_field (%\w+), (\w+)$', resto)
+    if mc:
+        return {'op': 'ref_field', 'dest': dest, 'ptr': mc.group(1),
+                'campo': mc.group(2), 'args': []}
+    mc = re.match(r'^ref_index (%\w+), (.+)$', resto)
+    if mc:
+        return {'op': 'ref_index', 'dest': dest, 'ptr': mc.group(1),
+                'args': [mc.group(2).strip()]}
     mc = re.match(r'^load %(\w+)$', resto)
     if mc:
         return {'op': 'load', 'dest': dest, 'base': mc.group(1), 'args': []}
@@ -234,9 +274,17 @@ def _clasificar(s):
     mc = re.match(r'^alias (.+)$', resto)
     if mc:
         return {'op': 'alias', 'dest': dest, 'args': [mc.group(1).strip()]}
+    mc = re.match(r'^streq ([^,]+), (.+)$', resto)
+    if mc:
+        return {'op': 'streq', 'dest': dest,
+                'args': [mc.group(1).strip(), mc.group(2).strip()]}
     mc = re.match(r'^global %(\w+)$', resto)
     if mc:
         return {'op': 'global', 'dest': dest, 'fn': mc.group(1), 'args': []}
+    mc = re.match(r'^make_closure %(\w+), (%\w+)$', resto)
+    if mc:
+        return {'op': 'make_closure', 'dest': dest, 'fn': mc.group(1),
+                'args': [mc.group(2)]}
     mc = re.match(r'^([fd])(add|sub|mul|div) (.+), (.+)$', resto)
     if mc:
         tipo = 'f32' if mc.group(1) == 'f' else 'f64'
@@ -284,9 +332,169 @@ def _tipo_literal(v):
     return None
 
 
-def verificar_ir(texto, exigir_ssa=False):
+_OPS_IO = {'println', 'printf', 'lee'}
+_OPS_ENTORNO = {'argv', 'loadarg', 'lee'}
+_OPS_PANICO = {'panic', 'assert'}
+_OPS_ARIT_PANICO_BIN = {'+', '-', '*', '/', '%', '<<', '>>'}
+_CAMPOS_TRANSITIVOS = ('io', 'entorno', 'panico', 'panico_aritmetico',
+                       'gpu', 'llamada_indirecta')
+_RT_PURAS = {'__rt_str_concat', '__rt_i32_a_str', '__rt_str_len',
+             '__rt_memoria_viva', '__rt_memoria_liberar'}
+
+
+def _mapa_funciones_efectos(efectos):
+    if not isinstance(efectos, dict):
+        return None
+    funciones = efectos.get('funciones', efectos)
+    return funciones if isinstance(funciones, dict) else None
+
+
+def _cierra_efectos(directo):
+    """Propaga efectos observables por llamadas directas (punto fijo)."""
+    cerrado = {}
+    for nombre, info in directo.items():
+        copia = dict(info)
+        copia['llamadas'] = set(info.get('llamadas') or ())
+        cerrado[nombre] = copia
+    cambiado = True
+    while cambiado:
+        cambiado = False
+        for nombre, info in cerrado.items():
+            for callee in info['llamadas']:
+                otro = cerrado.get(callee)
+                if otro is None:
+                    continue
+                for campo in _CAMPOS_TRANSITIVOS:
+                    if otro.get(campo) and not info.get(campo):
+                        info[campo] = True
+                        cambiado = True
+    return cerrado
+
+
+def _resumen_efectos_programa(programa, funciones_con_for=None):
+    declaradas = {f['nombre'] for f in programa['funcs']}
+    directo = {}
+    for f in programa['funcs']:
+        nombre = f['nombre']
+        if nombre in directo:
+            continue
+        info = {'io': False, 'entorno': False, 'panico': False,
+                'panico_aritmetico': False, 'gpu': False,
+                'llamada_indirecta': False, 'llamadas': set()}
+        for _, linea in f['cuerpo']:
+            c = _clasificar(linea)
+            if not c:
+                continue
+            op = c['op']
+            if op in _OPS_IO:
+                info['io'] = True
+            if op in _OPS_ENTORNO:
+                info['entorno'] = True
+            if op in _OPS_PANICO:
+                info['panico'] = True
+            if op.startswith('gpu_'):
+                info['gpu'] = True
+            if op == 'binop' and c.get('simbolo') in _OPS_ARIT_PANICO_BIN:
+                # El bucle for baja `i = i + 1` como + con literal 1 aunque
+                # el fuente no tenga una operacion aritmetica explicita.
+                args = c.get('args') or []
+                sintetico_bucle = (
+                    c.get('simbolo') == '+' and len(args) == 2
+                    and args[1].strip() == '1'
+                    and (funciones_con_for is None
+                         or nombre in funciones_con_for))
+                if not sintetico_bucle:
+                    info['panico_aritmetico'] = True
+            elif op == 'unop' and c.get('simbolo') == '-':
+                info['panico_aritmetico'] = True
+            elif op == 'cast':
+                info['panico_aritmetico'] = True
+            elif op == 'call':
+                fn = c['fn']
+                if fn in _RT_PURAS or fn.startswith('__rt_vec_'):
+                    continue
+                if fn.startswith('%') or fn not in declaradas:
+                    info['llamada_indirecta'] = True
+                else:
+                    info['llamadas'].add(fn)
+        directo[nombre] = info
+    return _cierra_efectos(directo)
+
+
+def _resumen_efectos_ast(efectos):
+    funciones = _mapa_funciones_efectos(efectos)
+    if not funciones:
+        return {}, {}
+    directo = {}
+    presencia = {}
+    for nombre, info in funciones.items():
+        if not isinstance(info, dict):
+            continue
+        presencia[nombre] = set(info.keys())
+        directo[nombre] = {
+            'io': bool(info.get('io')),
+            'entorno': bool(info.get('entorno')),
+            'panico': bool(info.get('panico')),
+            'panico_aritmetico': bool(info.get('panico_aritmetico')),
+            'gpu': bool(info.get('gpu')),
+            'llamada_indirecta': bool(info.get('llamada_indirecta')),
+            'llamadas': set(info.get('llamadas') or ()),
+        }
+    return _cierra_efectos(directo), presencia
+
+
+def _pureza_efectos_ir(resumen):
+    return {n: not (d['io'] or d['entorno'] or d['panico']
+                    or d['gpu'] or d['llamada_indirecta'])
+            for n, d in resumen.items()}
+
+
+def _verifica_efectos_ir(programa, diagnosticos, efectos):
+    esperado, presencia = _resumen_efectos_ast(efectos)
+    if not esperado:
+        return
+    funciones = _mapa_funciones_efectos(efectos) or {}
+    bucles = efectos.get('bucles') if isinstance(efectos, dict) else None
+    con_for = None
+    if isinstance(bucles, list):
+        con_for = {b.get('funcion') for b in bucles
+                   if isinstance(b, dict) and b.get('tipo') == 'for'}
+    real = _resumen_efectos_programa(programa, con_for)
+    puras_ir = _pureza_efectos_ir(real)
+    lineas_fn = {f['nombre']: f['linea'] for f in programa['funcs']}
+    for nombre in sorted(esperado):
+        if nombre not in real:
+            continue
+        a, r = esperado[nombre], real[nombre]
+        nro = lineas_fn.get(nombre, 1)
+        presentes = presencia.get(nombre, set())
+        for campo in ('io', 'entorno', 'panico', 'llamada_indirecta', 'gpu'):
+            if campo in presentes and bool(a[campo]) != bool(r[campo]):
+                diagnosticos.append(Diagnostico(
+                    nro, 'IR108',
+                    'efectos de %s: %s en analisis=%s, en IR=%s' % (
+                        nombre, campo, bool(a[campo]), bool(r[campo]))))
+        if ('panico_aritmetico' in presentes and r['panico_aritmetico']
+                and not a['panico_aritmetico']):
+            diagnosticos.append(Diagnostico(
+                nro, 'IR108',
+                'efectos de %s: panico_aritmetico en IR no previsto por el analisis'
+                % nombre))
+        if 'pura' in presentes and not a['gpu']:
+            esperada = bool(funciones.get(nombre, {}).get('pura'))
+            if esperada != puras_ir.get(nombre, False):
+                diagnosticos.append(Diagnostico(
+                    nro, 'IR109',
+                    'pureza de %s: en analisis=%s, en IR=%s' % (
+                        nombre, esperada, puras_ir.get(nombre, False))))
+
+
+def verificar_ir(texto, exigir_ssa=False, efectos=None):
+    try:
+        programa = analizar_ir(texto)
+    except ErrorIR as e:
+        return list(e.diagnosticos)
     diagnosticos = []
-    programa = analizar_ir(texto)
     structs = {}
     for nombre, campos, linea in programa['structs']:
         if nombre in structs:
@@ -308,7 +516,8 @@ def verificar_ir(texto, exigir_ssa=False):
 
     for nombre, campos, linea in programa['structs']:
         for cn, ct in campos:
-            if ct not in PRIMITIVOS and ct not in structs and not tipo_array_conocido(ct):
+            ct_base = ct[5:] if ct.startswith('ref__') else ct
+            if ct_base not in PRIMITIVOS and ct_base not in structs and not tipo_array_conocido(ct_base):
                 diagnosticos.append(Diagnostico(linea, 'IR012',
                                                 'struct %s: tipo desconocido %s en %s' % (nombre, ct, cn)))
 
@@ -320,21 +529,45 @@ def verificar_ir(texto, exigir_ssa=False):
 
     # definiciones de funciones: primero recoger genericos (tipos no conocidos en la firma)
     firmas = {}
+    for nombre_rt, (ret_rt, params_rt) in RT_FIRMAS.items():
+        firmas[nombre_rt] = {'ret': ret_rt, 'params': list(params_rt),
+                             'gen': set(), 'firma': (ret_rt, tuple(params_rt))}
+    def _array_malformado(t):
+        base = t[5:] if isinstance(t, str) and t.startswith('ref__') else t
+        return (isinstance(base, str) and base.startswith('array__')
+                and not _info_array_tipo(base))
+
     for f in programa['funcs']:
         gen = set()
         for pn, pt in f['params']:
+            if _array_malformado(pt):
+                continue
             if pt not in PRIMITIVOS and pt not in structs and not _info_array_tipo(pt):
                 gen.add(pt)
-        if f['ret'] not in PRIMITIVOS and f['ret'] not in structs and not _info_array_tipo(f['ret']):
+        if _array_malformado(f['ret']):
+            pass
+        elif f['ret'] not in PRIMITIVOS and f['ret'] not in structs and not _info_array_tipo(f['ret']):
             gen.add(f['ret'])
         firmas[f['nombre']] = {'ret': f['ret'], 'params': [pt for _, pt in f['params']],
                                'gen': gen}
+
+    reservados_globales = set()
+    for f2 in programa['funcs']:
+        for pn, pt in f2['params']:
+            if re.match(r'^t\d+$', pn):
+                reservados_globales.add(pn)
+        for nro2, s2 in f2['cuerpo']:
+            c2 = _clasificar(s2)
+            if c2 and c2.get('op') == 'slot' and re.match(r'^t\d+$', c2['nombre']):
+                reservados_globales.add(c2['nombre'])
 
     for f in programa['funcs']:
         nombre = f['nombre']
         genericos = set(firmas[nombre]['gen'])
 
         def conocido(t):
+            if t.startswith('ref__'):
+                return conocido(t[5:])
             info = _info_array_tipo(t)
             if info:
                 elem = info[0]
@@ -417,6 +650,9 @@ def verificar_ir(texto, exigir_ssa=False):
                     nom, tipo = c['nombre'], c['tipo']
                     if nom in slots:
                         diagnosticos.append(Diagnostico(nro, 'IR041', 'slot duplicado: %%%s' % nom))
+                    elif ('%' + nom) in defs:
+                        diagnosticos.append(Diagnostico(
+                            nro, 'IR044', 'temporal redefinido: %%%s' % nom))
                     if not conocido(tipo):
                         diagnosticos.append(Diagnostico(nro, 'IR042', 'tipo de slot desconocido: %s' % tipo))
                     if exigir_ssa:
@@ -427,10 +663,16 @@ def verificar_ir(texto, exigir_ssa=False):
                 dest = c.get('dest')
                 if dest and not re.match(r'^%t\d+$', dest):
                     diagnosticos.append(Diagnostico(nro, 'IR043', 'temporal con nombre reservado o invalido: %s' % dest))
+                if dest and re.match(r'^%t\d+$', dest):
+                    sufijo = dest[1:]
+                    if sufijo in reservados_globales:
+                        diagnosticos.append(Diagnostico(nro, 'IR043',
+                            'temporal con nombre reservado por variable de usuario: %s' % dest))
                 if dest:
-                    if dest in defs:
+                    colision_slot = dest not in defs and dest[1:] in slots
+                    if dest in defs or colision_slot:
                         diagnosticos.append(Diagnostico(nro, 'IR044', 'temporal redefinido: %s' % dest))
-                    else:
+                    if dest not in defs:
                         defs[dest] = (b.nombre, None, idx, nro)
 
         # ---- firmas de valores fn (global/load/alias/phi) para contrastar firma_fn
@@ -438,6 +680,9 @@ def verificar_ir(texto, exigir_ssa=False):
         for pn, pt in f['params']:
             if pt == 'fn' and pn in firmas_fn:
                 firmas_valor['%' + pn] = firmas_fn[pn]['firma']
+        for nfn_tmp, ff_tmp in firmas_fn.items():
+            if ('%' + nfn_tmp) in defs or slots.get(nfn_tmp) == 'fn':
+                firmas_valor['%' + nfn_tmp] = ff_tmp['firma']
         cambiado = True
         while cambiado:
             cambiado = False
@@ -452,6 +697,10 @@ def verificar_ir(texto, exigir_ssa=False):
                         fs = firmas.get(c['fn'])
                         if fs and not fs['gen']:
                             sig = (fs['ret'], tuple(fs['params']))
+                    elif c['op'] == 'make_closure':
+                        fs = firmas.get(c['fn'])
+                        if fs and not fs['gen'] and fs['params']:
+                            sig = (fs['ret'], tuple(fs['params'][1:]))
                     elif c['op'] == 'alias':
                         sig = firmas_valor.get(c['args'][0].strip())
                     elif c['op'] == 'load':
@@ -521,6 +770,24 @@ def verificar_ir(texto, exigir_ssa=False):
                         tipo = 'bool' if c['simbolo'] == '!' else 'i32'
                     elif op == 'cast':
                         tipo = c['tipo'][1] if c['cast_op'] != 'bitcast' else tipo_de(c['args'][0])
+                    elif op == 'alloc':
+                        tipo = ('ref__' + c['tipo']) if conocido(c['tipo']) else None
+                    elif op == 'deref':
+                        tp = tipo_de(c['ptr'])
+                        if tp and tp.startswith('ref__'):
+                            tipo = tp[5:]
+                    elif op == 'ref_field':
+                        tp = tipo_de(c['ptr'])
+                        if tp and tp.startswith('ref__'):
+                            st = tp[5:]
+                            if st in structs and c['campo'] in structs[st]:
+                                tipo = 'ref__' + structs[st][c['campo']]
+                    elif op == 'ref_index':
+                        tp = tipo_de(c['ptr'])
+                        if tp and tp.startswith('ref__'):
+                            st = tp[5:]
+                            if _info_array_tipo(st):
+                                tipo = 'ref__' + _elem_array(st)
                     elif op == 'load':
                         if c['base'] not in slots:
                             tipo = None
@@ -569,12 +836,16 @@ def verificar_ir(texto, exigir_ssa=False):
                             tipo = None
                     elif op == 'global':
                         tipo = 'fn'
+                    elif op == 'make_closure':
+                        tipo = 'fn'
                     elif op == 'lee':
                         tipo = 'i32'
                     elif op == 'loadarg':
                         tipo = 'i32'
                     elif op == 'alias':
                         tipo = tipo_de(c['args'][0])
+                    elif op == 'streq':
+                        tipo = 'bool'
                     elif op == 'phi':
                         tipo = c['tipo'] if c['tipo'] != 'array' else None
                     if tipo and tipo != tipo_prev:
@@ -647,6 +918,30 @@ def verificar_ir(texto, exigir_ssa=False):
                 op = c['op']
                 if op in ('label', 'slot'):
                     continue
+                if op == 'gpu_malformada':
+                    diagnosticos.append(Diagnostico(nro, 'IR110',
+                        'instruccion GPU mal formada: %s' % s))
+                    continue
+                if op in ('gpu_map', 'gpu_matmul', 'gpu_nop'):
+                    d = c['gpu']
+                    if op == 'gpu_map':
+                        if d['unidad'] not in ('cuda', 'rt'):
+                            diagnosticos.append(Diagnostico(nro, 'IR111',
+                                'gpu_map: unidad no soportada: %s' % d['unidad']))
+                        if d['n'] <= 0:
+                            diagnosticos.append(Diagnostico(nro, 'IR112',
+                                'gpu_map: N debe ser positivo: %d' % d['n']))
+                        if d['op'] not in ('+', '-', '*', '/'):
+                            diagnosticos.append(Diagnostico(nro, 'IR113',
+                                'gpu_map: operador no soportado: %s' % d['op']))
+                    elif op == 'gpu_matmul':
+                        if d['unidad'] != 'tensor':
+                            diagnosticos.append(Diagnostico(nro, 'IR111',
+                                'gpu_matmul: unidad no soportada: %s' % d['unidad']))
+                        if d['n'] <= 0:
+                            diagnosticos.append(Diagnostico(nro, 'IR112',
+                                'gpu_matmul: N debe ser positivo: %d' % d['n']))
+                    continue
                 if op == 'firma_fn':
                     nom_f = c['nombre']
                     es_slot_fn = slots.get(nom_f) == 'fn'
@@ -698,6 +993,75 @@ def verificar_ir(texto, exigir_ssa=False):
                         diagnosticos.append(Diagnostico(nro, 'IR053', '%s: esperaba %s, recibe %s' % (ctx, esperado, t)))
                     return t
 
+                if op == 'alloc':
+                    if not conocido(c['tipo']):
+                        diagnosticos.append(Diagnostico(nro, 'IR068',
+                            'alloc con tipo desconocido: %s' % c['tipo']))
+                    continue
+                if op == 'deref':
+                    comprueba_arg(c['ptr'], None, 'deref')
+                    tp = tipo_de(c['ptr'])
+                    if tp is not None and not tp.startswith('ref__'):
+                        diagnosticos.append(Diagnostico(nro, 'IR114',
+                            'deref %s: no es una referencia (%s)' % (c['ptr'], tp)))
+                    continue
+                if op == 'deref_store':
+                    comprueba_arg(c['ptr'], None, 'deref_store')
+                    tp = tipo_de(c['ptr'])
+                    if tp is None:
+                        continue
+                    if not tp.startswith('ref__'):
+                        diagnosticos.append(Diagnostico(nro, 'IR114',
+                            'deref_store %s: no es una referencia (%s)' % (c['ptr'], tp)))
+                        continue
+                    base_ref = tp[5:]
+                    if base_ref == 'bool' and CONST_INT.match(c['args'][0].strip()) and c['args'][0].strip() in ('0', '1'):
+                        pass
+                    else:
+                        comprueba_arg(c['args'][0], base_ref, 'deref_store %s' % c['ptr'])
+                    continue
+                if op == 'ref_field':
+                    comprueba_arg(c['ptr'], None, 'ref_field')
+                    tp = tipo_de(c['ptr'])
+                    if tp is None:
+                        continue
+                    if not tp.startswith('ref__'):
+                        diagnosticos.append(Diagnostico(nro, 'IR115',
+                            'ref_field %s: no es una referencia (%s)' % (c['ptr'], tp)))
+                        continue
+                    st = tp[5:]
+                    if st not in structs:
+                        diagnosticos.append(Diagnostico(nro, 'IR116',
+                            'ref_field sobre algo que no es struct: %s' % st))
+                    elif c['campo'] not in structs[st]:
+                        diagnosticos.append(Diagnostico(nro, 'IR063',
+                            '%s no tiene el campo %s' % (st, c['campo'])))
+                    continue
+                if op == 'ref_index':
+                    comprueba_arg(c['ptr'], None, 'ref_index')
+                    tp = tipo_de(c['ptr'])
+                    if tp is None:
+                        continue
+                    if not tp.startswith('ref__'):
+                        diagnosticos.append(Diagnostico(nro, 'IR117',
+                            'ref_index %s: no es una referencia (%s)' % (c['ptr'], tp)))
+                        continue
+                    st = tp[5:]
+                    if not _info_array_tipo(st):
+                        diagnosticos.append(Diagnostico(nro, 'IR117',
+                            'ref_index sobre algo que no es array: %s' % st))
+                    else:
+                        idx_txt = c['args'][0].strip()
+                        n = _longitud_array(st)
+                        if exigir_ssa:
+                            idx = int(idx_txt) if CONST_INT.match(idx_txt) else None
+                        else:
+                            idx = valor_constante(idx_txt)
+                        if n is not None and idx is not None and (idx < 0 or idx >= n):
+                            diagnosticos.append(Diagnostico(nro, 'IR094',
+                                'ref_index %s: indice %d fuera de limites para array[%d]' % (c['ptr'], idx, n)))
+                        comprueba_arg(idx_txt, 'i32', 'ref_index')
+                    continue
                 if op == 'store':
                     base = c['base']
                     if exigir_ssa:
@@ -906,6 +1270,17 @@ def verificar_ir(texto, exigir_ssa=False):
                         diagnosticos.append(Diagnostico(nro, 'IR092',
                             'global de funcion no declarada: %s' % c['fn']))
                     continue
+                if op == 'make_closure':
+                    fs = firmas.get(c['fn'])
+                    if not fs:
+                        diagnosticos.append(Diagnostico(nro, 'IR092',
+                            'make_closure de funcion no declarada: %s' % c['fn']))
+                    elif not fs['params']:
+                        diagnosticos.append(Diagnostico(nro, 'IR053',
+                            'make_closure %s no tiene parametro de entorno' % c['fn']))
+                    else:
+                        comprueba_arg(c['args'][0], fs['params'][0], 'make_closure')
+                    continue
                 if op == 'load':
                     if c['base'] not in slots:
                         diagnosticos.append(Diagnostico(nro, 'IR077', 'load de slot no declarado: %%%s' % c['base']))
@@ -949,6 +1324,10 @@ def verificar_ir(texto, exigir_ssa=False):
                     continue
                 if op == 'alias':
                     comprueba_arg(c['args'][0], None, 'alias')
+                    continue
+                if op == 'streq':
+                    comprueba_arg(c['args'][0], 'str', 'streq')
+                    comprueba_arg(c['args'][1], 'str', 'streq')
                     continue
                 if op == 'arith_f':
                     for a in c['args']:
@@ -1046,6 +1425,10 @@ def verificar_ir(texto, exigir_ssa=False):
                 usados = list(c.get('args', []))
                 if c['op'] in ('getfield', 'getindex', 'setfield', 'setindex'):
                     usados.append('%' + c['base'])
+                if c['op'] in ('deref', 'deref_store', 'ref_field', 'ref_index'):
+                    usados.append(c['ptr'])
+                if c['op'] == 'setindex' and c.get('idx_arg'):
+                    usados.append(c['idx_arg'])
                 if c['op'] == 'call' and c['fn'].startswith('%'):
                     usados.append(c['fn'])
                 for a in usados:
@@ -1078,11 +1461,13 @@ def verificar_ir(texto, exigir_ssa=False):
                 if s not in mapa_bloques:
                     nro = b.numeros[-1] if b.numeros else f['linea']
                     diagnosticos.append(Diagnostico(nro, 'IR086', 'sucesor inexistente %s' % s))
+    if efectos is not None:
+        _verifica_efectos_ir(programa, diagnosticos, efectos)
     return diagnosticos
 
 
-def exige_ir_valida(texto, exigir_ssa=False):
-    diags = verificar_ir(texto, exigir_ssa=exigir_ssa)
+def exige_ir_valida(texto, exigir_ssa=False, efectos=None):
+    diags = verificar_ir(texto, exigir_ssa=exigir_ssa, efectos=efectos)
     if diags:
         raise ErrorIR(diags)
     return True

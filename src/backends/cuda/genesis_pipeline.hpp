@@ -69,7 +69,7 @@ struct PipelineConfig {
     float scale = 1.0001f;
     float bias = 0.5f;
     bool binary = false;      // true = dos entradas a,b y salida a op b
-    int op = 0;               // 0=suma, 1=resta, 2=multiplicacion (modo binario)
+    int op = 0;               // 0=suma, 1=resta, 2=multiplicacion, 3=division (modo binario)
 };
 
 struct FrameSample {
@@ -99,6 +99,7 @@ __global__ void frame_transform_kernel(const float* __restrict__ in,
 __host__ __device__ inline float aplica_binaria(float a, float b, int op) {
     if (op == 1) return a - b;
     if (op == 2) return a * b;
+    if (op == 3) return (b != 0.0f) ? (a / b) : 0.0f;   /* division con guarda de /0 */
     return a + b;
 }
 
@@ -165,7 +166,7 @@ public:
             throw std::runtime_error("frames_in_flight fuera de rango");
         if (cfg_.threads < 1 || cfg_.threads > 1024)
             throw std::runtime_error("threads fuera de rango");
-        if (cfg_.binary && (cfg_.op < 0 || cfg_.op > 2))
+        if (cfg_.binary && (cfg_.op < 0 || cfg_.op > 3))
             throw std::runtime_error("operacion binaria fuera de rango");
         active_slots_ = cfg_.frames_in_flight;
         bytes_ = (size_t)cfg_.elements * sizeof(float);

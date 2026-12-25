@@ -37,7 +37,7 @@ def main():
     malos = []
     no_json = []
     for nombre in sorted(os.listdir(CARPETA)):
-        if not nombre.endswith('.gen'):
+        if not nombre.endswith('.gen') or nombre.startswith('carencia_'):
             continue
         total += 1
         ruta = os.path.join(CARPETA, nombre)
@@ -52,7 +52,7 @@ def main():
                 no_json.append((nombre, 'estructura JSON inesperada'))
         except Exception as e:
             malos.append((nombre, '%s: %s' % (type(e).__name__, e)))
-    pruebas.append((total == 83, 'se revisaron los 83 programas .gen (%d)' % total))
+    pruebas.append((total == 89, 'se revisaron los 89 programas .gen (%d)' % total))
     pruebas.append((not malos, 'todos los AST parseados son validos %r' % (malos[:2],)))
     pruebas.append((not no_json, 'todos los AST son JSON canonico %r' % (no_json[:2],)))
 

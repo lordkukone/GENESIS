@@ -3,12 +3,14 @@
 
 Cubre declaracion de variantes unitarias, de tupla y de struct, construccion
 cualificada `Enum::Variante`, bindings en patrones, match exhaustivo con y sin
-comodin, enums anidados en structs/Option/genericos, retorno de enums y errores
-semanticos explicitos (variante/campo desconocido, aridad, duplicados, patrones
-de otro enum, no exhaustivo, recursividad, etc.).
+comodin, enums anidados en structs/Option/genericos, retorno de enums, acceso a
+elementos de tupla `t.0`, destructuring `let (a, b) = t` y errores semanticos
+explicitos (variante/campo desconocido, aridad, duplicados, patrones de otro
+enum, no exhaustivo, recursividad, etc.).
 Verifica AST, IR normal, optimizada y SSA, y ejecuta en C, LLVM y SSA+LLVM.
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -231,6 +233,107 @@ SALIDA_ENUMS_GENERICOS = (
 )
 
 
+PROG_ENUMS_GENERICOS_RETORNO = '''module t;
+enum Caja<T> { V(T), Nada }
+enum Resultado<T, E> { Algo(T), Falla(E), Nada }
+fn vacia<T>() -> Caja<T> { return Caja::Nada; }
+fn vacia_corta<T>(x: T) -> Caja<T> = Caja::Nada
+fn fallo<T, E>(e: E) -> Resultado<T, E> { return Resultado::Falla(e); }
+fn crear<T>(x: T) -> Caja<T> { return Caja::V(x); }
+fn main() -> i32 {
+    let a: Caja<i32> = vacia();
+    let b: Caja<str> = vacia();
+    let c: Caja<f64> = vacia_corta(1.5f64);
+    let d = crear("hola");
+    let n: Caja<Caja<i32>> = Caja::V(Caja::V(3));
+    let r: Resultado<i32, str> = fallo("err");
+    match a { Caja::Nada => println("a nada"), Caja::V(v) => println("a {}", v) }
+    match b { Caja::Nada => println("b nada"), Caja::V(v) => println("b {}", v) }
+    match c { Caja::Nada => println("c nada"), Caja::V(v) => println("c {}", v) }
+    match d { Caja::V(v) => println("d {}", v), Caja::Nada => println("d nada") }
+    match n {
+        Caja::V(inner) => {
+            match inner {
+                Caja::V(v) => println("n {}", v),
+                Caja::Nada => println("n vacia"),
+            }
+        },
+        Caja::Nada => println("n nada"),
+    }
+    match r {
+        Resultado::Algo(v) => println("r {}", v),
+        Resultado::Falla(e) => println("r {}", e),
+        Resultado::Nada => println("r nada"),
+    }
+    return 0;
+}
+'''
+
+SALIDA_ENUMS_GENERICOS_RETORNO = 'a nada\nb nada\nc nada\nd hola\nn 3\nr err\n'
+
+
+PROG_METODOS_ENUMS_GENERICOS = '''module t;
+enum Caja<T> { Vacia, Con(T) }
+impl Caja<T> {
+    fn es_vacia(self) -> bool {
+        match self {
+            Caja::Vacia => return true,
+            Caja::Con(v) => return false,
+        }
+    }
+    fn valor_o(self, def: T) -> T {
+        match self {
+            Caja::Vacia => return def,
+            Caja::Con(v) => return v,
+        }
+    }
+    fn con(self, x: T) -> Caja<T> {
+        return Caja::Con(x);
+    }
+    fn encadena(self, x: T) -> T {
+        return self.con(x).valor_o(self.valor_o(x));
+    }
+}
+enum Resultado<T, E> { Algo(T), Falla(E) }
+impl Resultado<T, E> {
+    fn es_algo(self) -> bool {
+        match self {
+            Resultado::Algo(v) => return true,
+            Resultado::Falla(e) => return false,
+        }
+    }
+    fn valor_o(self, def: T) -> T {
+        match self {
+            Resultado::Algo(v) => return v,
+            Resultado::Falla(e) => return def,
+        }
+    }
+    fn identidad<U>(self, v: U) -> U = v
+    fn aplicar<U>(self, v: U) -> U = self.identidad(v)
+}
+fn main() -> i32 {
+    let a: Caja<i32> = Caja::Con(5);
+    let b: Caja<i32> = Caja::Vacia;
+    let c: Caja<str> = Caja::Con("hola");
+    let d: Caja<str> = Caja::Vacia;
+    let g: Caja<f64> = Caja::Con(2.5f64);
+    let r: Resultado<i32, str> = Resultado::Algo(4);
+    let f: Resultado<i32, str> = Resultado::Falla("x");
+    let z = a.encadena(9);
+    let w = r.aplicar("ok");
+    println("{} {} {} {} {} {}", a.valor_o(0), b.es_vacia(), b.valor_o(7), z, c.valor_o("v"), d.valor_o("v"));
+    println("{} {} {} {} {}", r.es_algo(), f.es_algo(), f.valor_o(6), r.valor_o(0), w);
+    match c { Caja::Con(s) => println("{}", s), Caja::Vacia => println("vacia") }
+    println("{}", g.valor_o(1.0f64));
+    return 0;
+}
+'''
+
+SALIDA_METODOS_ENUMS_GENERICOS = (
+    '5 1 7 9 hola v\n1 0 6 4 ok\nhola\n2.500000\n'
+)
+
+
 PROG_PATRONES_STRUCT = '''module t;
 struct P { x: i32, y: i32, z: str }
 struct Caja<T> { a: T, b: i32 }
@@ -263,6 +366,288 @@ fn main() -> i32 {
 '''
 
 SALIDA_PATRONES_STRUCT = 'p 3 k\nq 7 8 m\nc 2\ne 5\ne2 u\n'
+
+
+PROG_PATRONES_TUPLAS = '''module t;
+struct P { x: i32, y: i32, z: str }
+enum E { Par(i32, str, bool), Doble(i32, i32), U }
+fn pareja(a: i32, b: str) -> (i32, str) { let t = (a, b); return t; }
+fn suma_tupla(p: (i32, i32)) -> i32 { match p { (a, b) => return a + b } }
+fn id<T>(x: T) -> T = x
+fn main() -> i32 {
+    let t = (7, "hola");
+    match t { (a, b) => println("t {} {}", a, b) }
+    let u = (1, 2, 3);
+    match u { (a, ..) => println("u {}", a) }
+    let v: (str, i32) = ("z", 10);
+    match v { (_, n) => println("v {}", n) }
+    let w = pareja(5, "q");
+    match w { (n, s) => println("w {} {}", n, s) }
+    let anid = ((1, 2), "x");
+    match anid { (par, s) => { match par { (a, b) => println("anid {} {} {}", a, b, s) } } }
+    let g: (i32, str) = id((8, "g"));
+    match g { (a, s) => println("g {} {}", a, s) }
+    println("{}", suma_tupla((3, 4)));
+    let p = P { x: 3, y: 4, z: "k" };
+    match p { P { x, .. } => println("p {}", x) }
+    let p2 = P { x: 5, y: 6, z: "m" };
+    match p2 { P { y, z, .. } => println("p2 {} {}", y, z) }
+    let e = E::Par(4, "x", true);
+    match e { E::Par(a, ..) => println("e {}", a), _ => println("e otro") }
+    let e2 = E::Doble(9, 8);
+    match e2 { E::Doble(a, b) => println("e2 {} {}", a, b), _ => println("e2 otro") }
+    let e3 = E::U;
+    match e3 { E::Par(a, ..) => println("e3 {}", a), _ => println("e3 otro") }
+    return 0;
+}
+'''
+
+SALIDA_PATRONES_TUPLAS = (
+    't 7 hola\nu 1\nv 10\nw 5 q\nanid 1 2 x\ng 8 g\n7\n'
+    'p 3\np2 6 m\ne 4\ne2 9 8\ne3 otro\n'
+)
+
+
+PROG_PATRONES_BORDES = '''module t;
+struct P { x: i32, y: i32 }
+struct S { t: (i32, str) }
+enum E { Par(i32, str, bool), S { x: i32, y: i32 }, U }
+fn par(a: i32, b: str) -> (i32, str) = (a, b)
+fn main() -> i32 {
+    let x = 100;
+    let p = P { x: 7, y: 8 };
+    match p { P { .. } => println("p vacio") }
+    match P { x: 1, y: 2 } { P { y, .. } => println("p tmp {}", y) }
+    match p { P { x, .. } => println("p shadow {}", x) }
+    println("x {}", x);
+    let t = (1, "a", true);
+    match t { (..) => println("t cualquiera") }
+    let tupla17 = (1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17);
+    match tupla17 { (a, ..) => println("t17 {}", a) }
+    match par(5, "q") { (n, s) => println("par {} {}", n, s) }
+    let e = E::Par(2, "y", false);
+    match e { E::Par(..) => println("epar"), _ => println("e otro") }
+    let e2 = E::S { x: 3, y: 4 };
+    match e2 { E::S { .. } => println("es"), _ => println("e otro") }
+    let s = S { t: (7, "z") };
+    match s { S { t, .. } => { match t { (a, b) => println("s {} {}", a, b) } } }
+    let o: Option<(i32, str)> = Some((9, "o"));
+    match o {
+        Some(v) => { match v { (a, b) => println("o {} {}", a, b) } },
+        None => println("o none"),
+    }
+    return 0;
+}
+'''
+
+SALIDA_PATRONES_BORDES = (
+    'p vacio\np tmp 2\np shadow 7\nx 100\nt cualquiera\nt17 1\n'
+    'par 5 q\nepar\nes\ns 7 z\no 9 o\n'
+)
+
+
+PROG_PATRONES_ANIDADOS = '''module t;
+struct P { x: i32, y: (str, bool) }
+struct Q { z: i32, t: P }
+enum E { Par(P, (i32, i32)), Con { p: P, t: (i32, str) }, U }
+fn main() -> i32 {
+    let p = P { x: 3, y: ("k", true) };
+    match p { P { x, y: (s, b), .. } => println("p {} {} {}", x, s, b) }
+    let t = ((1, 2), Q { z: 9, t: P { x: 4, y: ("z", false) } });
+    match t {
+        ((a, b), Q { z, t: P { x, y: (s, _) }, .. }) => println("t {} {} {} {} {}", a, b, z, x, s),
+    }
+    let o: Option<(i32, str)> = Some((6, "o"));
+    match o { Some((a, b)) => println("o {} {}", a, b), None => println("o n") }
+    let r: Result<(i32, i32), str> = Ok((7, 8));
+    match r { Ok((a, b)) => println("r {} {}", a, b), Err(e) => println("r {}", e) }
+    let e = E::Par(P { x: 5, y: ("q", true) }, (10, 11));
+    match e {
+        E::Par(P { x, y: (s, _), .. }, (a, b)) => println("e {} {} {} {}", x, s, a, b),
+        _ => println("e u"),
+    }
+    let ec = E::Con { p: P { x: 12, y: ("w", false) }, t: (13, "v") };
+    match ec {
+        E::Con { p: P { x, .. }, t: (n, s) } => println("ec {} {} {}", x, n, s),
+        _ => println("ec u"),
+    }
+    let su = E::U;
+    match su {
+        E::Par(P { x, .. }, _) => println("su {}", x),
+        E::Con { p: P { .. }, .. } => println("su con"),
+        E::U => println("su u"),
+    }
+    return 0;
+}
+'''
+
+SALIDA_PATRONES_ANIDADOS = (
+    'p 3 k 1\nt 1 2 9 4 z\no 6 o\nr 7 8\ne 5 q 10 11\nec 12 13 v\nsu u\n'
+)
+
+
+PROG_PATRONES_VARIANTES_ANIDADAS = '''module t;
+struct Q { y: i32, z: i32 }
+struct P { q: Q, n: i32 }
+struct Cont { nombre: str, opt: Option<i32> }
+enum Caja { Nada, Con(i32), Par(i32, str) }
+enum E {
+    Uno,
+    Par((i32, i32), i32),
+    Con { c: Caja, t: (i32, str) },
+}
+enum Res<T> { OkT(T), ErrT }
+fn main() -> i32 {
+    let e = E::Par((1, 2), 3);
+    match e {
+        E::Par((a, b), c) => println("par {} {} {}", a, b, c),
+        _ => println("par otro"),
+    }
+    let p = P { q: Q { y: 8, z: 9 }, n: 1 };
+    match p { P { q: Q { y, .. }, .. } => println("p {}", y) }
+    let e2 = E::Con { c: Caja::Con(7), t: (4, "x") };
+    match e2 {
+        E::Con { c: Caja::Con(v), t: (n, s) } => println("con {} {} {}", v, n, s),
+        E::Con { c: Caja::Nada, t: (n, _) } => println("con nada {}", n),
+        E::Con { c: Caja::Par(x, s), .. } => println("con par {} {}", x, s),
+        E::Par(_, _) => println("par2"),
+        E::Uno => println("uno"),
+    }
+    let e3 = E::Con { c: Caja::Par(11, "k"), t: (12, "m") };
+    match e3 {
+        E::Con { c: Caja::Con(v), .. } => println("mal {}", v),
+        E::Con { c: Caja::Par(x, s), .. } => println("bien {} {}", x, s),
+        _ => println("otro"),
+    }
+    let o: Option<Caja> = Some(Caja::Con(9));
+    match o {
+        Some(Caja::Con(x)) => println("some con {}", x),
+        Some(Caja::Nada) => println("some nada"),
+        Some(Caja::Par(a, s)) => println("some par {} {}", a, s),
+        None => println("none"),
+    }
+    let o2: Option<Caja> = Some(Caja::Par(5, "q"));
+    match o2 {
+        Some(Caja::Con(x)) => println("o2 mal {}", x),
+        Some(Caja::Par(a, s)) => println("o2 par {} {}", a, s),
+        _ => println("o2 otro"),
+    }
+    let oo: Option<Option<i32>> = Some(None);
+    match oo {
+        Some(None) => println("oo none"),
+        Some(Some(v)) => println("oo some {}", v),
+        None => println("oo outer none"),
+    }
+    let r: Result<i32, Caja> = Err(Caja::Par(3, "e"));
+    match r {
+        Err(Caja::Con(x)) => println("r mal {}", x),
+        Err(Caja::Par(a, s)) => println("r par {} {}", a, s),
+        Err(Caja::Nada) => println("r nada"),
+        Ok(v) => println("r ok {}", v),
+    }
+    let cont = Cont { nombre: "n", opt: Some(4) };
+    match cont {
+        Cont { opt: Some(v), .. } => println("cont {}", v),
+        Cont { opt: None, .. } => println("cont none"),
+    }
+    let t: (Caja, i32) = (Caja::Con(3), 4);
+    match t {
+        (Caja::Con(x), y) => println("t {} {}", x, y),
+        (Caja::Par(a, s), y) => println("t par {} {} {}", a, s, y),
+        _ => println("t otro"),
+    }
+    let tpar: (Caja, i32) = (Caja::Par(6, "w"), 7);
+    match tpar {
+        (Caja::Con(x), y) => println("t2 mal {}", x),
+        (Caja::Par(a, s), y) => println("t2 par {} {} {}", a, s, y),
+        _ => println("t2 otro"),
+    }
+    let g: Res<Caja> = Res::OkT(Caja::Con(5));
+    match g {
+        Res::OkT(Caja::Con(x)) => println("g con {}", x),
+        Res::OkT(Caja::Par(x, s)) => println("g par {} {}", x, s),
+        Res::OkT(Caja::Nada) => println("g nada"),
+        Res::ErrT => println("g err"),
+    }
+    return 0;
+}
+'''
+
+SALIDA_PATRONES_VARIANTES_ANIDADAS = (
+    'par 1 2 3\np 8\ncon 7 4 x\nbien 11 k\nsome con 9\n'
+    'o2 par 5 q\noo none\nr par 3 e\ncont 4\nt 3 4\n'
+    't2 par 6 w 7\ng con 5\n'
+)
+
+
+PROG_TEMPORALES_TN = '''module t;
+fn suma(t17: i32, t2: i32) -> i32 {
+    let t1 = t17 + t2;
+    let t16 = t1 * 2;
+    return t16 + t17;
+}
+fn main() -> i32 {
+    let t17 = 5;
+    let t2 = 3;
+    let t16 = 1;
+    let t1 = suma(t17, t2);
+    let a = t1 + 1;
+    let b = a + 2;
+    let c = b + 3;
+    let d = c + 4;
+    let e = d + 5;
+    let f = e + 6;
+    let g = f + 7;
+    let h = g + 8;
+    let i = h + 9;
+    let j = i + 10;
+    let k = j + 11;
+    let l = k + 12;
+    let m = l + 13;
+    let n = m + 14;
+    let o = n + 15;
+    let p = o + 16;
+    println("{} {} {} {} {} {}", t17, t2, t16, t1, p, t16);
+    return p + t16;
+}
+'''
+
+SALIDA_TEMPORALES_TN = '5 3 1 21 157 1\n'
+
+
+PROG_TUPLAS_ACCESO_DESTRUCT = '''module t;
+fn par(a: i32, b: str) -> (i32, str) { return (a, b); }
+fn main() -> i32 {
+    let t = (3, "hola");
+    println("{} {}", t.0, t.1);
+    let (a, b) = t;
+    println("{} {}", a, b);
+    let (x, _) = par(7, "z");
+    println("{}", x);
+    let ((p, q), s) = ((1, 2), "n");
+    println("{} {} {}", p, q, s);
+    let (primero, ..) = (4, 5, 6);
+    println("{}", primero);
+    let u: (i32, str) = par(8, "k");
+    let (m, n): (i32, str) = u;
+    println("{} {}", m, n);
+    let mut v = (10, 20);
+    v.0 = 11;
+    let (v0, v1) = v;
+    println("{} {}", v0, v1);
+    let mut (ma, mb) = (1, 2);
+    ma = ma + 10;
+    mb += 1;
+    println("{} {}", ma, mb);
+    println("{}", (9, "tmp").0);
+    println("{}", ((1, 2), "x").0.1);
+    return 0;
+}
+'''
+
+SALIDA_TUPLAS_ACCESO_DESTRUCT = (
+    '3 hola\n3 hola\n7\n1 2 n\n4\n8 k\n11 20\n11 3\n9\n2\n'
+)
 
 
 NEGATIVOS = [
@@ -687,6 +1072,67 @@ fn main() -> i32 {
     return 0;
 }
 ''', 'match no exhaustivo sobre R<i32>: falta B'),
+    ('enum generico funcion sin contexto',
+     '''module t;
+enum Caja<T> { V(T), Nada }
+fn vacia<T>() -> Caja<T> { return Caja::Nada; }
+fn main() -> i32 {
+    let a = vacia();
+    return 0;
+}
+''', 'vacia: no se puede inferir el generico T'),
+    ('enum generico conflicto retorno',
+     '''module t;
+enum Caja<T> { V(T), Nada }
+fn crear<T>(x: T) -> Caja<T> { return Caja::V(x); }
+fn main() -> i32 {
+    let a: Caja<str> = crear(7);
+    return 0;
+}
+''', 'no cuadra'),
+    ('impl generico sobre tipo concreto',
+     '''module t;
+enum Color { Rojo }
+impl Color<T> { fn x(self) -> i32 = 0 }
+fn main() -> i32 { return 0; }
+''', 'Color no es un enum o struct generico'),
+    ('impl generico aridad incorrecta',
+     '''module t;
+enum Caja<T> { V(T) }
+impl Caja<T, U> { fn x(self) -> i32 = 0 }
+fn main() -> i32 { return 0; }
+''', 'impl Caja necesita 1 parametros de tipo, le das 2'),
+    ('impl generico parametro duplicado',
+     '''module t;
+enum Caja<T> { V(T) }
+impl Caja<T, T> { fn x(self) -> i32 = 0 }
+fn main() -> i32 { return 0; }
+''', 'impl Caja: parametro de tipo duplicado'),
+    ('metodo generico duplica parametro impl',
+     '''module t;
+enum Caja<T> { V(T) }
+impl Caja<T> { fn f<T>(self, x: T) -> T = x }
+fn main() -> i32 { return 0; }
+''', 'impl Caja.f: parametro de tipo duplicado T'),
+    ('metodo inexistente en enum generico',
+     '''module t;
+enum Caja<T> { V(T) }
+impl Caja<T> { fn valor(self) -> i32 = 1 }
+fn main() -> i32 {
+    let c: Caja<i32> = Caja::V(1);
+    return c.otro();
+}
+''', 'Caja<i32> no tiene el metodo otro'),
+    ('metodo generico de enum como valor',
+     '''module t;
+enum Caja<T> { V(T) }
+impl Caja<T> { fn valor(self) -> i32 = 1 }
+fn main() -> i32 {
+    let c: Caja<i32> = Caja::V(1);
+    let f = c.valor;
+    return f();
+}
+''', 'metodo generico como valor no soportado: Caja<i32>.valor'),
     ('patron struct incompleto sin ..',
      '''module t;
 struct P { x: i32, y: i32 }
@@ -742,6 +1188,340 @@ fn main() -> i32 {
     return 0;
 }
 ''', 'E::A no tiene el campo z'),
+    ('patron tupla aridad excesiva',
+     '''module t;
+fn main() -> i32 {
+    let t = (1, 2);
+    match t { (a, b, c) => println("{}", a) }
+    return 0;
+}
+''', 'patron de tupla espera 2 variables, le das 3'),
+    ('patron tupla incompleto sin ..',
+     '''module t;
+fn main() -> i32 {
+    let t = (1, 2);
+    match t { (a) => println("{}", a) }
+    return 0;
+}
+''', 'falta el elemento 2 en patron de tupla'),
+    ('patron tupla sobre struct',
+     '''module t;
+struct P { x: i32 }
+fn main() -> i32 {
+    let p = P { x: 1 };
+    match p { (a, b) => println("{}", a) }
+    return 0;
+}
+''', 'patron de tupla no corresponde a P'),
+    ('patron struct sobre tupla',
+     '''module t;
+struct P { x: i32 }
+fn main() -> i32 {
+    let t = (1, 2);
+    match t { P { x, .. } => println("{}", x) }
+    return 0;
+}
+''', 'patron de struct P no corresponde a (i32, i32)'),
+    ('tupla elemento tipo incorrecto',
+     '''module t;
+fn main() -> i32 {
+    let t: (i32, str) = (1, 2);
+    return 0;
+}
+''', 'tupla elemento 2: esperaba str, das i32'),
+    ('tupla aridad anotacion incorrecta',
+     '''module t;
+fn main() -> i32 {
+    let t: (i32, str) = (1,);
+    return 0;
+}
+''', 'tupla espera 2 elementos, das 1'),
+    ('patron tupla variable duplicada',
+     '''module t;
+fn main() -> i32 {
+    let t = (1, 2);
+    match t { (a, a) => println("{}", a) }
+    return 0;
+}
+''', 'ya declarado: a'),
+    ('patron struct variable duplicada',
+     '''module t;
+struct P { x: i32, y: i32 }
+fn main() -> i32 {
+    let p = P { x: 1, y: 2 };
+    match p { P { x: a, y: a } => println("{}", a) }
+    return 0;
+}
+''', 'ya declarado: a'),
+    ('patron tupla vacio',
+     '''module t;
+fn main() -> i32 {
+    let t = (1, 2);
+    match t { () => println("x") }
+    return 0;
+}
+''', 'falta el elemento 1 en patron de tupla'),
+    ('patron variante tupla .. exceso',
+     '''module t;
+enum E { Par(i32, str, bool), U }
+fn main() -> i32 {
+    let e = E::Par(1, "x", true);
+    match e { E::Par(a, b, c, d, ..) => println("{}", a), _ => println("u") }
+    return 0;
+}
+''', 'patron E::Par espera 3 variables, le das 4'),
+    ('match tupla sin brazos',
+     '''module t;
+fn main() -> i32 {
+    let t = (1, 2);
+    match t { }
+    return 0;
+}
+''', 'match sobre (i32, i32) requiere comodin _ o patron de tupla'),
+    ('match struct sin brazos',
+     '''module t;
+struct P { x: i32 }
+fn main() -> i32 {
+    let p = P { x: 1 };
+    match p { }
+    return 0;
+}
+''', 'match sobre P requiere comodin _ o patron de struct'),
+    ('subpatron struct tipo incorrecto',
+     '''module t;
+struct P { x: (i32, str) }
+struct Q { y: i32 }
+fn main() -> i32 {
+    let p = P { x: (1, "a") };
+    match p { P { x: Q { y, .. }, .. } => println("{}", y) }
+    return 0;
+}
+''', 'patron de struct Q no corresponde a (i32, str)'),
+    ('subpatron tupla incompleto',
+     '''module t;
+struct P { x: (i32, str) }
+fn main() -> i32 {
+    let p = P { x: (1, "a") };
+    match p { P { x: (a), .. } => println("{}", a) }
+    return 0;
+}
+''', 'falta el elemento 2 en patron de tupla'),
+    ('subpatron struct campo faltante',
+     '''module t;
+struct P { x: i32, y: i32 }
+struct Q { p: P, z: i32 }
+fn main() -> i32 {
+    let q = Q { p: P { x: 1, y: 2 }, z: 3 };
+    match q { Q { p: P { x }, .. } => println("{}", x) }
+    return 0;
+}
+''', 'falta el campo y en patron P'),
+    ('subpatron tupla sobre i32',
+     '''module t;
+struct R { v: i32 }
+fn main() -> i32 {
+    let r = R { v: 1 };
+    match r { R { v: (a, b), .. } => println("{}", a) }
+    return 0;
+}
+''', 'patron de tupla no corresponde a i32'),
+    ('subpatron struct sobre i32',
+     '''module t;
+struct P { x: i32 }
+fn main() -> i32 {
+    let t = (1, 2);
+    match t { (P { x, .. }, b) => println("{}", x) }
+    return 0;
+}
+''', 'patron de struct P no corresponde a i32'),
+    ('subpatron variable duplicada',
+     '''module t;
+struct P { x: (i32, str) }
+fn main() -> i32 {
+    let p = P { x: (1, "a") };
+    match p { P { x: (a, a), .. } => println("{}", a) }
+    return 0;
+}
+''', 'ya declarado: a'),
+    ('destructuring tupla demasiadas variables',
+     '''module t;
+fn main() -> i32 {
+    let (a, b) = (1, 2, 3);
+    return 0;
+}
+''', 'falta el elemento 3 en patron de tupla'),
+    ('destructuring tupla faltan variables',
+     '''module t;
+fn main() -> i32 {
+    let (a, b, c) = (1, 2);
+    return 0;
+}
+''', 'patron de tupla espera 2 variables, le das 3'),
+    ('destructuring tupla sobre no tupla',
+     '''module t;
+fn main() -> i32 {
+    let (a, b) = 5;
+    return 0;
+}
+''', 'patron de tupla no corresponde a i32'),
+    ('destructuring tupla variable duplicada',
+     '''module t;
+fn main() -> i32 {
+    let (a, a) = (1, 2);
+    return 0;
+}
+''', 'ya declarado: a'),
+    ('destructuring tupla anotacion incorrecta',
+     '''module t;
+fn main() -> i32 {
+    let (a, b): (i32, str) = (1, 2);
+    return 0;
+}
+''', 'tupla elemento 2: esperaba str, das i32'),
+    ('destructuring tupla tipo de elemento',
+     '''module t;
+fn main() -> i32 {
+    let (a, b) = (1, "x");
+    return a + b;
+}
+''', 'operacion + entre i32 y str'),
+    ('campo tupla fuera de rango',
+     '''module t;
+fn main() -> i32 {
+    let t = (1, 2);
+    return t.2;
+}
+''', 'no tiene el campo _2'),
+    ('campo numerico sobre no tupla',
+     '''module t;
+fn main() -> i32 {
+    let x = 5;
+    return x.0;
+}
+''', 'no es struct'),
+    ('patron variante anidada tipo incorrecto',
+     '''module t;
+enum F { A(i32) }
+enum E { Par(Option<i32>, i32) }
+fn main() -> i32 {
+    let e = E::Par(Some(1), 2);
+    match e { E::Par(F::A(x), c) => println("{} {}", x, c), _ => println("otro") }
+    return 0;
+}
+''', 'patron F::A no corresponde a Option<i32>'),
+    ('patron variante anidada inexistente',
+     '''module t;
+enum Caja { Nada, Con(i32) }
+enum E { Par(Caja) }
+fn main() -> i32 {
+    let e = E::Par(Caja::Con(1));
+    match e { E::Par(Caja::Fantasma(x)) => println("{}", x), _ => println("otro") }
+    return 0;
+}
+''', 'Caja no tiene la variante Fantasma'),
+    ('patron struct anidado campo desconocido',
+     '''module t;
+struct Q { y: i32 }
+struct P { q: Q }
+fn main() -> i32 {
+    let p = P { q: Q { y: 1 } };
+    match p { P { q: Q { y: a, w: b }, .. } => println("{} {}", a, b) }
+    return 0;
+}
+''', 'Q no tiene el campo w'),
+    ('patron tupla anidado aridad excesiva',
+     '''module t;
+enum E { Par((i32, i32), i32) }
+fn main() -> i32 {
+    let e = E::Par((1, 2), 3);
+    match e { E::Par((a, b, c), d) => println("{} {} {}", a, b, c), _ => println("otro") }
+    return 0;
+}
+''', 'patron de tupla espera 2 variables, le das 3'),
+    ('patron Option anidado sobre i32',
+     '''module t;
+struct Q { y: i32 }
+fn main() -> i32 {
+    let q = Q { y: 1 };
+    match q { Q { y: Some(x) } => println("{}", x) }
+    return 0;
+}
+''', 'patron Some no corresponde a i32'),
+    ('patron variante anidada variable duplicada',
+     '''module t;
+enum E { Par((i32, i32), i32) }
+fn main() -> i32 {
+    let e = E::Par((1, 2), 3);
+    match e { E::Par((a, b), a) => println("{} {}", a, b), _ => println("otro") }
+    return 0;
+}
+''', 'ya declarado: a'),
+    ('patron refutable anidado en let',
+     '''module t;
+enum E { A(i32), B }
+fn main() -> i32 {
+    let (E::A(x), y) = (E::A(1), 2);
+    return y + x;
+}
+''', 'patron refutable no permitido en let'),
+    ('match variante anidada no exhaustivo',
+     '''module t;
+enum A { X, Y }
+enum E { Par(A), Otro }
+fn main() -> i32 {
+    let e = E::Par(A::X);
+    match e {
+        E::Par(A::X) => println("x"),
+        E::Otro => println("o"),
+    }
+    return 0;
+}
+''', 'match no exhaustivo sobre E'),
+    ('match struct con Option anidada no exhaustivo',
+     '''module t;
+struct S { o: Option<i32> }
+fn main() -> i32 {
+    let s = S { o: Some(1) };
+    match s { S { o: Some(x) } => println("{}", x) }
+    return 0;
+}
+''', 'match no exhaustivo sobre S'),
+    ('patron variante anidada posicion incorrecta',
+     '''module t;
+enum E { Par(i32, (i32, i32)) }
+fn main() -> i32 {
+    let e = E::Par(1, (2, 3));
+    match e { E::Par((a, b), c) => println("{} {} {}", a, b, c), _ => println("otro") }
+    return 0;
+}
+''', 'patron de tupla no corresponde a i32'),
+]
+
+NEGATIVOS_SINTAXIS = [
+    ('patron tupla .. no ultimo',
+     '''module t;
+fn main() -> i32 {
+    let t = (1, 2);
+    match t { (.., a) => println("{}", a) }
+    return 0;
+}
+''', '.. debe ser el ultimo elemento del patron'),
+    ('patron variante tupla .. no ultimo',
+     '''module t;
+enum E { Par(i32, i32) }
+fn main() -> i32 {
+    let e = E::Par(1, 2);
+    match e { E::Par(.., a) => println("{}", a), _ => println("x") }
+    return 0;
+}
+''', '.. debe ser el ultimo campo del patron'),
+    ('destructuring tupla .. no ultimo',
+     '''module t;
+fn main() -> i32 {
+    let (a, .., b) = (1, 2, 3);
+    return a + b;
+}
+''', '.. debe ser el ultimo elemento del patron'),
 ]
 
 
@@ -826,6 +1606,18 @@ def espera_error(texto, fragmento):
     return ['debia fallar (%s) y no fallo' % fragmento]
 
 
+def espera_syntax_error(texto, fragmento):
+    try:
+        parsear(texto)
+    except SyntaxError as e:
+        if fragmento not in str(e):
+            return ['mensaje %r no contiene %r' % (str(e), fragmento)]
+        return []
+    except Exception as e:
+        return ['excepcion inesperada: %s' % e]
+    return ['debia fallar al parsear (%s) y no fallo' % fragmento]
+
+
 def main():
     pruebas = []
 
@@ -860,12 +1652,102 @@ def main():
     pruebas.append(('ejecucion enums genericos',
                     not probar_triple(PROG_ENUMS_GENERICOS, 0, SALIDA_ENUMS_GENERICOS),
                     'C/LLVM/SSA enums genericos'))
+    _, ir_ret = prepara(PROG_ENUMS_GENERICOS_RETORNO)
+    pruebas.append(('IR enums genericos por retorno',
+                    'struct Caja__f64 {' in ir_ret
+                    and 'struct Resultado__i32__str {' in ir_ret
+                    and 'struct Caja__Caja__i32 {' in ir_ret
+                    and 'fn vacia__i32(' in ir_ret
+                    and 'fn vacia__str(' in ir_ret
+                    and '$T' not in ir_ret,
+                    'monomorfiza vacia<T>, fallo<T,E>, crear<T> y Caja<Caja<i32>>'))
+    pruebas.append(('ejecucion enums genericos por retorno',
+                    not probar_triple(PROG_ENUMS_GENERICOS_RETORNO, 0,
+                                      SALIDA_ENUMS_GENERICOS_RETORNO),
+                    'C/LLVM/SSA devuelven Caja<T>/Resultado<T,E> sin argumentos'))
+    _, ir_met = prepara(PROG_METODOS_ENUMS_GENERICOS)
+    pruebas.append(('IR metodos de enums genericos especializados',
+                    'fn Caja_es_vacia__i32(' in ir_met
+                    and 'fn Caja_valor_o__i32(' in ir_met
+                    and 'fn Caja_valor_o__str(' in ir_met
+                    and 'fn Caja_valor_o__f64(' in ir_met
+                    and 'fn Caja_con__i32(' in ir_met
+                    and 'fn Caja_encadena__i32(' in ir_met
+                    and 'fn Resultado_es_algo__i32_str(' in ir_met
+                    and 'fn Resultado_valor_o__i32_str(' in ir_met
+                    and 'fn Resultado_identidad__i32_str_str(' in ir_met
+                    and 'fn Resultado_aplicar__i32_str_str(' in ir_met
+                    and ir_met.count('fn Caja_valor_o__i32(') == 1
+                    and 'fn Caja_valor_o(' not in ir_met
+                    and '$T' not in ir_met,
+                    'monomorfiza metodos por tipo de enum sin plantilla ni marcadores'))
+    pruebas.append(('ejecucion metodos de enums genericos',
+                    not probar_triple(PROG_METODOS_ENUMS_GENERICOS, 0,
+                                      SALIDA_METODOS_ENUMS_GENERICOS),
+                    'C/LLVM/SSA metodos de enums genericos, encadenados y con genericos propios'))
     pruebas.append(('ejecucion patrones struct y ..',
                     not probar_triple(PROG_PATRONES_STRUCT, 0, SALIDA_PATRONES_STRUCT),
                     'C/LLVM/SSA patrones struct y ..'))
+    _, ir_tup = prepara(PROG_PATRONES_TUPLAS)
+    pruebas.append(('IR patrones tupla y struct',
+                    'struct __tupla2__i32__str {' in ir_tup
+                    and 'struct __tupla3__i32__i32__i32 {' in ir_tup
+                    and 'struct __tupla2__str__i32 {' in ir_tup
+                    and '$T' not in ir_tup,
+                    'tuplas monomorfizadas como structs internos'))
+    pruebas.append(('ejecucion patrones tupla, struct y ..',
+                    not probar_triple(PROG_PATRONES_TUPLAS, 0, SALIDA_PATRONES_TUPLAS),
+                    'C/LLVM/SSA tuplas, structs, .. y variantes de tupla con ..'))
+    _, ir_bordes = prepara(PROG_PATRONES_BORDES)
+    pruebas.append(('IR tuplas bajo demanda y anidadas',
+                    'struct __tupla17__' in ir_bordes
+                    and 'struct S { t: __tupla2__i32__str }' in ir_bordes
+                    and '$T' not in ir_bordes,
+                    'plantilla __tupla17 bajo demanda y tupla en struct'))
+    pruebas.append(('ejecucion patrones bordes',
+                    not probar_triple(PROG_PATRONES_BORDES, 0, SALIDA_PATRONES_BORDES),
+                    'C/LLVM/SSA temporales, .. solo, `..`, tupla 17, campos tupla, Option<tupla> y shadowing'))
+    _, ir_anid = prepara(PROG_PATRONES_ANIDADOS)
+    pruebas.append(('IR patrones anidados exhaustivos',
+                    'struct P {' in ir_anid and 'struct Q {' in ir_anid
+                    and '__tupla2__str__bool' in ir_anid
+                    and 'Option__' in ir_anid and 'Result__' in ir_anid
+                    and '$T' not in ir_anid,
+                    'subpatrones anidados sin marcadores en IR'))
+    pruebas.append(('ejecucion patrones anidados exhaustivos',
+                    not probar_triple(PROG_PATRONES_ANIDADOS, 0, SALIDA_PATRONES_ANIDADOS),
+                    'C/LLVM/SSA structs y tuplas anidados exhaustivos'))
+    _, ir_var = prepara(PROG_PATRONES_VARIANTES_ANIDADAS)
+    pruebas.append(('IR patrones de variante anidados',
+                    'struct Caja {' in ir_var and 'struct E {' in ir_var
+                    and 'struct Res__Caja {' in ir_var and '$T' not in ir_var,
+                    'variantes anidadas y enum generico especializado en IR'))
+    pruebas.append(('ejecucion patrones de variante anidados',
+                    not probar_triple(PROG_PATRONES_VARIANTES_ANIDADAS, 0,
+                                      SALIDA_PATRONES_VARIANTES_ANIDADAS),
+                    'C/LLVM/SSA variantes en structs, tuplas, Option/Result y fallthrough'))
+    _, ir_tn = prepara(PROG_TEMPORALES_TN)
+    fallos_tn = probar_triple(PROG_TEMPORALES_TN, 158, SALIDA_TEMPORALES_TN)
+    pruebas.append(('regresion variables tN sin choque con temporales',
+                    'slot i32 %t17' in ir_tn
+                    and not re.search(r'^\s*%t17\s*=', ir_tn, re.M)
+                    and not fallos_tn,
+                    'C/LLVM/SSA con t1/t2/t16/t17: %s' % (fallos_tn[:2],)))
+    _, ir_acc = prepara(PROG_TUPLAS_ACCESO_DESTRUCT)
+    pruebas.append(('IR acceso y destructuring de tuplas',
+                    'getfield %' in ir_acc and ', _0' in ir_acc
+                    and ', _1' in ir_acc and 'struct __tupla3__i32__i32__i32 {' in ir_acc
+                    and '$T' not in ir_acc,
+                    'getfield de elementos y slots de destructuring'))
+    pruebas.append(('ejecucion acceso y destructuring de tuplas',
+                    not probar_triple(PROG_TUPLAS_ACCESO_DESTRUCT, 0,
+                                      SALIDA_TUPLAS_ACCESO_DESTRUCT),
+                    'C/LLVM/SSA t.0, t.1, cadenas, mutacion y let (a, b)'))
 
     for nombre, texto, fragmento in NEGATIVOS:
         pruebas.append(('error ' + nombre, not espera_error(texto, fragmento), fragmento))
+    for nombre, texto, fragmento in NEGATIVOS_SINTAXIS:
+        pruebas.append(('sintaxis ' + nombre, not espera_syntax_error(texto, fragmento), fragmento))
 
     fallos = 0
     for nombre, ok, detalle in pruebas:

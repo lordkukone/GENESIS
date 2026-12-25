@@ -17,6 +17,7 @@ Un subconjunto pequeño de lenguaje con:
 - valores `fn` completos: parámetros, variables locales, retorno, campos de struct/enum, arrays, `Option`/`Result` y lambdas como argumento (firma explícita o inferida);
 - `Option<T>` y `Result<T, E>` con `Some`/`None`/`Ok`/`Err`, `match` exhaustivo sobre variantes y propagación temprana con `?`;
 - monomorfización real de funciones genéricas: cada llamada concreta genera una función especializada y la IR y los backends solo reciben tipos concretos (sin `$T`/`T`);
+- arrays reales `[T; N]` de longitud fija y `[T]` de longitud abierta en parámetros y retorno (especializados por longitud en cada llamada), con copia por valor, arrays anidados, structs, métodos y callbacks;
 - comprobación de límites de arrays: rechazo en compilación de índices constantes fuera de rango y pánico en ejecución para índices dinámicos en C y LLVM/SSA;
 - comprobación de constantes y aritmética segura: índices constantes derivados, rechazo en compilación de división/resto por cero, `INT_MIN / -1`, `INT_MIN % -1`, overflow constante de `+ - *`, desplazamientos `<<`/`>>` fuera de `0..31` (IR104) y casts constantes flotante→i32 con NaN, infinito o fuera de rango; pánico en ejecución en C y LLVM/SSA para división/resto por cero, `INT_MIN / -1`, overflow de `+`, `-`, `*`, negación y desplazamientos fuera de `0..31` (`PANIC: desplazamiento fuera de rango`), con `<<` envolvente a 32 bits y `>>` aritmético para negativos en C/LLVM/SSA (C usa helpers con aritmética sin signo y desplazamiento aritmético definidos para evitar UB), y para casts flotante→i32 (`PANIC: cast a i32 con NaN`, `PANIC: cast a i32 con infinito`, `PANIC: cast a i32 fuera de rango`);
 - validación semántica de `break`/`continue` fuera de bucle y de `return` incompatible con el tipo de retorno;
@@ -61,6 +62,7 @@ Medido el 23/12/2026 en `buffy/p0-ssa-completa` (base `feat/genesis-arquitectura
 | Pases SSA (`tests/correr_pases_ssa.py`) | 20/20 pruebas · SCCP con lattice UNDEF/CONST/OVER sobre CFG, propagación por `phi` en aristas ejecutables, plegado de `brfalse` constante, bloques inalcanzables eliminados, entradas `phi` de predecesores muertos limpiadas y `phi` constantes plegados; CSE/GVN con árbol dominador y expresiones conmutativas; conserva llamadas/efectos de ramas constantes muertas; medición en `BENCHMARKS_BASELINE.md` §8 |
 | Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 85/85 pruebas · 0 fallos · semántica, IR095/IR101–IR104, casts flotante→i32, desplazamientos sin UB y pánico runtime C/LLVM/SSA en desplazamientos y casts |
 | Monomorfización (`tests/correr_genericos.py`) | 111/111 pruebas · funciones y métodos genéricos (impl/traits) especializados por tipos concretos en C/LLVM/SSA; IR sin marcadores `$T`/`T` |
+| Tipo array (`tests/correr_arrays.py`) | 24/24 pruebas · `[T; N]` fijo y `[T]` abierto en funciones, métodos, retornos anidados y callbacks; arrays en structs, `Option`/`Result`, enums y referencias; límites en compilación y pánico en ejecución; negativos de tipo, longitud y retorno |
 | `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 53/53 pruebas · constructores, `match` exhaustivo con rechazo de ramas tras `_`, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
 | Enums generales y `match` exhaustivo (`tests/correr_enums.py`) | 127/127 pruebas · variantes unitarias/de tupla/struct, enums genéricos monomorfizados con inferencia desde retorno y métodos en `impl Caja<T>`, tuplas con acceso `t.0` y destructuring `let (a, b) = t`, patrones exhaustivos anidados de structs, tuplas y variantes (incluidas variantes dentro de variantes, structs, tuplas y Option/Result) con `..` en C/LLVM/SSA |
 | Faltantes y herramientas (`tests/correr_faltantes.py`) | 54/54 pruebas · diagnósticos uniformes con código/mensaje/línea/columna en parser, semántica, verificadores AST/IR y backends C/LLVM/MLIR/CUDA con pruebas negativas, emisor MLIR escalar, pipeline LLVM con optimización textual, optimizador SSA con inlining/e-graph, `std::math`/`std::io`, paquetes locales, CLI con caché y perfilado, formateador, LSP con diagnósticos y bajada de `rt { }` válido |
@@ -99,6 +101,7 @@ python tests/correr_optimizador.py  # optimizador: 73 pruebas · 0 fallos
 python tests/correr_pases_ssa.py   # pases SSA (SCCP/CSE): 20 pruebas · 0 fallos
 python tests/correr_constantes.py    # constantes/división: 85 pruebas · 0 fallos
 python tests/correr_genericos.py      # monomorfización: 111 pruebas · 0 fallos
+python tests/correr_arrays.py         # tipo array: 24 pruebas · 0 fallos
 python tests/correr_option_result.py  # Option/Result y ?: 53 pruebas · 0 fallos
 python tests/correr_enums.py          # enums y patrones: 127 pruebas · 0 fallos
 python tests/correr_faltantes.py      # faltantes y herramientas: 54 pruebas · 0 fallos
@@ -132,6 +135,15 @@ Las closures capturan variables locales por valor en el momento de crearse; el e
 - En C y LLVM, una closure es un par `{code, env}`; las funciones normales usan wrappers y las lambdas con captura generan thunks con el entorno copiado. Los entornos y las celdas mutables se asignan mediante un registro común: se liberan antes de volver de `main` y con `atexit` ante pánicos o salidas tempranas. En SSA se promueven los valores `fn` (`phi fn`, `firma_fn`, `call %valor(...)`, `make_closure`) sin `slot`/`load`/`store`.
 - El verificador exige `firma_fn` en llamadas indirectas, comprueba aridad y tipos, valida duplicados, tipos y consistencia de firma con `store`, `global`, `make_closure` y `phi` (IR096–IR100), aplica las reglas SSA estrictas IR105–IR107 y IR078 y, con `efectos`, contrasta IO, entorno, pánico, llamadas indirectas, pánico aritmético y pureza (IR108/IR109).
 - Las funciones genéricas y los métodos genéricos en `impl`/`trait` se monomorfizan por los tipos concretos de sus argumentos; también los métodos de enums genéricos (`impl Caja<T> { ... }`, `impl Resultado<T, E> { ... }`), incluidos métodos con genéricos propios y llamadas encadenadas. Usar una función o método genérico como valor no está soportado todavía. Los entornos y celdas de closure se gestionan con un registro que se libera al terminar `main` y con `atexit` en salidas tempranas; no hay liberación determinista al salir de cada ámbito ni GC.
+
+## Arrays: soporte y limitaciones
+
+- `[T; N]` es un array de longitud fija (`N` entero positivo). El literal `[a, b, c]` infiere la longitud; `let v: [i32] = ...` adopta la longitud del valor.
+- `[T]` es un array de longitud abierta. Solo se admite en parámetros y retorno de funciones y métodos: cada llamada concreta genera una especialización con las longitudes reales (`array__<elem>__<N>` en la IR). También se admite dentro de firmas `fn([T]) -> [R]` cuando la longitud se puede concretar en la llamada.
+- La longitud de retorno abierta se infiere del tipo esperado, de otro retorno concreto (`return a`, `return m[0]`, `return s.campo`, `return f(a)`) o de un parámetro de array compatible. Si no hay una longitud única, se rechaza con un error claro; todas las ramas de una misma plantilla deben devolver la misma longitud.
+- Los arrays se copian por valor; se admiten anidados, en structs, enums, `Option`/`Result` y tras referencias `&T`/`&mut T`. Los índices constantes fuera de rango se rechazan en compilación y los dinámicos provocan `PANIC: indice fuera de limites` en C/LLVM/SSA.
+- Limitaciones: no se admiten arrays abiertos en campos de struct/enum, parámetros de lambda ni como retorno de `main`; usar una función o método genérico como valor tampoco está soportado.
+- Pruebas en `tests/correr_arrays.py` (24/24) y arrays abiertos genéricos en `tests/correr_genericos.py`.
 
 ## Biblioteca estándar mínima
 

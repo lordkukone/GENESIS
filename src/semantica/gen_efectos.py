@@ -16,7 +16,7 @@ Efectos de funcion:
   panico          panic(...) o assert(...) explicitos
   panico_aritmetico  operaciones que pueden fallar en ejecucion (enteras,
                      desplazamientos y casts)
-  panico_indice    acceso indexado dinamico con comprobacion de limites
+  panico_indice    acceso indexado dinamico o no demostrable en rango
   gpu             bloque gpu(...) o rt { ... }; el cuerpo de un rt valido se
                   analiza como host y suma sus efectos
   llamada_indirecta  llamada a variable fn o a funcion desconocida
@@ -49,9 +49,24 @@ import sys
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(RAIZ, '..', 'parser'))
 from gen_parser import parsear, parsear_archivo, nombres_patron  # noqa: E402
-from gen_tipos import analiza  # noqa: E402
+from gen_tipos import analiza, _eval_constante_i32  # noqa: E402
 
-BUILTINS = ('println', 'lee', 'argv', 'leer_fichero', 'escribir_fichero')
+BUILTINS = ('println', 'lee', 'argv', 'leer_fichero', 'escribir_fichero', 'to_str',
+            'len', '__rt_str_len', '__rt_memoria_viva', '__rt_memoria_liberar')
+BUILTINS_METODOS = ('Vec_',)
+
+
+def _es_builtin(nombre):
+    return nombre in BUILTINS or nombre.startswith(BUILTINS_METODOS)
+
+
+def _indice_en_rango(nodo):
+    """True si el indice es constante y cae dentro del array tipado."""
+    n = nodo.attrs.get('array_n')
+    if not isinstance(n, int) or isinstance(n, bool):
+        return False
+    v, err = _eval_constante_i32(nodo.attrs['indice'])
+    return err is None and v is not None and 0 <= v < n
 OPERADORES_REDUCCION = ('+=', '-=', '*=', '/=', '%=')
 ASOCIATIVOS = ('+=', '*=')
 
@@ -95,7 +110,7 @@ class _Ef(object):
                 or self.escrituras):
             return False
         for c in self.llamadas:
-            if c in BUILTINS:
+            if _es_builtin(c):
                 return False
             if c not in puras or not puras[c]:
                 return False
@@ -159,6 +174,12 @@ class _Analizador(object):
         k = n.kind
         if k in ('num', 'float', 'bool', 'str'):
             return ef
+        if k == 'lambda':
+            # Crear la closure solo lee las capturas; el cuerpo tiene sus
+            # propios efectos en la funcion sintetica asociada.
+            for cap in n.attrs.get('capturas') or []:
+                ef.lecturas.add(cap[0])
+            return ef
         if k == 'id':
             nombre = n.attrs.get('alias_de') or n.attrs['nombre']
             if self._busca(self.ambitos, nombre) is not None or nombre not in self.defs:
@@ -185,7 +206,8 @@ class _Analizador(object):
         if k == 'index':
             ef.une(self._analiza_expr(n.attrs['base']))
             ef.une(self._analiza_expr(n.attrs['indice']))
-            ef.panico_indice = True
+            if not _indice_en_rango(n):
+                ef.panico_indice = True
             return ef
         if k == 'arraylit':
             for item in n.attrs['items']:
@@ -207,9 +229,14 @@ class _Analizador(object):
             fn = n.attrs['fn']
             for a in n.attrs['args']:
                 ef.une(self._analiza_expr(a))
+            if (n.attrs.get('builtin_ctor') and fn.kind == 'enumvar'
+                    and fn.attrs.get('enum') == 'Vec'):
+                return ef
             if fn.kind == 'id':
                 nombre = fn.attrs['nombre']
-                if nombre == 'println':
+                if self._busca(self.ambitos, nombre) is not None:
+                    ef.llamadas_indirectas.add(nombre)
+                elif nombre == 'println':
                     ef.io = True
                     ef.llamadas.add(nombre)
                 elif nombre == 'lee':
@@ -227,10 +254,14 @@ class _Analizador(object):
                     ef.io = True
                     ef.llamadas.add(nombre)
                     ef.llamadas_indirectas.add(nombre)
+                elif nombre == 'to_str':
+                    ef.llamadas.add(nombre)
+                elif nombre == 'len':
+                    ef.llamadas.add(nombre)
+                elif nombre in ('__rt_str_len', '__rt_memoria_viva', '__rt_memoria_liberar'):
+                    ef.llamadas.add(nombre)
                 elif nombre in self.defs:
                     ef.llamadas.add(nombre)
-                elif self._busca(self.ambitos, nombre) is not None:
-                    ef.llamadas_indirectas.add(nombre)
                 else:
                     # Llamada directa no resuelta: conservar ambos motivos.
                     ef.llamadas.add(nombre)
@@ -239,7 +270,7 @@ class _Analizador(object):
                 ef.une(self._analiza_expr(fn.attrs['base']))
                 nombre = fn.attrs['nombre']
                 ef.llamadas.add(nombre)
-                if nombre not in self.defs and nombre not in BUILTINS:
+                if nombre not in self.defs and not _es_builtin(nombre):
                     ef.llamadas_indirectas.add(nombre)
             else:
                 ef.une(self._analiza_expr(fn))
@@ -263,7 +294,8 @@ class _Analizador(object):
         if k == 'index':
             raiz = self._analiza_lvalue_target(target.attrs['base'], ef)
             ef.une(self._analiza_expr(target.attrs['indice']))
-            ef.panico_indice = True
+            if not _indice_en_rango(target):
+                ef.panico_indice = True
             return raiz
         if k == 'campo':
             return self._analiza_lvalue_target(target.attrs['base'], ef)
@@ -472,7 +504,7 @@ def analiza_efectos(ast):
             if not puras[nombre]:
                 continue
             for c in ef.llamadas:
-                if c in BUILTINS:
+                if _es_builtin(c):
                     continue
                 if c not in puras or not puras[c]:
                     puras[nombre] = False
@@ -519,7 +551,7 @@ def analiza_efectos(ast):
         for nombre in sorted(reg['conflictos']):
             motivos.add('escritura_compartida:' + nombre)
         for c in sorted(ef_c.llamadas):
-            if c in BUILTINS:
+            if _es_builtin(c):
                 continue
             if c not in puras:
                 motivos.add('llamada_desconocida:' + c)

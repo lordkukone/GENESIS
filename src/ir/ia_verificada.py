@@ -1,13 +1,10 @@
 # -*- coding: utf-8 -*-
-"""IA verificada - el nucleo del autopilot de GENESIS.
-La IA PROPONE reglas de optimizacion. El compilador las VERIFICA (equivalencia
-exhaustiva) y solo las correctas entran en la base de reglas.
+"""IA verificada - nucleo de propuestas de reglas de optimizacion de GENESIS.
 
-Demo: hay propuestas buenas y propuestas MALAS a proposito - el verificador
-tiene que aceptar las buenas y rechazar las malas.
+La IA PROPONE reglas de optimizacion. El verificador comprueba equivalencia
+exhaustiva en un rango de enteros y solo las correctas entran en la base de
+reglas. El bucle esta integrado en el pipeline mediante `gen_ia_loop.py`.
 """
-import itertools
-
 RANGO_X = range(-30, 31)
 RANGO_Y = range(-15, 16)
 
@@ -47,7 +44,6 @@ def muestra(e):
     return '(%s %s %s)' % (muestra(e[1]), e[0], muestra(e[2]))
 
 
-# ---------- propuestas de la "IA" (algunas correctas, otras inventadas) ----------
 X = ('x',)
 Y = ('y',)
 PROPUESTAS = [
@@ -63,19 +59,24 @@ PROPUESTAS = [
     (('-', X, X), ('num', 1)),
 ]
 
-base = []
-print('bucle: IA propone -> compilador verifica')
-print('=' * 60)
-for original, propuesta in PROPUESTAS:
-    ok, contra = equivalente(original, propuesta)
-    texto = '%s  ->  %s' % (muestra(original), muestra(propuesta))
-    if ok:
-        base.append((original, propuesta))
-        print('ACEPTADA   ' + texto)
-    else:
-        print('RECHAZADA  ' + texto + '   (falla en x=%d, y=%d)' % contra)
 
-print()
-print('base de reglas verificada: %d reglas' % len(base))
-for o, p in base:
-    print('   ', muestra(o), '=>', muestra(p))
+def main():
+    base = []
+    print('bucle: IA propone -> compilador verifica')
+    print('=' * 60)
+    for original, propuesta in PROPUESTAS:
+        ok, contra = equivalente(original, propuesta)
+        texto = '%s  ->  %s' % (muestra(original), muestra(propuesta))
+        if ok:
+            base.append((original, propuesta))
+            print('ACEPTADA   ' + texto)
+        else:
+            print('RECHAZADA  ' + texto + '   (falla en x=%d, y=%d)' % contra)
+    print()
+    print('base de reglas verificada: %d reglas' % len(base))
+    for o, p in base:
+        print('   ', muestra(o), '=>', muestra(p))
+
+
+if __name__ == '__main__':
+    main()

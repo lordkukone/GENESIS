@@ -1,0 +1,10 @@
+// Biblioteca estandar GENESIS: io
+module io;
+
+fn imprime_i32(x: i32) {
+    println("{}", x);
+}
+
+fn imprime_bool(x: bool) {
+    println("{}", x);
+}

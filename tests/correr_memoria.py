@@ -79,6 +79,45 @@ def probar_panico(nombre, fuente, prefijo):
         return (False, nombre, str(e)[:180])
 
 
+NEG_PRESTAMO_MUT_DENTRO = '''module t;
+fn main() -> i32 {
+    mut x = 1;
+    if true {
+        let m = &mut x;
+        x = 2;
+    }
+    return 0;
+}
+'''
+
+
+NEG_PRESTAMO_MUT_INMUTABLE = '''module t;
+fn main() -> i32 {
+    let x = 1;
+    let m = &mut x;
+    return 0;
+}
+'''
+
+NEG_PRESTAMO_INMUTABLE = '''module t;
+fn main() -> i32 {
+    let x = 1;
+    let r = &x;
+    r = 2;
+    return 0;
+}
+'''
+
+NEG_ESCRITURA_PRESTADA = '''module t;
+fn main() -> i32 {
+    mut x = 1;
+    let r = &x;
+    x = 2;
+    return 0;
+}
+'''
+
+
 def espera_error(fuente, fragmento, linea=None, columna=None):
     try:
         analiza(parsear(fuente))
@@ -296,6 +335,25 @@ fn main() -> i32 {
 }
 '''
 
+PROG_SOMBRA = '''module t;
+fn f(x: i32) -> i32 {
+    let x = x + 1;
+    return x;
+}
+fn main() -> i32 {
+    let x = 1;
+    if true {
+        let x = 2;
+        println("{}", x);
+    }
+    for x in 0..2 {
+        println("{}", x);
+    }
+    println("{} {}", x, f(1));
+    return 0;
+}
+'''
+
 
 def main():
     pruebas = []
@@ -306,6 +364,8 @@ def main():
         ('campos e indices anidados', PROG_ANIDADO, 73, 'ani', None),
         ('copia de array sin alias', PROG_COPIA_ARRAY, 109, 'cpa', None),
         ('copia de struct sin alias', PROG_COPIA_STRUCT, 19, 'cps', None),
+        ('sombra de variables en bloques y for', PROG_SOMBRA, 0, 'som',
+         '2\n0\n1\n1 2\n'),
     ):
         ok, nombre, detalle = probar_ejecucion(nombre, fuente, codigo, prefijo, salida)
         pruebas.append((ok, nombre, detalle))
@@ -346,19 +406,45 @@ def main():
          'el indice debe ser i32', 4, 5),
         ('rechaza division por cero en asignacion indexada', NEG_DIV_CERO_INDEX,
          'division por cero', 4, 13),
+        ('rechaza mut de un prestamo (no soportado)',
+         '''module t;
+fn main() -> i32 {
+    mut x = 1;
+    let mut r = &x;
+    return 0;
+}
+''',
+         'un prestamo se declara con let, no mut', 4, 5),
+        ('rechaza prestamo mutable de variable inmutable', NEG_PRESTAMO_MUT_INMUTABLE,
+         'prestamo mutable de variable inmutable: x (usa mut)', 4, 13),
+        ('rechaza escribir por prestamo inmutable', NEG_PRESTAMO_INMUTABLE,
+         'no se puede modificar a traves de un prestamo inmutable: r', 5, 5),
+        ('rechaza escribir variable prestada', NEG_ESCRITURA_PRESTADA,
+         'no se puede modificar una variable prestada: x', 5, 5),
     ):
         ok, detalle = espera_error(fuente, fragmento, linea, columna)
         pruebas.append((ok, nombre, detalle))
 
-    ef = analiza_efectos(parsear(NEG_EFECTOS_LOOP))
-    loop = ef['bucles'][0] if ef['bucles'] else {}
+    ef2 = analiza_efectos(parsear(NEG_PRESTAMO_MUT_DENTRO))
+    # El prestamo mut vivo dentro de un bloque se resuelve a la raiz `x`: las
+    # escrituras quedan en el ambito del prestamo y no hay bucles compartidos.
+    loop2 = ef2['bucles'][0] if ef2['bucles'] else {}
     pruebas.append((
-        'a' in ef['funciones']['main']['escrituras']
-        and 'a' in loop.get('escrituras_compartidas', []),
+        'x' in ef2['funciones']['main']['escrituras'] and not ef2['bucles'],
+        'prestamo mut en bloque: escrituras sin bucles',
+        'escrituras=%r bucles=%r' % (
+            ef2['funciones']['main']['escrituras'], ef2['bucles'])))
+
+    ef2 = analiza_efectos(parsear(NEG_EFECTOS_LOOP))
+    loop2 = ef2['bucles'][0] if ef2['bucles'] else {}
+    pruebas.append((
+        'a' in ef2['funciones']['main']['escrituras']
+        and 'a' in loop2.get('escrituras_compartidas', []),
         'efectos registran escritura indexada',
         'escrituras=%r conflictos=%r' % (
-            ef['funciones']['main']['escrituras'],
-            loop.get('escrituras_compartidas'))))
+            ef2['funciones']['main']['escrituras'],
+            loop2.get('escrituras_compartidas'))))
+
 
     fallos = 0
     for ok, nombre, detalle in pruebas:

@@ -1,0 +1,10 @@
+// carencia: String con push_str y len (y comparar con literal)
+// esperado: 6
+module t;
+
+fn main() -> i32 {
+    mut s: String = String::nuevo();
+    s.push_str("xo");
+    s.push_str("xete");
+    return s.len();
+}

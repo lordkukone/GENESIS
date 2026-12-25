@@ -13,10 +13,13 @@ SRC = os.path.join(RAIZ, '..', 'src')
 sys.path.insert(0, os.path.join(SRC, 'parser'))
 sys.path.insert(0, os.path.join(SRC, 'semantica'))
 sys.path.insert(0, os.path.join(SRC, 'ir'))
-from gen_parser import parsear_archivo  # noqa: E402
+from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import ErrorTipos, analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
+from gen_efectos import analiza_efectos  # noqa: E402
+from gen_ssa import a_ssa  # noqa: E402
 from gen_opt import optimiza  # noqa: E402
+from gen_opt_ssa import optimiza_ssa  # noqa: E402
 from gen_cfg import construir_cfg, es_etiqueta  # noqa: E402
 from gen_verificador import ErrorIR, exige_ir_valida, verificar_ir  # noqa: E402
 
@@ -27,6 +30,16 @@ MALOS = [
     %t1 = const 1
     %t1 = const 2
     ret %t1
+}''', 'IR044'),
+    ('colision_slot_temporal', '''fn main() -> i32 {
+    slot i32 %t17
+    %t17 = const 1
+    ret %t17
+}''', 'IR044'),
+    ('colision_temporal_slot', '''fn main() -> i32 {
+    %t17 = const 1
+    slot i32 %t17
+    ret %t17
 }''', 'IR044'),
     ('tipo_binop', '''fn main() -> i32 {
     %t1 = boolconst 1
@@ -189,6 +202,14 @@ fn main() -> i32 {
     %t2 = const 0
     ret %t2
 }''', 'IR094'),
+    ('setindex_indice_sin_dominar', '''fn main() -> i32 {
+    slot array i32[3] %a
+    %t1 = const 1
+    setindex %a, %t2, %t1
+    %t2 = const 2
+    %t3 = const 0
+    ret %t3
+}''', 'IR082'),
     ('getindex_literal_fuera_limites', '''fn main() -> i32 {
     slot array i32[3] %a
     %t1 = getindex %a, 3
@@ -292,6 +313,27 @@ fn main() -> i32 {
     %t2 = getfield %t1, x
     ret %t2
 }''', 'IR078'),
+    ('array_sin_longitud', '''fn f(a: array__i32) -> i32 {
+entry:
+    %t1 = const 0
+    ret %t1
+}''', 'IR022'),
+    ('array_longitud_None', '''fn f(a: array__i32__None) -> i32 {
+entry:
+    %t1 = const 0
+    ret %t1
+}''', 'IR022'),
+    ('array_ref_longitud_None', '''fn f(a: ref__array__i32__None) -> i32 {
+entry:
+    %t1 = const 0
+    ret %t1
+}''', 'IR022'),
+    ('array_struct_sin_longitud', '''struct S { a: array__i32 }
+fn main() -> i32 {
+entry:
+    %t1 = const 0
+    ret %t1
+}''', 'IR012'),
 ]
 
 
@@ -352,12 +394,170 @@ def regresiones_cfg():
     return fallos, len(pruebas)
 
 
+def regresiones_efectos():
+    """Contraste opcional de efectos en IR/SSA y deteccion de divergencias."""
+    pruebas = []
+    fuente = '''module t;
+fn puro(x: i32) -> i32 = x + 1
+fn imprime(x: i32) -> i32 { println("{}", x); return x; }
+fn main() -> i32 {
+    let a = 0;
+    let b = 0;
+    puro(4);
+    imprime(2);
+    a / b;
+    return 0;
+}
+'''
+    ast = parsear(fuente)
+    analiza(ast)
+    ef = analiza_efectos(ast)
+    ir = a_ir(ast)
+    ssa = a_ssa(ir)
+    opt = optimiza(ir, efectos=ef)
+    ssa_opt = optimiza_ssa(ssa, efectos=ef)
+    etapas = [
+        ('IR', verificar_ir(ir, efectos=ef)),
+        ('IR optimizada', verificar_ir(opt, efectos=ef)),
+        ('SSA', verificar_ir(ssa, exigir_ssa=True, efectos=ef)),
+        ('SSA optimizada', verificar_ir(ssa_opt, exigir_ssa=True, efectos=ef)),
+    ]
+    pruebas.append(('efectos consistentes en IR/SSA con y sin optimizar',
+                    all(not ds for _, ds in etapas),
+                    '; '.join('%s=%r' % (k, ds[:1]) for k, ds in etapas)))
+
+    base_src = 'module t;\nfn main() -> i32 = 0\n'
+    ast0 = parsear(base_src); analiza(ast0); ef0 = analiza_efectos(ast0)
+    con_io = '''fn main() -> i32 {
+    %t1 = const "x"
+    println %t1
+    %t2 = const 0
+    ret %t2
+}'''
+    ds_io = verificar_ir(con_io, efectos=ef0)
+    pruebas.append(('verificador detecta IO no previsto por efectos',
+                    any(d.codigo == 'IR108' and 'io' in d.mensaje for d in ds_io),
+                    str(ds_io[:2])))
+    pruebas.append(('sin efectos el verificador mantiene compatibilidad',
+                    verificar_ir(con_io) == [], str(verificar_ir(con_io))))
+
+    con_arit = '''fn main() -> i32 {
+    %t1 = const 6
+    %t2 = const 2
+    %t3 = / %t1, %t2
+    %t4 = const 0
+    ret %t4
+}'''
+    ds_arit = verificar_ir(con_arit, efectos=ef0)
+    pruebas.append(('verificador detecta panico aritmetico no previsto',
+                    any(d.codigo == 'IR108' and 'panico_aritmetico' in d.mensaje
+                        for d in ds_arit), str(ds_arit[:2])))
+
+    ef_min = {'funciones': {'main': {'pura': True}}}
+    ds_pura = verificar_ir(con_io, efectos=ef_min)
+    pruebas.append(('verificador contrasta pureza declarada',
+                    any(d.codigo == 'IR109' for d in ds_pura), str(ds_pura[:2])))
+
+    io_src = 'module t;\nfn main() -> i32 { println("hola"); return 0; }\n'
+    ast_io = parsear(io_src); analiza(ast_io); ef_io = analiza_efectos(ast_io)
+    ir_io = a_ir(ast_io)
+    perdido = '\n'.join(l for l in ir_io.splitlines() if not l.strip().startswith('println'))
+    ds_perdido = verificar_ir(perdido, efectos=ef_io)
+    pruebas.append(('verificador detecta IO perdido tras un pase',
+                    any(d.codigo == 'IR108' and 'io' in d.mensaje for d in ds_perdido),
+                    str(ds_perdido[:2])))
+    try:
+        exige_ir_valida(perdido, efectos=ef_io)
+        ok_exige = False
+    except ErrorIR as e:
+        ok_exige = any(d.codigo == 'IR108' for d in e.diagnosticos)
+    pruebas.append(('exige_ir_valida propaga efectos', ok_exige, 'ok'))
+
+    rt_src = '''module t;
+fn main() -> i32 {
+    let x = 3;
+    rt { let z = 2 - 2; println("{}", x + z); }
+    return 7;
+}
+'''
+    ast_rt = parsear(rt_src); analiza(ast_rt)
+    ef_rt = analiza_efectos(ast_rt)
+    ds_rt = verificar_ir(a_ir(ast_rt), efectos=ef_rt)
+    pruebas.append(('efectos consistentes en rt valido',
+                    not ds_rt and ef_rt['funciones']['main']['io']
+                    and ef_rt['funciones']['main']['panico_aritmetico'],
+                    str(ds_rt[:2])))
+
+    ast0 = parsear(base_src); analiza(ast0); ef0 = analiza_efectos(ast0)
+    con_sint = '''fn main() -> i32 {
+    %t1 = const 1
+    %t2 = const 2
+    %t3 = + %t1, 1
+    ret %t2
+}'''
+    ds_sint = verificar_ir(con_sint, efectos=ef0)
+    pruebas.append(('verificador exige +1 solo en funciones con for',
+                    any(d.codigo == 'IR108' and 'panico_aritmetico' in d.mensaje
+                        for d in ds_sint), str(ds_sint[:2])))
+
+    cierre_src = '''module t;
+fn crear() -> fn(i32) -> void {
+    return |x: i32| { println("{}", x); };
+}
+fn main() -> i32 {
+    let f = crear();
+    f(4);
+    return 0;
+}
+'''
+    ast_cierre = parsear(cierre_src); analiza(ast_cierre)
+    ef_cierre = analiza_efectos(ast_cierre)
+    ds_cierre = verificar_ir(a_ir(ast_cierre), efectos=ef_cierre)
+    prepara_io = any(n.startswith('__gen_lam') and d['io']
+                     for n, d in ef_cierre['funciones'].items())
+    pruebas.append(('closure con IO no contagia al creador',
+                    not ds_cierre and not ef_cierre['funciones']['crear']['io']
+                    and ef_cierre['funciones']['crear']['pura'] and prepara_io,
+                    str(ds_cierre[:2])))
+    return pruebas
+
+
+def regresiones_temporales_reservados():
+    """Choque entre variables de usuario tN y temporales %tN."""
+    pruebas = []
+    # positivo: temporal no reservado convive con variable t17 en otra funcion
+    ir_ok = '''fn foo(t17: i32) -> i32 {
+    %t1 = const 0
+    ret %t1
+}
+fn main() -> i32 {
+    %t18 = const 1
+    ret %t18
+}'''
+    ds_ok = verificar_ir(ir_ok)
+    pruebas.append(('temporal_no_reservado_positivo',
+                    not any(d.codigo == 'IR043' for d in ds_ok), str(ds_ok[:2])))
+    # negativo: temporal %t17 choca con variable t17 (global)
+    ir_bad = '''fn foo(t17: i32) -> i32 {
+    %t1 = const 0
+    ret %t1
+}
+fn main() -> i32 {
+    %t17 = const 1
+    ret %t17
+}'''
+    ds_bad = verificar_ir(ir_bad)
+    pruebas.append(('temporal_reservado_negativo',
+                    any(d.codigo == 'IR043' for d in ds_bad), str(ds_bad[:2])))
+    return pruebas
+
+
 def main():
     fallos = 0
     validos = 0
     total = 0
     for n in sorted(os.listdir(CARPETA)):
-        if not n.endswith('.gen'):
+        if not n.endswith('.gen') or n.startswith('carencia_'):
             continue
         texto = open(os.path.join(CARPETA, n), encoding='utf-8').read()
         if re.search(r'//\s*error:', texto):
@@ -366,16 +566,20 @@ def main():
         try:
             ast = parsear_archivo(os.path.join(CARPETA, n))
             analiza(ast)
+            efectos = analiza_efectos(ast)
             ir = a_ir(ast)
             ds = verificar_ir(ir)
-            ds_opt = verificar_ir(optimiza(ir))
-            if ds or ds_opt:
+            ds_ef = verificar_ir(ir, efectos=efectos)
+            ds_opt = verificar_ir(optimiza(ir, efectos=efectos), efectos=efectos)
+            ssa = a_ssa(ir)
+            ds_ssa = verificar_ir(ssa, exigir_ssa=True, efectos=efectos)
+            if ds or ds_ef or ds_opt or ds_ssa:
                 fallos += 1
-                d0 = ds[0] if ds else ds_opt[0]
+                d0 = (ds or ds_ef or ds_opt or ds_ssa)[0]
                 print('FALLO  %-26s %s%s' % (n, str(d0), ' (optimizada)' if not ds else ''))
             else:
                 validos += 1
-                print('OK     %-26s IR valida (y optimizada)' % n)
+                print('OK     %-26s IR valida (y optimizada con efectos)' % n)
         except Exception as e:
             fallos += 1
             print('FALLO  %-26s excepcion: %s' % (n, e))
@@ -399,9 +603,23 @@ def main():
     print()
     fallos_reg, total_reg = regresiones_cfg()
     fallos += fallos_reg
+    pruebas_ef = regresiones_efectos()
+    for nombre, ok, detalle in pruebas_ef:
+        if ok:
+            print('OK     regresion %-22s %s' % (nombre, detalle if detalle == 'ok' else ''))
+        else:
+            fallos += 1
+            print('FALLO  regresion %-22s %s' % (nombre, detalle))
+    pruebas_tn = regresiones_temporales_reservados()
+    for nombre, ok, detalle in pruebas_tn:
+        if ok:
+            print('OK     regresion %-22s %s' % (nombre, detalle if detalle == 'ok' else ''))
+        else:
+            fallos += 1
+            print('FALLO  regresion %-22s %s' % (nombre, detalle))
     print()
-    print('Verificador: %d IR validas de %d · %d negativos · %d regresiones CFG · %d fallos' % (
-        validos, total, len(MALOS), total_reg, fallos))
+    print('Verificador: %d IR validas de %d · %d negativos · %d regresiones CFG · %d regresiones efectos · %d regresiones temporales · %d fallos' % (
+        validos, total, len(MALOS), total_reg, len(pruebas_ef), len(pruebas_tn), fallos))
     return 1 if fallos else 0
 
 

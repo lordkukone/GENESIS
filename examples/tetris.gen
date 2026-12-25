@@ -1,0 +1,42 @@
+﻿module tetris;
+fn main() -> i32 {
+    let mut alturas = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    mut col = 4;
+    mut fila = 9;
+    mut puntos = 0;
+    println("== TETRIS GENESIS ==");
+    println("a=izquierda  d=derecha  s=bajar  q=salir");
+    mut jugando = 1;
+    while jugando == 1 {
+        for c in 0..10 {
+            if c == col {
+                println("[X]");
+            } else if alturas[c] > 4 {
+                println("[#]");
+            } else {
+                println("[ ]");
+            }
+        }
+        let k = lee();
+        if k == 97 && col > 0 {
+            col -= 1;
+        }
+        if k == 100 && col < 9 {
+            col += 1;
+        }
+        if k == 113 {
+            jugando = 0;
+        }
+        fila -= 1;
+        if fila <= alturas[col] {
+            alturas[col] += 1;
+            puntos += 1;
+            fila = 9;
+        }
+        if alturas[col] >= 9 {
+            jugando = 0;
+        }
+    }
+    println("FIN - puntos: {}", puntos);
+    return puntos;
+}

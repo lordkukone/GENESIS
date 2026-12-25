@@ -8,6 +8,32 @@ import os
 import re
 import sys
 
+
+class ErrorSintaxis(SyntaxError):
+    """Error de sintaxis con codigo, mensaje y posicion uniformes."""
+    fase = 'sintaxis'
+
+    def __init__(self, mensaje, linea=None, columna=None, codigo='SYN001', ruta=''):
+        self.codigo = codigo
+        self.mensaje = mensaje
+        self.linea = linea
+        self.columna = columna
+        self.ruta = ruta
+        super().__init__(mensaje)
+
+    def __str__(self):
+        if self.linea is not None:
+            if self.columna is not None:
+                return 'linea %d, columna %d: %s' % (
+                    self.linea, self.columna, self.mensaje)
+            return 'linea %s: %s' % (self.linea, self.mensaje)
+        return self.mensaje
+
+    def to_dict(self):
+        return {'fase': self.fase, 'codigo': self.codigo, 'mensaje': self.mensaje,
+                'linea': self.linea, 'columna': self.columna, 'ruta': self.ruta}
+
+
 # ------------------------------------------------------------------- LEXER
 TOKENS = [
     ('FLOAT', r'\d+\.\d+(?:f32|f64)?'),
@@ -16,7 +42,7 @@ TOKENS = [
     ('STRING', r'"[^"\n]*"'),
     ('ID', r'[A-Za-z_][A-Za-z0-9_]*'),
     ('COMMENT', r'//[^\n]*'),
-    ('OP', r'==|!=|<=|>=|=>|->|\.\.|\+=|-=|\*=|\/=|%=|<<|>>|&&|\|\||::|[+\-*/=<>(){},:;\[\].@&|^~%!?]'),
+    ('OP', r'==|!=|<=|>=|=>|->|\.\.|\+=|-=|\*=|\/=|%=|<<|>>|&&|\|\||::|\?\?|[+\-*/=<>(){},:;\[\].@&|^~%!?]'),
     ('WS', r'[ \t\r\n]+'),
 ]
 
@@ -30,8 +56,8 @@ def lex(texto):
     columna = 1
     for m in re.finditer(pieza, texto):
         if m.start() != pos:
-            raise SyntaxError('caracter inesperado en la linea %d, columna %d: %r' % (
-                linea, columna, texto[pos:m.start()]))
+            raise ErrorSintaxis('caracter inesperado: %r' % (
+                texto[pos:m.start()],), linea=linea, columna=columna)
         tipo = m.lastgroup
         valor = m.group()
         pos = m.end()
@@ -43,6 +69,19 @@ def lex(texto):
                 columna += len(valor)
             continue
         if tipo == 'COMMENT':
+            columna += len(valor)
+            continue
+        # En `t.0.1` el lexer ve `0.1` como FLOAT tras el punto; lo dividimos
+        # en campos numericos para permitir cadenas de acceso a tuplas.
+        if (tipo == 'FLOAT' and salida and salida[-1][0] == 'OP'
+                and salida[-1][1] == '.' and re.match(r'^\d+\.\d+$', valor)):
+            col = columna
+            for j, parte in enumerate(valor.split('.')):
+                if j:
+                    salida.append(('OP', '.', linea, col))
+                    col += 1
+                salida.append(('NUM', parte, linea, col))
+                col += len(parte)
             columna += len(valor)
             continue
         salida.append((tipo, valor, linea, columna))
@@ -62,6 +101,41 @@ def _a_json(valor):
     if isinstance(valor, dict):
         return {str(k): _a_json(v) for k, v in valor.items()}
     return valor
+
+
+def nombres_patron(pat):
+    """Nombres ligados por un patron, en orden y sin comodines."""
+    if pat is None:
+        return []
+    if isinstance(pat, str):
+        return [] if pat in ('_', '..') else [pat]
+    if isinstance(pat, (tuple, list)) and pat:
+        if pat[0] == 'tuplepat':
+            res = []
+            for sub in pat[1] or []:
+                res.extend(nombres_patron(sub))
+            return res
+        if pat[0] == 'structpat':
+            res = []
+            for cn, sub in pat[2] or []:
+                if cn != '..':
+                    res.extend(nombres_patron(sub))
+            return res
+        if pat[0] == 'enum' and len(pat) == 5:
+            forma, binds = pat[3], pat[4] or []
+            res = []
+            if forma == 'tupla':
+                for sub in binds:
+                    res.extend(nombres_patron(sub))
+            elif forma == 'struct':
+                for cn, sub in binds:
+                    if cn != '..':
+                        res.extend(nombres_patron(sub))
+            return res
+        if (len(pat) == 2 and isinstance(pat[0], str)
+                and pat[0] in ('Some', 'None', 'Ok', 'Err')):
+            return nombres_patron(pat[1]) if pat[1] is not None else []
+    return []
 
 
 # ------------------------------------------------------------------- AST
@@ -100,11 +174,11 @@ class Parser:
     def come(self, valor=None, tipo=None):
         tok = self.t[self.i]
         if valor is not None and tok[1] != valor:
-            raise SyntaxError('esperaba %r en la linea %d, columna %d, vi %r' % (
-                valor, tok[2], tok[3], tok[1]))
+            raise ErrorSintaxis('esperaba %r, vi %r' % (valor, tok[1]),
+                                linea=tok[2], columna=tok[3])
         if tipo is not None and tok[0] != tipo:
-            raise SyntaxError('esperaba %s en la linea %d, columna %d, vi %r' % (
-                tipo, tok[2], tok[3], tok[1]))
+            raise ErrorSintaxis('esperaba %s, vi %r' % (tipo, tok[1]),
+                                linea=tok[2], columna=tok[3])
         self.i += 1
         return tok
 
@@ -130,14 +204,28 @@ class Parser:
                     partes.append(self.come(tipo='ID')[1])
                 self.come(';')
                 decls.append(self._nodo('use', ini, ruta='::'.join(partes)))
+            elif self.es('const'):
+                self.come('const')
+                nombre = self.come(tipo='ID')[1]
+                self.come(':')
+                tp = self.tipo()
+                self.come('=')
+                v = self.expr()
+                self.come(';')
+                decls.append(self._nodo('const', ini, nombre=nombre, tipo=tp, valor=v))
+            elif self.es('async'):
+                self.come('async')
+                d_async = self.fn()
+                d_async.attrs['async'] = True
+                decls.append(d_async)
             elif self.es('fn'):
                 decls.append(self.fn())
             elif self.es('trait'):
                 self.come('trait')
                 nombre = self.come(tipo='ID')[1]
                 if self.es('<'):
-                    raise SyntaxError('trait generico no soportado (linea %d, columna %d)' % (
-                        self.mira()[2], self.mira()[3]))
+                    raise ErrorSintaxis('trait generico no soportado',
+                                        linea=self.mira()[2], columna=self.mira()[3])
                 self.come('{')
                 metodos = []
                 while not self.es('}'):
@@ -147,11 +235,23 @@ class Parser:
             elif self.es('impl'):
                 self.come('impl')
                 if self.es('<'):
-                    raise SyntaxError('impl generico no soportado (linea %d, columna %d)' % (
-                        self.mira()[2], self.mira()[3]))
+                    raise ErrorSintaxis('impl generico no soportado',
+                                        linea=self.mira()[2], columna=self.mira()[3])
                 primero = self.come(tipo='ID')[1]
+                genericos = []
+                if self.es('<'):
+                    self.come('<')
+                    while True:
+                        genericos.append(self.come(tipo='ID')[1])
+                        if not self.es(','):
+                            break
+                        self.come(',')
+                    self._cierra_generico()
                 rasgo = None
                 if self.es('for'):
+                    if genericos:
+                        raise ErrorSintaxis('impl generico de trait no soportado',
+                                            linea=self.mira()[2], columna=self.mira()[3])
                     self.come('for')
                     tipo = self.come(tipo='ID')[1]
                     rasgo = primero
@@ -162,7 +262,8 @@ class Parser:
                 while not self.es('}'):
                     metodos.append(self.fn())
                 self.come('}')
-                decls.append(self._nodo('impl', ini, rasgo=rasgo, tipo=tipo, metodos=metodos))
+                decls.append(self._nodo('impl', ini, rasgo=rasgo, tipo=tipo,
+                                        genericos=genericos, metodos=metodos))
             elif self.es('struct'):
                 self.come('struct')
                 nombre = self.come(tipo='ID')[1]
@@ -189,8 +290,8 @@ class Parser:
             elif self.es('enum'):
                 decls.append(self.enum_decl())
             else:
-                raise SyntaxError('se esperaba module o fn en la linea %d, columna %d, vi %r' % (
-                    self.mira()[2], self.mira()[3], self.mira()[1]))
+                raise ErrorSintaxis('se esperaba module o fn, vi %r' % (
+                    self.mira()[1],), linea=self.mira()[2], columna=self.mira()[3])
         return Nodo('programa', span=self._span(ini_prog), decls=decls)
 
     # fn := 'fn' ID ('.' ID)? '(' params? ')' ('->' tipo)? ('=' expr | bloque)
@@ -292,12 +393,55 @@ class Parser:
             if self.es(','):
                 self.come(',')
             elif not self.es('}'):
-                raise SyntaxError('esperaba , o } en enum en la linea %d, columna %d, vi %r' % (
-                    self.mira()[2], self.mira()[3], self.mira()[1]))
+                raise ErrorSintaxis('esperaba , o } en enum, vi %r' % (
+                    self.mira()[1],), linea=self.mira()[2], columna=self.mira()[3])
         self.come('}')
         return self._nodo('enum', ini, nombre=nombre, genericos=genericos, variantes=variantes)
 
     def tipo(self):
+        if self.es('&'):
+            self.come('&')
+            mutable = False
+            if self.es('mut'):
+                self.come('mut')
+                mutable = True
+            return {'ref': self.tipo(), 'mut': mutable}
+        if self.es('['):
+            ini = self.mira()
+            self.come('[')
+            elem = self.tipo()
+            n = None
+            if self.es(';'):
+                self.come(';')
+                tok = self.mira()
+                if tok[0] != 'NUM':
+                    raise ErrorSintaxis('esperaba longitud de array, vi %r' % (
+                        tok[1],), linea=tok[2], columna=tok[3])
+                self.come()
+                n = int(tok[1])
+                if n <= 0:
+                    raise ErrorSintaxis('la longitud del array debe ser > 0',
+                                        linea=tok[2], columna=tok[3])
+            self.come(']')
+            return {'array': elem, 'n': n}
+        if self.es('('):
+            ini = self.mira()
+            self.come('(')
+            if self.es(')'):
+                raise ErrorSintaxis('tipo de tupla vacio',
+                                    linea=ini[2], columna=ini[3])
+            elems = [self.tipo()]
+            es_tupla = False
+            while self.es(','):
+                self.come(',')
+                es_tupla = True
+                if self.es(')'):
+                    break
+                elems.append(self.tipo())
+            self.come(')')
+            if not es_tupla:
+                return elems[0]
+            return ('tuple', tuple(elems))
         if self.es('fn') and self.mira(1)[1] == '(':
             self.come('fn')
             self.come('(')
@@ -362,16 +506,133 @@ class Parser:
         self.come('}')
         return self._nodo('bloque', ini, sentencias=sents)
 
+    def _patron_sub(self):
+        tok = self.mira()
+        if tok[1] == '(':
+            return self._patron_tupla()
+        if tok[0] == 'ID':
+            self.come()
+            nombre = tok[1]
+            if nombre == '_':
+                return None
+            if self.es('::'):
+                self.come('::')
+                vt = self.come(tipo='ID')
+                return self._patron_variante(nombre, vt[1])
+            if self.es('{'):
+                return self._patron_struct(nombre)
+            if self.es('('):
+                if nombre not in ('Some', 'Ok', 'Err'):
+                    raise ErrorSintaxis('patron con argumentos no soportado: %r' % (
+                        nombre,), linea=tok[2], columna=tok[3])
+                self.come('(')
+                sub = self._patron_sub()
+                self.come(')')
+                return (nombre, sub)
+            if nombre == 'None':
+                return ('None', None)
+            return nombre
+        raise ErrorSintaxis('esperaba variable o _ en patron: %r' % (tok[1],),
+                            linea=tok[2], columna=tok[3])
+
+    def _come_resto(self, cierre, mensaje):
+        if not self.es('..'):
+            return False
+        self.come('..')
+        if self.es(','):
+            self.come(',')
+        if not self.es(cierre):
+            raise ErrorSintaxis(mensaje, linea=self.mira()[2], columna=self.mira()[3])
+        return True
+
+    def _patron_lista(self, cierre, sentinel, mensaje):
+        binds = []
+        extends = False
+        if not self.es(cierre):
+            while True:
+                if self._come_resto(cierre, mensaje):
+                    if sentinel:
+                        binds.append(('..', None))
+                    else:
+                        extends = True
+                    break
+                binds.append(self._patron_sub())
+                if self.es(','):
+                    self.come(',')
+                    if self.es(cierre):
+                        break
+                else:
+                    break
+        return tuple(binds), extends
+
+    def _patron_campos(self, sentinel, mensaje):
+        binds = []
+        extends = False
+        while not self.es('}'):
+            if self._come_resto('}', mensaje):
+                if sentinel:
+                    binds.append(('..', None))
+                else:
+                    extends = True
+                break
+            cn = self.come(tipo='ID')[1]
+            if self.es(':'):
+                self.come(':')
+                sub = self._patron_sub()
+            else:
+                sub = cn
+            binds.append((cn, sub))
+            if self.es(','):
+                self.come(',')
+        return tuple(binds), extends
+
+    def _patron_tupla(self):
+        self.come('(')
+        binds, extends = self._patron_lista(
+            ')', False, '.. debe ser el ultimo elemento del patron')
+        self.come(')')
+        return ('tuplepat', binds, extends)
+
+    def _patron_struct(self, nombre):
+        self.come('{')
+        binds, extends = self._patron_campos(
+            False, '.. debe ser el ultimo campo del patron')
+        self.come('}')
+        return ('structpat', nombre, binds, extends)
+
+    def _patron_variante(self, nombre, variante):
+        if self.es('('):
+            self.come('(')
+            binds, _ = self._patron_lista(
+                ')', True, '.. debe ser el ultimo campo del patron')
+            self.come(')')
+            return ('enum', nombre, variante, 'tupla', binds)
+        if self.es('{'):
+            self.come('{')
+            binds, _ = self._patron_campos(
+                True, '.. debe ser el ultimo campo del patron')
+            self.come('}')
+            return ('enum', nombre, variante, 'struct', binds)
+        return ('enum', nombre, variante, 'unit', ())
+
     def sentencia(self):
         ini = self.mira()
         if self.es('let') or self.es('mut'):
             mut = False
-            if self.es('mut'):
+            if self.es('let'):
+                self.come('let')
+                if self.es('mut'):
+                    self.come('mut')
+                    mut = True
+            else:
                 self.come('mut')
                 mut = True
+            if self.es('('):
+                patron = self._patron_tupla()
+                nombre = None
             else:
-                self.come('let')
-            nombre = self.come(tipo='ID')[1]
+                patron = None
+                nombre = self.come(tipo='ID')[1]
             anotacion = None
             if self.es(':'):
                 self.come(':')
@@ -379,7 +640,10 @@ class Parser:
             self.come('=')
             v = self.expr()
             self.come(';')
-            return self._nodo('let', ini, nombre=nombre, mutable=mut, tipo=anotacion, valor=v)
+            attrs = dict(nombre=nombre, mutable=mut, tipo=anotacion, valor=v)
+            if patron is not None:
+                attrs['patron'] = patron
+            return self._nodo('let', ini, **attrs)
         if self.es('if'):
             self.come('if')
             cond = self.expr()
@@ -427,109 +691,32 @@ class Parser:
                 if tok[0] == 'NUM':
                     self.come()
                     patron = int(tok[1])
+                elif tok[1] == '(':
+                    patron = self._patron_tupla()
                 elif tok[0] == 'ID':
                     self.come()
                     nombre_pat = tok[1]
                     if self.es('::'):
                         self.come('::')
                         vt = self.come(tipo='ID')
-                        variante_pat = vt[1]
-                        if self.es('('):
-                            self.come('(')
-                            binds = []
-                            if not self.es(')'):
-                                while True:
-                                    bt = self.mira()
-                                    if bt[0] != 'ID':
-                                        raise SyntaxError('esperaba variable o _ en patron en la linea %d, columna %d: %r' % (
-                                            bt[2], bt[3], bt[1]))
-                                    self.come(tipo='ID')
-                                    binds.append(None if bt[1] == '_' else bt[1])
-                                    if not self.es(','):
-                                        break
-                                    self.come(',')
-                            self.come(')')
-                            patron = ('enum', nombre_pat, variante_pat, 'tupla', tuple(binds))
-                        elif self.es('{'):
-                            self.come('{')
-                            binds = []
-                            while not self.es('}'):
-                                if self.es('..'):
-                                    self.come('..')
-                                    binds.append(('..', None))
-                                    if self.es(','):
-                                        self.come(',')
-                                    if not self.es('}'):
-                                        raise SyntaxError('.. debe ser el ultimo campo del patron en la linea %d, columna %d' % (
-                                            self.mira()[2], self.mira()[3]))
-                                    break
-                                cn = self.come(tipo='ID')[1]
-                                if self.es(':'):
-                                    self.come(':')
-                                    bt = self.mira()
-                                    if bt[0] != 'ID':
-                                        raise SyntaxError('esperaba variable o _ en patron en la linea %d, columna %d: %r' % (
-                                            bt[2], bt[3], bt[1]))
-                                    self.come(tipo='ID')
-                                    var = None if bt[1] == '_' else bt[1]
-                                else:
-                                    var = cn
-                                binds.append((cn, var))
-                                if self.es(','):
-                                    self.come(',')
-                            self.come('}')
-                            patron = ('enum', nombre_pat, variante_pat, 'struct', tuple(binds))
-                        else:
-                            patron = ('enum', nombre_pat, variante_pat, 'unit', ())
+                        patron = self._patron_variante(nombre_pat, vt[1])
                     elif self.es('{'):
-                        self.come('{')
-                        binds = []
-                        extends = False
-                        while not self.es('}'):
-                            if self.es('..'):
-                                self.come('..')
-                                extends = True
-                                if self.es(','):
-                                    self.come(',')
-                                if not self.es('}'):
-                                    raise SyntaxError('.. debe ser el ultimo campo del patron en la linea %d, columna %d' % (
-                                        self.mira()[2], self.mira()[3]))
-                                break
-                            cn = self.come(tipo='ID')[1]
-                            if self.es(':'):
-                                self.come(':')
-                                bt = self.mira()
-                                if bt[0] != 'ID':
-                                    raise SyntaxError('esperaba variable o _ en patron en la linea %d, columna %d: %r' % (
-                                        bt[2], bt[3], bt[1]))
-                                self.come(tipo='ID')
-                                var = None if bt[1] == '_' else bt[1]
-                            else:
-                                var = cn
-                            binds.append((cn, var))
-                            if self.es(','):
-                                self.come(',')
-                        self.come('}')
-                        patron = ('structpat', nombre_pat, tuple(binds), extends)
+                        patron = self._patron_struct(nombre_pat)
                     elif self.es('('):
                         if nombre_pat not in ('Some', 'Ok', 'Err'):
-                            raise SyntaxError('patron con argumentos no soportado en la linea %d, columna %d: %r' % (
-                                tok[2], tok[3], nombre_pat))
+                            raise ErrorSintaxis('patron con argumentos no soportado: %r' % (
+                                nombre_pat,), linea=tok[2], columna=tok[3])
                         self.come('(')
-                        vt = self.mira()
-                        if vt[0] != 'ID':
-                            raise SyntaxError('esperaba variable o _ en patron en la linea %d, columna %d: %r' % (
-                                vt[2], vt[3], vt[1]))
-                        self.come(tipo='ID')
+                        sub = self._patron_sub()
                         self.come(')')
-                        patron = (nombre_pat, None if vt[1] == '_' else vt[1])
+                        patron = (nombre_pat, sub)
                     elif nombre_pat == 'None':
                         patron = ('None', None)
                     else:
                         patron = nombre_pat
                 else:
-                    raise SyntaxError('patron inesperado en la linea %d, columna %d: %r' % (
-                        tok[2], tok[3], tok[1]))
+                    raise ErrorSintaxis('patron inesperado: %r' % (tok[1],),
+                                        linea=tok[2], columna=tok[3])
                 self.come('=>')
                 if self.es('{'):
                     cuerpo = self.bloque()
@@ -583,7 +770,12 @@ class Parser:
 
     # expresiones con precedencia
     def expr(self):
-        return self.o_logico()
+        ini = self.mira()
+        n = self.o_logico()
+        while self.es('??'):
+            self.come('??')
+            n = self._nodo('binop', ini, op='??', izq=n, der=self.o_logico())
+        return n
 
     def o_logico(self):
         ini = self.mira()
@@ -659,7 +851,14 @@ class Parser:
 
     def unario(self):
         ini = self.mira()
-        if self.mira()[1] in ('-', '!', '~'):
+        if self.mira()[1] == '&':
+            self.come('&')
+            mutable = False
+            if self.es('mut'):
+                self.come('mut')
+                mutable = True
+            n = self._nodo('ref', ini, mutable=mutable, valor=self.unario())
+        elif self.mira()[1] in ('-', '!', '~'):
             op = self.come()[1]
             n = self._nodo('unop', ini, op=op, valor=self.unario())
         else:
@@ -731,7 +930,12 @@ class Parser:
                 n = self._nodo('llamada', ini, fn=n, args=args)
             elif self.es('.'):
                 self.come('.')
-                campo = self.come(tipo='ID')[1]
+                tok = self.mira()
+                if tok[0] == 'NUM':
+                    self.come(tipo='NUM')
+                    campo = '_' + tok[1]
+                else:
+                    campo = self.come(tipo='ID')[1]
                 n = self._nodo('campo', ini, base=n, nombre=campo)
             elif self.es('['):
                 self.come('[')
@@ -760,6 +964,70 @@ class Parser:
                 break
         return n
 
+    def _interp(self, tok_s, texto):
+        """Cadena con interpolacion: "hola $nombre" / "doble ${n * 2}".
+        Devuelve un nodo interp con partes (str literales y expresiones)."""
+        partes = []
+        buf = []
+        i = 0
+        n = len(texto)
+        while i < n:
+            c = texto[i]
+            if c == '$' and i + 1 < n:
+                sig = texto[i + 1]
+                if sig == '{':
+                    if buf:
+                        partes.append(self._nodo('str', tok_s, valor=''.join(buf)))
+                        buf = []
+                    j = texto.find('}', i + 2)
+                    if j < 0:
+                        raise ErrorSintaxis('interpolacion sin cerrar: falta }',
+                                            linea=tok_s[2], columna=tok_s[3])
+                    interno = texto[i + 2:j]
+                    sub = Parser(lex(interno))
+                    expr = sub.expr()
+                    if sub.mira()[0] != 'EOF':
+                        raise ErrorSintaxis('interpolacion ${...}: sobra texto: %r' % (
+                            interno,), linea=tok_s[2], columna=tok_s[3])
+                    partes.append(expr)
+                    i = j + 1
+                    continue
+                if sig.isalpha() or sig == '_':
+                    if buf:
+                        partes.append(self._nodo('str', tok_s, valor=''.join(buf)))
+                        buf = []
+                    j = i + 1
+                    while j < n and (texto[j].isalnum() or texto[j] == '_'):
+                        j += 1
+                    partes.append(self._nodo('id', tok_s, nombre=texto[i + 1:j]))
+                    i = j
+                    continue
+            buf.append(c)
+            i += 1
+        if buf:
+            partes.append(self._nodo('str', tok_s, valor=''.join(buf)))
+        return self._nodo('interp', tok_s, partes=partes)
+
+    def _if_expr(self, tok_s):
+        """if como EXPRESION: if cond { expr } else if cond2 { expr } else { expr }"""
+        cond = self.expr()
+        self.come('{')
+        si = self.expr()
+        self.come('}')
+        if not self.es('else'):
+            raise ErrorSintaxis('if como expresion necesita else',
+                                linea=tok_s[2], columna=tok_s[3])
+        self.come('else')
+        if self.es('if'):
+            tok2 = self.mira()
+            self.come('if')
+            no = self._if_expr(tok2)
+        else:
+            self.come('{')
+            no = self.expr()
+            self.come('}')
+        return self._nodo('ifexpr', tok_s, cond=cond, si=si, no=no)
+
     def primario(self):
         tok = self.t[self.i]
         if tok[0] == 'NUM':
@@ -780,14 +1048,30 @@ class Parser:
             return self._nodo('num', tok, valor=ord(tok[1][1]))
         if tok[0] == 'STRING':
             self.come()
-            return self._nodo('str', tok, valor=tok[1][1:-1])
+            valor_s = tok[1][1:-1]
+            if '$' in valor_s:
+                return self._interp(tok, valor_s)
+            return self._nodo('str', tok, valor=valor_s)
         if tok[0] == 'ID':
             self.come()
             if tok[1] == 'true':
                 return self._nodo('bool', tok, valor=1)
             if tok[1] == 'false':
                 return self._nodo('bool', tok, valor=0)
+            if tok[1] == 'if':
+                return self._if_expr(tok)
+            if tok[1] == 'spawn':
+                return self._nodo('spawn', tok, expr=self.llamada())
+            if tok[1] == 'await':
+                return self._nodo('await', tok, expr=self.unario())
             return self._nodo('id', tok, nombre=tok[1])
+        if tok[1] == '||':
+            self.come('||')
+            if self.es('{'):
+                cuerpo = self.bloque()
+            else:
+                cuerpo = self.expr()
+            return self._nodo('lambda', tok, params=[], cuerpo=cuerpo)
         if tok[1] == '|':
             self.come('|')
             params = []
@@ -802,7 +1086,10 @@ class Parser:
                         break
                     self.come(',')
             self.come('|')
-            cuerpo = self.expr()
+            if self.es('{'):
+                cuerpo = self.bloque()
+            else:
+                cuerpo = self.expr()
             return self._nodo('lambda', tok, params=params, cuerpo=cuerpo)
         if tok[1] == '[':
             self.come('[')
@@ -815,10 +1102,19 @@ class Parser:
         if tok[1] == '(':
             self.come('(')
             e = self.expr()
+            if self.es(','):
+                items = [e]
+                while self.es(','):
+                    self.come(',')
+                    if self.es(')'):
+                        break
+                    items.append(self.expr())
+                self.come(')')
+                return self._nodo('tuplelit', tok, items=items)
             self.come(')')
             return e
-        raise SyntaxError('expresion inesperada en la linea %d, columna %d: %r' % (
-            tok[2], tok[3], tok[1]))
+        raise ErrorSintaxis('expresion inesperada: %r' % (tok[1],),
+                            linea=tok[2], columna=tok[3])
 
 
 def parsear(texto):
@@ -826,15 +1122,53 @@ def parsear(texto):
     return desugar_lambdas(ast)
 
 
-def parsear_archivo(ruta, _vistos=None, _cargados=None):
-    """Parsea un .gen resolviendo los `use modulo::nombre;` como modulo.gen
-    del mismo directorio (merge de declaraciones). Detecta ciclos y carga
-    cada modulo una sola vez (un diamante no es un ciclo)."""
+RUTAS_MODULO = []
+STD_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'std'))
+
+
+def _candidatos_modulo(base, ruta, rutas_extra):
+    """Busca `use a::b;` como a/b.gen o a.gen (compatibilidad)."""
+    partes = ruta.split('::')
+    nombres = []
+    for n in ('/'.join(partes), partes[0]):
+        if n and n not in nombres:
+            nombres.append(n)
+    raices = [base] + [r for r in (rutas_extra or []) if r]
+    raices += [r for r in RUTAS_MODULO if r]
+    vistos = set()
+    for raiz in raices:
+        raiz = os.path.abspath(raiz)
+        if raiz in vistos or raiz == STD_DIR:
+            continue
+        vistos.add(raiz)
+        for nombre in nombres:
+            cand = os.path.join(raiz, *nombre.split('/')) + '.gen'
+            if os.path.isfile(cand):
+                return cand
+        # raiz llamada como el primer segmento: std/math.gen en <repo>/std
+        if len(partes) > 1 and os.path.basename(raiz) == partes[0]:
+            cand = os.path.join(raiz, *partes[1:]) + '.gen'
+            if os.path.isfile(cand):
+                return cand
+    # biblioteca estandar solo con el prefijo explicito `std::`
+    if partes[0] == 'std' and len(partes) > 1:
+        cand = os.path.join(STD_DIR, *partes[1:]) + '.gen'
+        if os.path.isfile(cand):
+            return cand
+    return None
+
+
+def parsear_archivo(ruta, _vistos=None, _cargados=None, rutas_extra=None):
+    """Parsea un .gen resolviendo `use` como modulo.gen o ruta::modulo.gen.
+
+    Busca en el directorio del archivo, `rutas_extra`, `RUTAS_MODULO` y `std/`.
+    Detecta ciclos y carga cada modulo una sola vez (un diamante no es ciclo).
+    """
     _vistos = set() if _vistos is None else _vistos
     _cargados = set() if _cargados is None else _cargados
     ruta = os.path.abspath(ruta)
     if ruta in _vistos:
-        raise SyntaxError('import circular: ' + ruta)
+        raise ErrorSintaxis('import circular: ' + ruta, codigo='SYN002')
     if ruta in _cargados:
         return Nodo('programa', span={'linea': 1, 'columna': 1, 'linea_fin': 1, 'columna_fin': 1}, decls=[])
     _vistos.add(ruta)
@@ -845,10 +1179,9 @@ def parsear_archivo(ruta, _vistos=None, _cargados=None):
     decls = []
     for d in ast.attrs['decls']:
         if d.kind == 'use':
-            modulo = d.attrs['ruta'].split('::')[0]
-            candidato = os.path.join(base, modulo + '.gen')
-            if os.path.isfile(candidato):
-                hijo = parsear_archivo(candidato, _vistos, _cargados)
+            candidato = _candidatos_modulo(base, d.attrs['ruta'], rutas_extra)
+            if candidato:
+                hijo = parsear_archivo(candidato, _vistos, _cargados, rutas_extra)
                 decls.extend(x for x in hijo.attrs['decls'] if x.kind not in ('module', 'use'))
             continue
         decls.append(d)
@@ -874,43 +1207,98 @@ def _renombra_llamadas(nodo, mapa):
             _renombra_llamadas(valor, mapa)
 
 
-def _extrae_lambdas(bloque, salida, mapa, dueno, usados):
+def _ids_de_lambda(nodo, params):
+    """Devuelve True si la lambda usa nombres ajenos a sus parametros."""
+    libres = set()
+
+    def recorre(n, ligados):
+        if isinstance(n, Nodo):
+            if n.kind == 'id':
+                if n.attrs['nombre'] not in ligados:
+                    libres.add(n.attrs['nombre'])
+                return
+            if n.kind == 'let':
+                recorre(n.attrs['valor'], ligados)
+                if n.attrs.get('patron') is not None:
+                    for nombre in nombres_patron(n.attrs['patron']):
+                        if nombre not in params:
+                            libres.add(nombre)
+                elif n.attrs['nombre'] not in params:
+                    libres.add(n.attrs['nombre'])
+                return
+            if n.kind in ('for',):
+                recorre(n.attrs['ini'], ligados)
+                recorre(n.attrs['fin'], ligados)
+                ligados = set(ligados) | {n.attrs['var']}
+                recorre(n.attrs['cuerpo'], ligados)
+                return
+            for v in n.attrs.values():
+                recorre(v, ligados)
+        elif isinstance(n, (list, tuple)):
+            for v in n:
+                recorre(v, ligados)
+
+    recorre(nodo, set(params))
+    return libres
+
+
+def _lambda_sin_captura(lam, nombres_globales):
+    libres = _ids_de_lambda(lam.attrs['cuerpo'], [p.attrs['nombre'] for p in lam.attrs['params']])
+    return not (libres - set(nombres_globales))
+
+
+def _extrae_lambdas(bloque, salida, mapa, dueno, usados, globales, ligados):
     quedan = []
+    vistos = set(ligados)
     for s in bloque.attrs['sentencias']:
-        if s.kind == 'let' and s.attrs['valor'].kind == 'lambda':
+        if (s.kind == 'let' and s.attrs.get('nombre') is not None
+                and s.attrs['valor'].kind == 'lambda' and _lambda_sin_captura(s.attrs['valor'], globales)):
             lam = s.attrs['valor']
             original = s.attrs['nombre']
-            nombre = original
-            if nombre in usados:
-                base = '%s__%s' % (dueno, original)
-                nombre = base
-                n = 2
-                while nombre in usados:
-                    nombre = '%s__%d' % (base, n)
-                    n += 1
-            usados.add(nombre)
-            mapa[original] = nombre
-            salida.append(Nodo('fn', span=lam.span or s.span, nombre=nombre, receptor=None, genericos=[],
-                               params=lam.attrs['params'], ret=None, cuerpo=lam.attrs['cuerpo']))
-            continue
+            # No elevar si el nombre tapa un parametro/local o una funcion
+            # global: renombrar todas las llamadas cambiaria su significado.
+            if original not in vistos and original not in globales:
+                nombre = original
+                if nombre in usados:
+                    base = '%s__%s' % (dueno, original)
+                    nombre = base
+                    n = 2
+                    while nombre in usados:
+                        nombre = '%s__%d' % (base, n)
+                        n += 1
+                usados.add(nombre)
+                mapa[original] = nombre
+                salida.append(Nodo('fn', span=lam.span or s.span, nombre=nombre, receptor=None, genericos=[],
+                                   params=lam.attrs['params'], ret=None, cuerpo=lam.attrs['cuerpo']))
+                vistos.add(original)
+                continue
+        if s.kind == 'let':
+            if s.attrs.get('patron') is not None:
+                vistos.update(nombres_patron(s.attrs['patron']))
+            elif s.attrs.get('nombre') is not None:
+                vistos.add(s.attrs['nombre'])
         if s.kind == 'if':
-            _extrae_lambdas(s.attrs['si'], salida, mapa, dueno, usados)
+            _extrae_lambdas(s.attrs['si'], salida, mapa, dueno, usados, globales, set(vistos))
             if s.attrs['no']:
-                _extrae_lambdas(s.attrs['no'], salida, mapa, dueno, usados)
+                _extrae_lambdas(s.attrs['no'], salida, mapa, dueno, usados, globales, set(vistos))
         elif s.kind in ('while', 'for'):
-            _extrae_lambdas(s.attrs['cuerpo'], salida, mapa, dueno, usados)
+            lig = set(vistos)
+            if s.kind == 'for':
+                lig.add(s.attrs['var'])
+            _extrae_lambdas(s.attrs['cuerpo'], salida, mapa, dueno, usados, globales, lig)
         elif s.kind == 'match':
-            for _, cuerpo in s.attrs['brazos']:
+            for pat, cuerpo in s.attrs['brazos']:
                 if cuerpo.kind == 'bloque':
-                    _extrae_lambdas(cuerpo, salida, mapa, dueno, usados)
+                    _extrae_lambdas(cuerpo, salida, mapa, dueno, usados, globales,
+                                    set(vistos) | set(nombres_patron(pat)))
         quedan.append(s)
     bloque.attrs['sentencias'] = quedan
 
 
-def _desugar_cuerpo(cuerpo, salida, dueno, usados):
+def _desugar_cuerpo(cuerpo, salida, dueno, usados, globales, ligados):
     lambdas = []
     mapa = {}
-    _extrae_lambdas(cuerpo, lambdas, mapa, dueno, usados)
+    _extrae_lambdas(cuerpo, lambdas, mapa, dueno, usados, globales, ligados)
     _renombra_llamadas(cuerpo, mapa)
     for fn_lam in lambdas:
         _renombra_llamadas(fn_lam.attrs['cuerpo'], mapa)
@@ -920,23 +1308,31 @@ def _desugar_cuerpo(cuerpo, salida, dueno, usados):
 def desugar_lambdas(ast):
     """let f = |x: i32| ...  ->  fn f(x: i32) = ...  (lambdas sin captura)
     La funcion generada se inserta ANTES de la que la usa. Si el nombre ya
-    existe, se prefija con la funcion duena y se renombran sus llamadas."""
+    existe, se prefija con la funcion duena y se renombran sus llamadas.
+    Las lambdas que capturan variables locales se dejan como nodo `lambda`
+    para que semantica e IR construyan un entorno por valor."""
     usados = set()
+    globales = {'println', 'lee', 'argv'}
     for d in ast.attrs['decls']:
         if d.kind == 'fn':
             usados.add(d.attrs['nombre'])
+            globales.add(d.attrs['nombre'])
         elif d.kind == 'impl':
             for m in d.attrs['metodos']:
                 usados.add(d.attrs['tipo'] + '_' + m.attrs['nombre'])
+                globales.add(d.attrs['tipo'] + '_' + m.attrs['nombre'])
+                globales.add(m.attrs['nombre'])
     finales = []
     for d in ast.attrs['decls']:
         if d.kind == 'fn' and d.attrs['cuerpo'] is not None and d.attrs['cuerpo'].kind == 'bloque':
-            _desugar_cuerpo(d.attrs['cuerpo'], finales, d.attrs['nombre'], usados)
+            lig = {p.attrs['nombre'] for p in (d.attrs.get('params') or [])}
+            _desugar_cuerpo(d.attrs['cuerpo'], finales, d.attrs['nombre'], usados, globales, lig)
         elif d.kind == 'impl':
             for m in d.attrs['metodos']:
                 if m.attrs['cuerpo'] is not None and m.attrs['cuerpo'].kind == 'bloque':
                     dueno = d.attrs['tipo'] + '_' + m.attrs['nombre']
-                    _desugar_cuerpo(m.attrs['cuerpo'], finales, dueno, usados)
+                    lig = {p.attrs['nombre'] for p in (m.attrs.get('params') or [])}
+                    _desugar_cuerpo(m.attrs['cuerpo'], finales, dueno, usados, globales, lig)
         finales.append(d)
     ast.attrs['decls'] = finales
     return ast

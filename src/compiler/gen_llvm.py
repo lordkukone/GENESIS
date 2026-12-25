@@ -12,12 +12,15 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'semantica'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ir'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from diagnostico import ErrorBackendNoSoportado  # noqa: E402
 from gen_parser import parsear, parsear_archivo  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
 from gen_tipos_ir import (  # noqa: E402
     DESPLAZAMIENTO_MAX, TIPO_LLVM as TIPO, info_array_ir, registra_array_ir,
     registra_arrays_ir, tipo_a_llvm)
 from gen_ir import a_ir  # noqa: E402
+from gen_stdlib_rt import RT_FIRMAS, usa_runtime, rt_llvm_code, mem_llvm_code  # noqa: E402
 
 BIN_INT = {'+': 'add', '-': 'sub', '*': 'mul', '/': 'sdiv', '%': 'srem',
            '<<': 'shl', '>>': 'ashr', '&': 'and', '|': 'or', '^': 'xor'}
@@ -54,11 +57,28 @@ def _decodifica_cadena(txt):
     return ''.join(res)
 
 
+def _usa_closures(ir_texto):
+    if 'make_closure ' in ir_texto:
+        return True
+    if re.search(r'fn \w+\(.*?\) -> fn \{', ir_texto):
+        return True
+    if re.search(r'struct \w+ \{[^}]*: fn[ ,}]', ir_texto):
+        return True
+    if 'array__fn' in ir_texto or re.search(r'\bslot array fn\[', ir_texto):
+        return True
+    if re.search(r'__fn\b', ir_texto):
+        return True
+    return False
+
+
 def llvm_de_ir(ir_texto):
     lineas = ir_texto.splitlines()
+    modo_closures = _usa_closures(ir_texto)
+    usa_mem = bool(modo_closures or ' = alloc ' in ir_texto or '__rt_memoria_' in ir_texto)
     structs = {}       # nombre -> [(campo, tipo genesis)]
     orden_structs = []
     firmas = {}        # nombre -> tipo llvm retorno
+    fns_info = []
     for linea in lineas:
         s = linea.strip()
         ms = re.match(r'struct (\w+) \{ (.*) \}$', s)
@@ -75,11 +95,19 @@ def llvm_de_ir(ir_texto):
         mf = re.match(r'fn (\w+)\((.*?)\) -> ([^\s{]+) \{', s)
         if mf:
             args_tipos = []
+            args_nombres = []
             if mf.group(2).strip():
                 for p in mf.group(2).split(','):
                     pn, pt = [x.strip() for x in p.split(':', 1)]
                     args_tipos.append(pt)
+                    args_nombres.append((pn, pt))
             firmas[mf.group(1)] = (mf.group(3), args_tipos)
+            fns_info.append((mf.group(1), mf.group(3), args_nombres))
+
+    usa_rt = usa_runtime(ir_texto)
+    if usa_rt:
+        for n_rt, (r_rt, ps_rt) in RT_FIRMAS.items():
+            firmas[n_rt] = (r_rt, list(ps_rt))
 
     arrays = {}
     orden_arrays = []
@@ -90,6 +118,10 @@ def llvm_de_ir(ir_texto):
     registra_arrays_ir(ir_texto, arrays, orden_arrays)
 
     def tipo_llvm(t):
+        if t.startswith('ref__'):
+            return 'ptr'
+        if modo_closures and t == 'fn':
+            return '{ ptr, ptr }'
         return tipo_a_llvm(t, structs, arrays)
 
     firmas_fn = {}
@@ -277,6 +309,14 @@ def llvm_de_ir(ir_texto):
                 'nada:',
                 '  ret i32 0',
                 '}', '']
+    if usa_mem:
+        cabecera.insert(5, 'declare ptr @calloc(i64, i64)')
+        cabecera.insert(5, 'declare i32 @atexit(ptr)')
+        if not usa_rt:
+            cabecera.insert(5, 'declare void @free(ptr)')
+            cabecera.insert(5, 'declare ptr @realloc(ptr, i64)')
+    if 'streq' in ir_texto and not usa_rt:
+        cabecera.insert(5, 'declare i32 @strcmp(ptr, ptr)')
     def emite_tipo(nombre, vistos):
         if nombre in vistos:
             return
@@ -288,8 +328,9 @@ def llvm_de_ir(ir_texto):
             cabecera.append('%%%s = type [%d x %s]' % (nombre, n, tipo_llvm(elem)))
         elif nombre in structs:
             for _, ct in structs[nombre]:
-                if ct in structs or ct in arrays:
-                    emite_tipo(ct, vistos)
+                ct_base = ct[5:] if ct.startswith('ref__') else ct
+                if ct_base in structs or ct_base in arrays:
+                    emite_tipo(ct_base, vistos)
             campos = ', '.join(tipo_llvm(ct) for _, ct in structs[nombre]) or ''
             cabecera.append('%%%s = type { %s }' % (nombre, campos))
 
@@ -298,6 +339,10 @@ def llvm_de_ir(ir_texto):
         emite_tipo(nombre, vistos_tipos)
     for nombre in orden_arrays:
         emite_tipo(nombre, vistos_tipos)
+    if usa_rt:
+        cabecera.extend(rt_llvm_code().splitlines())
+    if usa_mem:
+        cabecera.extend(mem_llvm_code().strip('\n').splitlines())
     cabecera.append('')
 
     out = []
@@ -324,6 +369,7 @@ def llvm_de_ir(ir_texto):
     params_tipo = {}
     params_fn = set()
     tipos_temp = {}
+    tipos_ref = {}
     ret_actual = 'i32'
     terminado = False
     allocas = []
@@ -396,6 +442,41 @@ def llvm_de_ir(ir_texto):
             j += 1
         return ''
 
+    if modo_closures:
+        for nombre, ret, params in fns_info:
+            if nombre == 'main':
+                continue
+            ret_ll = tipo_llvm(ret)
+            es_lam_cap = nombre.startswith('__gen_lam') and params and params[0][0] == '__env'
+            if not es_lam_cap:
+                plist = ['ptr %__env'] + ['%s %%%s' % (tipo_llvm(pt), pn) for pn, pt in params]
+                args = ', '.join('%s %%%s' % (tipo_llvm(pt), pn) for pn, pt in params)
+                out.append('define %s @__gen_wrap_%s(%s) {' % (ret_ll, nombre, ', '.join(plist)))
+                out.append('entry:')
+                if ret == 'void':
+                    out.append('  call void @%s(%s)' % (nombre, args))
+                    out.append('  ret void')
+                else:
+                    out.append('  %%__r = call %s @%s(%s)' % (ret_ll, nombre, args))
+                    out.append('  ret %s %%__r' % ret_ll)
+                out.append('}')
+                out.append('')
+            if es_lam_cap:
+                env_t = params[0][1]
+                env_ll = tipo_llvm(env_t)
+                plist = ['ptr %__envp'] + ['%s %%%s' % (tipo_llvm(pt), pn) for pn, pt in params[1:]]
+                args = ['%s %%__envcopy' % env_ll] + ['%s %%%s' % (tipo_llvm(pt), pn) for pn, pt in params[1:]]
+                out.append('define %s @__gen_thunk_%s(%s) {' % (ret_ll, nombre, ', '.join(plist)))
+                out.append('entry:')
+                out.append('  %%__envcopy = load %s, ptr %%__envp' % env_ll)
+                if ret == 'void':
+                    out.append('  call void @%s(%s)' % (nombre, ', '.join(args)))
+                    out.append('  ret void')
+                else:
+                    out.append('  %%__r = call %s @%s(%s)' % (ret_ll, nombre, ', '.join(args)))
+                    out.append('  ret %s %%__r' % ret_ll)
+                out.append('}')
+                out.append('')
     i = 0
     while i < len(lineas):
         s = lineas[i].strip()
@@ -412,6 +493,7 @@ def llvm_de_ir(ir_texto):
             params_tipo = {}
             params_fn = set()
             tipos_temp = {}
+            tipos_ref = {}
             terminado = False
             allocas = []
             punto_allocas = 0
@@ -452,6 +534,8 @@ def llvm_de_ir(ir_texto):
                 out[punto_allocas:punto_allocas] = allocas
                 allocas = []
             if not terminado:
+                if nombre_fn == 'main' and usa_mem:
+                    out.append('  call void @__gen_mem_liberar_todo()')
                 out.append('  ret void' if ret_actual == 'void' else '  unreachable')
             out.append('}')
             out.append('')
@@ -491,7 +575,9 @@ def llvm_de_ir(ir_texto):
         if m:
             destino, t_ir = m.group(1), m.group(2)
             tl = tipo_llvm(t_ir)
-            if tl == 'ptr' or t_ir == 'fn':
+            if modo_closures and t_ir == 'fn':
+                z = 'zeroinitializer'
+            elif tl == 'ptr' or t_ir == 'fn':
                 z = 'null'
             elif t_ir in structs or t_ir in arrays or t_ir.startswith('array__'):
                 z = 'zeroinitializer'
@@ -668,6 +754,9 @@ def llvm_de_ir(ir_texto):
                 idx, ft = info_campo(tb, campo)
                 out.append('  %s = extractvalue %s %%%s, %d' % (destino, tb, base, idx))
                 tipos_temp[destino] = ft
+                ft_ir = dict(structs.get(tb.lstrip('%'), [])).get(campo, 'i32')
+                if ft_ir.startswith('ref__'):
+                    tipos_ref[destino] = ft_ir[5:]
                 continue
             tb = tipo_slot_base(base)
             idx, ft = busca_campo(base, campo)
@@ -677,6 +766,82 @@ def llvm_de_ir(ir_texto):
                 gep, nombre_struct, ptr_base(base), idx))
             out.append('  %s = load %s, ptr %%%s' % (destino, ft, gep))
             tipos_temp[destino] = ft
+            ft_ir = dict(structs.get(nombre_struct, [])).get(campo, 'i32')
+            if ft_ir.startswith('ref__'):
+                tipos_ref[destino] = ft_ir[5:]
+            continue
+
+        # --- referencias a celdas
+        m = re.match(r'(%t\d+) = alloc (\w+)$', s)
+        if m:
+            destino, base = m.group(1), m.group(2)
+            tll = tipo_llvm(base)
+            gep = nuevo('az')
+            sz = nuevo('asz')
+            out.append('  %%%s = getelementptr %s, ptr null, i32 1' % (gep, tll))
+            out.append('  %%%s = ptrtoint ptr %%%s to i64' % (sz, gep))
+            out.append('  %s = call ptr @__gen_mem_alloc(i64 %%%s)' % (destino, sz))
+            tipos_temp[destino] = 'ptr'
+            tipos_ref[destino] = base
+            continue
+        m = re.match(r'(%t\d+) = deref (%\w+)$', s)
+        if m:
+            destino, fuente = m.group(1), m.group(2)
+            base = tipos_ref.get(fuente, 'i32')
+            tll = tipo_llvm(base)
+            out.append('  %s = load %s, ptr %s' % (destino, tll, val_llvm(fuente)))
+            tipos_temp[destino] = tll
+            continue
+        m = re.match(r'deref_store (%\w+), (.+)$', s)
+        if m:
+            fuente, valor = m.group(1), m.group(2).strip()
+            base = tipos_ref.get(fuente, 'i32')
+            tll = tipo_llvm(base)
+            out.append('  store %s %s, ptr %s' % (tll, val_llvm(valor), val_llvm(fuente)))
+            continue
+        m = re.match(r'(%t\d+) = ref_field (%\w+), (\w+)$', s)
+        if m:
+            destino, fuente, campo = m.group(1), m.group(2), m.group(3)
+            base = tipos_ref.get(fuente, '')
+            campos = dict(structs.get(base, []))
+            idx = 0
+            for j, (cn, _ct) in enumerate(structs.get(base, [])):
+                if cn == campo:
+                    idx = j
+                    break
+            ft_ir = campos.get(campo, 'i32')
+            out.append('  %s = getelementptr %%%s, ptr %s, i32 0, i32 %d' % (
+                destino, base, val_llvm(fuente), idx))
+            tipos_temp[destino] = 'ptr'
+            tipos_ref[destino] = ft_ir
+            continue
+        m = re.match(r'(%t\d+) = ref_index (%\w+), (.+)$', s)
+        if m:
+            destino, fuente = m.group(1), m.group(2)
+            idx_txt = m.group(3).strip()
+            base = tipos_ref.get(fuente, '')
+            info = info_array_ir(base)
+            elem_ir, n = info if info else ('i32', None)
+            elem_ll = tipo_llvm(elem_ir)
+            lit = '[%d x %s]' % (n, elem_ll) if n is not None else tipo_llvm(base)
+            idx = val_llvm(idx_txt)
+            if n is not None:
+                out.append('  call void @__genesis_check_bounds(i32 %s, i32 %d)' % (idx, n))
+            out.append('  %s = getelementptr %s, ptr %s, i32 0, i32 %s' % (
+                destino, lit, val_llvm(fuente), idx))
+            tipos_temp[destino] = 'ptr'
+            tipos_ref[destino] = elem_ir
+            continue
+
+        m = re.match(r'(%t\d+) = streq ([^,]+), (.+)$', s)
+        if m:
+            destino = m.group(1)
+            a = val_llvm(m.group(2).strip())
+            b = val_llvm(m.group(3).strip())
+            tmp = nuevo('sc')
+            out.append('  %%%s = call i32 @strcmp(ptr %s, ptr %s)' % (tmp, a, b))
+            out.append('  %s = icmp eq i32 %%%s, 0' % (destino, tmp))
+            tipos_temp[destino] = 'i1'
             continue
 
         # --- constantes
@@ -736,8 +901,30 @@ def llvm_de_ir(ir_texto):
         m = re.match(r'(%t\d+) = global %(\w+)', s)
         if m:
             destino, objetivo = m.group(1), m.group(2)
+            if modo_closures:
+                gv = nuevo('gv')
+                out.append('  %%%s = insertvalue { ptr, ptr } poison, ptr @__gen_wrap_%s, 0' % (gv, objetivo))
+                out.append('  %s = insertvalue { ptr, ptr } %%%s, ptr null, 1' % (destino, gv))
+                tipos_temp[destino] = '{ ptr, ptr }'
+                continue
             out.append('  %s = getelementptr i8, ptr @%s, i64 0' % (destino, objetivo))
             tipos_temp[destino] = 'ptr'
+            continue
+        m = re.match(r'(%t\d+) = make_closure %(\w+), (%\w+)', s)
+        if m and modo_closures:
+            destino, lam, envv = m.group(1), m.group(2), m.group(3)
+            env_ll = tipo_valor(envv)
+            gep = nuevo('szg')
+            sz = nuevo('sz')
+            mem = nuevo('mem')
+            cv = nuevo('cl')
+            out.append('  %%%s = getelementptr %s, ptr null, i32 1' % (gep, env_ll))
+            out.append('  %%%s = ptrtoint ptr %%%s to i64' % (sz, gep))
+            out.append('  %%%s = call ptr @__gen_mem_alloc(i64 %%%s)' % (mem, sz))
+            out.append('  store %s %s, ptr %%%s' % (env_ll, val_llvm(envv), mem))
+            out.append('  %%%s = insertvalue { ptr, ptr } poison, ptr @__gen_thunk_%s, 0' % (cv, lam))
+            out.append('  %s = insertvalue { ptr, ptr } %%%s, ptr %%%s, 1' % (destino, cv, mem))
+            tipos_temp[destino] = '{ ptr, ptr }'
             continue
 
         # --- conversiones
@@ -793,6 +980,9 @@ def llvm_de_ir(ir_texto):
                 allocas.append('  %%%s = alloca %s' % (tmp, t))
                 out.append('  store %s %s, ptr %%%s' % (t, v, tmp))
                 out.append('  %s = load %s, ptr %%%s' % (destino, t, tmp))
+            fuente_al = m.group(2).strip()
+            if fuente_al in tipos_ref:
+                tipos_ref[destino] = tipos_ref[fuente_al]
             tipos_temp[destino] = t
             continue
 
@@ -854,6 +1044,7 @@ def llvm_de_ir(ir_texto):
                 tipos_temp[destino] = 'i1'
             continue
 
+        nro_actual = i
         # --- llamadas e IO
         m = re.match(r'(%t\d+) = call (%?\w+)\((.*)\)', s)
         if m:
@@ -874,12 +1065,33 @@ def llvm_de_ir(ir_texto):
                 clave = nombre.lstrip('%') if nombre.startswith('%') else nombre
                 sig = firmas_fn.get((nombre_fn, clave))
                 if sig is None:
-                    raise NotImplementedError('falta la firma de fn %s en %s' % (nombre, nombre_fn))
+                    raise ErrorBackendNoSoportado(
+                        'falta la firma de fn %s en %s' % (nombre, nombre_fn),
+                        linea=nro_actual, columna=1, codigo='LLVM001',
+                        fase='backend_llvm')
                 tipo_ret_ll, tipos_args_ll = sig
                 piezas = []
                 for k, x in enumerate(args):
                     tt = tipos_args_ll[k]
                     piezas.append('%s %s' % (tt, val_llvm(x)))
+                if modo_closures:
+                    if nombre.startswith('%'):
+                        objeto = nombre
+                    else:
+                        objv = nuevo('fo')
+                        out.append('  %%%s = load { ptr, ptr }, ptr %s' % (objv, ptr_base(nombre)))
+                        objeto = '%' + objv
+                    code = nuevo('fc')
+                    envp = nuevo('fe')
+                    out.append('  %%%s = extractvalue { ptr, ptr } %s, 0' % (code, objeto))
+                    out.append('  %%%s = extractvalue { ptr, ptr } %s, 1' % (envp, objeto))
+                    env_arg = ['ptr %%%s' % envp] + piezas
+                    if tipo_ret_ll == 'void':
+                        out.append('  call void %%%s(%s)' % (code, ', '.join(env_arg)))
+                    else:
+                        out.append('  %s = call %s %%%s(%s)' % (destino, tipo_ret_ll, code, ', '.join(env_arg)))
+                        tipos_temp[destino] = tipo_ret_ll
+                    continue
                 if nombre.startswith('%'):
                     operando = nombre
                 else:
@@ -907,12 +1119,29 @@ def llvm_de_ir(ir_texto):
                 clave = nombre.lstrip('%') if nombre.startswith('%') else nombre
                 sig = firmas_fn.get((nombre_fn, clave))
                 if sig is None:
-                    raise NotImplementedError('falta la firma de fn %s en %s' % (nombre, nombre_fn))
+                    raise ErrorBackendNoSoportado(
+                        'falta la firma de fn %s en %s' % (nombre, nombre_fn),
+                        linea=nro_actual, columna=1, codigo='LLVM001',
+                        fase='backend_llvm')
                 tipo_ret_ll, tipos_args_ll = sig
                 piezas = []
                 for k, x in enumerate(args):
                     tt = tipos_args_ll[k]
                     piezas.append('%s %s' % (tt, val_llvm(x)))
+                if modo_closures:
+                    if nombre.startswith('%'):
+                        objeto = nombre
+                    else:
+                        objv = nuevo('fo')
+                        out.append('  %%%s = load { ptr, ptr }, ptr %s' % (objv, ptr_base(nombre)))
+                        objeto = '%' + objv
+                    code = nuevo('fc')
+                    envp = nuevo('fe')
+                    out.append('  %%%s = extractvalue { ptr, ptr } %s, 0' % (code, objeto))
+                    out.append('  %%%s = extractvalue { ptr, ptr } %s, 1' % (envp, objeto))
+                    env_arg = ['ptr %%%s' % envp] + piezas
+                    out.append('  call void %%%s(%s)' % (code, ', '.join(env_arg)))
+                    continue
                 if nombre.startswith('%'):
                     operando = nombre
                 else:
@@ -1015,13 +1244,18 @@ def llvm_de_ir(ir_texto):
         m = re.match(r'ret(?:\s+(.+))?$', s)
         if m:
             v = (m.group(1) or '').strip()
+            if nombre_fn == 'main' and usa_mem:
+                out.append('  call void @__gen_mem_liberar_todo()')
             if v in ('', 'void'):
                 out.append('  ret void')
             else:
                 out.append('  ret %s %s' % (ret_actual, val_llvm(v)))
             terminado = True
             continue
-        out.append('  ; no bajado: ' + s)
+        if s.startswith('gpu_'):
+            out.append('  ; GPU IR (sin ejecucion CUDA en host): ' + s)
+        else:
+            out.append('  ; no bajado: ' + s)
 
     resultado = out
     fmt = ['@.fmt = private constant [4 x i8] c"%s\\0A\\00"' % '%s',
@@ -1049,16 +1283,18 @@ fn main() -> i32 {
 if __name__ == '__main__':
     from gen_ssa import a_ssa
     from gen_verificador import ErrorIR, exige_ir_valida
+    from gen_efectos import analiza_efectos
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     ast = parsear_archivo(args[0]) if args else parsear(PROGRAMA)
     analiza(ast)
+    efectos = analiza_efectos(ast)
     ir = a_ir(ast)
     try:
         if '--ssa' in sys.argv:
             ir = a_ssa(ir)
-            exige_ir_valida(ir, exigir_ssa=True)
+            exige_ir_valida(ir, exigir_ssa=True, efectos=efectos)
         else:
-            exige_ir_valida(ir)
+            exige_ir_valida(ir, efectos=efectos)
     except ErrorIR as e:
         print('IR INVALIDA:', e, file=sys.stderr)
         raise SystemExit(2)

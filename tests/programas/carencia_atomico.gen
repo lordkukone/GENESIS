@@ -1,0 +1,9 @@
+// carencia: Atomico<i32> (nuevo, sumar, cargar)
+// esperado: 8
+module t;
+
+fn main() -> i32 {
+    let a: Atomico<i32> = Atomico<i32>::nuevo(5);
+    a.sumar(3);
+    return a.cargar();
+}

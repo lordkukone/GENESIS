@@ -97,14 +97,17 @@ class Ambito:
         self.padre = padre
         self.vars = {}
         self.mutables = set()
+        self.decl_nodos = {}
         self.referencias = {}
         self.prestamos = []
+        self.movidos = set()
         self.limite_lambda = padre.limite_lambda if padre else None
 
-    def declara(self, nombre, tipo, mutable=False):
+    def declara(self, nombre, tipo, mutable=False, nodo=None):
         if nombre in self.vars:
             raise ErrorTipos('ya declarado: %s' % nombre)
         self.vars[nombre] = tipo
+        self.decl_nodos[nombre] = nodo
         if mutable:
             self.mutables.add(nombre)
 
@@ -146,6 +149,11 @@ class Ambito:
             a = a.padre
         return activos
 
+    def registra_ref_param(self, nombre, mutable):
+        """Marca un parametro &T/&mut T como prestamo vivo del propio ambito."""
+        self.referencias[nombre] = (self, nombre, mutable)
+        self.prestamos.append((self, nombre, mutable, nombre))
+
     def comprueba_sin_sombra_prestada(self, nombre):
         if nombre in self.vars:
             return
@@ -155,14 +163,58 @@ class Ambito:
                 if nom_d == nombre:
                     raise ErrorTipos(
                         'no se puede ocultar una variable prestada: %s' % nombre)
-            ref = a.referencias.get(nombre)
-            if ref is not None and ref[0] is a and ref[1] == nombre:
-                raise ErrorTipos(
-                    'no se puede ocultar una variable prestada: %s' % nombre)
+            a = a.padre
+
+    # ---- move semantics: variables movidas (afines) ----
+    def marca_movido(self, nombre):
+        a = self
+        while a:
+            if nombre in a.vars:
+                a.movidos.add(nombre)
+                return
+            a = a.padre
+
+    def esta_movido(self, nombre):
+        a = self
+        while a:
+            if nombre in a.vars:
+                return nombre in a.movidos
+            a = a.padre
+        return False
+
+    def desmarca_movido(self, nombre):
+        a = self
+        while a:
+            if nombre in a.vars:
+                a.movidos.discard(nombre)
+                return
             a = a.padre
 
 
 FUNCIONES = {}
+CONSTANTES = {}
+MATH_FN = {
+    'abs': [(('i32',), 'i32', '__rt_math_abs_i32'),
+            (('f32',), 'f32', '__rt_math_abs_f32'),
+            (('f64',), 'f64', '__rt_math_abs_f64')],
+    'min': [(('i32', 'i32'), 'i32', '__rt_math_min_i32'),
+            (('f32', 'f32'), 'f32', '__rt_math_min_f32'),
+            (('f64', 'f64'), 'f64', '__rt_math_min_f64')],
+    'max': [(('i32', 'i32'), 'i32', '__rt_math_max_i32'),
+            (('f32', 'f32'), 'f32', '__rt_math_max_f32'),
+            (('f64', 'f64'), 'f64', '__rt_math_max_f64')],
+    'clamp': [(('i32', 'i32', 'i32'), 'i32', '__rt_math_clamp_i32'),
+              (('f32', 'f32', 'f32'), 'f32', '__rt_math_clamp_f32'),
+              (('f64', 'f64', 'f64'), 'f64', '__rt_math_clamp_f64')],
+    'sqrt': [(('f32',), 'f32', '__rt_math_sqrt_f32'),
+             (('f64',), 'f64', '__rt_math_sqrt_f64')],
+    'floor': [(('f32',), 'f32', '__rt_math_floor_f32'),
+              (('f64',), 'f64', '__rt_math_floor_f64')],
+    'ceil': [(('f32',), 'f32', '__rt_math_ceil_f32'),
+             (('f64',), 'f64', '__rt_math_ceil_f64')],
+    'pow': [(('f32', 'f32'), 'f32', '__rt_math_pow_f32'),
+            (('f64', 'f64'), 'f64', '__rt_math_pow_f64')],
+}
 ESTRUCTURAS = {}
 STRUCT_PLANTILLAS = {}
 ENUMS = {}
@@ -182,6 +234,7 @@ _PLANTILLAS_ARRAY = {}
 _SPECS = []
 _NOMBRES_FN = set()
 RETORNO_ACTUAL = []
+ORIGEN_REF_ACTUAL = []
 RETORNO_INFERIDO = []
 _LAMBDAS = []
 _LAMBDA_N = [0]
@@ -225,6 +278,10 @@ def _registra_builtins_stdlib():
         _NODOS_STRUCT[nombre] = _plantilla_builtin(nombre, [], [('_ptr', 'str')])
     STRUCT_PLANTILLAS['Vec'] = _plantilla_builtin(
         'Vec', ['T'], [('_ptr', 'str')])
+    STRUCT_PLANTILLAS['Canal'] = _plantilla_builtin(
+        'Canal', ['T'], [('_ptr', 'str')])
+    STRUCT_PLANTILLAS['Atomico'] = _plantilla_builtin(
+        'Atomico', ['T'], [('_ptr', 'str')])
     for nombre, (ret, params) in RT_FIRMAS.items():
         FUNCIONES[nombre] = (ret, list(params))
     for base in ('String', 'Buffer'):
@@ -243,6 +300,74 @@ def _es_vec_builtin(tb):
             and STRUCT_PLANTILLAS['Vec'].attrs.get('builtin_stdlib'))
 
 
+def _es_canal_builtin(tb):
+    return (_es_struct_generico(tb) and tb[1] == 'Canal' and len(tb[2]) == 1
+            and 'Canal' in STRUCT_PLANTILLAS
+            and STRUCT_PLANTILLAS['Canal'].attrs.get('builtin_stdlib'))
+
+
+def _es_atomico_builtin(tb):
+    return (_es_struct_generico(tb) and tb[1] == 'Atomico' and len(tb[2]) == 1
+            and 'Atomico' in STRUCT_PLANTILLAS
+            and STRUCT_PLANTILLAS['Atomico'].attrs.get('builtin_stdlib'))
+
+
+def _es_tipo_move(t):
+    """True si el tipo es 'Move' (no Copy): String, Vec, otros handles y structs con Move."""
+    if isinstance(t, str):
+        if t in ('i32', 'f32', 'f64', 'bool', 'str', 'char', 'void'):
+            return False
+        if t == 'String':
+            return True
+        if t in ESTRUCTURAS:
+            for _cn, ct in ESTRUCTURAS[t].items():
+                if _es_tipo_move(ct):
+                    return True
+            return False
+        return False
+    if isinstance(t, dict):
+        if 'ref' in t:
+            return False
+        if 'array' in t:
+            return _es_tipo_move(t['array'])
+        if 'base' in t:
+            return False
+    if isinstance(t, tuple) and t:
+        if t[0] == 'struct':
+            if t[1] in ('Vec', 'Canal', 'Atomico'):
+                return True
+            try:
+                clave = _clave_estructura(t)
+            except Exception:
+                return False
+            if clave in ESTRUCTURAS:
+                for _cn, ct in ESTRUCTURAS[clave].items():
+                    if _es_tipo_move(ct):
+                        return True
+            return False
+        if t[0] == 'option':
+            return _es_tipo_move(t[1])
+        if t[0] == 'result':
+            return _es_tipo_move(t[1]) or _es_tipo_move(t[2])
+        if t[0] == 'tuple':
+            return any(_es_tipo_move(x) for x in t[1])
+        if t[0] == 'fn':
+            return False
+    return False
+
+
+def _base_de_ref(n):
+    """Variable base de una expresion de referencia: &v[0], &v.campo, v..."""
+    k = n.kind
+    if k == 'id':
+        return n.attrs['nombre']
+    if k in ('index', 'campo'):
+        return _base_de_ref(n.attrs['base'])
+    if k == 'ref':
+        return _base_de_ref(n.attrs['valor'])
+    return None
+
+
 def _tiene_marcador(x):
     if isinstance(x, str):
         return x.startswith('$')
@@ -255,6 +380,18 @@ def _tiene_marcador(x):
 
 def normaliza_tipo(t, nodo=None):
     return normaliza_tipo_comun(t, nodo=nodo, error=ErrorTipos)
+
+
+def _comprueba_math(n, amb, nombre):
+    args = n.attrs['args']
+    tipos = [comprueba_expr(a, amb) for a in args]
+    for params, ret, rt in MATH_FN[nombre]:
+        if len(params) == len(tipos) and all(tipos[i] == params[i] for i in range(len(params))):
+            n.attrs['math_rt'] = rt
+            n.attrs['tipo_ret'] = ret
+            return ret
+    raise ErrorTipos('math %s: no acepta (%s) - usa i32/f32/f64 del mismo tipo' % (
+        nombre, ', '.join(_nombre_tipo(t) for t in tipos)), nodo=n)
 
 
 def _valida_payload_op(tipo, interno, nodo=None):
@@ -360,12 +497,12 @@ def campos_ir_compuesto(t):
     return None
 
 
-def _unifica_tipo(esperado, real, enlaces, descripcion, nodo):
+def _unifica_tipo(esperado, real, enlaces, descripcion, nodo, largos=None):
     if _es_ref(esperado) or _es_ref(real):
         if not (_es_ref(esperado) and _es_ref(real)) or bool(esperado[1]) != bool(real[1]):
             raise ErrorTipos('%s: esperaba %s, das %s' % (
                 descripcion, _nombre_tipo(esperado), _nombre_tipo(real)), nodo=nodo)
-        _unifica_tipo(esperado[2], real[2], enlaces, descripcion, nodo)
+        _unifica_tipo(esperado[2], real[2], enlaces, descripcion, nodo, largos)
         return
     if isinstance(esperado, str) and esperado.startswith('$'):
         anterior = enlaces.get(esperado)
@@ -378,23 +515,29 @@ def _unifica_tipo(esperado, real, enlaces, descripcion, nodo):
         if not (_es_option(esperado) and _es_option(real)):
             raise ErrorTipos('%s: esperaba %s, das %s' % (
                 descripcion, _nombre_tipo(esperado), _nombre_tipo(real)), nodo=nodo)
-        _unifica_tipo(esperado[1], real[1], enlaces, descripcion, nodo)
+        _unifica_tipo(esperado[1], real[1], enlaces, descripcion, nodo, largos)
         return
     if _es_result(esperado) or _es_result(real):
         if not (_es_result(esperado) and _es_result(real)):
             raise ErrorTipos('%s: esperaba %s, das %s' % (
                 descripcion, _nombre_tipo(esperado), _nombre_tipo(real)), nodo=nodo)
-        _unifica_tipo(esperado[1], real[1], enlaces, '%s (Ok)' % descripcion, nodo)
-        _unifica_tipo(esperado[2], real[2], enlaces, '%s (Err)' % descripcion, nodo)
+        _unifica_tipo(esperado[1], real[1], enlaces, '%s (Ok)' % descripcion, nodo, largos)
+        _unifica_tipo(esperado[2], real[2], enlaces, '%s (Err)' % descripcion, nodo, largos)
         return
     if _es_array(esperado) or _es_array(real):
         if not (_es_array(esperado) and _es_array(real)):
             raise ErrorTipos('%s: esperaba %s, das %s' % (
                 descripcion, _nombre_tipo(esperado), _nombre_tipo(real)), nodo=nodo)
-        if esperado.get('n') != real.get('n'):
+        n_esp, n_real = esperado.get('n'), real.get('n')
+        if n_esp is not None and n_esp != n_real:
             raise ErrorTipos('%s: esperaba %s, das %s' % (
                 descripcion, _nombre_tipo(esperado), _nombre_tipo(real)), nodo=nodo)
-        _unifica_tipo(esperado['array'], real['array'], enlaces, descripcion, nodo)
+        if n_esp is None and n_real is None:
+            raise ErrorTipos('%s: array sin longitud concreta en %s' % (
+                descripcion, _nombre_tipo(real)), nodo=nodo)
+        _unifica_tipo(esperado['array'], real['array'], enlaces, descripcion, nodo, largos)
+        if n_esp is None and largos is not None:
+            largos.append(n_real)
         return
     if _es_struct_generico(esperado) or _es_struct_generico(real):
         if not (_es_struct_generico(esperado) and _es_struct_generico(real)):
@@ -404,7 +547,7 @@ def _unifica_tipo(esperado, real, enlaces, descripcion, nodo):
             raise ErrorTipos('%s: esperaba %s, das %s' % (
                 descripcion, _nombre_tipo(esperado), _nombre_tipo(real)), nodo=nodo)
         for i, (ae, ar) in enumerate(zip(esperado[2], real[2]), 1):
-            _unifica_tipo(ae, ar, enlaces, '%s arg %d' % (descripcion, i), nodo)
+            _unifica_tipo(ae, ar, enlaces, '%s arg %d' % (descripcion, i), nodo, largos)
         return
     if _es_tipo_fn(esperado):
         if not _es_tipo_fn(real):
@@ -417,9 +560,9 @@ def _unifica_tipo(esperado, real, enlaces, descripcion, nodo):
         if len(esperado[2]) != len(real[2]):
             raise ErrorTipos('%s: esperaba %s, das %s' % (
                 descripcion, _nombre_tipo(esperado), _nombre_tipo(real)), nodo=nodo)
-        _unifica_tipo(esperado[1], real[1], enlaces, descripcion, nodo)
+        _unifica_tipo(esperado[1], real[1], enlaces, descripcion, nodo, largos)
         for i, (pe, pr) in enumerate(zip(esperado[2], real[2])):
-            _unifica_tipo(pe, pr, enlaces, '%s arg %d' % (descripcion, i + 1), nodo)
+            _unifica_tipo(pe, pr, enlaces, '%s arg %d' % (descripcion, i + 1), nodo, largos)
         return
     if esperado != real:
         raise ErrorTipos('%s: esperaba %s, das %s' % (
@@ -433,6 +576,8 @@ def _tipo_fn(ret, params):
 def _compatible(esperado, real):
     if esperado == real:
         return True
+    if isinstance(esperado, str) and esperado.startswith('$'):
+        return True
     if _es_ref(esperado) and _es_ref(real):
         if esperado[1] and not real[1]:
             return False
@@ -442,6 +587,25 @@ def _compatible(esperado, real):
         if n_esp is not None and n_esp != real.get('n'):
             return False
         return _compatible(esperado.get('array'), real.get('array'))
+    if _es_option(esperado) and _es_option(real):
+        return _compatible(esperado[1], real[1])
+    if _es_result(esperado) and _es_result(real):
+        return (_compatible(esperado[1], real[1])
+                and _compatible(esperado[2], real[2]))
+    if _es_struct_generico(esperado) and _es_struct_generico(real):
+        if esperado[1] != real[1] or len(esperado[2]) != len(real[2]):
+            return False
+        return all(_compatible(a, b) for a, b in zip(esperado[2], real[2]))
+    if _es_tipo_fn(esperado):
+        if esperado == 'fn':
+            return _es_tipo_fn(real)
+        if not _es_tipo_fn(real) or real == 'fn':
+            return False
+        if len(esperado[2]) != len(real[2]):
+            return False
+        return (_compatible(esperado[1], real[1])
+                and all(_compatible(a, b)
+                        for a, b in zip(esperado[2], real[2])))
     return esperado == 'fn' and _es_tipo_fn(real)
 
 
@@ -590,6 +754,219 @@ def _eval_constante_i32(n):
     return None, None
 
 
+_TIPOS_CONST_ESCALARES = ('i32', 'f32', 'f64', 'bool', 'str')
+
+
+def _tipo_constante_valido(t):
+    if isinstance(t, str):
+        return t in _TIPOS_CONST_ESCALARES
+    if _es_array(t):
+        return t.get('n') is not None and _tipo_constante_valido(t.get('array'))
+    return False
+
+
+def _nodo_literal_constante(tipo, valor, base=None):
+    span = getattr(base, 'span', None)
+    if tipo == 'i32':
+        return Nodo('num', span=span, valor=int(valor))
+    if tipo in ('f32', 'f64'):
+        return Nodo('float', span=span, valor=float(valor), tipo=tipo)
+    if tipo == 'bool':
+        return Nodo('bool', span=span, valor=1 if valor else 0)
+    if tipo == 'str':
+        return Nodo('str', span=span, valor=str(valor))
+    return None
+
+
+def _expande_constantes(n, resolver, nombre_const):
+    k = n.kind
+    if k == 'id':
+        nombre = n.attrs['nombre']
+        r = resolver(nombre)
+        if r is None:
+            raise ErrorTipos('const %s: %s no es una constante' % (nombre_const, nombre), nodo=n)
+        _tr, nr = r
+        return copy.deepcopy(nr)
+    if k in ('num', 'float', 'bool', 'str'):
+        return copy.deepcopy(n)
+    if k == 'unop':
+        return Nodo('unop', span=n.span, op=n.attrs['op'],
+                    valor=_expande_constantes(n.attrs['valor'], resolver, nombre_const))
+    if k == 'binop':
+        return Nodo('binop', span=n.span, op=n.attrs['op'],
+                    izq=_expande_constantes(n.attrs['izq'], resolver, nombre_const),
+                    der=_expande_constantes(n.attrs['der'], resolver, nombre_const))
+    if k == 'arraylit':
+        return Nodo('arraylit', span=n.span,
+                    items=[_expande_constantes(it, resolver, nombre_const)
+                           for it in (n.attrs.get('items') or [])])
+    raise ErrorTipos('const %s: el valor debe ser una constante' % nombre_const, nodo=n)
+
+
+def _eval_constante_bool(n):
+    k = n.kind
+    if k == 'bool':
+        return bool(n.attrs.get('valor'))
+    if k == 'unop' and n.attrs.get('op') == '!':
+        v = _eval_constante_bool(n.attrs['valor'])
+        return None if v is None else not v
+    if k != 'binop':
+        return None
+    op = n.attrs['op']
+    izq, der = n.attrs['izq'], n.attrs['der']
+    if op in ('&&', '||'):
+        a = _eval_constante_bool(izq)
+        b = _eval_constante_bool(der)
+        if a is None or b is None:
+            return None
+        return (a and b) if op == '&&' else (a or b)
+    if op not in ('==', '!=', '<', '>', '<=', '>='):
+        return None
+    if izq.kind == 'str' and der.kind == 'str':
+        a, b = izq.attrs['valor'], der.attrs['valor']
+        if op == '==':
+            return a == b
+        if op == '!=':
+            return a != b
+        return None
+    if izq.kind == 'bool' and der.kind == 'bool':
+        a, b = bool(izq.attrs.get('valor')), bool(der.attrs.get('valor'))
+        if op == '==':
+            return a == b
+        if op == '!=':
+            return a != b
+        return None
+    va, _ = _eval_constante_i32(izq)
+    vb, _ = _eval_constante_i32(der)
+    if va is None or vb is None:
+        return None
+    return {
+        '==': va == vb, '!=': va != vb, '<': va < vb,
+        '>': va > vb, '<=': va <= vb, '>=': va >= vb,
+    }[op]
+
+
+def _eval_constante_str(n):
+    if n.kind == 'str':
+        return n.attrs['valor']
+    if n.kind == 'binop' and n.attrs.get('op') == '+':
+        a = _eval_constante_str(n.attrs['izq'])
+        b = _eval_constante_str(n.attrs['der'])
+        if a is not None and b is not None:
+            return a + b
+    return None
+
+
+def _eval_expr_const(n, tipo, resolver, nombre):
+    if n.kind == 'id':
+        ref = resolver(n.attrs['nombre'])
+        if ref is None:
+            raise ErrorTipos('const %s: %s no es constante' % (nombre, n.attrs['nombre']), nodo=n)
+        tr, nr = ref
+        if _es_array(tipo):
+            if not _compatible(tipo, tr):
+                raise ErrorTipos('const %s: tipo %s no cuadra con el valor (%s)' % (
+                    nombre, _nombre_tipo(tipo), _nombre_tipo(tr)), nodo=n)
+            return copy.deepcopy(nr)
+        if tipo in ('f32', 'f64') and isinstance(tr, str) and tr in ('f32', 'f64'):
+            return _nodo_literal_constante(tipo, nr.attrs['valor'], n)
+        if tr != tipo:
+            raise ErrorTipos('const %s: tipo %s no cuadra con el valor (%s)' % (
+                nombre, _nombre_tipo(tipo), _nombre_tipo(tr)), nodo=n)
+        return copy.deepcopy(nr)
+    if _es_array(tipo):
+        if n.kind != 'arraylit':
+            raise ErrorTipos('const %s: el valor debe ser un literal de array' % nombre, nodo=n)
+        items = n.attrs.get('items') or []
+        if len(items) != tipo.get('n'):
+            raise ErrorTipos('const %s: array de longitud %d, das %d' % (
+                nombre, tipo.get('n'), len(items)), nodo=n)
+        return Nodo('arraylit', span=n.span,
+                    items=[_eval_expr_const(it, tipo.get('array'), resolver, nombre)
+                           for it in items])
+    exp = _expande_constantes(n, resolver, nombre)
+    if tipo == 'i32':
+        v, err = _eval_constante_i32(exp)
+        if err:
+            raise ErrorTipos('const %s: %s' % (nombre, err[0]), nodo=err[1] or n)
+        if v is None:
+            raise ErrorTipos('const %s: el valor debe ser una constante de tipo i32' % nombre, nodo=n)
+        if not _cabe_i32(v):
+            raise ErrorTipos('const %s: desbordamiento i32 en %d' % (nombre, v), nodo=n)
+        return _nodo_literal_constante('i32', v, n)
+    if tipo in ('f32', 'f64'):
+        v, t = _eval_constante_float(exp)
+        if v is None:
+            raise ErrorTipos('const %s: el valor debe ser una constante de tipo %s' % (
+                nombre, tipo), nodo=n)
+        if t not in ('f32', 'f64'):
+            raise ErrorTipos('const %s: tipo %s no cuadra con el valor (%s)' % (
+                nombre, tipo, t), nodo=n)
+        if tipo == 'f32':
+            v = _a_f32(v)
+        return _nodo_literal_constante(tipo, v, n)
+    if tipo == 'bool':
+        v = _eval_constante_bool(exp)
+        if v is None:
+            raise ErrorTipos('const %s: el valor debe ser una constante de tipo bool' % nombre, nodo=n)
+        return _nodo_literal_constante('bool', v, n)
+    if tipo == 'str':
+        v = _eval_constante_str(exp)
+        if v is None:
+            raise ErrorTipos('const %s: el valor debe ser una constante de tipo str' % nombre, nodo=n)
+        return _nodo_literal_constante('str', v, n)
+    raise ErrorTipos('const %s: tipo no soportado en constantes globales: %s' % (
+        nombre, _nombre_tipo(tipo)), nodo=n)
+
+
+def _carga_constantes(ast):
+    decls_const = {}
+    otros = set()
+    for d in ast.attrs['decls']:
+        if d.kind == 'const':
+            nombre = d.attrs['nombre']
+            if nombre in decls_const:
+                raise ErrorTipos('const duplicado: %s' % nombre, nodo=d)
+            decls_const[nombre] = d
+        elif d.kind in ('fn', 'struct', 'enum', 'trait'):
+            otros.add(d.attrs['nombre'])
+    for nombre, d in decls_const.items():
+        if nombre in otros or nombre in FUNCIONES:
+            raise ErrorTipos('const %s: nombre ya declarado' % nombre, nodo=d)
+    resueltos = {}
+    en_curso = []
+
+    def resolver(nombre, nodo_uso=None):
+        if nombre in resueltos:
+            return resueltos[nombre]
+        d = decls_const.get(nombre)
+        if d is None:
+            return None
+        if nombre in en_curso:
+            raise ErrorTipos('const %s: referencia circular' % nombre,
+                             nodo=nodo_uso or d)
+        en_curso.append(nombre)
+        try:
+            tipo = normaliza_tipo(d.attrs['tipo'], nodo=d)
+            if not _tipo_constante_valido(tipo):
+                if _es_array(tipo) and _array_tiene_largo_abierto(tipo):
+                    raise ErrorTipos('const %s: los arrays necesitan longitud fija ([T; N])' %
+                                     nombre, nodo=d)
+                raise ErrorTipos('const %s: tipo no soportado en constantes globales: %s' % (
+                    nombre, _nombre_tipo(tipo)), nodo=d)
+            d.attrs['tipo'] = tipo
+            nodo_val = _eval_expr_const(d.attrs['valor'], tipo, resolver, nombre)
+            d.attrs['valor'] = nodo_val
+            resueltos[nombre] = (tipo, nodo_val)
+        finally:
+            en_curso.pop()
+        return resueltos[nombre]
+
+    for nombre in decls_const:
+        resolver(nombre)
+    CONSTANTES.update(resueltos)
+
+
 def _tipo_expr_rapido(n, locales):
     if not isinstance(n, Nodo):
         return None
@@ -621,12 +998,12 @@ def _tipo_expr_rapido(n, locales):
         fn = n.attrs['fn']
         if fn.kind == 'id':
             nombre = fn.attrs['nombre']
-            if nombre in FUNCIONES:
-                ret = FUNCIONES[nombre][0]
-                return 'void' if ret is None else ret
             tf = locales.get(nombre)
             if _es_tipo_fn(tf) and isinstance(tf, tuple):
                 return tf[1]
+            if nombre in FUNCIONES:
+                ret = FUNCIONES[nombre][0]
+                return 'void' if ret is None else ret
             return None
         return None
     if k == 'campo':
@@ -697,29 +1074,73 @@ def _firma_lambda_rapida(lam, locales):
         tipos_p.append(tp)
         sub[p.attrs['nombre']] = tp
     cuerpo = lam.attrs['cuerpo']
+    rets = []
+
+    def analiza_sent(st, env):
+        k = st.kind
+        if k == 'let':
+            tp = st.attrs.get('tipo')
+            if tp is None:
+                tp = _tipo_expr_rapido(st.attrs['valor'], env)
+            if st.attrs.get('patron') is not None:
+                for nombre, tsub in _bindings_patron_rapido(st.attrs['patron'], tp):
+                    env[nombre] = tsub
+            elif tp is not None:
+                env[st.attrs['nombre']] = tp
+            return True
+        if k == 'return':
+            v = st.attrs.get('valor')
+            tp = 'void' if v is None else _tipo_expr_rapido(v, env)
+            if tp is None:
+                return False
+            rets.append(tp)
+            return True
+        if k == 'exprstmt':
+            _tipo_expr_rapido(st.attrs['expr'], env)
+            return True
+        if k == 'bloque':
+            return analiza_rama(st, env)
+        if k == 'if':
+            if not analiza_rama(st.attrs['si'], dict(env)):
+                return False
+            if st.attrs.get('no') is not None:
+                return analiza_rama(st.attrs['no'], dict(env))
+            return True
+        if k == 'while':
+            return analiza_rama(st.attrs['cuerpo'], dict(env))
+        if k == 'for':
+            ev = dict(env)
+            ev[st.attrs['var']] = 'i32'
+            return analiza_rama(st.attrs['cuerpo'], ev)
+        if k == 'match':
+            tv = _tipo_expr_rapido(st.attrs['valor'], env)
+            for pat, cuerpo_arm in st.attrs['brazos']:
+                ev = dict(env)
+                for nombre, tsub in _bindings_patron_rapido(pat, tv):
+                    ev[nombre] = tsub
+                if not analiza_rama(cuerpo_arm, ev):
+                    return False
+            return True
+        return True
+
+    def analiza_rama(nodo, env):
+        if isinstance(nodo, Nodo) and nodo.kind == 'bloque':
+            for st in nodo.attrs['sentencias']:
+                if not analiza_sent(st, env):
+                    return False
+            return True
+        return analiza_sent(nodo, env)
+
     if isinstance(cuerpo, Nodo) and cuerpo.kind == 'bloque':
-        ret = None
-        for st in cuerpo.attrs['sentencias']:
-            if st.kind == 'let':
-                tp = st.attrs.get('tipo')
-                if tp is None:
-                    tp = _tipo_expr_rapido(st.attrs['valor'], sub)
-                if st.attrs.get('patron') is not None:
-                    for nombre, tsub in _bindings_patron_rapido(st.attrs['patron'], tp):
-                        sub[nombre] = tsub
-                elif tp is not None:
-                    sub[st.attrs['nombre']] = tp
-            elif st.kind == 'return' and st.attrs.get('valor') is not None:
-                tp = _tipo_expr_rapido(st.attrs['valor'], sub)
-                if tp is None:
-                    return None
-                if ret is None:
-                    ret = tp
-                elif ret != tp:
-                    return None
-            elif st.kind == 'exprstmt':
-                _tipo_expr_rapido(st.attrs['expr'], sub)
-        return (_tipo_fn(ret or 'void', tipos_p)) if ret is not None else None
+        if not analiza_rama(cuerpo, sub):
+            return None
+        if not rets:
+            return _tipo_fn('void', tipos_p)
+        ret = rets[0]
+        for tp in rets[1:]:
+            if tp != ret:
+                return None
+        return _tipo_fn(ret, tipos_p)
     ret = _tipo_expr_rapido(cuerpo, sub)
     if ret is None:
         return None
@@ -756,12 +1177,15 @@ def _firmas_parametros_fn(ast):
                 for y in nodos(v):
                     yield y
 
-    def firma_id(fn_actual, nombre):
+    def firma_id(fn_actual, nombre, locales):
+        if nombre in locales:
+            tl = locales[nombre]
+            return tl if _es_tipo_fn(tl) and isinstance(tl, tuple) else None
+        if (fn_actual, nombre) in alias_fn:
+            return alias_fn[(fn_actual, nombre)]
         if nombre in FUNCIONES:
             ret, params = FUNCIONES[nombre]
             return _tipo_fn(ret, params)
-        if (fn_actual, nombre) in alias_fn:
-            return alias_fn[(fn_actual, nombre)]
         tipo_param = param_tipos.get((fn_actual, nombre))
         if _es_tipo_fn(tipo_param):
             return tipo_param
@@ -789,7 +1213,7 @@ def _firmas_parametros_fn(ast):
                             locales[nombre] = tsub
                     else:
                         if valor.kind == 'id':
-                            sig = firma_id(fn_actual, valor.attrs['nombre'])
+                            sig = firma_id(fn_actual, valor.attrs['nombre'], locales)
                             if sig and alias_fn.get((fn_actual, n.attrs['nombre'])) != sig:
                                 alias_fn[(fn_actual, n.attrs['nombre'])] = sig
                                 cambio = True
@@ -810,11 +1234,7 @@ def _firmas_parametros_fn(ast):
                         a = args[idx]
                         sig = None
                         if a.kind == 'id':
-                            sig = firma_id(fn_actual, a.attrs['nombre'])
-                            if not sig:
-                                tl = locales.get(a.attrs['nombre'])
-                                if _es_tipo_fn(tl) and isinstance(tl, tuple):
-                                    sig = tl
+                            sig = firma_id(fn_actual, a.attrs['nombre'], locales)
                         elif a.kind == 'lambda':
                             sig = _firma_lambda_rapida(a, locales)
                         if not sig:
@@ -865,11 +1285,25 @@ def _tipo_lvalue_ref(target, amb):
         if tb.get('n') is not None and idx is not None and (idx < 0 or idx >= tb['n']):
             raise ErrorTipos('indice %d fuera de limites para array[%d]' %
                              (idx, tb['n']), nodo=target)
+        target.attrs['array_n'] = tb.get('n')
         return amb_d, raiz, tb['array']
     if k == 'campo':
         amb_d, raiz, tb = _tipo_lvalue_ref(target.attrs['base'], amb)
         return amb_d, raiz, _tipo_campo_lvalue(tb, target.attrs['nombre'], target)
     raise ErrorTipos('prestamo solo de una variable local', nodo=target)
+
+
+def _comprueba_conflicto_prestamo(amb, amb_d, nombre, efectivo_mut, nodo,
+                                    ignorar=None):
+    """Rechaza un prestamo que choca con prestamos activos sobre la raiz."""
+    activos = amb.prestamos_activos(amb_d, nombre, ignorar=ignorar)
+    if efectivo_mut:
+        if activos:
+            raise ErrorTipos('prestamo mutable conflictivo: %s ya esta prestada' %
+                             nombre, nodo=nodo)
+    elif any(m for m, _ in activos):
+        raise ErrorTipos('prestamo inmutable conflictivo: %s tiene prestamo mutable activo' %
+                         nombre, nodo=nodo)
 
 
 def _comprueba_arg_ref(nombre, i, a, esp, amb, nodo, tmp_agregados):
@@ -894,14 +1328,7 @@ def _comprueba_arg_ref(nombre, i, a, esp, amb, nodo, tmp_agregados):
             raise ErrorTipos('prestamo mutable de variable inmutable: %s (usa mut)' %
                              raiz, nodo=a)
         efectivo_mut = esp_mut
-        activos = amb.prestamos_activos(amb_d, raiz)
-        if efectivo_mut:
-            if activos:
-                raise ErrorTipos('prestamo mutable conflictivo: %s ya esta prestada' %
-                                 raiz, nodo=a)
-        elif any(m for m, _ in activos):
-            raise ErrorTipos('prestamo inmutable conflictivo: %s tiene prestamo mutable activo' %
-                             raiz, nodo=a)
+        _comprueba_conflicto_prestamo(amb, amb_d, raiz, efectivo_mut, a)
         nom_tmp = '__arg%d' % i
         amb_d.prestamos.append((amb_d, raiz, efectivo_mut, nom_tmp))
         tmp_agregados.append(amb_d)
@@ -922,15 +1349,8 @@ def _comprueba_arg_ref(nombre, i, a, esp, amb, nodo, tmp_agregados):
             raise ErrorTipos('%s arg %d: esperaba &mut %s, das &%s' % (
                 nombre, i, _nombre_tipo(base), _nombre_tipo(t_var)), nodo=a)
         efectivo_mut = esp_mut
-        activos = amb.prestamos_activos(dest_amb, dest_nombre,
-                                        ignorar=a.attrs['nombre'])
-        if efectivo_mut:
-            if activos:
-                raise ErrorTipos('prestamo mutable conflictivo: %s ya esta prestada' %
-                                 dest_nombre, nodo=a)
-        elif any(m for m, _ in activos):
-            raise ErrorTipos('prestamo inmutable conflictivo: %s tiene prestamo mutable activo' %
-                             dest_nombre, nodo=a)
+        _comprueba_conflicto_prestamo(amb, dest_amb, dest_nombre, efectivo_mut, a,
+                                      ignorar=a.attrs['nombre'])
         nom_tmp = '__arg%d' % i
         dest_amb.prestamos.append((dest_amb, dest_nombre, efectivo_mut, nom_tmp))
         tmp_agregados.append(dest_amb)
@@ -985,6 +1405,8 @@ def _comprueba_args_concretos(nombre, args, params, amb, nodo):
             if ta != esp:
                 raise ErrorTipos('%s arg %d: esperaba %s, das %s' % (
                     nombre, i, _nombre_tipo(esp), _nombre_tipo(ta)))
+            if a.kind == 'id' and _es_tipo_move(esp):
+                amb.marca_movido(a.attrs['nombre'])
     finally:
         for amb_tmp in reversed(tmp_agregados):
             amb_tmp.prestamos.pop()
@@ -1038,6 +1460,7 @@ def _comprueba_constructor(n, amb, variante, esperado):
 
 
 def _declara_bind_enum(amb, var, ct, nodo, mutable=False):
+    amb.comprueba_sin_sombra_prestada(var)
     try:
         amb.declara(var, ct, mutable)
     except ErrorTipos as e:
@@ -1601,16 +2024,18 @@ def _vars_lambda(cuerpo, params):
         if k == 'match':
             recorre_expr(s.attrs['valor'], ligados)
             for pat, cuerpo in s.attrs['brazos']:
-                recorre_sent(cuerpo, ligados)
+                ligados_arm = set(ligados) | set(nombres_patron(pat))
+                recorre_sent(cuerpo, ligados_arm)
             return
         if k == 'gpu':
             recorre_sent(s.attrs['cuerpo'], ligados)
             return
 
+    base = {p.attrs['nombre'] for p in params}
     if isinstance(cuerpo, Nodo) and cuerpo.kind == 'bloque':
-        recorre_sent(cuerpo, set())
+        recorre_sent(cuerpo, set(base))
     else:
-        recorre_expr(cuerpo, set())
+        recorre_expr(cuerpo, set(base))
     return usos, asignados
 
 
@@ -1639,9 +2064,22 @@ def _comprueba_lambda(n, amb, esperado=None):
             continue
         if ref is not None:
             raise ErrorTipos('no se puede capturar un prestamo en una closure: %s' % nombre, nodo=n)
+        nodo_decl = _amb_dest.decl_nodos.get(nombre)
+        celda_mut = bool(nodo_decl is not None and nodo_decl.attrs.get('celda_mut'))
+        por_ref = (nombre in asignados) or celda_mut
         if nombre in asignados:
-            raise ErrorTipos('no se puede mutar una variable capturada por valor: %s' % nombre, nodo=n)
-        capturas.append((nombre, tp))
+            if not _amb_dest.es_mutable(nombre):
+                raise ErrorTipos('no se puede mutar una variable capturada inmutable: %s (usa mut)' % nombre, nodo=n)
+            if not celda_mut and nodo_decl is not None:
+                nodo_decl.attrs['celda_mut'] = True
+                for caps_prev in nodo_decl.attrs.get('lambdas_captura', []):
+                    for idx_cap, cap_prev in enumerate(caps_prev):
+                        if cap_prev[0] == nombre:
+                            caps_prev[idx_cap] = (cap_prev[0], cap_prev[1], True)
+            por_ref = True
+        capturas.append((nombre, tp, por_ref))
+        if nodo_decl is not None:
+            nodo_decl.attrs.setdefault('lambdas_captura', []).append(capturas)
     amb_lam = Ambito(amb)
     amb_lam.limite_lambda = amb_lam
     for p, tp in zip(params, tipos_p):
@@ -1754,7 +2192,79 @@ def _retornos_candidatos(cuerpo):
     return res
 
 
-def _tipo_local_retorno(cuerpo, nombre, ret_tpl):
+def _tipo_expr_array(e, pmap, tpl=None):
+    """Infiere el tipo concreto de una expresion a partir de los parametros ya
+    especializados. Cubre los casos que pueden aportar la longitud de un array
+    abierto (id, index, campo, arraylit, llamada) y literales escalares."""
+    if not isinstance(e, Nodo):
+        return None
+    k = e.kind
+    if k == 'num':
+        return 'i32'
+    if k == 'float':
+        return e.attrs.get('tipo') or 'f32'
+    if k == 'bool':
+        return 'bool'
+    if k == 'str':
+        return 'str'
+    if k == 'id':
+        nombre = e.attrs.get('alias_de') or e.attrs.get('nombre')
+        if nombre in pmap:
+            return pmap[nombre]
+        return None
+    if k == 'index':
+        tb = _tipo_expr_array(e.attrs.get('base'), pmap, tpl)
+        if _es_array(tb):
+            return tb.get('array')
+        return None
+    if k == 'campo':
+        tb = _tipo_expr_array(e.attrs.get('base'), pmap, tpl)
+        nombre = e.attrs.get('nombre')
+        if isinstance(tb, str) and tb in ESTRUCTURAS:
+            return ESTRUCTURAS[tb].get(nombre)
+        if _es_struct_generico(tb):
+            plantilla = STRUCT_PLANTILLAS.get(tb[1])
+            if plantilla is not None:
+                mapa = dict(zip(plantilla.attrs.get('genericos') or [], tb[2]))
+                for cn, ct in plantilla.attrs['campos']:
+                    if cn == nombre:
+                        return _sustituir_tipo(ct, mapa)
+        return None
+    if k == 'arraylit':
+        items = e.attrs.get('items') or []
+        if not items:
+            return None
+        elem_tpl = tpl.get('array') if _es_array(tpl) else None
+        te = None
+        if elem_tpl is not None and not _array_tiene_largo_abierto(elem_tpl):
+            te = elem_tpl
+        if te is None:
+            te = _tipo_expr_array(items[0], pmap, elem_tpl)
+        if te is None:
+            return None
+        for it in items[1:]:
+            ti = _tipo_expr_array(it, pmap, elem_tpl)
+            if ti is not None and not _compatible(te, ti):
+                return None
+        return {'array': te, 'n': len(items)}
+    if k == 'llamada':
+        fn = e.attrs.get('fn')
+        if fn is not None and fn.kind == 'id':
+            nombre = fn.attrs.get('alias_de') or fn.attrs.get('nombre')
+            if nombre in FUNCIONES:
+                ret = FUNCIONES[nombre][0]
+                if ret is not None and not _array_tiene_largo_abierto(ret):
+                    return ret
+            tf = pmap.get(nombre)
+            if _es_tipo_fn(tf) and isinstance(tf, tuple):
+                ret = tf[1]
+                if ret is not None and not _array_tiene_largo_abierto(ret):
+                    return ret
+        return None
+    return None
+
+
+def _tipo_local_retorno(cuerpo, nombre, ret_tpl, pmap):
     def busca(x):
         if isinstance(x, Nodo):
             if x.kind == 'let' and x.attrs.get('nombre') == nombre:
@@ -1762,11 +2272,8 @@ def _tipo_local_retorno(cuerpo, nombre, ret_tpl):
                 if anot is not None and not _array_tiene_largo_abierto(anot):
                     return anot
                 val = x.attrs.get('valor')
-                if (val is not None and val.kind == 'arraylit'
-                        and _es_array(ret_tpl)
-                        and not _array_tiene_largo_abierto(ret_tpl.get('array'))):
-                    return {'array': ret_tpl.get('array'),
-                            'n': len(val.attrs['items'])}
+                if val is not None:
+                    return _tipo_expr_array(val, pmap, ret_tpl)
                 return None
             for v in x.attrs.values():
                 r = busca(v)
@@ -1780,6 +2287,22 @@ def _tipo_local_retorno(cuerpo, nombre, ret_tpl):
         return None
 
     return busca(cuerpo)
+
+
+def _tipos_candidatos_retorno(cuerpo, ret_tpl, pmap):
+    """Tipos de los valores return; None si alguno no se puede inferir."""
+    tipos = []
+    for e in _retornos_candidatos(cuerpo):
+        if e.kind == 'id' and e.attrs.get('nombre') in pmap:
+            t = pmap[e.attrs.get('nombre')]
+        elif e.kind == 'id':
+            t = _tipo_local_retorno(cuerpo, e.attrs.get('nombre'), ret_tpl, pmap)
+        else:
+            t = _tipo_expr_array(e, pmap, ret_tpl)
+        if t is None:
+            return None
+        tipos.append(t)
+    return tipos
 
 
 def _array_retorno_concreto(plantilla, params_conc, esperado, nodo):
@@ -1797,26 +2320,7 @@ def _array_retorno_concreto(plantilla, params_conc, esperado, nodo):
         return _sustituye_largos_array(ret_tpl, iter(largos))
     nombres = [p.attrs['nombre'] for p in plantilla.attrs['params']]
     pmap = dict(zip(nombres, params_conc))
-    candidatos = _retornos_candidatos(plantilla.attrs['cuerpo'])
-    tipos = []
-    for e in candidatos:
-        if e.kind == 'id' and e.attrs.get('nombre') in pmap:
-            tipos.append(pmap[e.attrs.get('nombre')])
-        elif e.kind == 'id':
-            lt = _tipo_local_retorno(plantilla.attrs['cuerpo'],
-                                     e.attrs.get('nombre'), ret_tpl)
-            if lt is not None:
-                tipos.append(lt)
-            else:
-                tipos = []
-                break
-        elif (e.kind == 'arraylit' and _es_array(ret_tpl)
-              and not _array_tiene_largo_abierto(ret_tpl.get('array'))):
-            tipos.append({'array': ret_tpl.get('array'),
-                          'n': len(e.attrs['items'])})
-        else:
-            tipos = []
-            break
+    tipos = _tipos_candidatos_retorno(plantilla.attrs['cuerpo'], ret_tpl, pmap) or []
     if not tipos:
         compatibles = [p for p in params_conc
                        if _es_array(p) and not _array_tiene_largo_abierto(p)
@@ -1841,55 +2345,265 @@ def _array_retorno_concreto(plantilla, params_conc, esperado, nodo):
     return ret_conc
 
 
-def _especializa_array(plantilla, nodo, amb, esperado=None):
+def _recolecta_arrays_concretos(t, out):
+    if _es_array(t):
+        elem = t.get('array')
+        if t.get('n') is not None and not _array_tiene_largo_abierto(elem):
+            out.append(t)
+        _recolecta_arrays_concretos(elem, out)
+    elif isinstance(t, tuple):
+        for x in t:
+            _recolecta_arrays_concretos(x, out)
+    elif isinstance(t, dict):
+        for v in t.values():
+            _recolecta_arrays_concretos(v, out)
+
+
+def _concreta_abiertos_con_pool(t, pool):
+    if _es_array(t):
+        elem = _concreta_abiertos_con_pool(t.get('array'), pool)
+        n = t.get('n')
+        if n is None:
+            patron = {'array': elem, 'n': None}
+            largo = None
+            for p in pool:
+                if not _es_array(p) or p.get('n') is None:
+                    continue
+                if not _compatible(patron, p):
+                    continue
+                if largo is None:
+                    largo = p.get('n')
+                elif largo != p.get('n'):
+                    return {'array': elem, 'n': None}
+            n = largo
+        return {'array': elem, 'n': n}
+    if isinstance(t, tuple):
+        return tuple(_concreta_abiertos_con_pool(x, pool) for x in t)
+    if isinstance(t, dict):
+        return {k: _concreta_abiertos_con_pool(v, pool) for k, v in t.items()}
+    return t
+
+
+def _instancia_array_concreta(plantilla, params_conc, ret_conc):
     nombre = plantilla.attrs['nombre']
-    args = nodo.attrs['args']
-    params_tpl = [p.attrs['tipo'] for p in plantilla.attrs['params']]
-    if len(args) != len(params_tpl):
-        raise ErrorTipos('%s espera %d argumentos, le das %d' % (
-            nombre, len(params_tpl), len(args)), nodo=nodo)
-    params_conc = []
-    for i, (arg, pt) in enumerate(zip(args, params_tpl), 1):
-        ta = comprueba_expr(arg, amb, pt)
-        largos = []
-        _unifica_array_abierto(pt, ta, largos, '%s arg %d' % (nombre, i), arg)
-        pc = _sustituye_largos_array(pt, iter(largos))
-        if _array_tiene_largo_abierto(pc):
-            raise ErrorTipos('%s arg %d: no se pudo concretar la longitud de %s' % (
-                nombre, i, _nombre_tipo(pc)), nodo=arg)
-        params_conc.append(pc)
-    ret_tpl = plantilla.attrs['ret']
-    ret_conc = _array_retorno_concreto(plantilla, params_conc, esperado, nodo)
-    if _array_tiene_largo_abierto(ret_conc):
-        raise ErrorTipos('%s: retorno array sin longitud concreta: %s' % (
-            nombre, _nombre_tipo(ret_conc)), nodo=nodo)
     clave = (nombre, tuple(_clave_tipo(p) for p in params_conc),
              _clave_tipo(ret_conc))
     if clave in _ESPECIALIZACIONES_ARRAY:
         spec_name = _ESPECIALIZACIONES_ARRAY[clave]
         ret_final = FUNCIONES.get(spec_name, (ret_conc, params_conc))[0]
+        return spec_name, ret_final
+    spec_name = '%s__arr_%s_ret_%s' % (
+        nombre, '_'.join(_mangle_tipo(p) for p in params_conc) or 'sin',
+        _mangle_tipo(ret_conc))
+    base = spec_name
+    n = 2
+    while spec_name in _NOMBRES_FN or spec_name in FUNCIONES:
+        spec_name = '%s_%d' % (base, n)
+        n += 1
+    _NOMBRES_FN.add(spec_name)
+    _ESPECIALIZACIONES_ARRAY[clave] = spec_name
+    FUNCIONES[spec_name] = (ret_conc, params_conc)
+    spec = copy.deepcopy(plantilla)
+    spec.attrs['nombre'] = spec_name
+    spec.attrs['genericos'] = []
+    spec.attrs.pop('plantilla_array', None)
+    for p, pc in zip(spec.attrs['params'], params_conc):
+        p.attrs['tipo'] = pc
+    spec.attrs['ret'] = ret_conc
+    ret_final = _comprueba_fn_especializada(spec, ret_conc)
+    FUNCIONES[spec_name] = (ret_final, params_conc)
+    _SPECS.append(spec)
+    return spec_name, ret_final
+
+
+def _valida_retornos_abiertos_plantilla(d):
+    ret_tpl = d.attrs.get('ret')
+    if not _es_array(ret_tpl) or not _array_tiene_largo_abierto(ret_tpl):
+        return
+    pmap = {p.attrs['nombre']: p.attrs['tipo'] for p in d.attrs.get('params') or []}
+    tipos = _tipos_candidatos_retorno(d.attrs['cuerpo'], ret_tpl, pmap)
+    if not tipos or len(tipos) < 2:
+        return
+    if any(_array_tiene_largo_abierto(t) for t in tipos):
+        return
+    base = tipos[0]
+    for t in tipos[1:]:
+        if not _compatible(base, t) and not _compatible(t, base):
+            raise ErrorTipos('%s: retorno array inconsistente: %s vs %s' % (
+                d.attrs['nombre'], _nombre_tipo(base), _nombre_tipo(t)), nodo=d)
+
+
+def _tipos_callback_desde_cuerpo(cuerpo, cb_param, pmap):
+    res = []
+    locales = dict(pmap)
+
+    def tipo_de(e):
+        t = _tipo_expr_array(e, locales, None)
+        if t is None:
+            t = _tipo_expr_rapido(e, locales)
+        return t
+
+    def rec(x):
+        if isinstance(x, Nodo):
+            if x.kind == 'let':
+                val = x.attrs.get('valor')
+                anot = x.attrs.get('tipo')
+                t = anot if anot is not None else None
+                if (t is None or _array_tiene_largo_abierto(t)) and val is not None:
+                    tv = tipo_de(val)
+                    if tv is not None:
+                        t = tv
+                if t is not None:
+                    locales[x.attrs.get('nombre')] = t
+                if val is not None:
+                    rec(val)
+                return
+            if x.kind == 'llamada':
+                fn = x.attrs.get('fn')
+                if fn is not None and fn.kind == 'id':
+                    nombre = fn.attrs.get('alias_de') or fn.attrs.get('nombre')
+                    if nombre == cb_param:
+                        for a in x.attrs.get('args') or []:
+                            t = tipo_de(a)
+                            if t is not None and not _array_tiene_largo_abierto(t):
+                                res.append(t)
+                for v in x.attrs.values():
+                    rec(v)
+                return
+            for v in x.attrs.values():
+                rec(v)
+        elif isinstance(x, (list, tuple)):
+            for v in x:
+                rec(v)
+
+    rec(cuerpo)
+    return res
+
+
+def _especializa_array(plantilla, nodo, amb, esperado=None, self_tipo=None):
+    nombre = plantilla.attrs['nombre']
+    args = nodo.attrs['args']
+    params_ast = plantilla.attrs['params']
+    params_tpl = [p.attrs['tipo'] for p in params_ast]
+    self_conc = []
+    if self_tipo is not None:
+        if not params_ast or params_ast[0].attrs['nombre'] != 'self':
+            raise ErrorTipos('%s.%s: metodo sin parametro self no soportado' % (
+                _nombre_tipo(self_tipo), nombre.split('_', 1)[-1]), nodo=nodo)
+        if len(args) != len(params_tpl) - 1:
+            raise ErrorTipos('%s espera %d argumentos, le das %d' % (
+                nombre, len(params_tpl) - 1, len(args)), nodo=nodo)
+        largos_self = []
+        _unifica_array_abierto(params_tpl[0], self_tipo, largos_self,
+                               '%s self' % nombre, nodo)
+        pc_self = _sustituye_largos_array(params_tpl[0], iter(largos_self))
+        if _array_tiene_largo_abierto(pc_self):
+            raise ErrorTipos('%s self: no se pudo concretar la longitud de %s' % (
+                nombre, _nombre_tipo(pc_self)), nodo=nodo)
+        self_conc.append(pc_self)
+        inicio = 2
+        params_pares = params_ast[1:]
+        pares = list(zip(args, params_tpl[1:]))
     else:
-        spec_name = '%s__arr_%s_ret_%s' % (
-            nombre, '_'.join(_mangle_tipo(p) for p in params_conc) or 'sin',
-            _mangle_tipo(ret_conc))
-        base = spec_name
-        n = 2
-        while spec_name in _NOMBRES_FN or spec_name in FUNCIONES:
-            spec_name = '%s_%d' % (base, n)
-            n += 1
-        _NOMBRES_FN.add(spec_name)
-        _ESPECIALIZACIONES_ARRAY[clave] = spec_name
-        FUNCIONES[spec_name] = (ret_conc, params_conc)
-        spec = copy.deepcopy(plantilla)
-        spec.attrs['nombre'] = spec_name
-        spec.attrs['genericos'] = []
-        spec.attrs.pop('plantilla_array', None)
-        for p, pc in zip(spec.attrs['params'], params_conc):
-            p.attrs['tipo'] = pc
-        spec.attrs['ret'] = ret_conc
-        ret_final = _comprueba_fn_especializada(spec, ret_conc)
-        FUNCIONES[spec_name] = (ret_final, params_conc)
-        _SPECS.append(spec)
+        if len(args) != len(params_tpl):
+            raise ErrorTipos('%s espera %d argumentos, le das %d' % (
+                nombre, len(params_tpl), len(args)), nodo=nodo)
+        inicio = 1
+        params_pares = params_ast
+        pares = list(zip(args, params_tpl))
+
+    tipos_args = [comprueba_expr(arg, amb, pt) for arg, pt in pares]
+    pendientes = {}
+    for idx, (arg, pt) in enumerate(pares):
+        if _es_tipo_fn(pt) and _array_tiene_largo_abierto(pt) and arg.kind == 'id':
+            nombre_arg = arg.attrs.get('alias_de') or arg.attrs.get('nombre')
+            if nombre_arg in _PLANTILLAS_ARRAY:
+                pendientes[idx] = (arg, pt, nombre_arg, params_pares[idx].attrs['nombre'])
+    slots_args = [None] * len(pares)
+    for idx, ((arg, pt), ta) in enumerate(zip(pares, tipos_args)):
+        if idx in pendientes:
+            continue
+        largos = []
+        _unifica_array_abierto(pt, ta, largos, '%s arg %d' % (
+            nombre, idx + inicio), arg)
+        pc = _sustituye_largos_array(pt, iter(largos))
+        if _array_tiene_largo_abierto(pc):
+            raise ErrorTipos('%s arg %d: no se pudo concretar la longitud de %s' % (
+                nombre, idx + inicio, _nombre_tipo(pc)), nodo=arg)
+        slots_args[idx] = pc
+
+    pool = []
+    vistos_pool = set()
+
+    def agrega_pool(tipos):
+        for tipo in tipos:
+            k = _clave_tipo(tipo)
+            if k not in vistos_pool:
+                vistos_pool.add(k)
+                pool.append(tipo)
+
+    inicial = []
+    for pc in self_conc + [p for p in slots_args if p is not None]:
+        _recolecta_arrays_concretos(pc, inicial)
+    if (esperado is not None and _es_array(esperado)
+            and not _array_tiene_largo_abierto(esperado)):
+        _recolecta_arrays_concretos(esperado, inicial)
+    agrega_pool(inicial)
+    if pendientes and plantilla.attrs.get('cuerpo') is not None:
+        pmap_parcial = {}
+        for p, pc in zip(params_pares, slots_args):
+            if pc is not None:
+                pmap_parcial[p.attrs['nombre']] = pc
+        extra = []
+        for _idx, (_arg, _pt, _cb_name, cb_param) in pendientes.items():
+            for t in _tipos_callback_desde_cuerpo(plantilla.attrs['cuerpo'],
+                                                  cb_param, pmap_parcial):
+                _recolecta_arrays_concretos(t, extra)
+        agrega_pool(extra)
+
+    for idx, (arg, pt, cb_name, _cb_param) in pendientes.items():
+        pt_c = _concreta_abiertos_con_pool(pt, pool)
+        if _array_tiene_largo_abierto(pt_c):
+            raise ErrorTipos('%s arg %d: array sin longitud concreta en %s' % (
+                nombre, idx + inicio, _nombre_tipo(pt)), nodo=arg)
+        if not isinstance(pt_c, tuple) or len(pt_c) != 3 or pt_c[0] != 'fn':
+            raise ErrorTipos('%s arg %d: esperaba funcion, das %s' % (
+                nombre, idx + inicio, _nombre_tipo(pt)), nodo=arg)
+        cb_tpl = _PLANTILLAS_ARRAY[cb_name]
+        cb_params_ast = cb_tpl.attrs['params']
+        if len(cb_params_ast) != len(pt_c[2]):
+            raise ErrorTipos('%s arg %d: %s no coincide con la firma esperada' % (
+                nombre, idx + inicio, cb_name), nodo=arg)
+        params_cb = []
+        for j, (p_cb, tipo_esp) in enumerate(zip(cb_params_ast, pt_c[2]), 1):
+            largos_cb = []
+            _unifica_array_abierto(p_cb.attrs['tipo'], tipo_esp, largos_cb,
+                                   '%s arg %d: %s param %d' % (
+                                       nombre, idx + inicio, cb_name, j), arg)
+            p_conc = _sustituye_largos_array(p_cb.attrs['tipo'], iter(largos_cb))
+            if _array_tiene_largo_abierto(p_conc):
+                raise ErrorTipos('%s arg %d: no se pudo concretar %s(%s)' % (
+                    nombre, idx + inicio, cb_name, _nombre_tipo(p_cb.attrs['tipo'])), nodo=arg)
+            params_cb.append(p_conc)
+        largos_ret = []
+        _unifica_array_abierto(cb_tpl.attrs['ret'], pt_c[1], largos_ret,
+                               '%s arg %d: %s retorno' % (nombre, idx + inicio, cb_name), arg)
+        ret_cb = _sustituye_largos_array(cb_tpl.attrs['ret'], iter(largos_ret))
+        if _array_tiene_largo_abierto(ret_cb):
+            raise ErrorTipos('%s arg %d: retorno array sin longitud concreta en %s' % (
+                nombre, idx + inicio, cb_name), nodo=arg)
+        cb_spec, _cb_ret = _instancia_array_concreta(cb_tpl, params_cb, ret_cb)
+        arg.attrs.pop('alias_de', None)
+        arg.attrs['nombre'] = cb_spec
+        slots_args[idx] = pt_c
+
+    params_conc = self_conc + slots_args
+    ret_tpl = plantilla.attrs['ret']
+    ret_conc = _array_retorno_concreto(plantilla, params_conc, esperado, nodo)
+    if _array_tiene_largo_abierto(ret_conc):
+        raise ErrorTipos('%s: retorno array sin longitud concreta: %s' % (
+            nombre, _nombre_tipo(ret_conc)), nodo=nodo)
+    spec_name, ret_final = _instancia_array_concreta(plantilla, params_conc, ret_conc)
     nodo.attrs['fn'].attrs['nombre'] = spec_name
     nodo.attrs['tipo_ret'] = ret_final
     return ret_final
@@ -1969,12 +2683,120 @@ def _comprueba_metodo_vec(n, amb, tb, nombre_m):
     return ret
 
 
+def _comprueba_ctor_canal(n, amb, fn):
+    targs = fn.attrs.get('tipo_args') or []
+    if len(targs) != 1:
+        raise ErrorTipos('Canal necesita 1 argumento de tipo', nodo=n)
+    elem = normaliza_tipo(targs[0], nodo=n)
+    if elem != 'i32':
+        raise ErrorTipos('Canal<%s>: solo Canal<i32> soportado por ahora' %
+                         _nombre_tipo(elem), nodo=n)
+    tipo = ('struct', 'Canal', (elem,))
+    _instancia_struct(tipo, n)
+    variante = fn.attrs.get('variante')
+    if variante != 'nuevo':
+        raise ErrorTipos('Canal<i32> no tiene el constructor %s' % variante, nodo=n)
+    if n.attrs['args']:
+        raise ErrorTipos('Canal<i32>::nuevo no recibe argumentos', nodo=n)
+    n.attrs['builtin_ctor'] = {'kind': 'canal', 'metodo': 'nuevo',
+                               'tipo': tipo, 'elem': elem}
+    n.attrs['tipo_ret'] = tipo
+    return tipo
+
+
+def _comprueba_metodo_canal(n, amb, tb, nombre_m):
+    elem = tb[2][0]
+    args = n.attrs['args']
+    if nombre_m == 'enviar':
+        if len(args) != 1:
+            raise ErrorTipos('Canal<%s>.enviar espera 1 argumento, le das %d' % (
+                _nombre_tipo(elem), len(args)), nodo=n)
+        t = comprueba_expr(args[0], amb, elem)
+        if not _compatible(elem, t):
+            raise ErrorTipos('Canal<%s>.enviar: esperaba %s, das %s' % (
+                _nombre_tipo(elem), _nombre_tipo(elem), _nombre_tipo(t)), nodo=args[0])
+        n.attrs['builtin_metodo'] = {'kind': 'canal', 'tipo': tb,
+                                     'metodo': 'enviar', 'elem': elem}
+        n.attrs['fn'].attrs['nombre'] = 'Canal_enviar'
+        n.attrs['tipo_ret'] = 'void'
+        return 'void'
+    if nombre_m == 'recibir':
+        if args:
+            raise ErrorTipos('Canal<%s>.recibir no recibe argumentos' %
+                             _nombre_tipo(elem), nodo=n)
+        n.attrs['builtin_metodo'] = {'kind': 'canal', 'tipo': tb,
+                                     'metodo': 'recibir', 'elem': elem}
+        n.attrs['fn'].attrs['nombre'] = 'Canal_recibir'
+        n.attrs['tipo_ret'] = elem
+        return elem
+    raise ErrorTipos('Canal<%s> no tiene el metodo %s' % (
+        _nombre_tipo(elem), nombre_m), nodo=n)
+
+
+def _comprueba_ctor_atomico(n, amb, fn):
+    targs = fn.attrs.get('tipo_args') or []
+    if len(targs) != 1:
+        raise ErrorTipos('Atomico necesita 1 argumento de tipo', nodo=n)
+    elem = normaliza_tipo(targs[0], nodo=n)
+    if elem != 'i32':
+        raise ErrorTipos('Atomico<%s>: solo Atomico<i32> soportado por ahora' %
+                         _nombre_tipo(elem), nodo=n)
+    tipo = ('struct', 'Atomico', (elem,))
+    _instancia_struct(tipo, n)
+    variante = fn.attrs.get('variante')
+    if variante != 'nuevo':
+        raise ErrorTipos('Atomico<i32> no tiene el constructor %s' % variante, nodo=n)
+    args = n.attrs['args']
+    if len(args) != 1:
+        raise ErrorTipos('Atomico<i32>::nuevo espera 1 argumento, le das %d' % len(args), nodo=n)
+    t = comprueba_expr(args[0], amb, elem)
+    if not _compatible(elem, t):
+        raise ErrorTipos('Atomico<i32>::nuevo: esperaba i32, das %s' % _nombre_tipo(t), nodo=args[0])
+    n.attrs['builtin_ctor'] = {'kind': 'atomico', 'metodo': 'nuevo',
+                               'tipo': tipo, 'elem': elem}
+    n.attrs['tipo_ret'] = tipo
+    return tipo
+
+
+def _comprueba_metodo_atomico(n, amb, tb, nombre_m):
+    elem = tb[2][0]
+    args = n.attrs['args']
+    if nombre_m == 'sumar':
+        if len(args) != 1:
+            raise ErrorTipos('Atomico<%s>.sumar espera 1 argumento, le das %d' % (
+                _nombre_tipo(elem), len(args)), nodo=n)
+        t = comprueba_expr(args[0], amb, elem)
+        if not _compatible(elem, t):
+            raise ErrorTipos('Atomico<%s>.sumar: esperaba %s, das %s' % (
+                _nombre_tipo(elem), _nombre_tipo(elem), _nombre_tipo(t)), nodo=args[0])
+        n.attrs['builtin_metodo'] = {'kind': 'atomico', 'tipo': tb,
+                                     'metodo': 'sumar', 'elem': elem}
+        n.attrs['fn'].attrs['nombre'] = 'Atomico_sumar'
+        n.attrs['tipo_ret'] = 'void'
+        return 'void'
+    if nombre_m == 'cargar':
+        if args:
+            raise ErrorTipos('Atomico<%s>.cargar no recibe argumentos' %
+                             _nombre_tipo(elem), nodo=n)
+        n.attrs['builtin_metodo'] = {'kind': 'atomico', 'tipo': tb,
+                                     'metodo': 'cargar', 'elem': elem}
+        n.attrs['fn'].attrs['nombre'] = 'Atomico_cargar'
+        n.attrs['tipo_ret'] = elem
+        return elem
+    raise ErrorTipos('Atomico<%s> no tiene el metodo %s' % (
+        _nombre_tipo(elem), nombre_m), nodo=n)
+
+
 def _comprueba_expr(n, amb, esperado=None):
     k = n.kind
     if k == 'lambda':
         return _comprueba_lambda(n, amb, esperado)
     if k == 'ref':
         raise ErrorTipos('un prestamo solo se permite en let local', nodo=n)
+    if k == 'spawn':
+        return comprueba_expr(n.attrs['expr'], amb)
+    if k == 'await':
+        return comprueba_expr(n.attrs['expr'], amb)
     if k in ('constructor', 'enumctor'):
         return n.attrs['tipo']
     if k == 'enumvar':
@@ -1988,11 +2810,52 @@ def _comprueba_expr(n, amb, esperado=None):
         return tipo_de_numero()
     if k == 'str':
         return 'str'
+    if k == 'ifexpr':
+        tc = comprueba_expr(n.attrs['cond'], amb)
+        if tc != 'bool':
+            raise ErrorTipos('if de expresion: condicion debe ser bool, das %s' %
+                             _nombre_tipo(tc), nodo=n.attrs['cond'])
+        ts = comprueba_expr(n.attrs['si'], amb, esperado)
+        tn = comprueba_expr(n.attrs['no'], amb, esperado)
+        if ts != tn:
+            raise ErrorTipos('if de expresion: ramas de tipos distintos (%s y %s)' % (
+                _nombre_tipo(ts), _nombre_tipo(tn)), nodo=n)
+        n.attrs['tipo'] = ts
+        return ts
+    if k == 'interp':
+        partes = n.attrs['partes']
+        for idx in range(len(partes)):
+            pt = partes[idx]
+            tpt = comprueba_expr(pt, amb)
+            if tpt == 'i32':
+                partes[idx] = Nodo('llamada', span=pt.span,
+                                   fn=Nodo('id', span=pt.span, nombre='to_str'),
+                                   args=[pt])
+                tpt = 'str'
+            elif tpt != 'str':
+                raise ErrorTipos('interpolacion: solo str o i32, das %s' %
+                                 _nombre_tipo(tpt), nodo=pt)
+        if len(partes) == 1:
+            unica = partes[0]
+            n.kind = unica.kind
+            n.attrs = dict(unica.attrs)
+            return 'str'
+        actual = partes[0]
+        for pt2 in partes[1:]:
+            actual = Nodo('binop', span=n.span, op='+', izq=actual, der=pt2)
+        n.kind = 'binop'
+        n.attrs = dict(actual.attrs)
+        return 'str'
     if k == 'id':
         nombre = n.attrs['nombre']
         try:
             amb_dest, tipo, ref = amb.resuelve(nombre)
         except ErrorTipos:
+            if nombre in CONSTANTES:
+                tpc, vc_nodo = CONSTANTES[nombre]
+                n.kind = vc_nodo.kind
+                n.attrs = copy.deepcopy(vc_nodo.attrs)
+                return tpc
             if nombre == 'None':
                 if esperado is None:
                     raise ErrorTipos('None necesita un tipo Option<T> esperado; anota el tipo', nodo=n)
@@ -2011,12 +2874,13 @@ def _comprueba_expr(n, amb, esperado=None):
                     raise ErrorTipos('funcion con referencias no se puede usar como valor: ' + nombre, nodo=n)
                 return _tipo_fn(ret, params)
             raise
+        if amb.esta_movido(nombre):
+            raise ErrorTipos('uso despues de mover: %s' % nombre, nodo=n)
         if ref is not None:
             dest_amb, dest_nombre, es_mut = ref
             otros = amb.prestamos_activos(dest_amb, dest_nombre, ignorar=nombre)
-            if es_mut or any(m for m, _ in otros):
-                if otros:
-                    raise ErrorTipos('prestamo conflictivo: %s' % dest_nombre, nodo=n)
+            if otros and (es_mut or any(m for m, _ in otros)):
+                raise ErrorTipos('prestamo conflictivo: %s' % dest_nombre, nodo=n)
             n.attrs['alias_de'] = dest_nombre
             return tipo
         if any(m for m, _ in amb.prestamos_activos(amb_dest, nombre)):
@@ -2026,7 +2890,19 @@ def _comprueba_expr(n, amb, esperado=None):
         ti = comprueba_expr(n.attrs['izq'], amb)
         td = comprueba_expr(n.attrs['der'], amb)
         op = n.attrs['op']
+        if op == '??':
+            if not (_es_option(ti) or _es_result(ti)):
+                raise ErrorTipos('?? necesita Option o Result a la izquierda, das %s' % _nombre_tipo(ti), nodo=n)
+            interior = ti[1]
+            if not _compatible(interior, td):
+                raise ErrorTipos('??: el valor por defecto debe ser %s, das %s' % (
+                    _nombre_tipo(interior), _nombre_tipo(td)), nodo=n.attrs['der'])
+            n.attrs['tipo_operando'] = ti
+            n.attrs['tipo'] = interior
+            return interior
         if op in ('+', '-', '*', '/', '%', '<<', '>>', '&', '|', '^'):
+            if op == '+' and ti == 'str' and td == 'str':
+                return 'str'
             if op in ('+', '-', '*', '/') and ti == td and ti in ('f32', 'f64'):
                 return ti
             if ti != 'i32' or td != 'i32':
@@ -2042,6 +2918,8 @@ def _comprueba_expr(n, amb, esperado=None):
         if op in ('==', '!=', '<', '>', '<=', '>='):
             if ti != td:
                 raise ErrorTipos('compara %s con %s' % (ti, td))
+            if _es_tipo_fn(ti):
+                raise ErrorTipos('no se pueden comparar valores fn')
             return 'bool'
         raise ErrorTipos('operador desconocido ' + op)
     if k == 'unop':
@@ -2057,6 +2935,9 @@ def _comprueba_expr(n, amb, esperado=None):
         return t
     if k == 'llamada':
         fn = n.attrs['fn']
+        if fn.kind == 'id' and fn.attrs['nombre'] in MATH_FN \
+                and fn.attrs['nombre'] not in _NOMBRES_FN:
+            return _comprueba_math(n, amb, fn.attrs['nombre'])
         if fn.kind == 'enumvar':
             base_ctor = fn.attrs['enum']
             if _es_buf_builtin(base_ctor):
@@ -2064,6 +2945,12 @@ def _comprueba_expr(n, amb, esperado=None):
             if base_ctor == 'Vec' and 'Vec' in STRUCT_PLANTILLAS \
                     and STRUCT_PLANTILLAS['Vec'].attrs.get('builtin_stdlib'):
                 return _comprueba_ctor_vec(n, amb, fn)
+            if base_ctor == 'Canal' and 'Canal' in STRUCT_PLANTILLAS \
+                    and STRUCT_PLANTILLAS['Canal'].attrs.get('builtin_stdlib'):
+                return _comprueba_ctor_canal(n, amb, fn)
+            if base_ctor == 'Atomico' and 'Atomico' in STRUCT_PLANTILLAS \
+                    and STRUCT_PLANTILLAS['Atomico'].attrs.get('builtin_stdlib'):
+                return _comprueba_ctor_atomico(n, amb, fn)
             return _prepara_enumctor(n, amb, fn.attrs['enum'], fn.attrs['variante'],
                                      n.attrs['args'], 'tupla',
                                      fn.attrs.get('tipo_args'), esperado)
@@ -2073,6 +2960,10 @@ def _comprueba_expr(n, amb, esperado=None):
             tb = comprueba_expr(base, amb)
             if _es_vec_builtin(tb):
                 return _comprueba_metodo_vec(n, amb, tb, nombre_m)
+            if _es_canal_builtin(tb):
+                return _comprueba_metodo_canal(n, amb, tb, nombre_m)
+            if _es_atomico_builtin(tb):
+                return _comprueba_metodo_atomico(n, amb, tb, nombre_m)
             generico = _es_struct_generico(tb)
             tipo_base = None
             if generico:
@@ -2102,6 +2993,9 @@ def _comprueba_expr(n, amb, esperado=None):
                 raise ErrorTipos('acceso a campo o metodo de %s no soportado' % _nombre_tipo(tb), nodo=fn)
             clave = tipo_base + '_' + nombre_m
             args = n.attrs['args']
+            if clave in _PLANTILLAS_ARRAY:
+                return _especializa_array(_PLANTILLAS_ARRAY[clave], n, amb, esperado,
+                                          self_tipo=tb)
             if clave in PLANTILLAS:
                 plantilla = PLANTILLAS[clave]
                 params_t = plantilla.attrs['params']
@@ -2151,6 +3045,21 @@ def _comprueba_expr(n, amb, esperado=None):
                 return ret_final
             raise ErrorTipos('solo se llaman funciones por nombre')
         nombre = fn.attrs['nombre']
+        try:
+            t_var = amb.busca(nombre)
+        except ErrorTipos:
+            t_var = None
+        if t_var is not None:
+            if not _es_tipo_fn(t_var):
+                raise ErrorTipos('%s no es una funcion' % nombre, nodo=fn)
+            if not isinstance(t_var, tuple):
+                raise ErrorTipos('no se conoce la firma del parametro fn: ' + nombre)
+            _, ret_fn, params_fn = t_var
+            _comprueba_args_concretos(nombre, n.attrs['args'], params_fn, amb, n)
+            n.attrs['firma_callee'] = _firma_concreta(t_var)
+            ret_final = ret_fn or 'void'
+            n.attrs['tipo_ret'] = ret_final
+            return ret_final
         if nombre in ('Some', 'Ok', 'Err'):
             return _comprueba_constructor(n, amb, nombre, esperado)
         if nombre == 'None':
@@ -2176,28 +3085,42 @@ def _comprueba_expr(n, amb, esperado=None):
             n.attrs['tipo_ret'] = ret_final
             return ret_final
         if nombre not in FUNCIONES:
-            try:
-                t_var = amb.busca(nombre)
-            except Exception:
-                t_var = None
-            if _es_tipo_fn(t_var):
-                if not isinstance(t_var, tuple):
-                    raise ErrorTipos('no se conoce la firma del parametro fn: ' + nombre)
-                _, ret_fn, params_fn = t_var
-                _comprueba_args_concretos(nombre, n.attrs['args'], params_fn, amb, n)
-                n.attrs['firma_callee'] = _firma_concreta(t_var)
-                ret_final = ret_fn or 'void'
-                n.attrs['tipo_ret'] = ret_final
-                return ret_final
             raise ErrorTipos('funcion no declarada: ' + nombre)
         if nombre == 'println':
             args = n.attrs['args']
             if not args or comprueba_expr(args[0], amb) != 'str':
                 raise ErrorTipos('println necesita un str primero')
+            # El formato debe ser literal: una cadena dinamica como formato
+            # permitiria usar conversiones %s/%n (o %n con el objetivo de
+            # escribas) y leera mas argumentos de los que hay.
+            primero = args[0]
+            n_args = len(args) - 1
+            if n_args > 0 and primero.kind != 'str':
+                raise ErrorTipos(
+                    'println con varios argumentos exige una cadena de formato literal',
+                    nodo=primero)
             for a in args[1:]:
                 ta = comprueba_expr(a, amb)
                 if ta not in _TIPOS_ESCALARES:
                     raise ErrorTipos('println no admite %s' % _nombre_tipo(ta), nodo=a)
+            if primero.kind == 'str':
+                formato = primero.attrs['valor']
+                # Especificadores de C: solo {} es valido. %s/%n/%d/%p/etc se
+                # rechazan porque el argumento no es una conversion de GENESIS.
+                espec = re.findall(r'%(?:[%0-9.*\-+ #lhzjt]*[a-zA-Z%])',
+                                   formato.replace('%%', ''))
+                if espec:
+                    raise ErrorTipos(
+                        'println usa especificadores de C (%s): solo {} se soporta'
+                        % ', '.join(espec), nodo=primero)
+                placeholders = formato.count('{}')
+                if placeholders != n_args:
+                    if n_args == 0:
+                        raise ErrorTipos(
+                            'println con un solo argumento no admite {}', nodo=primero)
+                    raise ErrorTipos(
+                        'println tiene %d argumentos y %d placeholders {}'
+                        % (n_args, placeholders), nodo=primero)
             n.attrs['tipo_ret'] = 'void'
             return 'void'
         ret, params = FUNCIONES[nombre]
@@ -2315,7 +3238,9 @@ def _comprueba_expr(n, amb, esperado=None):
         if err:
             raise ErrorTipos(err[0], nodo=err[1])
         if tb.get('n') is not None and idx is not None and (idx < 0 or idx >= tb['n']):
-            raise ErrorTipos('indice %d fuera de limites para array[%d]' % (idx, tb['n']), nodo=n)
+            raise ErrorTipos('indice %d fuera de limites para array[%d]' %
+                             (idx, tb['n']), nodo=n)
+        n.attrs['array_n'] = tb.get('n')
         return tb['array']
     if k == 'cast':
         t = comprueba_expr(n.attrs['valor'], amb)
@@ -2474,14 +3399,9 @@ def _comprueba_let_prestamo(s, amb, anot=None):
         if not _compatible(anot[2], tipo_destino):
             raise ErrorTipos('let %s: anotado %s, recibe &%s' % (
                 nombre_ref, _nombre_tipo(anot), _nombre_tipo(tipo_destino)), nodo=s)
-    activos = amb.prestamos_activos(amb_destino, objetivo)
-    if es_mut:
-        if not amb.es_mutable(objetivo):
-            raise ErrorTipos('prestamo mutable de variable inmutable: %s (usa mut)' % objetivo, nodo=ref)
-        if activos:
-            raise ErrorTipos('prestamo mutable conflictivo: %s ya esta prestada' % objetivo, nodo=ref)
-    elif any(m for m, _ in activos):
-        raise ErrorTipos('prestamo inmutable conflictivo: %s tiene prestamo mutable activo' % objetivo, nodo=ref)
+    if es_mut and not amb.es_mutable(objetivo):
+        raise ErrorTipos('prestamo mutable de variable inmutable: %s (usa mut)' % objetivo, nodo=ref)
+    _comprueba_conflicto_prestamo(amb, amb_destino, objetivo, es_mut, ref)
     amb.declara_prestamo(nombre_ref, tipo_destino, amb_destino, objetivo, es_mut)
     s.attrs['es_referencia'] = True
     s.attrs['tipo_ref'] = ('ref', es_mut, tipo_destino)
@@ -2499,7 +3419,13 @@ def _comprueba_lvalue(target, amb):
     k = target.kind
     if k == 'id':
         nombre = target.attrs['nombre']
-        amb_destino, tipo, ref = amb.resuelve(nombre)
+        try:
+            amb_destino, tipo, ref = amb.resuelve(nombre)
+        except ErrorTipos:
+            if nombre in CONSTANTES:
+                raise ErrorTipos('no se puede modificar la constante global: %s' % nombre,
+                                 nodo=target)
+            raise
         if ref is not None:
             dest_amb, dest_nombre, es_mut = ref
             if not es_mut:
@@ -2529,8 +3455,10 @@ def _comprueba_lvalue(target, amb):
         if err:
             raise ErrorTipos(err[0], nodo=err[1])
         if tb.get('n') is not None and idx is not None and (idx < 0 or idx >= tb['n']):
-            raise ErrorTipos('indice %d fuera de limites para array[%d]' % (idx, tb['n']),
+            raise ErrorTipos('indice %d fuera de limites para array[%d]' %
+                             (idx, tb['n']),
                              nodo=target)
+        target.attrs['array_n'] = tb.get('n')
         return tb['array'], raiz
     if k == 'campo':
         tb, raiz = _comprueba_lvalue(target.attrs['base'], amb)
@@ -2583,13 +3511,15 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
         t = comprueba_expr(valor, amb, anot)
         if anot is not None and not _compatible(anot, t):
             raise ErrorTipos('let %s: anotado %s, recibe %s' % (s.attrs['nombre'], _nombre_tipo(anot), _nombre_tipo(t)))
+        if valor.kind == 'id' and _es_tipo_move(t):
+            amb.marca_movido(valor.attrs['nombre'])
         if anot is not None and _es_array(anot) and _array_tiene_largo_abierto(anot):
             s.attrs['tipo'] = t
         firma = _firma_concreta(t)
         if firma is not None:
             s.attrs['firma_fn'] = firma
         amb.comprueba_sin_sombra_prestada(s.attrs['nombre'])
-        amb.declara(s.attrs['nombre'], t, s.attrs.get('mutable', False))
+        amb.declara(s.attrs['nombre'], t, s.attrs.get('mutable', False), nodo=s)
         return False
     if k == 'assign':
         target = s.attrs['target']
@@ -2602,6 +3532,10 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
         if not _compatible(t, v):
             raise ErrorTipos('asigno %s a %s' % (_nombre_tipo(v), _nombre_tipo(t)))
         op = s.attrs.get('op')
+        if op == '=':
+            if s.attrs['valor'].kind == 'id' and _es_tipo_move(t):
+                amb.marca_movido(s.attrs['valor'].attrs['nombre'])
+            amb.desmarca_movido(nombre)
         if op != '=':
             op_bin = op[0]
             if not (t == v and (t == 'i32' or (
@@ -2640,6 +3574,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
         if ti != 'i32' or tf != 'i32':
             raise ErrorTipos('el for necesita i32')
         amb2 = Ambito(amb)
+        amb2.comprueba_sin_sombra_prestada(s.attrs['var'])
         amb2.declara(s.attrs['var'], 'i32')
         comprueba_bloque(s.attrs['cuerpo'], amb2, tipo_ret, True)
         return False
@@ -2910,9 +3845,33 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
         elif valor is None:
             raise ErrorTipos('return sin valor en funcion -> %s' % _nombre_tipo(tipo_ret))
         else:
-            t = comprueba_expr(valor, amb, tipo_ret)
-            if not _compatible(tipo_ret, t):
-                raise ErrorTipos('return %s en funcion %s' % (_nombre_tipo(t), _nombre_tipo(tipo_ret)))
+            oref = ORIGEN_REF_ACTUAL[-1] if ORIGEN_REF_ACTUAL else None
+            if _es_ref(tipo_ret) and oref is not None and valor.kind == 'ref':
+                base_r = _base_de_ref(valor.attrs['valor'])
+                if base_r != oref:
+                    raise ErrorTipos('return de una referencia que no viene de %s (viene de %s)' % (
+                        oref, base_r or '?'), nodo=valor)
+                t_in = comprueba_expr(valor.attrs['valor'], amb)
+                if not _compatible(tipo_ret[2], t_in):
+                    raise ErrorTipos('return &%s, pero la funcion devuelve %s' % (
+                        _nombre_tipo(t_in), _nombre_tipo(tipo_ret)), nodo=valor)
+                _ad, _tp, _rf = amb.resuelve(oref)
+                if bool(tipo_ret[1]) and not (_rf is not None and bool(_rf[2])):
+                    raise ErrorTipos('return &mut pero %s no es un parametro &mut' % oref, nodo=valor)
+            elif _es_ref(tipo_ret) and oref is not None and valor.kind == 'id' \
+                    and valor.attrs['nombre'] == oref:
+                _ad, _tp, _rf = amb.resuelve(oref)
+                if _rf is None:
+                    raise ErrorTipos('return de una referencia que no viene de %s' % oref, nodo=valor)
+                if bool(tipo_ret[1]) and not bool(_rf[2]):
+                    raise ErrorTipos('return &mut pero %s no es un parametro &mut' % oref, nodo=valor)
+                if not _compatible(tipo_ret[2], _tp):
+                    raise ErrorTipos('return %s en funcion %s' % (
+                        _nombre_tipo(tipo_ret[2]), _nombre_tipo(tipo_ret)), nodo=valor)
+            else:
+                t = comprueba_expr(valor, amb, tipo_ret)
+                if not _compatible(tipo_ret, t):
+                    raise ErrorTipos('return %s en funcion %s' % (_nombre_tipo(t), _nombre_tipo(tipo_ret)))
         return True
     raise ErrorTipos('sentencia desconocida: ' + k)
 
@@ -2948,7 +3907,7 @@ def _comprueba_fn_especializada(d, ret_conc):
                 e.ubicar(p)
             raise
         if isinstance(p.attrs['tipo'], tuple) and _es_ref(p.attrs['tipo']):
-            amb.referencias[p.attrs['nombre']] = (amb, p.attrs['nombre'], bool(p.attrs['tipo'][1]))
+            amb.registra_ref_param(p.attrs['nombre'], bool(p.attrs['tipo'][1]))
     if _es_ref(ret_conc):
         raise ErrorTipos('%s: no se puede devolver una referencia: lifetime no verificable' %
                          d.attrs['nombre'], nodo=d)
@@ -2989,9 +3948,13 @@ def _instancia_generica(plantilla, nodo, arg_tipos, esperado=None):
     genericos = plantilla.attrs.get('genericos') or []
     mapa = _marcadores(genericos)
     enlaces = {}
+    largos_params = []
     for i, (p, ta) in enumerate(zip(plantilla.attrs['params'], arg_tipos)):
         patron = _sustituir_tipo(p.attrs['tipo'], mapa)
-        _unifica_tipo(patron, ta, enlaces, '%s arg %d' % (nombre, i + 1), nodo)
+        largos = []
+        _unifica_tipo(patron, ta, enlaces, '%s arg %d' % (nombre, i + 1), nodo,
+                      largos=largos)
+        largos_params.append(largos)
     # Un enum generico en el tipo de retorno permite inferir los parametros que
     # no aparecen en los argumentos (p. ej. `let c: Caja<i32> = vacia()`).
     ret_tpl = plantilla.attrs['ret']
@@ -3004,7 +3967,33 @@ def _instancia_generica(plantilla, nodo, arg_tipos, esperado=None):
         if mapa[g] not in enlaces:
             raise ErrorTipos('%s: no se puede inferir el generico %s' % (nombre, g), nodo=nodo)
     claves = tuple(enlaces[mapa[g]] for g in genericos)
+    sust = {g: claves[i] for i, g in enumerate(genericos)}
+    params_conc = []
+    for p, largos in zip(plantilla.attrs['params'], largos_params):
+        pc = _sustituir_tipo(p.attrs['tipo'], sust)
+        pc = _sustituye_largos_array(pc, iter(largos))
+        if _array_tiene_largo_abierto(pc):
+            raise ErrorTipos('%s: no se pudo concretar la longitud de %s' % (
+                nombre, _nombre_tipo(pc)), nodo=nodo)
+        params_conc.append(pc)
+    ret_t = plantilla.attrs['ret']
+    ret_conc = _sustituir_tipo(ret_t, sust) if ret_t is not None else None
+    if ret_conc is not None and _array_tiene_largo_abierto(ret_conc):
+        if not _es_array(ret_conc):
+            raise ErrorTipos('%s: retorno con array de longitud abierta: %s' % (
+                nombre, _nombre_tipo(ret_conc)), nodo=nodo)
+        tpl_ret = copy.copy(plantilla)
+        tpl_ret.attrs = dict(plantilla.attrs)
+        tpl_ret.attrs['ret'] = ret_conc
+        ret_conc = _array_retorno_concreto(tpl_ret, params_conc, esperado, nodo)
+    abierto = any(_array_tiene_largo_abierto(_sustituir_tipo(p.attrs['tipo'], mapa))
+                  for p in plantilla.attrs['params'])
+    abierto = abierto or (ret_tpl is not None
+                          and _array_tiene_largo_abierto(_sustituir_tipo(ret_tpl, mapa)))
     clave = (nombre, tuple(_clave_tipo(c) for c in claves))
+    if abierto:
+        clave = clave + (tuple(_clave_tipo(pc) for pc in params_conc),
+                         _clave_tipo(ret_conc) if ret_conc is not None else None)
     if clave in _ESPECIALIZACIONES:
         spec_name = _ESPECIALIZACIONES[clave]
         nodo.attrs['fn'].attrs['nombre'] = spec_name
@@ -3012,11 +4001,6 @@ def _instancia_generica(plantilla, nodo, arg_tipos, esperado=None):
         if ret is None:
             raise ErrorTipos('%s: retorno de especializacion recursiva sin tipo explicito' % spec_name, nodo=nodo)
         return spec_name, ret
-
-    sust = {g: claves[i] for i, g in enumerate(genericos)}
-    params_conc = [_sustituir_tipo(p.attrs['tipo'], sust) for p in plantilla.attrs['params']]
-    ret_t = plantilla.attrs['ret']
-    ret_conc = _sustituir_tipo(ret_t, sust) if ret_t is not None else None
 
     base = '%s__%s' % (nombre, '_'.join(_mangle_tipo(c) for c in claves))
     spec_name = base
@@ -3030,6 +4014,9 @@ def _instancia_generica(plantilla, nodo, arg_tipos, esperado=None):
 
     spec = copy.deepcopy(plantilla)
     _sustituir_en_ast(spec, sust)
+    for p, pc in zip(spec.attrs['params'], params_conc):
+        p.attrs['tipo'] = pc
+    spec.attrs['ret'] = ret_conc
     spec.attrs['nombre'] = spec_name
     spec.attrs['genericos'] = []
     _SPECS.append(spec)
@@ -3424,6 +4411,7 @@ def _datos_firma_metodo(m):
 def analiza(ast):
     # 0) estado limpio en cada compilacion + funciones nativas y structs
     FUNCIONES.clear()
+    CONSTANTES.clear()
     ESTRUCTURAS.clear()
     STRUCT_PLANTILLAS.clear()
     ENUMS.clear()
@@ -3451,7 +4439,10 @@ def analiza(ast):
     FUNCIONES['argv'] = ('i32', ['i32'])
     FUNCIONES['leer_fichero'] = ('str', ['str'])
     FUNCIONES['escribir_fichero'] = ('i32', ['str', 'str'])
+    FUNCIONES['to_str'] = ('str', ['i32'])
+    FUNCIONES['len'] = ('i32', ['str'])
     _registra_builtins_stdlib()
+    _carga_constantes(ast)
     stdlib_sombreados = set()
     plantillas_decl = {}
     for d in ast.attrs['decls']:
@@ -3691,6 +4682,9 @@ def analiza(ast):
     firmas_fn = _firmas_parametros_fn(ast)
     # 1d) funciones con arrays de longitud abierta: plantillas por longitud
     for d in firmas:
+        if (d.kind == 'fn' and d.attrs.get('nombre') == 'main'
+                and _es_array(d.attrs.get('ret'))):
+            raise ErrorTipos('main no puede devolver un array ([T; N])', nodo=d)
         if d.attrs.get('genericos'):
             continue
         abierto = any(_array_tiene_largo_abierto(p.attrs['tipo'])
@@ -3699,6 +4693,7 @@ def analiza(ast):
         if abierto:
             d.attrs['plantilla_array'] = True
             _PLANTILLAS_ARRAY[d.attrs['nombre']] = d
+            _valida_retornos_abiertos_plantilla(d)
     # 2) comprobar cada funcion
     for d in firmas:
         if d.kind == 'fn' and d.attrs.get('genericos'):
@@ -3729,15 +4724,28 @@ def analiza(ast):
                     e.ubicar(p)
                 raise
             if p.attrs['nombre'] in es_ref_param:
-                amb.referencias[p.attrs['nombre']] = (
-                    amb, p.attrs['nombre'], es_ref_param[p.attrs['nombre']])
+                amb.registra_ref_param(p.attrs['nombre'],
+                                       es_ref_param[p.attrs['nombre']])
         ret = d.attrs['ret']
         _asegura_tipo(ret, d)
+        oref = None
         if _es_ref(ret):
-            raise ErrorTipos('%s: no se puede devolver una referencia: lifetime no verificable' %
-                             fn_nombre, nodo=d)
+            if 'self' in es_ref_param:
+                oref = 'self'
+            else:
+                refs_e = [nm for nm in es_ref_param if nm != 'self']
+                if len(refs_e) == 1:
+                    oref = refs_e[0]
+                else:
+                    raise ErrorTipos('%s: no se puede devolver una referencia: lifetime no verificable' %
+                                     fn_nombre, nodo=d)
+            if bool(ret[1]) and not es_ref_param.get(oref):
+                raise ErrorTipos('%s: devuelve &mut pero el origen %s no es &mut' % (
+                    fn_nombre, oref), nodo=d)
+            d.attrs['origen_ref'] = oref
         cuerpo = d.attrs['cuerpo']
         RETORNO_ACTUAL.append(ret)
+        ORIGEN_REF_ACTUAL.append(oref)
         try:
             if cuerpo.kind == 'bloque':
                 termina = comprueba_bloque(cuerpo, amb, ret)
@@ -3752,6 +4760,7 @@ def analiza(ast):
                         nodo=cuerpo)
         finally:
             RETORNO_ACTUAL.pop()
+            ORIGEN_REF_ACTUAL.pop()
     decls = [d for d in ast.attrs['decls']
              if not (d.kind == 'fn' and d.attrs.get('genericos'))
              and not (d.kind == 'fn' and d.attrs.get('plantilla_array'))

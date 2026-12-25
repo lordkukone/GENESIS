@@ -70,7 +70,7 @@ def main():
     fallos = 0
     total = 0
     for n in sorted(os.listdir(CARPETA)):
-        if not n.endswith('.gen'):
+        if not n.endswith('.gen') or n.startswith('carencia_'):
             continue
         total += 1
         ok, detalle = corre_uno(os.path.join(CARPETA, n))

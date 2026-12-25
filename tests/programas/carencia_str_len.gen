@@ -1,0 +1,9 @@
+// carencia: len (metodo de String) - con la API real de String
+// esperado: 6
+module t;
+
+fn main() -> i32 {
+    mut s: String = String::nuevo();
+    s.push_str("xoxete");
+    return s.len();
+}

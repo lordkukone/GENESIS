@@ -76,19 +76,40 @@ def pliega_constantes(lineas):
     return salida, cambios
 
 
+OPS_ARIT_PANICO = {
+    '+', '-', '*', '/', '%', '<<', '>>', 'add', 'sub', 'mul', 'div', 'mod',
+    'shl', 'ashr', 'cast', 'cast_i32_f32', 'cast_i32_f64', 'cast_f32_i32',
+    'cast_f64_i32', 'cast_f32_f64', 'cast_f64_f32', 'sitofp_f32',
+    'sitofp_f64', 'fptosi_f32', 'fptosi_f64', 'fpext', 'fptrunc', 'bitcast',
+}
+
+
+def _mapa_funciones_efectos(efectos):
+    if not isinstance(efectos, dict):
+        return None
+    funciones = efectos.get('funciones', efectos)
+    return funciones if isinstance(funciones, dict) else None
+
+
 def _funciones_descartables(efectos):
     """Funciones cuyas llamadas directas sin resultado se pueden eliminar.
 
     Acepta el resultado de `gen_efectos.analiza_efectos` o su mapa
     `funciones`. Exige pureza, ausencia de escrituras y de panico aritmetico
     potencial, y que las llamadas directas encadenadas tampoco tengan efectos.
-    Las funciones recursivas se conservan por seguridad.
+    Las funciones recursivas, las que pueden fallar por indice y las que
+    contienen un `while` (pueden no terminar) se conservan por seguridad.
     """
-    if not isinstance(efectos, dict):
+    funciones = _mapa_funciones_efectos(efectos)
+    if not funciones:
         return set()
-    funciones = efectos.get('funciones', efectos)
-    if not isinstance(funciones, dict):
-        return set()
+    con_while = {n for n, info in funciones.items()
+                 if isinstance(info, dict) and info.get('bucle_while')}
+    if isinstance(efectos, dict):
+        bucles = efectos.get('bucles')
+        if isinstance(bucles, list):
+            con_while.update(b.get('funcion') for b in bucles
+                             if isinstance(b, dict) and b.get('tipo') == 'while')
     memo = {}
 
     def segura(nombre, pila):
@@ -98,9 +119,10 @@ def _funciones_descartables(efectos):
         if not isinstance(info, dict):
             return False
         if (not info.get('pura') or info.get('escrituras')
-                or info.get('panico_aritmetico') or info.get('io')
-                or info.get('entorno') or info.get('panico')
-                or info.get('gpu') or info.get('llamada_indirecta')):
+                or info.get('panico_aritmetico') or info.get('panico_indice')
+                or info.get('io') or info.get('entorno') or info.get('panico')
+                or info.get('gpu') or info.get('llamada_indirecta')
+                or nombre in con_while):
             return False
         if nombre in pila:
             return False
@@ -121,7 +143,9 @@ def elimina_muertos(lineas, efectos=None):
 
     Sin `efectos` conserva todas las llamadas como antes. Con el resultado de
     `analiza_efectos` puede quitar llamadas directas no usadas a funciones
-    puras, sin escrituras y sin panico aritmetico potencial.
+    puras, sin escrituras y sin panico aritmetico potencial; ademas conserva
+    las operaciones aritmeticas que pueden lanzar panico en funciones con
+    `panico_aritmetico`.
     """
     usados = set()
     declaradas = set()
@@ -133,15 +157,32 @@ def elimina_muertos(lineas, efectos=None):
         m = re.match(r'%t\d+\s*=\s*(.*)', s)
         for u in re.findall(r'%t\d+', m.group(1) if m else s):
             usados.add(u)
-    ops_con_efectos = ('call', 'println', 'printf', 'lee', 'getindex')
+    ops_con_efectos = ('call', 'println', 'printf', 'lee', 'getindex',
+                       'setfield', 'setindex', 'phi', 'alloc')
     descartables = _funciones_descartables(efectos) & declaradas
+    funciones_ef = _mapa_funciones_efectos(efectos) if efectos is not None else None
     salida = []
     cambios = 0
+    actual_fn = None
     for l in lineas:
         s = l.strip()
+        mf = re.match(r'fn (\w+)\(', s)
+        if mf:
+            actual_fn = mf.group(1)
+        elif s == '}':
+            actual_fn = None
         m = re.match(r'(%t\d+) = (\S+)', s)
         if m and m.group(1) not in usados:
-            if m.group(2) not in ops_con_efectos:
+            op = m.group(2)
+            if op not in ops_con_efectos:
+                op_arit = op
+                if op.startswith('-') and len(op) > 1:
+                    op_arit = '-'
+                if funciones_ef is not None and op_arit in OPS_ARIT_PANICO:
+                    info = funciones_ef.get(actual_fn)
+                    if not isinstance(info, dict) or info.get('panico_aritmetico'):
+                        salida.append(l)
+                        continue
                 cambios += 1
                 continue
             if m.group(2) == 'call':

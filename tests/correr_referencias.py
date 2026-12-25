@@ -1,0 +1,826 @@
+# -*- coding: utf-8 -*-
+"""GENESIS - suite de referencias inmutables (&T) y mutables (&mut T).
+
+Cubre:
+  - tipos &T y &mut T en parametros, anotaciones let y argumentos
+  - copia de entrada/salida para &mut con ABI oculta __refret_<fn>
+  - reglas minimas de prestamo: & exclusivo, multiples & permitidos,
+    conflictos entre argumentos, prestamos temporales liberados tras la llamada
+  - lifetimes verificables: sin retorno de referencias, sin campos ni tipos
+    compuestos con referencias, sin captura ni parametros ref en closures,
+    sin prestar un prestamo, sin ocultar una variable prestada
+  - diferencial C vs LLVM vs SSA+LLVM para todos los programas validos
+Uso: python correr_referencias.py
+"""
+import os
+import shutil
+import sys
+import tempfile
+
+RAIZ = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.join(RAIZ, '..', 'src')
+sys.path.insert(0, os.path.join(SRC, 'parser'))
+sys.path.insert(0, os.path.join(SRC, 'semantica'))
+sys.path.insert(0, os.path.join(SRC, 'ir'))
+sys.path.insert(0, os.path.join(SRC, 'compiler'))
+sys.path.insert(0, RAIZ)
+from gen_parser import parsear  # noqa: E402
+from gen_tipos import ErrorTipos, analiza  # noqa: E402
+from gen_efectos import analiza_efectos  # noqa: E402
+from gen_ir import a_ir  # noqa: E402
+from gen_ssa import a_ssa  # noqa: E402
+from gen_verificador import exige_ir_valida  # noqa: E402
+from gen_c import c_de_ir  # noqa: E402
+from gen_llvm import llvm_de_ir  # noqa: E402
+from correr_diferencial import compara_vias  # noqa: E402
+
+ENV = dict(os.environ)
+ENV['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
+               + ENV.get('PATH', ''))
+
+
+def prepara(fuente):
+    ast = parsear(fuente)
+    analiza(ast)
+    ir = a_ir(ast)
+    exige_ir_valida(ir)
+    ir_ssa = a_ssa(ir)
+    exige_ir_valida(ir_ssa, exigir_ssa=True)
+    analiza_efectos(ast)
+    return ir
+
+
+def proba(nombre, fuente, salida):
+    try:
+        ir = prepara(fuente)
+        d = tempfile.mkdtemp(prefix='genesis_ref_')
+        try:
+            r_c, r_ll, r_ssa = compara_vias(ir, d, ENV, nombre)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+        ok = r_c == r_ll == r_ssa == (0, salida)
+        detalle = 'C=%r LLVM=%r SSA=%r' % (r_c, r_ll, r_ssa)
+        return ok, nombre, detalle
+    except Exception as e:  # noqa: BLE001
+        return False, nombre, str(e)[:220]
+
+
+def proba_error(nombre, fuente, esperado):
+    try:
+        ast = parsear(fuente)
+        analiza(ast)
+    except ErrorTipos as e:
+        ok = esperado in str(e)
+        return ok, nombre, str(e)
+    except Exception as e:  # noqa: BLE001
+        return False, nombre, 'error inesperado: %s' % str(e)[:160]
+    return False, nombre, 'se esperaba error con %r' % esperado
+
+
+POSITIVOS = [
+    ('basico_mut', r'''
+module refs;
+fn inc(m: &mut i32) -> i32 {
+    m += 1;
+    return m;
+}
+fn suma(a: &i32, b: &i32) -> i32 {
+    return a + b;
+}
+fn main() -> i32 {
+    mut x = 5;
+    let y = inc(&mut x);
+    let z = inc(&mut x);
+    let r1: &i32 = &x;
+    let r2: &i32 = &x;
+    let s = suma(r1, r2);
+    println("x={} y={} z={} s={}", x, y, z, s);
+    return 0;
+}
+''', 'x=7 y=6 z=7 s=14\n'),
+    ('void_multi_mut', r'''
+module refs;
+fn intercambia(a: &mut i32, b: &mut i32) {
+    let t = a;
+    a = b;
+    b = t;
+}
+fn main() -> i32 {
+    mut x = 3;
+    mut y = 9;
+    intercambia(&mut x, &mut y);
+    println("x={} y={}", x, y);
+    return 0;
+}
+''', 'x=9 y=3\n'),
+    ('struct_campo', r'''
+module refs;
+struct P { x: i32, y: i32 }
+fn mover(p: &mut P, dx: i32, dy: i32) -> i32 {
+    p.x += dx;
+    p.y += dy;
+    return p.x + p.y;
+}
+fn leer_p(p: &P) -> i32 {
+    return p.x * 10 + p.y;
+}
+fn main() -> i32 {
+    mut p = P { x: 1, y: 2 };
+    let r = mover(&mut p, 3, 4);
+    let q: &P = &p;
+    let t = leer_p(q);
+    println("{} {} {} {} {}", p.x, p.y, r, t, q.y);
+    return 0;
+}
+''', '4 6 10 46 6\n'),
+    ('ref_campo_arg', r'''
+module refs;
+struct P { x: i32, y: i32 }
+fn inc(v: &mut i32) {
+    v += 1;
+}
+fn main() -> i32 {
+    mut p = P { x: 10, y: 20 };
+    inc(&mut p.x);
+    inc(&mut p.y);
+    println("{} {}", p.x, p.y);
+    return 0;
+}
+''', '11 21\n'),
+    ('ref_array_arg', r'''
+module refs;
+fn dobla(v: &mut i32) {
+    v = v * 2;
+}
+fn main() -> i32 {
+    mut a = [1, 2, 3];
+    dobla(&mut a[1]);
+    println("{} {} {}", a[0], a[1], a[2]);
+    return 0;
+}
+''', '1 4 3\n'),
+    ('ref_param_passthrough', r'''
+module refs;
+fn inc2(m: &mut i32) {
+    m += 2;
+}
+fn via(m: &mut i32) -> i32 {
+    inc2(m);
+    return m;
+}
+fn main() -> i32 {
+    mut x = 1;
+    let r = via(&mut x);
+    println("x={} r={}", x, r);
+    return 0;
+}
+''', 'x=3 r=3\n'),
+    ('metodo_ref_arg', r'''
+module refs;
+struct C { n: i32 }
+impl C {
+    fn acumula(self, m: &mut i32) -> i32 {
+        m += self.n;
+        return m;
+    }
+    fn suma(self, v: &i32) -> i32 {
+        return self.n + v;
+    }
+}
+fn main() -> i32 {
+    let c = C { n: 5 };
+    mut x = 7;
+    let s1 = c.acumula(&mut x);
+    let r: &i32 = &x;
+    let s2 = c.suma(r);
+    println("x={} s1={} s2={}", x, s1, s2);
+    return 0;
+}
+''', 'x=12 s1=12 s2=17\n'),
+    ('local_mut_ref_anotada', r'''
+module refs;
+struct P { x: i32, y: i32 }
+fn main() -> i32 {
+    mut p = P { x: 4, y: 5 };
+    let m: &mut P = &mut p;
+    m.x = 40;
+    m.y += 5;
+    println("{} {}", m.x, m.y);
+    return 0;
+}
+''', '40 10\n'),
+    ('prestamo_temporal_liberado', r'''
+module refs;
+fn inc(m: &mut i32) {
+    m += 1;
+}
+fn main() -> i32 {
+    mut x = 1;
+    inc(&mut x);
+    x = x + 10;
+    let r: &i32 = &x;
+    println("{} {}", x, r);
+    return 0;
+}
+''', '12 12\n'),
+    ('prestamo_en_bloque', r'''
+module refs;
+fn main() -> i32 {
+    mut x = 1;
+    if 1 == 1 {
+        let r: &i32 = &x;
+        println("{}", r);
+    }
+    x = 9;
+    println("{}", x);
+    return 0;
+}
+''', '1\n9\n'),
+    ('generico_ref_inmutable', r'''
+module refs;
+fn ident<T>(x: &T) -> T {
+    return x;
+}
+fn main() -> i32 {
+    let n = 41;
+    let r: &i32 = &n;
+    let m = ident(r);
+    println("{}", m);
+    return 0;
+}
+''', '41\n'),
+    ('retorno_temprano_mut', r'''
+module refs;
+fn ajusta(m: &mut i32, c: i32) -> i32 {
+    if c > 0 {
+        m += 10;
+        return m;
+    }
+    m += 1;
+    return m;
+}
+fn main() -> i32 {
+    mut x = 5;
+    let a = ajusta(&mut x, 0);
+    let b = ajusta(&mut x, 1);
+    println("{} {} {}", x, a, b);
+    return 0;
+}
+''', '16 6 16\n'),
+    ('vec_ref_arg', r'''
+module refs;
+fn inc(v: &mut i32) {
+    v += 1;
+}
+fn main() -> i32 {
+    mut v = Vec<i32>::nuevo();
+    v.push(5);
+    v.push(7);
+    inc(&mut v[1]);
+    let a = v[0];
+    let b = v[1];
+    println("{} {}", a, b);
+    return 0;
+}
+''', '5 8\n'),
+    ('mut_ref_campo_y_copyback', r'''
+module refs;
+struct P { x: i32, y: i32 }
+fn f(p: &mut P) -> i32 {
+    p.x = 7;
+    return p.y;
+}
+fn inc(m: &mut i32) -> i32 {
+    m += 1;
+    return m;
+}
+fn main() -> i32 {
+    mut p = P { x: 1, y: 2 };
+    let r = f(&mut p);
+    let a = inc(&mut p.x);
+    mut v = [5, 6];
+    let b = inc(&mut v[1]);
+    println("{} {} {} {} {}", p.x, p.y, r, a, v[1]);
+    return 0;
+}
+''', '8 2 2 8 7\n'),
+    ('prestamo_mut_en_bucle', r'''
+module refs;
+fn main() -> i32 {
+    mut x = 0;
+    for i in 0..3 {
+        let m = &mut x;
+        m += 1;
+    }
+    println("{}", x);
+    x = 10;
+    println("{}", x);
+    return 0;
+}
+''', '3\n10\n'),
+    ('vec_mut_param', r'''
+module refs;
+fn ops(v: &mut Vec<i32>) -> i32 {
+    v[0] = v[0] + 1;
+    v.push(7);
+    v.set(1, v.get(1) + 1);
+    return v.len();
+}
+fn main() -> i32 {
+    mut v = Vec<i32>::nuevo();
+    v.push(4);
+    let n = ops(&mut v);
+    println("{} {} {}", n, v[0], v[1]);
+    return 0;
+}
+''', '2 5 8\n'),
+    ('closure_mut_contador', r'''
+module refs;
+fn main() -> i32 {
+    mut x = 0;
+    let inc = || { x += 1; };
+    let get = || { return x; };
+    inc();
+    inc();
+    println("{} {}", x, get());
+    return 0;
+}
+''', '2 2\n'),
+    ('closure_mut_escape', r'''
+module refs;
+fn crear() -> fn() -> i32 {
+    let mut n = 0;
+    return || { n += 1; return n; };
+}
+fn main() -> i32 {
+    let c = crear();
+    let d = crear();
+    println("{} {} {}", c(), c(), d());
+    return 0;
+}
+''', '1 2 1\n'),
+    ('closure_mut_compuestos', r'''
+module refs;
+struct P { a: i32, b: i32 }
+fn doble(x: i32) -> i32 = x * 2
+fn triple(x: i32) -> i32 = x * 3
+fn main() -> i32 {
+    mut p = P { a: 1, b: 2 };
+    let bump = || { p.a += 10; p.b += 100; };
+    mut arr = [1, 2, 3];
+    let set = |i: i32, v: i32| { arr[i] = v; };
+    mut fnv = doble;
+    let setf = || { fnv = triple; };
+    bump();
+    set(2, 7);
+    setf();
+    println("{} {} {} {}", p.a, p.b, arr[2], fnv(5));
+    return 0;
+}
+''', '11 102 7 15\n'),
+    ('closure_mut_anidada_bucle', r'''
+module refs;
+fn main() -> i32 {
+    mut z = 1;
+    let outer = || {
+        let inner = || { z += 2; };
+        inner();
+        return 0;
+    };
+    outer();
+    outer();
+    mut x = 0;
+    let f = || { x += 1; };
+    for i in 0..3 { f(); }
+    println("{} {}", z, x);
+    return 0;
+}
+''', '5 3\n'),
+    ('closure_mut_tipos', r'''
+module refs;
+fn main() -> i32 {
+    mut b = false;
+    let tb = || { b = true; };
+    mut fl = 1.5;
+    let tf = || { fl += 2.0; };
+    mut s = "uno";
+    let ts = || { s = "dos"; };
+    tb();
+    tf();
+    ts();
+    if !b || fl < 3.0 || s != "dos" { return 1; }
+    println("ok");
+    return 0;
+}
+''', 'ok\n'),
+    ('closure_memoria_entorno', r'''
+module refs;
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    let x = 5;
+    let f = |y: i32| y + x;
+    let b = __rt_memoria_viva();
+    println("{} {} {}", a, b, f(2));
+    return 0;
+}
+''', '0 1 7\n'),
+    ('closure_memoria_celdas', r'''
+module refs;
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    mut x = 0;
+    let inc = || { x += 1; };
+    let get = || { return x; };
+    let b = __rt_memoria_viva();
+    inc();
+    inc();
+    let r = get();
+    let xv = x;
+    __rt_memoria_liberar();
+    let z = __rt_memoria_viva();
+    println("{} {} {} {} {}", a, b, r, z, xv);
+    return 0;
+}
+''', '0 3 2 0 2\n'),
+    ('closure_memoria_escape', r'''
+module refs;
+fn crear() -> fn() -> i32 {
+    let mut n = 0;
+    return || { n += 1; return n; };
+}
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    let c = crear();
+    let d = crear();
+    let b = __rt_memoria_viva();
+    let r1 = c();
+    let r2 = c();
+    let r3 = d();
+    __rt_memoria_liberar();
+    let z = __rt_memoria_viva();
+    println("{} {} {} {} {} {}", a, b, r1, r2, r3, z);
+    return 0;
+}
+''', '0 4 1 2 1 0\n'),
+    ('closure_memoria_bucle_libera', r'''
+module refs;
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    mut total = 0;
+    for i in 0..50 {
+        let f = |x: i32| x + i;
+        let v = __rt_memoria_viva();
+        total += f(1) * v;
+        __rt_memoria_liberar();
+    }
+    let z = __rt_memoria_viva();
+    println("{} {} {}", a, total, z);
+    return 0;
+}
+''', '0 1275 0\n'),
+    ('closure_memoria_auto', r'''
+module refs;
+fn main() -> i32 {
+    mut total = 0;
+    for i in 0..500 {
+        let f = |x: i32| x + i;
+        total += f(1);
+    }
+    println("{} {}", total, __rt_memoria_viva());
+    return 0;
+}
+''', '125250 500\n'),
+]
+
+NEGATIVOS = [
+    ('retorno_ref', r'''
+module refs;
+fn mal(x: &i32, y: &i32) -> &i32 {
+    return x;
+}
+fn main() -> i32 { return 0; }
+''', 'no se puede devolver una referencia'),
+    ('struct_campo_ref', r'''
+module refs;
+struct R { r: &i32 }
+fn main() -> i32 { return 0; }
+''', 'una referencia no puede ser campo'),
+    ('enum_campo_ref', r'''
+module refs;
+enum E { A(&i32), B }
+fn main() -> i32 { return 0; }
+''', 'una referencia no puede ser campo'),
+    ('closure_mutar_captura_inmutable', r'''
+module refs;
+fn main() -> i32 {
+    let a = 10;
+    let f = |x: i32| { a = x; return a; };
+    return f(5);
+}
+''', 'no se puede mutar una variable capturada inmutable'),
+    ('closure_mutar_captura_campo_inmutable', r'''
+module refs;
+struct P { x: i32 }
+fn main() -> i32 {
+    let p = P { x: 1 };
+    let f = || { p.x += 1; };
+    f();
+    return 0;
+}
+''', 'no se puede mutar una variable capturada inmutable'),
+    ('closure_captura_ref', r'''
+module refs;
+fn crear(x: &i32) -> fn(i32) -> i32 {
+    return |y: i32| y + x;
+}
+fn main() -> i32 { return 0; }
+''', 'no se puede capturar un prestamo en una closure'),
+    ('closure_param_ref', r'''
+module refs;
+fn main() -> i32 {
+    let k = 1;
+    let f = |x: &i32| x + k;
+    return f(1);
+}
+''', 'una referencia no puede guardarse'),
+    ('fn_ref_como_valor', r'''
+module refs;
+fn inc(m: &mut i32) { m += 1; }
+fn main() -> i32 {
+    let f = inc;
+    return 0;
+}
+''', 'funcion con referencias no se puede usar como valor'),
+    ('mut_inmutable', r'''
+module refs;
+fn inc(m: &mut i32) { m += 1; }
+fn main() -> i32 {
+    let x = 1;
+    inc(&mut x);
+    return 0;
+}
+''', 'prestamo mutable de variable inmutable'),
+    ('imm_a_mut', r'''
+module refs;
+fn inc(m: &mut i32) { m += 1; }
+fn main() -> i32 {
+    mut x = 1;
+    let r: &i32 = &x;
+    inc(r);
+    return 0;
+}
+''', 'esperaba &mut i32, das &i32'),
+    ('valor_a_ref', r'''
+module refs;
+fn inc(m: &mut i32) { m += 1; }
+fn main() -> i32 {
+    mut x = 1;
+    inc(x);
+    return 0;
+}
+''', 'esperaba &mut i32, das i32'),
+    ('modificar_ref_inmutable', r'''
+module refs;
+fn mal(r: &i32) {
+    r = 5;
+}
+fn main() -> i32 { return 0; }
+''', 'no se puede modificar a traves de un prestamo inmutable: r'),
+    ('anotacion_mutabilidad_mal', r'''
+module refs;
+fn main() -> i32 {
+    mut x = 1;
+    let r: &i32 = &mut x;
+    return r;
+}
+''', 'tipo de prestamo no coincide'),
+    ('anotacion_tipo_mal', r'''
+module refs;
+struct P { x: i32 }
+fn main() -> i32 {
+    mut p = P { x: 1 };
+    let m: &mut i32 = &mut p;
+    return 0;
+}
+''', 'let m: anotado &mut i32, recibe &P'),
+    ('anotacion_ref_sin_ampersand', r'''
+module refs;
+fn main() -> i32 {
+    let x = 1;
+    let r: &i32 = x;
+    return 0;
+}
+''', 'un prestamo se inicializa con &variable'),
+    ('prestar_prestamo', r'''
+module refs;
+fn main() -> i32 {
+    let x = 1;
+    let r = &x;
+    let q = &r;
+    return 0;
+}
+''', 'no se puede prestar un prestamo: r'),
+    ('prestamo_temporal', r'''
+module refs;
+fn main() -> i32 {
+    let r = &42;
+    return 0;
+}
+''', 'prestamo solo de una variable local'),
+    ('doble_mut_conflicto', r'''
+module refs;
+fn main() -> i32 {
+    mut x = 1;
+    let a = &mut x;
+    let b = &mut x;
+    return 0;
+}
+''', 'prestamo mutable conflictivo: x ya esta prestada'),
+    ('shared_con_mut_activo', r'''
+module refs;
+fn main() -> i32 {
+    mut x = 1;
+    let a = &mut x;
+    let b: &i32 = &x;
+    return 0;
+}
+''', 'prestamo inmutable conflictivo: x tiene prestamo mutable activo'),
+    ('conflicto_en_args', r'''
+module refs;
+fn f(a: &mut i32, b: &i32) -> i32 {
+    return b;
+}
+fn main() -> i32 {
+    mut x = 1;
+    let y = f(&mut x, &x);
+    return y;
+}
+''', 'prestamo inmutable conflictivo: x tiene prestamo mutable activo'),
+    ('conflicto_dos_mut_args', r'''
+module refs;
+fn f(a: &mut i32, b: &mut i32) -> i32 {
+    a += b;
+    return a;
+}
+fn main() -> i32 {
+    mut x = 1;
+    let y = f(&mut x, &mut x);
+    return y;
+}
+''', 'prestamo mutable conflictivo: x ya esta prestada'),
+    ('leer_con_mut_temp_en_args', r'''
+module refs;
+fn f(a: &mut i32, b: i32) -> i32 {
+    a += b;
+    return a;
+}
+fn main() -> i32 {
+    mut x = 1;
+    let y = f(&mut x, x);
+    return y;
+}
+''', 'no se puede leer una variable con prestamo mutable activo: x'),
+    ('ocultar_prestada', r'''
+module refs;
+fn main() -> i32 {
+    let x = 1;
+    let r: &i32 = &x;
+    if 1 == 1 {
+        let x = 2;
+        println("{}", x);
+    }
+    return r;
+}
+''', 'no se puede ocultar una variable prestada: x'),
+    ('ocultar_ref_param', r'''
+module refs;
+fn f(m: &mut i32) -> i32 {
+    if 1 == 1 {
+        let m = 5;
+        println("{}", m);
+    }
+    return 0;
+}
+fn main() -> i32 { return 0; }
+''', 'no se puede ocultar una variable prestada: m'),
+    ('ocultar_prestada_for', r'''
+module refs;
+fn main() -> i32 {
+    let x = 7;
+    let r = &x;
+    let mut s = 0;
+    for x in 0..3 {
+        s += x;
+    }
+    return r;
+}
+''', 'no se puede ocultar una variable prestada: x'),
+    ('ocultar_prestada_match', r'''
+module refs;
+fn main() -> i32 {
+    let x = 7;
+    let r = &x;
+    let p = (1, 2);
+    match p {
+        (x, y) => { println("{} {}", x, y); }
+    }
+    return r;
+}
+''', 'no se puede ocultar una variable prestada: x'),
+    ('ref_a_void', r'''
+module refs;
+fn f(x: &void) -> i32 { return 0; }
+fn main() -> i32 { return 0; }
+''', 'referencia a void no permitida'),
+    ('doble_referencia_tipo', r'''
+module refs;
+fn f(x: & &i32) -> i32 { return 0; }
+fn main() -> i32 { return 0; }
+''', 'referencia a referencia no soportada'),
+    ('linea_retorno_ref', r'''
+module refs;
+fn mal(x: &i32) -> &i32 {
+    let y = 1; return &y;
+}
+fn main() -> i32 { return 0; }
+''', 'linea 4'),
+]
+
+
+def probar_gestion_memoria():
+    fuente = r'''
+module refs;
+fn main() -> i32 {
+    mut n = 0;
+    let f = || { n += 1; };
+    f();
+    return n;
+}
+'''
+    resultados = []
+    try:
+        ir = prepara(fuente)
+        ssa = a_ssa(ir)
+        c_txt = c_de_ir(ir)
+        llvm_txt = llvm_de_ir(ir)
+        ssa_llvm = llvm_de_ir(ssa)
+        comprobaciones = [
+            ('C_registro', ('__gen_mem_alloc(sizeof' in c_txt),
+             'sin registro de entorno/celda en C'),
+            ('C_free', ('free(__gen_mem_ptrs[i]);' in c_txt and 'free(__gen_mem_ptrs);' in c_txt),
+             'sin free de asignaciones en C'),
+            ('C_atexit', ('atexit(__gen_mem_liberar_todo)' in c_txt),
+             'sin limpieza atexit en C'),
+            ('C_limpieza_ret', ('__gen_mem_liberar_todo();\n    return' in c_txt),
+             'sin liberacion antes de ret de main en C'),
+            ('LLVM_registro', ('call ptr @__gen_mem_alloc' in llvm_txt),
+             'sin registro de entorno/celda en LLVM'),
+            ('LLVM_free', ('call void @free(ptr' in llvm_txt),
+             'sin free de asignaciones en LLVM'),
+            ('LLVM_atexit', ('@atexit(ptr @__gen_mem_liberar_todo)' in llvm_txt),
+             'sin limpieza atexit en LLVM'),
+            ('LLVM_limpieza_ret', ('call void @__gen_mem_liberar_todo()\n  ret' in llvm_txt),
+             'sin liberacion antes de ret de main en LLVM'),
+            ('SSA_registro', ('call ptr @__gen_mem_alloc' in ssa_llvm),
+             'sin registro de entorno/celda en SSA'),
+            ('SSA_free', ('call void @free(ptr' in ssa_llvm),
+             'sin free de asignaciones en SSA'),
+            ('SSA_atexit', ('@atexit(ptr @__gen_mem_liberar_todo)' in ssa_llvm),
+             'sin limpieza atexit en SSA'),
+            ('SSA_limpieza_ret', ('call void @__gen_mem_liberar_todo()\n  ret' in ssa_llvm),
+             'sin liberacion antes de ret de main en SSA'),
+        ]
+        for nombre, ok, detalle in comprobaciones:
+            resultados.append((ok, 'memoria_' + nombre, detalle))
+    except Exception as e:  # noqa: BLE001
+        resultados.append((False, 'memoria_gestion', str(e)[:220]))
+    return resultados
+
+
+def main():
+    fallos = []
+    for nombre, fuente, salida in POSITIVOS:
+        ok, nombre, detalle = proba(nombre, fuente, salida)
+        estado = 'OK' if ok else 'FALLA'
+        print('[%s] %s: %s' % (estado, nombre, detalle))
+        if not ok:
+            fallos.append(nombre)
+    for nombre, fuente, esperado in NEGATIVOS:
+        ok, nombre, detalle = proba_error(nombre, fuente, esperado)
+        estado = 'OK' if ok else 'FALLA'
+        print('[%s] %s: %s' % (estado, nombre, detalle))
+        if not ok:
+            fallos.append(nombre)
+    memoria = probar_gestion_memoria()
+    for ok, nombre, detalle in memoria:
+        estado = 'OK' if ok else 'FALLA'
+        print('[%s] %s: %s' % (estado, nombre, 'gestion verificada' if ok else detalle))
+        if not ok:
+            fallos.append(nombre)
+    total = len(POSITIVOS) + len(NEGATIVOS) + len(memoria)
+    print('TOTAL=%d OK=%d FALLA=%d' % (total, total - len(fallos), len(fallos)))
+    return 1 if fallos else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,0 +1,16 @@
+// carencia: array como parametro de funcion  (hoy: SYN001, el parser no acepta '[')
+// esperado: 6
+module t;
+
+fn suma(v: [i32]) -> i32 {
+    mut s = 0;
+    for i in 0..3 {
+        s += v[i];
+    }
+    return s;
+}
+
+fn main() -> i32 {
+    let a = [1, 2, 3];
+    return suma(a);
+}

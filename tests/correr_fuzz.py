@@ -23,8 +23,10 @@ sys.path.insert(0, os.path.join(SRC, 'ir'))
 sys.path.insert(0, os.path.join(SRC, 'compiler'))
 from gen_parser import parsear  # noqa: E402
 from gen_tipos import ErrorTipos, analiza  # noqa: E402
+from gen_efectos import analiza_efectos  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_opt import optimiza  # noqa: E402
+from gen_opt_ssa import optimiza_ssa  # noqa: E402
 from gen_ssa import a_ssa  # noqa: E402
 from gen_verificador import ErrorIR, verificar_ir  # noqa: E402
 from gen_verificador_ast import verificar_ast  # noqa: E402
@@ -42,7 +44,7 @@ CARPETA = os.path.join(RAIZ, 'programas')
 def _textos_programas():
     textos = []
     for nombre in sorted(os.listdir(CARPETA)):
-        if nombre.endswith('.gen'):
+        if nombre.endswith('.gen') and not nombre.startswith('carencia_'):
             textos.append(open(os.path.join(CARPETA, nombre),
                                encoding='utf-8').read())
     return textos
@@ -208,7 +210,106 @@ def _gen_expr(rng, x, y, profundidad=3):
     return ('(%s %s %s)' % (izq_s, op, der_s), val)
 
 
-def genera_programas(seed=SEMILLA, n_expr=3, n_for=2):
+def _programa_enum_simple(rng, idx):
+    x = rng.randint(-9, 9)
+    y = rng.randint(-9, 9)
+    uval = rng.randint(-9, 9)
+    activo = rng.choice(('U', 'T', 'S'))
+    patron_t = rng.choice(('a, b', 'a, _', '_, b'))
+    if patron_t == 'a, b':
+        val_t, cuerpo_t = x - y, 'println("{}", a - b)'
+    elif patron_t == 'a, _':
+        val_t, cuerpo_t = x, 'println("{}", a)'
+    else:
+        val_t, cuerpo_t = y, 'println("{}", b)'
+    patron_s = rng.choice(('a, b', 'a, ..', 'b, ..', 'a: p, b: q'))
+    if patron_s == 'a, b':
+        val_s, cuerpo_s = x * 2 + y, 'println("{}", a * 2 + b)'
+    elif patron_s == 'a, ..':
+        val_s, cuerpo_s = x, 'println("{}", a)'
+    elif patron_s == 'b, ..':
+        val_s, cuerpo_s = y, 'println("{}", b)'
+    else:
+        val_s, cuerpo_s = x + y, 'println("{}", p + q)'
+    if activo == 'U':
+        let_e = 'let e = E::U;'
+        esperado = uval
+    elif activo == 'T':
+        let_e = 'let e = E::T(%d, %d);' % (x, y)
+        esperado = val_t
+    else:
+        let_e = 'let e = E::S { a: %d, b: %d };' % (x, y)
+        esperado = val_s
+    brazos = [
+        '        E::U => println("{}", %d),' % uval,
+        '        E::T(%s) => %s,' % (patron_t, cuerpo_t),
+        '        E::S { %s } => %s,' % (patron_s, cuerpo_s),
+    ]
+    rng.shuffle(brazos)
+    fuente = '''module t;
+enum E { U, T(i32, i32), S { a: i32, b: i32 } }
+fn main() -> i32 {
+    %s
+    match e {
+%s
+    }
+    return 0;
+}
+''' % (let_e, '\n'.join(brazos))
+    return ('enum_%d' % idx, fuente, esperado)
+
+
+def _programa_enum_anidado(rng, idx):
+    x = rng.randint(-9, 9)
+    y = rng.randint(-9, 9)
+    z = rng.randint(-9, 9)
+    uval = rng.randint(-9, 9)
+    activo = rng.choice(('U', 'Par', 'ConNada', 'ConCon', 'ConPar'))
+    patron_par = rng.choice(('E::Par((a, b), c)', 'E::Par((a, b), _)'))
+    if patron_par == 'E::Par((a, b), c)':
+        val_par = x * 10 + y + z
+        cuerpo_par = 'println("{}", a * 10 + b + c)'
+    else:
+        val_par = x * 10 + y
+        cuerpo_par = 'println("{}", a * 10 + b)'
+    if activo == 'U':
+        let_e, esperado = 'let e = E::U;', uval
+    elif activo == 'Par':
+        let_e = 'let e = E::Par((%d, %d), %d);' % (x, y, z)
+        esperado = val_par
+    elif activo == 'ConNada':
+        let_e = 'let e = E::Con { c: Caja::Nada, t: (%d, "k") };' % z
+        esperado = z
+    elif activo == 'ConCon':
+        let_e = 'let e = E::Con { c: Caja::Con(%d), t: (%d, "k") };' % (x, z)
+        esperado = x * 10 + z
+    else:
+        let_e = 'let e = E::Con { c: Caja::Par(%d, %d), t: (%d, "k") };' % (
+            x, y, z)
+        esperado = x - y
+    brazos = [
+        '        E::U => println("{}", %d),' % uval,
+        '        %s => %s,' % (patron_par, cuerpo_par),
+        '        E::Con { c: Caja::Nada, t: (n, s) } => println("{}", n),',
+        '        E::Con { c: Caja::Con(v), t: (n, s) } => println("{}", v * 10 + n),',
+        '        E::Con { c: Caja::Par(v, w), .. } => println("{}", v - w),',
+    ]
+    rng.shuffle(brazos)
+    fuente = '''module t;
+enum Caja { Nada, Con(i32), Par(i32, i32) }
+enum E { U, Par((i32, i32), i32), Con { c: Caja, t: (i32, str) } }
+fn main() -> i32 {
+    %s
+    match e {
+%s
+    }
+    return 0;
+}
+''' % (let_e, '\n'.join(brazos))
+    return ('enum_anidado_%d' % idx, fuente, esperado)
+
+
+def genera_programas(seed=SEMILLA, n_expr=3, n_for=2, n_enum=2, n_anidado=2):
     rng = random.Random(seed)
     casos = []
     operadores_cmp = ['<', '>', '<=', '>=', '==', '!=']
@@ -252,7 +353,117 @@ fn main() -> i32 {
 }
 ''' % (n, c, d)
         casos.append(('for_%d' % i, fuente, esperado))
+    for i in range(n_enum):
+        casos.append(_programa_enum_simple(rng, i))
+    for i in range(n_anidado):
+        casos.append(_programa_enum_anidado(rng, i))
     return casos
+
+
+def genera_negativos_enums(seed=SEMILLA + 7, n=8):
+    rng = random.Random(seed)
+    a = rng.randint(-9, 9)
+    b = rng.randint(-9, 9)
+    casos = [
+        ('variante_inexistente',
+         '''module t;
+enum Color { Rojo, Verde }
+fn main() -> i32 {
+    let v = %d;
+    let c = Color::Rojo;
+    match c {
+        Color::Azul => println("{}", v),
+        _ => println("otro"),
+    }
+    return 0;
+}
+''' % a, 'Color no tiene la variante Azul'),
+        ('match_no_exhaustivo',
+         '''module t;
+enum Color { Rojo, Verde, Azul }
+fn main() -> i32 {
+    let c = Color::Rojo;
+    match c {
+        Color::Rojo => println("{}", %d),
+        Color::Azul => println("azul"),
+    }
+    return 0;
+}
+''' % a, 'match no exhaustivo sobre Color: falta Verde'),
+        ('variante_duplicada',
+         '''module t;
+enum Color { Rojo, Verde }
+fn main() -> i32 {
+    let c = Color::Rojo;
+    match c {
+        Color::Rojo => println("{}", %d),
+        Color::Rojo => println("otro"),
+        _ => println("x"),
+    }
+    return 0;
+}
+''' % a, 'patron Rojo duplicado en match'),
+        ('aridad_incorrecta',
+         '''module t;
+enum E { Par(i32, i32) }
+fn main() -> i32 {
+    let e = E::Par(%d, %d);
+    match e {
+        E::Par(p) => println("{}", p),
+        _ => println("x"),
+    }
+    return 0;
+}
+''' % (a, b), 'patron E::Par espera 2 variables, le das 1'),
+        ('campo_desconocido',
+         '''module t;
+enum E { Con { a: i32 } }
+fn main() -> i32 {
+    let e = E::Con { a: %d };
+    match e {
+        E::Con { a, z } => println("{} {}", a, z),
+        _ => println("x"),
+    }
+    return 0;
+}
+''' % a, 'E::Con no tiene el campo z'),
+        ('anidado_no_exhaustivo',
+         '''module t;
+enum A { X, Y }
+enum E { Par(A), Otro }
+fn main() -> i32 {
+    let n = %d;
+    match E::Par(A::X) {
+        E::Par(A::X) => println("{}", n),
+        E::Otro => println("o"),
+    }
+    return 0;
+}
+''' % a, 'match no exhaustivo sobre E'),
+        ('variante_anidada_inexistente',
+         '''module t;
+enum Caja { Nada, Con(i32) }
+enum E { Par(Caja), Otro }
+fn main() -> i32 {
+    let e = E::Par(Caja::Con(%d));
+    match e {
+        E::Par(Caja::Fantasma(x)) => println("{}", x),
+        _ => println("x"),
+    }
+    return 0;
+}
+''' % a, 'Caja no tiene la variante Fantasma'),
+        ('refutable_en_let',
+         '''module t;
+enum E { A(i32), B }
+fn main() -> i32 {
+    let (E::A(x), y) = (E::A(%d), %d);
+    return x + y;
+}
+''' % (a, b), 'patron refutable no permitido en let'),
+    ]
+    rng.shuffle(casos)
+    return casos[:n]
 
 
 def ejecuta(compilador, ruta_path, codigo, ext, d, nombre):
@@ -278,22 +489,34 @@ def verifica_caso(nombre, fuente, esperado, d):
         if ds_ast:
             return ['AST: %s' % ds_ast[0]]
         analiza(ast)
+        efectos = analiza_efectos(ast)
         ir = a_ir(ast)
-        ds_ir = verificar_ir(ir)
+        ds_ir = verificar_ir(ir, efectos=efectos)
         if ds_ir:
             return ['IR: %s' % ds_ir[0]]
         opt = optimiza(ir)
         ds_opt = verificar_ir(opt)
         if ds_opt:
             return ['IR optimizada: %s' % ds_opt[0]]
+        opt_ef = optimiza(ir, efectos=efectos)
+        ds_opt_ef = verificar_ir(opt_ef, efectos=efectos)
+        if ds_opt_ef:
+            return ['IR optimizada con efectos: %s' % ds_opt_ef[0]]
+        ssa = a_ssa(ir)
+        ssa_opt_ef = optimiza_ssa(ssa, efectos=efectos)
+        ds_ssa_ef = verificar_ir(ssa_opt_ef, exigir_ssa=True, efectos=efectos)
+        if ds_ssa_ef:
+            return ['SSA optimizada con efectos: %s' % ds_ssa_ef[0]]
     except Exception as e:
         return ['compilacion interna: %s: %s' % (type(e).__name__, e)]
     esperado_salida = str(esperado) + '\n'
     vias = [
         ('C', GCC, PATH_GCC, '.c', c_de_ir(ir)),
         ('C_opt', GCC, PATH_GCC, '.c', c_de_ir(opt)),
+        ('C_opt_efe', GCC, PATH_GCC, '.c', c_de_ir(opt_ef)),
         ('LLVM', CLANG, PATH_CLANG, '.ll', llvm_de_ir(ir)),
-        ('SSA', CLANG, PATH_CLANG, '.ll', llvm_de_ir(a_ssa(ir))),
+        ('SSA', CLANG, PATH_CLANG, '.ll', llvm_de_ir(ssa)),
+        ('SSA_opt_efe', CLANG, PATH_CLANG, '.ll', llvm_de_ir(ssa_opt_ef)),
     ]
     for via, comp, ruta, ext, codigo in vias:
         rc, salida = ejecuta(comp, ruta, codigo, ext, d, nombre + '_' + via)
@@ -303,6 +526,70 @@ def verifica_caso(nombre, fuente, esperado, d):
             errores.append('%s devolvio %r/%r, esperaba %r' % (
                 via, rc, salida, esperado_salida))
     return errores
+
+
+def verifica_negativo_enum(fuente, fragmento):
+    try:
+        ast = parsear(fuente)
+    except Exception as e:
+        return ['parse: %s: %s' % (type(e).__name__, e)]
+    try:
+        analiza(ast)
+    except ErrorTipos as e:
+        if fragmento not in str(e):
+            return ['mensaje %r no contiene %r' % (str(e), fragmento)]
+        if e.linea is None or e.columna is None:
+            return ['error sin linea/columna: %s' % e]
+        return []
+    except Exception as e:
+        return ['excepcion inesperada: %s: %s' % (type(e).__name__, e)]
+    return ['debia fallar (%s) y no fallo' % fragmento]
+
+
+def regresion_optimizacion_efectos(d):
+    """Optimizar con efectos retiene llamadas y conserva la salida y el pánico."""
+    # `pura` tiene ramas para que el inlining SSA no oculte la DCE: su llamada
+    # muerta debe desaparecer. `imprime` y `falla` son observables y se quedan.
+    fuente = '''module t;
+fn pura(x: i32) -> i32 {
+    if x <= 0 { return x; }
+    return x;
+}
+fn imprime(x: i32) -> i32 { println("{}", x); return x; }
+fn falla() -> i32 { panic("boom"); }
+fn main() -> i32 {
+    pura(9);
+    imprime(5);
+    falla();
+    return 0;
+}
+'''
+    try:
+        ast = parsear(fuente)
+        analiza(ast)
+        efectos = analiza_efectos(ast)
+        ir = a_ir(ast)
+        opt = optimiza(ir, efectos=efectos)
+        ssa_opt = optimiza_ssa(a_ssa(ir), efectos=efectos)
+        if verificar_ir(opt, efectos=efectos) or verificar_ir(
+                ssa_opt, exigir_ssa=True, efectos=efectos):
+            return False, 'IR/SSA optimizada con efectos invalida'
+        if any(re.search(r'\bcall\s+pura\(', t) for t in (opt, ssa_opt)):
+            return False, 'la llamada pura no se elimino'
+        faltan = [fn for fn in ('imprime', 'falla')
+                  if not re.search(r'\bcall\s+%s\(' % fn, opt)
+                  or not re.search(r'\bcall\s+%s\(' % fn, ssa_opt)]
+        if faltan:
+            return False, 'se eliminaron llamadas: %r' % faltan
+        base = ejecuta(GCC, PATH_GCC, c_de_ir(ir), '.c', d, 'ef_base')
+        copt = ejecuta(GCC, PATH_GCC, c_de_ir(opt), '.c', d, 'ef_copt')
+        sopt = ejecuta(CLANG, PATH_CLANG, llvm_de_ir(ssa_opt), '.ll', d, 'ef_sopt')
+        esperado = (1, '5\nPANIC: boom\n')
+        if not (base == copt == sopt == esperado):
+            return False, 'salida C=%r C-opt=%r SSA-opt=%r' % (base, copt, sopt)
+        return True, 'C/SSA-opt con efectos retienen imprime/falla y conservan salida y panico'
+    except Exception as e:
+        return False, '%s: %s' % (type(e).__name__, str(e)[:160])
 
 
 def main():
@@ -321,8 +608,12 @@ def main():
     # Determinismo del generador de programas.
     c1 = genera_programas(SEMILLA)
     c2 = genera_programas(SEMILLA)
-    pruebas.append((c1 == c2 and len(c1) == 5,
+    pruebas.append((c1 == c2 and len(c1) == 9,
                     'generador de programas determinista (%d casos)' % len(c1)))
+    neg1 = genera_negativos_enums(SEMILLA + 7)
+    neg2 = genera_negativos_enums(SEMILLA + 7)
+    pruebas.append((neg1 == neg2 and len(neg1) == 8,
+                    'generador de negativos enum determinista (%d casos)' % len(neg1)))
 
     # Fuzzing de la IR.
     rng3 = random.Random(SEMILLA + 2)
@@ -335,7 +626,7 @@ def main():
         for nombre, fuente, esperado in c1:
             errores = verifica_caso(nombre, fuente, esperado, d)
             pruebas.append((not errores,
-                            'generado %s = %s en C/C-opt/LLVM/SSA %r' % (
+                            'generado %s = %s en C/C-opt/efectos/LLVM/SSA/SSA-efectos %r' % (
                                 nombre, esperado, errores[:2])))
         # Entrada degenerada segura: programa vacio no debe romper.
         try:
@@ -347,6 +638,12 @@ def main():
         except Exception:
             ok = False
         pruebas.append((ok, 'programa solo modulo genera AST/IR valida'))
+        for nombre, fuente, fragmento in neg1:
+            errores = verifica_negativo_enum(fuente, fragmento)
+            pruebas.append((not errores,
+                            'negativo enum generado %s rechazado por %r %r' % (
+                                nombre, fragmento, errores[:2])))
+        pruebas.append(regresion_optimizacion_efectos(d))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

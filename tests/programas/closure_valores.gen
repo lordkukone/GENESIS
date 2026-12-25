@@ -1,0 +1,25 @@
+// esperado: 32
+module t;
+struct Caja { f: fn(i32) -> i32 }
+enum Op { Suma(fn(i32, i32) -> i32), Nada }
+fn arma() -> Caja {
+    let a = 11;
+    return Caja { f: |x: i32| x + a };
+}
+fn usar(o: Op, a: i32, b: i32) -> i32 {
+    match o {
+        Op::Suma(f) => return f(a, b),
+        Op::Nada => return 0,
+    }
+}
+fn doble(x: i32) -> i32 = x * 2
+fn elegir() -> fn(i32) -> i32 = doble
+fn aplicar(f: fn, x: i32) -> i32 = f(x)
+fn main() -> i32 {
+    let c = arma();
+    let k = 5;
+    let fs = [|x: i32| x + k, |x: i32| x * k];
+    let o = Op::Suma(|x: i32, y: i32| x + y);
+    let e = elegir()(5);
+    return c.f(4) + fs[0](2) + fs[1](3) + usar(o, 4, 5) + aplicar(|x: i32| x + k, 8) + e - 37;
+}

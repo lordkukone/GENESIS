@@ -1,0 +1,189 @@
+// esperado: 0
+// Biblioteca estandar: String, Buffer, Vec<T>, Mapas y errores comunes.
+module t;
+
+use std::string;
+use std::buffer;
+use std::vec;
+use std::map;
+use std::error;
+
+fn main() -> i32 {
+    let b = Buffer::nuevo();
+    buffer_escribe(b, "ho");
+    buffer_byte(b, 108);
+    b.push_str("a");
+    if buffer_a_str(b) != "hola" { return 1; }
+    if !buffer_igual(b, "hola") { return 2; }
+    if buffer_len(b) != 4 { return 3; }
+    if !buffer_contiene(b, "ol") { return 4; }
+    buffer_poner(b, "mundo");
+    if buffer_longitud(b) != 5 { return 5; }
+    if !b.equals("mundo") { return 6; }
+    buffer_limpiar(b);
+    if !buffer_vacio(b) { return 7; }
+    if !b.is_empty() { return 8; }
+    let b2 = buffer_desde("abc");
+    if !b2.igual_a("abc") { return 9; }
+    if b2.char_at(1) != "b" { return 10; }
+    println("buffer ok");
+
+    let s = cadena_nueva();
+    cadena_push_str(s, "xo");
+    s.push_str("xete");
+    if cadena_longitud(s) != 6 { return 11; }
+    if cadena_a_str(s) != "xoxete" { return 12; }
+    if cadena_vacia(s) { return 13; }
+    if !s.igual("xoxete") { return 14; }
+    if !s.contiene("xet") { return 15; }
+    if !cadena_contiene("xoxete", "oxe") { return 16; }
+    if cadena_char_en("xoxete", 2) != "x" { return 17; }
+    if cadena_len_str("xoxete") != 6 { return 18; }
+    if cadena_concatenar("ab", "cd") != "abcd" { return 19; }
+    if !cadena_igual("abc", "abc") { return 20; }
+    if cadena_igual("abc", "abd") { return 21; }
+    if cadena_len(s) != 6 { return 22; }
+    let sd = cadena_desde("hola");
+    if cadena_a_str(sd) != "hola" { return 23; }
+    s.poner("nuevo");
+    if s.a_str() != "nuevo" { return 24; }
+    s.push(33);
+    if s.to_str() != "nuevo!" { return 25; }
+    println("string ok");
+
+    let v = vec_i32_nuevo();
+    mut i = 0;
+    while i < 100 {
+        v.push(i);
+        i += 1;
+    }
+    if vec_i32_len(v) != 100 { return 26; }
+    if v[42] != 42 { return 27; }
+    v.set(42, 420);
+    if vec_i32_get(v, 42) != 420 { return 28; }
+    vec_i32_set(v, 0, 7);
+    if v[0] != 7 { return 29; }
+    if vec_i32_pop(v) != 99 { return 30; }
+    if vec_i32_len(v) != 99 { return 31; }
+    if vec_i32_vacio(v) { return 32; }
+    vec_i32_limpiar(v);
+    if !vec_i32_vacio(v) { return 33; }
+    if !v.is_empty() { return 34; }
+    println("vec i32 ok");
+
+    let vs = vec_str_nuevo();
+    vs.push("a");
+    vec_str_push(vs, "b");
+    if vec_str_len(vs) != 2 { return 35; }
+    if vs[1] != "b" { return 36; }
+    if vec_str_get(vs, 0) != "a" { return 37; }
+    vec_str_set(vs, 1, "c");
+    if vs[1] != "c" { return 38; }
+    if vec_str_pop(vs) != "c" { return 39; }
+    if vs.pop() != "a" { return 40; }
+    if !vs.vacio() { return 41; }
+    vs.push("x");
+    vs.limpiar();
+    if !vs.vacio() { return 42; }
+    println("vec str ok");
+
+    let vd = vec_f64_nuevo();
+    vd.push(1.5f64);
+    vec_f64_push(vd, 2.25f64);
+    if vec_f64_len(vd) != 2 { return 43; }
+    if vd[0] != 1.5f64 { return 44; }
+    if vec_f64_get(vd, 1) != 2.25f64 { return 45; }
+    vec_f64_set(vd, 0, 4.0f64);
+    if vd[0] != 4.0f64 { return 46; }
+    if vec_f64_pop(vd) != 2.25f64 { return 47; }
+    if vd.get(0) != 4.0f64 { return 48; }
+    vd.set(0, 8.0f64);
+    vd.limpiar();
+    if !vd.is_empty() { return 49; }
+    println("vec f64 ok");
+
+    let m = mapa_i32_i32_nuevo();
+    if !m.is_empty() { return 50; }
+    m.insertar(1, 10);
+    m.insertar(2, 20);
+    m.poner(3, 30);
+    m.insert(1, 11);
+    if m.len() != 3 || m.longitud() != 3 { return 51; }
+    if m.esta_vacio() { return 52; }
+    if m.obtener_o(2, -1) != 20 { return 53; }
+    if m.get_or(3, -1) != 30 { return 54; }
+    if m.obtener_o(9, 99) != 99 { return 55; }
+    match m.obtener(2) {
+        Some(x) => { if x != 20 { return 56; } },
+        None => { return 57; }
+    }
+    match m.obtener(9) {
+        Some(x) => { return 58; },
+        None => {}
+    }
+    if !m.contiene(2) || !m.contains(3) || !m.tiene(1) { return 59; }
+    if m.contiene(9) { return 60; }
+    if !m.quitar(2) { return 61; }
+    if m.remove(2) { return 62; }
+    if m.len() != 2 { return 63; }
+    if m.obtener_o(3, -1) != 30 { return 64; }
+    if m.obtener_o(1, -1) != 11 { return 65; }
+    m.clear();
+    if !m.is_empty() { return 66; }
+    m.insertar(4, 40);
+    m.limpiar();
+    if m.len() != 0 { return 67; }
+    println("map i32 ok");
+
+    let ms = mapa_str_i32_nuevo();
+    ms.insertar("uno", 1);
+    ms.insertar("dos", 2);
+    ms.insert("uno", 11);
+    if ms.len() != 2 { return 68; }
+    if ms.obtener_o("uno", 0) != 11 { return 69; }
+    if ms.quitar("dos") != true { return 70; }
+    if ms.contiene("dos") { return 71; }
+    println("map str i32 ok");
+
+    let mi = mapa_i32_str_nuevo();
+    mi.insertar(1, "a");
+    mi.insertar(2, "b");
+    if mi.obtener_o(2, "?") != "b" { return 72; }
+    if mi.quitar(1) != true { return 73; }
+    if mi.len() != 1 { return 74; }
+    println("map i32 str ok");
+
+    let mss = mapa_str_str_nuevo();
+    mss.insertar("k", "v");
+    if mss.obtener_o("k", "?") != "v" { return 75; }
+    mss.insertar("k", "w");
+    if mss.len() != 1 { return 76; }
+    if mss.obtener_o("k", "?") != "w" { return 77; }
+    println("map str str ok");
+
+    let mf = mapa_i32_f64_nuevo();
+    mf.insertar(1, 1.5f64);
+    mf.insertar(2, 2.5f64);
+    if mf.obtener_o(1, 0.0f64) != 1.5f64 { return 78; }
+    if mf.get_or(2, 0.0f64) != 2.5f64 { return 79; }
+    println("map i32 f64 ok");
+
+    let mfs = mapa_str_f64_nuevo();
+    mfs.insertar("pi", 3.5f64);
+    if mfs.obtener_o("pi", 0.0f64) != 3.5f64 { return 80; }
+    if mfs.contiene("e") { return 81; }
+    println("map str f64 ok");
+
+    if error_codigo_ok() != 0 || error_codigo_no_encontrado() != 1 { return 82; }
+    if error_codigo_permiso() != 2 || error_codigo_existe() != 3 { return 83; }
+    if error_codigo_e_s() != 4 || error_codigo_invalido() != 5 || error_codigo_memoria() != 6 { return 84; }
+    if !error_es_ok(error_ok()) { return 85; }
+    if error_es_ok(error_de_codigo(1)) { return 86; }
+    if error_mensaje(0) != "ok" || error_mensaje(1) != "archivo no encontrado" { return 87; }
+    if error_mensaje(2) != "permiso denegado" || error_mensaje(3) != "ya existe" { return 88; }
+    if error_mensaje(4) != "error de E/S" || error_mensaje(5) != "argumento invalido" { return 89; }
+    if error_mensaje(6) != "sin memoria" { return 90; }
+    if error_desde_codigo(5).mensaje != "argumento invalido" { return 91; }
+    println("error ok");
+    return 0;
+}

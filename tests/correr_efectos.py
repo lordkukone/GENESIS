@@ -389,7 +389,8 @@ fn main() -> i32 = f(3)
     b = _primer_bucle(while_res, 'f')
     pruebas.append((not b['paralelizable']
                     and 'bucle_while_no_soportado' in b['motivos']
-                    and 'escritura_compartida:i' in b['motivos'],
+                    and 'escritura_compartida:i' in b['motivos']
+                    and while_res['funciones']['f']['bucle_while'],
                     'while se informa como no soportado y conserva conflictos'))
 
     while_cond = analiza_texto('''module t;
@@ -482,6 +483,76 @@ fn main() -> i32 = 0
                     'bloque gpu se marca como efecto'))
     pruebas.append((gpu_res['resumen']['bucles'] == 0,
                     'resumen de bucles vacio'))
+
+    arit = analiza_texto('''module t;
+fn desp(x: i32, n: i32) -> i32 = x << n
+fn conv(x: f64) -> i32 = x as i32
+fn acumula(n: i32) -> i32 {
+    mut s = 0;
+    s += n;
+    return s;
+}
+fn main() -> i32 {
+    let z = 1.5f64;
+    return desp(1, 2) + conv(z) + acumula(3);
+}
+''')
+    pruebas.append((arit['funciones']['desp']['panico_aritmetico'],
+                    'desplazamiento marca panico aritmetico'))
+    pruebas.append((arit['funciones']['conv']['panico_aritmetico'],
+                    'cast marca panico aritmetico'))
+    pruebas.append((arit['funciones']['acumula']['panico_aritmetico'],
+                    'asignacion compuesta marca panico aritmetico'))
+
+    indices = analiza_texto('''module t;
+fn seguro() -> i32 {
+    let a = [1, 2, 3];
+    return a[0] + a[1 + 1];
+}
+fn escribe() -> void {
+    mut a: [i32; 2] = [1, 2];
+    a[1] = 7;
+}
+fn parametro(a: [i32; 3]) -> i32 = a[2]
+struct Caja { v: [i32; 2] }
+fn campo(c: Caja) -> i32 = c.v[1]
+fn matriz(m: [[i32; 2]; 3]) -> i32 = m[2][1]
+fn dinamico(i: i32) -> i32 {
+    let a = [1, 2, 3];
+    return a[i];
+}
+fn vec(v: Vec<i32>) -> i32 = v[0]
+fn main() -> i32 = seguro()
+''')
+    pruebas.append((not indices['funciones']['seguro']['panico_indice'],
+                    'indice constante dentro de rango no marca panico_indice'))
+    pruebas.append((not indices['funciones']['escribe']['panico_indice'],
+                    'asignacion con indice constante en rango es segura'))
+    pruebas.append((not indices['funciones']['parametro']['panico_indice']
+                    and not indices['funciones']['campo']['panico_indice']
+                    and not indices['funciones']['matriz']['panico_indice'],
+                    'parametro, campo y matriz con indice constante son seguros'))
+    pruebas.append((indices['funciones']['dinamico']['panico_indice'],
+                    'indice dinamico conserva panico_indice'))
+    pruebas.append((indices['funciones']['vec']['panico_indice'],
+                    'indice de Vec conserva panico_indice'))
+
+    cierre = analiza_texto('''module t;
+fn crear() -> fn(i32) -> void {
+    return |x: i32| { println("{}", x); };
+}
+fn main() -> i32 {
+    let f = crear();
+    f(1);
+    return 0;
+}
+''')
+    pruebas.append((not cierre['funciones']['crear']['io']
+                    and cierre['funciones']['crear']['pura'],
+                    'crear closure no hereda el IO de su cuerpo'))
+    pruebas.append((any(nombre.startswith('__gen_lam') and datos['io']
+                        for nombre, datos in cierre['funciones'].items()),
+                    'la funcion sintetica de la lambda conserva su IO'))
 
     # Contrato de resumen y archivo/CLI.
     ruta = os.path.join(RAIZ, 'programas', 'bucle_for.gen')

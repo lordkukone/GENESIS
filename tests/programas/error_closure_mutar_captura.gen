@@ -1,0 +1,7 @@
+// error: tipos linea 5 columna 13
+module t;
+fn main() -> i32 {
+    let a = 10;
+    let f = |x: i32| { a = x; return a; };
+    return f(5);
+}

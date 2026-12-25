@@ -312,6 +312,26 @@ fn main() -> i32 {
 }
 '''
 
+PROG_ARRAY_ABIERTO = '''module t;
+fn ident<T>(a: [T]) -> [T] { return a; }
+fn suma<T>(a: [T]) -> T = a[0]
+fn par<T>(x: T) -> [T] = [x, x]
+fn primero<T>(a: &[T]) -> T = a[0]
+fn pone<T>(a: &mut [T], v: T) -> void { a[0] = v; }
+fn main() -> i32 {
+    let a: [i32; 2] = [3, 4];
+    let b: [i32; 3] = [5, 6, 7];
+    mut c: [i32; 3] = [1, 2, 3];
+    let x = ident(a);
+    let y = ident(b);
+    let p = par(2);
+    let z = suma(y);
+    let r = primero(&a);
+    pone(&mut c, 9);
+    return x[0] + y[2] + p[0] + p[1] + z + r + c[0];
+}
+'''
+
 PROG_MIXTO = '''module t;
 struct P { x: i32, y: i32 }
 fn id<T>(x: T) -> T = x
@@ -583,7 +603,7 @@ def todos_sin_marcadores():
     carpeta = os.path.join(RAIZ, 'programas')
     fallos = []
     for n in sorted(os.listdir(carpeta)):
-        if not n.endswith('.gen'):
+        if not n.endswith('.gen') or n.startswith('carencia_'):
             continue
         ruta = os.path.join(carpeta, n)
         texto = open(ruta, encoding='utf-8').read()
@@ -665,6 +685,18 @@ def main():
                     ir_arr.count('fn segundo__array_i32_3(') == 1, 'una instancia para b y literal'))
     pruebas.append(('sin marcadores arrays', sin_marcadores(ir_arr), 'IR sin $T/T'))
     pruebas.append(('ejecucion arrays genericos', not probar_triple(PROG_ARRAY, 84), 'C/LLVM/SSA=84'))
+
+    _, ir_ab = prepara(PROG_ARRAY_ABIERTO)
+    for nombre in ('ident__i32(', 'ident__i32_2(', 'suma__i32(',
+                   'par__i32(', 'primero__i32(', 'pone__i32('):
+        pruebas.append(('especializa array abierto ' + nombre,
+                        nombre in ir_ab, 'nombre en IR'))
+    pruebas.append(('sin __None en arrays abiertos',
+                    '__None' not in ir_ab and '__array__' not in ir_ab and
+                    sin_marcadores(ir_ab), 'IR con longitudes concretas'))
+    pruebas.append(('ejecucion arrays abiertos genericos',
+                    not probar_triple(PROG_ARRAY_ABIERTO, 31),
+                    'C/LLVM/SSA=31'))
 
     _, ir_mixto = prepara(PROG_MIXTO)
     for nombre in ('id__P', 'id__array_i32_3', 'id__bool',

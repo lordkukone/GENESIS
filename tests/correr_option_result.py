@@ -363,6 +363,21 @@ fn main() -> i32 {
 }
 '''
 
+PROG_FN_OPCION = '''module t;
+fn crear(a: i32, ok: bool) -> Option<fn(i32) -> i32> {
+    if ok {
+        return Some(|x: i32| x + a);
+    }
+    return None;
+}
+fn main() -> i32 {
+    match crear(10, true) {
+        Some(f) => return f(5),
+        None => return 0,
+    }
+}
+'''
+
 PROG_MATCH_I32 = '''module t;
 fn clasifica(x: i32) -> i32 {
     match x {
@@ -467,13 +482,6 @@ fn main() -> i32 {
     return 0;
 }
 ''', 'Option no admite void como tipo interno'),
-    ('Option de tipo fn',
-     '''module t;
-fn main() -> i32 {
-    let x: Option<fn(i32) -> i32> = None;
-    return 0;
-}
-''', 'Option no admite fn(i32) -> i32 como tipo interno'),
     ('Option con aridad incorrecta',
      '''module t;
 fn main() -> i32 {
@@ -824,6 +832,8 @@ def main():
 
     pruebas.append(('retorno por match', not probar_triple(PROG_RETORNO, 5),
                     'C/LLVM/SSA codigo 5'))
+    pruebas.append(('Option de fn', not probar_triple(PROG_FN_OPCION, 15),
+                    'C/LLVM/SSA closure en Option'))
     pruebas.append(('ejecucion match i32 con comodin',
                     not probar_triple(PROG_MATCH_I32, 0, SALIDA_MATCH_I32),
                     'C/LLVM/SSA match i32 con comodin'))

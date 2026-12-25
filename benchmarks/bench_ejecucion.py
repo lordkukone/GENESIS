@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """GENESIS - benchmark reproducible de ejecucion C vs LLVM vs SSA+LLVM.
 
-Compila los programas de benchmarks/ejecucion/*.gen por las tres vias, valida
-que producen la misma salida y mide tiempo de pared y memoria pico del proceso
+Compila los programas de benchmarks/ejecucion/*.gen por C, LLVM, SSA+LLVM y
+SSA+LLVM con optimizacion SSA, valida que producen la misma salida y mide tiempo
+de pared y memoria pico del proceso
 (working set y commit/pagefile en Windows).
 
 Uso:
@@ -38,6 +39,7 @@ from gen_opt import optimiza  # noqa: E402
 from gen_c import c_de_ir  # noqa: E402
 from gen_llvm import llvm_de_ir  # noqa: E402
 from gen_ssa import a_ssa  # noqa: E402
+from gen_opt_ssa import optimiza_ssa  # noqa: E402
 
 GCC = os.environ.get('GENESIS_GCC', r'C:\msys64\mingw64\bin\gcc.exe')
 CLANG = os.environ.get('GENESIS_CLANG', r'C:\Program Files\LLVM\bin\clang.exe')
@@ -47,6 +49,7 @@ VIAS = [
     ('C (gcc)', lambda ir: c_de_ir(optimiza(ir)), '.c', GCC),
     ('LLVM (clang)', lambda ir: llvm_de_ir(ir), '.ll', CLANG),
     ('SSA+LLVM (clang)', lambda ir: llvm_de_ir(a_ssa(ir)), '.ll', CLANG),
+    ('SSA+LLVM opt (clang)', lambda ir: llvm_de_ir(optimiza_ssa(a_ssa(ir))), '.ll', CLANG),
 ]
 
 if os.name == 'nt':
@@ -213,7 +216,7 @@ def main():
                 fuente = via[1](ir)
                 exe = _compila(via, fuente, args.opt, d, '%s_%d' % (w, idx))
                 ejecutables.append((via, exe))
-            # Validacion: misma salida y codigo 0 en las tres vias antes de cronometrar.
+            # Validacion: misma salida y codigo 0 en todas las vias antes de cronometrar.
             esperados = []
             for via, exe in ejecutables:
                 r = mide_una(exe, [str(args.iteraciones)], timeout=args.timeout)

@@ -126,13 +126,12 @@ def main():
     except gen_tipos.ErrorTipos as e:
         err_void = str(e) == 'Option no admite void como tipo interno'
     pruebas.append((err_void, 'Option rechaza void con mensaje de semantica'))
-    err_fn = False
-    try:
-        gen_tipos.normaliza_tipo(('option', t_fn))
-    except gen_tipos.ErrorTipos as e:
-        err_fn = (str(e) ==
-                  'Option no admite fn(i32, bool) -> i32 como tipo interno')
-    pruebas.append((err_fn, 'Option rechaza fn con nombre legible'))
+    opt_fn = gen_tipos.normaliza_tipo(('option', t_fn))
+    pruebas.append((opt_fn == ('option', t_fn),
+                    'Option conserva payload fn normalizado'))
+    res_fn = gen_tipos.normaliza_tipo(('result', t_fn, 'str'))
+    pruebas.append((res_fn == ('result', t_fn, 'str'),
+                    'Result conserva payload fn normalizado'))
     err_arity = False
     try:
         gen_tipos.normaliza_tipo({'base': 'Result', 'generico': ['i32']})

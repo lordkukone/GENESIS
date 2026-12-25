@@ -69,7 +69,7 @@ fn cargar(n: i32) -> async Result<Data, Error> {
 
 ## Sistema de tipos
 - Primitivos: `bool`, `i8..i128`, `u8..u128`, `f16`, `bf16`, `f32`, `f64`, `char`, `str`.
-- Compuestos: `struct`, `enum` (con datos), `tuple`, `array [T; N]`, `slice &[T]`, `tensor<T>[dim...]`.
+- Compuestos: `struct`, `enum` (con datos), `tuple`, arrays `[T; N]` de longitud fija y `[T]` de longitud abierta en firmas, `slice &[T]`, `tensor<T>[dim...]`.
 - Genéricos con restricciones: `fn max<T: Ord>(a: T, b: T) -> T`.
 - Traits/interfaces con implementaciones explícitas (`impl Trait for Tipo`).
 - Inferencia LOCAL (dentro de una función); las firmas siempre se escriben.

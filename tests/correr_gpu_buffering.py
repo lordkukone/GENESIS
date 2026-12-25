@@ -14,6 +14,7 @@ Si no hay nvcc/GPU, informa SKIP y termina con 0.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -34,6 +35,7 @@ CUDA_DIR = os.path.join(RAIZ, 'src', 'backends', 'cuda')
 BUILD = os.path.join(RAIZ, 'src', 'compiler', 'genesis_build.py')
 PROGRAMA_GPU = os.path.join(RAIZ, 'tests', 'programas', 'gpu_vec.gen')
 PROGRAMA_TENSOR = os.path.join(RAIZ, 'tests', 'programas', 'gpu_tensor.gen')
+MATMUL_DOBLEBUFFER = os.path.join(RAIZ, 'src', 'backends', 'tensor', 'matmul_doblebuffer.cu')
 
 fallos = []
 pruebas = 0
@@ -273,10 +275,61 @@ int main() {
         shutil.rmtree(d, ignore_errors=True)
 
 
+def prueba_matmul_doblebuffer_contenido():
+    texto = ''
+    if os.path.isfile(MATMUL_DOBLEBUFFER):
+        with open(MATMUL_DOBLEBUFFER, encoding='utf-8') as f:
+            texto = f.read()
+    ok = (bool(texto.strip()) and '__global__ void matmul_doblebuffer' in texto
+          and 'comprobacion OK' in texto and 'comprobacion FALLO' in texto)
+    check(ok, 'matmul_doblebuffer.cu existe, no esta vacio y conserva kernel y comprobacion',
+          'bytes=%d' % len(texto.encode('utf-8')))
+    return ok
+
+
+def prueba_matmul_doblebuffer_gpu():
+    d = tempfile.mkdtemp(prefix='genesis_matmul_doblebuffer_test_')
+    try:
+        exe = os.path.join(d, 'matmul_doblebuffer.exe')
+        bat = os.path.join(d, 'build.bat')
+        with open(bat, 'w', encoding='utf-8') as f:
+            f.write('@echo off\r\n')
+            f.write('call "%s"\r\n' % VCVARS)
+            f.write('"%s" -std=c++17 -O3 -arch=sm_120 -I "%s" "%s" -o "%s"\r\n' % (
+                NVCC, CUDA_DIR, MATMUL_DOBLEBUFFER, exe))
+            f.write('exit /b %errorlevel%\r\n')
+        r = subprocess.run(['cmd', '/c', bat], capture_output=True, text=True,
+                           encoding='utf-8', errors='replace', timeout=300)
+        check(r.returncode == 0 and os.path.isfile(exe),
+              'matmul_doblebuffer compila con nvcc',
+              'rc=%d %s' % (r.returncode, (r.stderr or r.stdout or '')[:400]))
+        if not os.path.isfile(exe):
+            return
+        r = subprocess.run([exe], capture_output=True, text=True,
+                           encoding='utf-8', errors='replace', timeout=120)
+        check(r.returncode == 0, 'matmul_doblebuffer se ejecuta en GPU',
+              'rc=%d %s' % (r.returncode, (r.stdout or r.stderr or '').strip()[:400]))
+        m = re.search(r'error_rel=([0-9.eE+-]+)', r.stdout or '')
+        error_rel = float(m.group(1)) if m else None
+        ok = (error_rel is not None and error_rel <= 1e-2
+              and 'comprobacion OK' in (r.stdout or '')
+              and 'comprobacion FALLO' not in (r.stdout or ''))
+        check(ok, 'matmul_doblebuffer verificacion de resultados pasa',
+              (r.stdout or r.stderr or '').strip()[:400])
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def main():
+    fuente_ok = prueba_matmul_doblebuffer_contenido()
     if not hay_gpu():
         print('SKIP: no hay nvcc/GPU disponible en esta maquina')
-        return 0
+        print('\nBuffering GPU: %d pruebas · %d fallos' % (pruebas, len(fallos)))
+        if fallos:
+            print('Fallos: ' + ', '.join(fallos))
+        return 1 if fallos else 0
+    if fuente_ok:
+        prueba_matmul_doblebuffer_gpu()
     prueba_estatica()
     prueba_build_real()
     prueba_modos()

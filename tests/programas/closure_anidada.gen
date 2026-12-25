@@ -1,0 +1,11 @@
+// esperado: 33
+module t;
+fn crear(a: i32) -> fn(i32) -> fn(i32) -> i32 {
+    return |b: i32| |c: i32| a + b + c;
+}
+fn main() -> i32 {
+    let f = crear(10);
+    let g = f(20);
+    let h = |x: i32| { mut y = x; y += 4; return y * 2; };
+    return g(3) + h(0) - 8;
+}

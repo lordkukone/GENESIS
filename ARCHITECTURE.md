@@ -91,8 +91,8 @@ está en `docs/GENESIS_PLAN_10.md`.
 
 - Estado global `FUNCIONES` y `ESTRUCTURAS` reiniciado en cada `analiza()`.
 - Tipos estrictos: `i32`, `f32`, `f64`, `bool`, `str`, `void`, structs y arrays
-  de tamaño fijo; `fn` como tipo de función (forma abreviada o
-  `fn(args) -> ret` explícita).
+  (`[T; N]` de tamaño fijo y `[T]` abierto en parámetros/retorno); `fn` como
+  tipo de función (forma abreviada o `fn(args) -> ret` explícita).
 - Comprobaciones actuales:
   - operadores y comparaciones con tipos estrictos;
   - `let`/asignación con `mut` y anotaciones; asignación indexada y de campos
@@ -113,6 +113,12 @@ está en `docs/GENESIS_PLAN_10.md`.
   Incluye métodos genéricos de `impl`, de `impl Trait for Tipo` y métodos de
   `trait` con cuerpo por defecto; se rechazan usar un método genérico como valor,
   métodos genéricos sin `self`, traits genéricos y firmas de impl incompatibles.
+- Plantillas de arrays abiertos: las funciones y métodos con `[T]` en parámetro o
+  retorno se especializan por cada combinación concreta de longitudes, igual que
+  los genéricos. La longitud se infiere de los argumentos, del tipo esperado o
+  del cuerpo; los callbacks con firma `fn([T]) -> [R]` se concretan desde otros
+  argumentos o un array local del cuerpo. Los campos de struct/enum y `main` no
+  admiten arrays abiertos.
 - Los errores son `ErrorTipos` con `linea` y `columna` (inicio del nodo que falla);
   `str(e)` las incluye en el mensaje.
 
@@ -156,6 +162,8 @@ está en `docs/GENESIS_PLAN_10.md`.
 - Arrays son slots de tamaño fijo `slot array <tipo>[N] %nombre`; las lecturas
   dinámicas se bajan a `getindex` y las escrituras a `setindex` (literal o
   dinámico); las cadenas anidadas usan slots ocultos para copiar-modificar.
+  Antes de bajar a IR, toda plantilla `[T]` se especializa a longitudes
+  concretas; la IR no contiene arrays abiertos ni `__None` en sus nombres.
 
 ### Verificador (`src/ir/gen_verificador.py` y `src/ir/gen_cfg.py`)
 

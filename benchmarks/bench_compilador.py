@@ -16,6 +16,7 @@ from gen_opt import optimiza  # noqa: E402
 from gen_c import c_de_ir  # noqa: E402
 from gen_llvm import llvm_de_ir  # noqa: E402
 from gen_ssa import a_ssa  # noqa: E402
+from gen_opt_ssa import optimiza_ssa  # noqa: E402
 
 carpeta = os.path.join(RAIZ, 'tests', 'programas')
 ficheros = [n for n in sorted(os.listdir(carpeta)) if n.endswith('.gen')]
@@ -56,6 +57,8 @@ vias = [
      lambda ast: llvm_de_ir(a_ir(ast))),
     ('SSA+LLVM (parser, tipos, IR, SSA y generacion de LLVM)',
      lambda ast: llvm_de_ir(a_ssa(a_ir(ast)))),
+    ('SSA+LLVM optimizada (parser, tipos, IR, SSA, opt SSA y LLVM)',
+     lambda ast: llvm_de_ir(optimiza_ssa(a_ssa(a_ir(ast))))),
 ]
 
 print('ficheros .gen totales: %d · validos compilados: %d · lineas GENESIS: %d · ejecuciones: %d' % (

@@ -1,0 +1,13 @@
+// carencia: async fn + spawn + await
+// esperado: 42
+module t;
+
+async fn trabajo() -> i32 {
+    return 42;
+}
+
+fn main() -> i32 {
+    let t = spawn trabajo();
+    let r = await t;
+    return r;
+}

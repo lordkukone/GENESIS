@@ -1,0 +1,119 @@
+// Biblioteca estandar GENESIS: mapas clave -> valor
+// Implementados sobre Vec<T>; claves y valores admiten i32, str y f64.
+// Constructores concretos: mapa_i32_i32_nuevo, mapa_str_i32_nuevo,
+// mapa_i32_str_nuevo, mapa_str_str_nuevo (y variantes *_f64_*).
+module map;
+
+struct Mapa<K, V> {
+    claves: Vec<K>,
+    valores: Vec<V>
+}
+
+fn mapa_i32_i32_nuevo() -> Mapa<i32, i32> {
+    return Mapa { claves: Vec<i32>::nuevo(), valores: Vec<i32>::nuevo() };
+}
+
+fn mapa_str_i32_nuevo() -> Mapa<str, i32> {
+    return Mapa { claves: Vec<str>::nuevo(), valores: Vec<i32>::nuevo() };
+}
+
+fn mapa_i32_str_nuevo() -> Mapa<i32, str> {
+    return Mapa { claves: Vec<i32>::nuevo(), valores: Vec<str>::nuevo() };
+}
+
+fn mapa_str_str_nuevo() -> Mapa<str, str> {
+    return Mapa { claves: Vec<str>::nuevo(), valores: Vec<str>::nuevo() };
+}
+
+fn mapa_i32_f64_nuevo() -> Mapa<i32, f64> {
+    return Mapa { claves: Vec<i32>::nuevo(), valores: Vec<f64>::nuevo() };
+}
+
+fn mapa_str_f64_nuevo() -> Mapa<str, f64> {
+    return Mapa { claves: Vec<str>::nuevo(), valores: Vec<f64>::nuevo() };
+}
+
+impl Mapa<K, V> {
+    fn indice_de(self, clave: K) -> i32 {
+        let n = self.claves.len();
+        for i in 0..n {
+            if self.claves[i] == clave {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    fn len(self) -> i32 { return self.claves.len(); }
+    fn longitud(self) -> i32 { return self.claves.len(); }
+    fn esta_vacio(self) -> bool { return self.claves.len() == 0; }
+    fn is_empty(self) -> bool { return self.claves.len() == 0; }
+
+    fn insertar(self, clave: K, valor: V) -> void {
+        let pos = self.indice_de(clave);
+        if pos >= 0 {
+            self.valores.set(pos, valor);
+            return;
+        }
+        self.claves.push(clave);
+        self.valores.push(valor);
+    }
+
+    fn insert(self, clave: K, valor: V) -> void {
+        self.insertar(clave, valor);
+    }
+
+    fn poner(self, clave: K, valor: V) -> void {
+        self.insertar(clave, valor);
+    }
+
+    fn obtener(self, clave: K) -> Option<V> {
+        let pos = self.indice_de(clave);
+        if pos >= 0 {
+            return Some(self.valores[pos]);
+        }
+        return None;
+    }
+
+    fn obtener_o(self, clave: K, defecto: V) -> V {
+        let pos = self.indice_de(clave);
+        if pos >= 0 {
+            return self.valores[pos];
+        }
+        return defecto;
+    }
+
+    fn get_or(self, clave: K, defecto: V) -> V {
+        return self.obtener_o(clave, defecto);
+    }
+
+    fn contiene(self, clave: K) -> bool { return self.indice_de(clave) >= 0; }
+    fn contains(self, clave: K) -> bool { return self.indice_de(clave) >= 0; }
+    fn tiene(self, clave: K) -> bool { return self.indice_de(clave) >= 0; }
+
+    fn quitar(self, clave: K) -> bool {
+        let pos = self.indice_de(clave);
+        if pos < 0 {
+            return false;
+        }
+        let ultimo = self.claves.len() - 1;
+        self.claves.set(pos, self.claves[ultimo]);
+        self.valores.set(pos, self.valores[ultimo]);
+        self.claves.pop();
+        self.valores.pop();
+        return true;
+    }
+
+    fn remove(self, clave: K) -> bool {
+        return self.quitar(clave);
+    }
+
+    fn limpiar(self) -> void {
+        self.claves.clear();
+        self.valores.clear();
+    }
+
+    fn clear(self) -> void {
+        self.limpiar();
+    }
+}

@@ -98,6 +98,23 @@ def main():
                     gen_tipos_ir.tipo_a_c('Caja', {'Caja': []}) == 'Caja' and
                     gen_tipos_ir.tipo_a_llvm('Caja', {'Caja': []}) == '%Caja',
                     'helpers de nombres, arrays y traduccion'))
+    abierto = {'array': 'i32', 'n': None}
+    abierto_anid = {'array': {'array': 'i32', 'n': 2}, 'n': None}
+    err_ir = False
+    try:
+        gen_tipos_ir.nombre_ir_tipo(abierto)
+    except gen_tipos_ir.ErrorTipoInvalido as e:
+        err_ir = 'longitud fija' in str(e)
+    err_arr = False
+    try:
+        gen_tipos_ir.nombre_array_ir('i32', None)
+    except gen_tipos_ir.ErrorTipoInvalido:
+        err_arr = True
+    pruebas.append((gen_tipos_ir.nombre_tipo(abierto) == '[i32]' and
+                    gen_tipos_ir.mangle_tipo(abierto) == 'array_i32' and
+                    gen_tipos_ir.mangle_tipo(abierto_anid) ==
+                    'array_array_i32_2' and err_ir and err_arr,
+                    'arrays abiertos sin __None en nombres IR'))
     pruebas.append((gen_c.TIPO_C is gen_tipos_ir.TIPO_C and
                     gen_llvm.TIPO is gen_tipos_ir.TIPO_LLVM and
                     gen_ir.PRIMITIVOS == gen_tipos_ir.PRIMITIVOS_BASE and

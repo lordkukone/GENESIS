@@ -437,11 +437,17 @@ public:
 
     void focus_for_input() {
         if (!hwnd_) return;
+        HWND fg = GetForegroundWindow();
+        DWORD fg_tid = fg ? GetWindowThreadProcessId(fg, nullptr) : 0;
+        DWORD cur_tid = GetCurrentThreadId();
+        bool adjunto = fg_tid && fg_tid != cur_tid &&
+                       AttachThreadInput(cur_tid, fg_tid, TRUE);
         ShowWindow(hwnd_, SW_SHOW);
         BringWindowToTop(hwnd_);
         SetForegroundWindow(hwnd_);
         SetFocus(hwnd_);
         SetActiveWindow(hwnd_);
+        if (adjunto) AttachThreadInput(cur_tid, fg_tid, FALSE);
     }
 
     bool send_synthetic_key(uint64_t& inject_qpc) {

@@ -15,10 +15,14 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'parser'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'ir'))
+from diagnostico import ErrorBackend  # noqa: E402
 from gen_parser import parsear  # noqa: E402
+from gen_gpu_ir import lineas_gpu_ir  # noqa: E402
 
-OPS = {'+': '+', '-': '-', '*': '*'}
-OP_IDS = {'+': 0, '-': 1, '*': 2}
+OPS = {'+': '+', '-': '-', '*': '*', '/': '/'}
+OP_IDS = {'+': 0, '-': 1, '*': 2, '/': 3}
 
 PLANTILLA = r'''// Generado por GENESIS (backend CUDA + pipeline de buffering fase 1)
 // Bloque gpu(cuda) traducido: @@C@@[i] = @@A@@[i] @@OP@@ @@B@@[i]
@@ -221,8 +225,16 @@ int main(int argc, char** argv) {
 '''
 
 
-class ErrorGen(Exception):
-    pass
+class ErrorGen(ErrorBackend):
+    fase = 'backend_cuda'
+    codigo_defecto = 'CUDA001'
+
+
+def _falla(mensaje, nodo=None, codigo='CUDA001'):
+    span = getattr(nodo, 'span', None) or {}
+    linea = span.get('linea', 1) if isinstance(span, dict) else 1
+    columna = span.get('columna', 1) if isinstance(span, dict) else 1
+    raise ErrorGen(mensaje, linea=linea, columna=columna, codigo=codigo)
 
 
 def busca_gpu(ast):
@@ -233,21 +245,21 @@ def busca_gpu(ast):
                 for s in cuerpo.attrs['sentencias']:
                     if s.kind == 'gpu':
                         return s
-    raise ErrorGen('no encuentro ningun bloque gpu(cuda) { ... }')
+    _falla('no encuentro ningun bloque gpu(cuda) { ... }', ast)
 
 
 def analiza_tensor(gpu):
     cuerpo = gpu.attrs['cuerpo']
     sents = cuerpo.attrs['sentencias'] if cuerpo.kind == 'bloque' else []
     if len(sents) != 1 or sents[0].kind != 'assign':
-        raise ErrorGen('dentro de gpu(tensor) espero una asignacion: c = a @ b')
+        _falla('dentro de gpu(tensor) espero una asignacion: c = a @ b', gpu)
     asig = sents[0]
     destino = asig.attrs['target']
     valor = asig.attrs['valor']
     if destino.kind != 'id' or valor.kind != 'binop' or valor.attrs['op'] != '@':
-        raise ErrorGen('la forma tiene que ser: c = a @ b')
+        _falla('la forma tiene que ser: c = a @ b', asig)
     if valor.attrs['izq'].kind != 'id' or valor.attrs['der'].kind != 'id':
-        raise ErrorGen('a y b deben ser identificadores')
+        _falla('a y b deben ser identificadores', valor)
     return {'a': valor.attrs['izq'].attrs['nombre'], 'b': valor.attrs['der'].attrs['nombre'],
             'c': destino.attrs['nombre']}
 
@@ -318,33 +330,33 @@ int main() {
 
 def analiza_gpu(gpu):
     if gpu.attrs['unidad'] != 'cuda':
-        raise ErrorGen('de momento solo gpu(cuda)')
+        _falla('de momento solo gpu(cuda)', gpu)
     cuerpo = gpu.attrs['cuerpo']
     if not cuerpo.attrs['sentencias'] or cuerpo.attrs['sentencias'][0].kind != 'for':
-        raise ErrorGen('dentro de gpu(cuda) espero un for')
+        _falla('dentro de gpu(cuda) espero un for', cuerpo)
     bucle = cuerpo.attrs['sentencias'][0]
     n = bucle.attrs['fin']
     if n.kind != 'num':
-        raise ErrorGen('el limite del for debe ser un numero')
+        _falla('el limite del for debe ser un numero', bucle)
     var = bucle.attrs['var']
     sents = bucle.attrs['cuerpo'].attrs['sentencias']
     if len(sents) != 1 or sents[0].kind != 'assign':
-        raise ErrorGen('espero una sola asignacion dentro del for')
+        _falla('espero una sola asignacion dentro del for', bucle)
     asig = sents[0]
     destino = asig.attrs['target']
     valor = asig.attrs['valor']
     if destino.kind != 'index' or destino.attrs['indice'].kind != 'id':
-        raise ErrorGen('el destino debe ser x[i]')
+        _falla('el destino debe ser x[i]', destino)
     if destino.attrs['indice'].attrs['nombre'] != var:
-        raise ErrorGen('el indice debe ser la variable del for')
+        _falla('el indice debe ser la variable del for', destino.attrs['indice'])
     if valor.kind != 'binop':
-        raise ErrorGen('el valor debe ser a[i] + b[i]')
+        _falla('el valor debe ser a[i] + b[i]', valor)
     izq, der = valor.attrs['izq'], valor.attrs['der']
     if izq.kind != 'index' or der.kind != 'index':
-        raise ErrorGen('espero a[i] + b[i]')
+        _falla('espero a[i] + b[i]', valor)
     op = valor.attrs['op']
     if op not in OPS:
-        raise ErrorGen('operador no soportado: ' + op)
+        _falla('operador no soportado: ' + op, valor)
     return {'N': n.attrs['valor'], 'op': OPS[op], 'op_id': OP_IDS[op],
             'a': izq.attrs['base'].attrs['nombre'], 'b': der.attrs['base'].attrs['nombre'],
             'c': destino.attrs['base'].attrs['nombre']}
@@ -362,6 +374,31 @@ def genera_cuda(gpu):
             .replace('@@OP_ID@@', str(datos['op_id']))
             .replace('@@A@@', datos['a']).replace('@@B@@', datos['b'])
             .replace('@@C@@', datos['c']))
+
+
+def genera_cuda_desde_ir(ir_texto):
+    """Devuelve el .cu completo a partir de las ops GPU de la IR."""
+    ops = [d for d in lineas_gpu_ir(ir_texto) if d.get('kind') != 'nop']
+    if not ops:
+        _falla('la IR no contiene ningun kernel GPU (gpu_map o gpu_matmul)')
+    if len(ops) > 1:
+        _falla('solo se soporta un kernel GPU por programa por ahora')
+    d = ops[0]
+    if d['kind'] == 'matmul':
+        n = d.get('n', 512)
+        cu = PLANTILLA_TENSOR.replace('#define N 512', '#define N %d' % n)
+        return (cu.replace('{C}', d['c']).replace('{A}', d['a'])
+                .replace('{B}', d['b']))
+    if d['kind'] == 'map':
+        op = d['op']
+        if op not in OP_IDS:
+            _falla('operador GPU no soportado: %s' % op)
+        return (PLANTILLA.replace('@@N@@', str(d['n']))
+                .replace('@@OP@@', op)
+                .replace('@@OP_ID@@', str(OP_IDS[op]))
+                .replace('@@A@@', d['a']).replace('@@B@@', d['b'])
+                .replace('@@C@@', d['c']))
+    _falla('instruccion GPU no soportada por el backend CUDA: %s' % d['kind'])
 
 
 PROGRAMA = '''

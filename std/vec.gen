@@ -1,0 +1,30 @@
+// Biblioteca estandar GENESIS: arrays dinamicos Vec<T>
+// El tipo integrado Vec<T> admite i32, str y f64.
+module vec;
+
+fn vec_i32_nuevo() -> Vec<i32> = Vec<i32>::nuevo()
+fn vec_i32_push(v: Vec<i32>, x: i32) { v.push(x); }
+fn vec_i32_pop(v: Vec<i32>) -> i32 = v.pop()
+fn vec_i32_get(v: Vec<i32>, i: i32) -> i32 = v.get(i)
+fn vec_i32_set(v: Vec<i32>, i: i32, x: i32) { v.set(i, x); }
+fn vec_i32_len(v: Vec<i32>) -> i32 = v.len()
+fn vec_i32_vacio(v: Vec<i32>) -> bool = v.is_empty()
+fn vec_i32_limpiar(v: Vec<i32>) { v.clear(); }
+
+fn vec_str_nuevo() -> Vec<str> = Vec<str>::nuevo()
+fn vec_str_push(v: Vec<str>, x: str) { v.push(x); }
+fn vec_str_pop(v: Vec<str>) -> str = v.pop()
+fn vec_str_get(v: Vec<str>, i: i32) -> str = v.get(i)
+fn vec_str_set(v: Vec<str>, i: i32, x: str) { v.set(i, x); }
+fn vec_str_len(v: Vec<str>) -> i32 = v.len()
+fn vec_str_vacio(v: Vec<str>) -> bool = v.is_empty()
+fn vec_str_limpiar(v: Vec<str>) { v.clear(); }
+
+fn vec_f64_nuevo() -> Vec<f64> = Vec<f64>::nuevo()
+fn vec_f64_push(v: Vec<f64>, x: f64) { v.push(x); }
+fn vec_f64_pop(v: Vec<f64>) -> f64 = v.pop()
+fn vec_f64_get(v: Vec<f64>, i: i32) -> f64 = v.get(i)
+fn vec_f64_set(v: Vec<f64>, i: i32, x: f64) { v.set(i, x); }
+fn vec_f64_len(v: Vec<f64>) -> i32 = v.len()
+fn vec_f64_vacio(v: Vec<f64>) -> bool = v.is_empty()
+fn vec_f64_limpiar(v: Vec<f64>) { v.clear(); }

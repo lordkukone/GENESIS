@@ -37,6 +37,7 @@ runtime `__rt_*` en C/LLVM/SSA).
 | Optimizador (`tests/correr_optimizador.py`) | 73/73 pruebas · 0 fallos · plegado de enteros/bool/flotantes y casts en SSA, propagación de alias y `phi` triviales, DCE a punto fijo con `phi`, inlining encadenado de un bloque, DCE con efectos (pureza/escrituras/pánico aritmético/índice/`while`) en slots y SSA, verificación de efectos, compatibilidad sin efectos, promoción y C/LLVM optimizados |
 | Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 85/85 pruebas · 0 fallos · semántica, IR095/IR101–IR104, casts flotante→i32, desplazamientos definidos sin UB y pánico runtime C/LLVM/SSA |
 | Monomorfización (`tests/correr_genericos.py`) | 111/111 pruebas · C/LLVM/SSA con funciones/métodos genéricos (impl/traits), i32/f32/f64/bool/str, structs, arrays y errores explícitos |
+| Tipo array (`tests/correr_arrays.py`) | 24/24 pruebas · `[T; N]` fijo y `[T]` abierto en funciones, métodos, retornos anidados y callbacks; arrays en structs, `Option`/`Result`, enums y referencias; límites en compilación y pánico en ejecución; negativos de tipo, longitud y retorno |
 | `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 53/53 pruebas · constructores, `match` exhaustivo con rechazo de ramas tras `_`, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
 | Enums generales y `match` exhaustivo (`tests/correr_enums.py`) | 127/127 pruebas · variantes unitarias/de tupla/struct, bindings, enums genéricos monomorfizados con inferencia desde retorno (`vacia<T>() -> Caja<T>`) y métodos en `impl Caja<T>`/`impl Resultado<T, E>` (encadenados y con genéricos propios), tuplas con acceso `t.0` y destructuring `let (a, b) = t`, patrones exhaustivos anidados de structs/tuplas/variantes (incluidas variantes dentro de variantes, structs, tuplas y Option/Result, con fallthrough entre ramas) y `..`, enums anidados en structs/Option/genéricos y negativos en C/LLVM/SSA |
 | Faltantes y herramientas (`tests/correr_faltantes.py`) | 54/54 pruebas · diagnósticos unificados con código/mensaje/línea/columna en parser, semántica, verificadores AST/IR y backends C/LLVM/MLIR/CUDA con pruebas negativas, emisor MLIR escalar (`mlir-opt` ausente), pipeline LLVM con optimización textual, optimizador SSA con inlining/e-graph, `std::math`/`std::io`, paquetes locales, CLI con caché/perfil/PGO/LTO, formateador, LSP con diagnósticos y bajada de `rt { }` válido |
@@ -72,7 +73,7 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 ## Implementado y probado
 
 - Lexer, parser y AST JSON.
-- Tipos: `i32`, `f32`, `f64`, `bool`, `str`, `void`, structs y arrays de tamaño fijo.
+- Tipos: `i32`, `f32`, `f64`, `bool`, `str`, `void`, structs y arrays de tamaño fijo (`[T; N]`); arrays abiertos (`[T]`) en parámetros y retorno de funciones y métodos, especializados por longitud en cada llamada.
 - Tipos estrictos: sin mezcla implícita entre tipos numéricos; casts explícitos `as`;
   literales `f64` con sufijo (`2.5f64`); anotaciones `let x: tipo = ...`.
 - Variables `let`/`mut`, asignación y operadores compuestos.
@@ -81,6 +82,7 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
 - Control de flujo validado: `break`/`continue` fuera de bucle y `return`
   incompatible con el tipo de retorno se rechazan en semántica.
 - Structs, métodos con `impl`, campos, arrays, `println` con formato `{}`, `lee` y `argv(i)`.
+- Arrays reales `[T; N]` y `[T]` abierto: literales con longitud inferida, anotaciones `let` fijas o abiertas (adoptan la longitud del valor), copia por valor, arrays anidados, campos de struct/enum, `Option`/`Result`, referencias `&T`/`&mut T`, métodos `impl` (incluidos `impl` genéricos), retornos inferidos desde índices/campos/llamadas y callbacks `fn([T]) -> [R]`. Se rechazan arrays abiertos en campos de struct/enum, parámetros de lambda, retornos con longitudes mixtas y `main` que devuelva array. Pruebas en `tests/correr_arrays.py` (24/24) y `tests/correr_genericos.py` (arrays abiertos genéricos).
 - Módulos locales: `use modulo::nombre;` carga `modulo.gen` del mismo directorio (con detección de ciclos).
 - Lambdas sin captura (`|x: i32| ...`) desugarizadas a funciones.
 - Funciones como valor en parámetros y variables locales: paso de funciones con
@@ -616,6 +618,7 @@ python tests/correr_optimizador.py
 python tests/correr_pases_ssa.py
 python tests/correr_constantes.py
 python tests/correr_genericos.py
+python tests/correr_arrays.py
 python tests/correr_option_result.py
 python tests/correr_diferencial.py
 python tests/correr_faltantes.py

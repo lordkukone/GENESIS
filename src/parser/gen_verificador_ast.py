@@ -23,6 +23,7 @@ ATRIBUTOS_REQUERIDOS = {
     'programa': ('decls',),
     'module': ('nombre',),
     'use': ('ruta',),
+    'const': ('nombre', 'tipo', 'valor'),
     'fn': ('nombre', 'receptor', 'genericos', 'params', 'ret', 'cuerpo'),
     'param': ('nombre', 'tipo'),
     'struct': ('nombre', 'genericos', 'campos'),
@@ -35,6 +36,7 @@ ATRIBUTOS_REQUERIDOS = {
     'assign': ('target', 'op', 'valor'),
     'exprstmt': ('expr',),
     'if': ('cond', 'si', 'no'),
+    'ifexpr': ('cond', 'si', 'no'),
     'while': ('cond', 'cuerpo'),
     'for': ('var', 'ini', 'fin', 'cuerpo'),
     'match': ('valor', 'brazos'),
@@ -48,15 +50,20 @@ ATRIBUTOS_REQUERIDOS = {
     'float': ('valor', 'tipo'),
     'bool': ('valor',),
     'str': ('valor',),
+    'interp': ('partes',),
     'id': ('nombre',),
     'unop': ('op', 'valor'),
+    'ref': ('mutable', 'valor'),
     'binop': ('op', 'izq', 'der'),
     'cast': ('valor', 'tipo'),
     'llamada': ('fn', 'args'),
     'campo': ('base', 'nombre'),
     'index': ('base', 'indice'),
     'propagar': ('valor',),
+    'spawn': ('expr',),
+    'await': ('expr',),
     'structlit': ('tipo', 'campos'),
+    'tuplelit': ('items',),
     'arraylit': ('items',),
     'constructor': ('variante', 'valor', 'tipo'),
     'enumvar': ('enum', 'variante'),
@@ -67,13 +74,15 @@ ATRIBUTOS_REQUERIDOS = {
 # Atributos que, si existen, deben ser listas.
 ATRIBUTOS_LISTA = (
     'decls', 'params', 'metodos', 'campos', 'sentencias', 'args', 'items',
-    'brazos', 'variantes', 'valores', 'genericos',
+    'brazos', 'variantes', 'valores', 'genericos', 'partes',
 )
 # Listas de pares (nombre/patron, valor) que se validan como tuplas de 2.
 PARES_LISTA = ('campos', 'brazos', 'valores')
 
 
 class DiagnosticoAST(object):
+    fase = 'ast'
+
     def __init__(self, codigo, mensaje, linea=None, columna=None):
         self.codigo = codigo
         self.mensaje = mensaje
@@ -82,6 +91,7 @@ class DiagnosticoAST(object):
 
     def to_dict(self):
         return {
+            'fase': self.fase,
             'codigo': self.codigo,
             'mensaje': self.mensaje,
             'linea': self.linea,
@@ -100,6 +110,8 @@ class DiagnosticoAST(object):
 
 
 class ErrorAST(Exception):
+    fase = 'ast'
+
     def __init__(self, diagnosticos):
         self.diagnosticos = diagnosticos
         super().__init__('; '.join(str(d) for d in diagnosticos))
@@ -114,8 +126,10 @@ def verificar_ast(ast, exigir_span=True, comprobar_json=True):
             'AST001', 'la raiz no es un Nodo: %s' % type(ast).__name__))
         return diagnosticos
     if ast.kind != 'programa':
+        span = ast.span if isinstance(ast.span, dict) else {}
         diagnosticos.append(DiagnosticoAST(
-            'AST001', 'la raiz debe ser programa, es %r' % ast.kind))
+            'AST001', 'la raiz debe ser programa, es %r' % ast.kind,
+            span.get('linea'), span.get('columna')))
     en_pila = set()
     visitados = set()
 

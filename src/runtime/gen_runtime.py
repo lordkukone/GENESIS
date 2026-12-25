@@ -36,7 +36,12 @@ def compila(ruta_gen):
     ast = parsear_archivo(ruta_gen)
     analiza(ast)
     efectos = analiza_efectos(ast)
-    c = c_de_ir(optimiza(a_ir(ast), efectos=efectos))
+    from gen_verificador import exige_ir_valida
+    ir = a_ir(ast)
+    exige_ir_valida(ir, efectos=efectos)
+    ir = optimiza(ir, efectos=efectos)
+    exige_ir_valida(ir, efectos=efectos)
+    c = c_de_ir(ir)
     d = tempfile.mkdtemp(prefix='genesis_rt_')
     fuente = os.path.join(d, 'prog.c')
     exe = os.path.join(d, 'prog.exe')

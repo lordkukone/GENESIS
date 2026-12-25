@@ -1,0 +1,30 @@
+// Biblioteca estandar GENESIS: buffers de bytes mutables
+// El tipo integrado Buffer se usa con Buffer::nuevo() o Buffer::desde(str).
+module buffer;
+
+fn buffer_nuevo() -> Buffer = Buffer::nuevo()
+fn buffer_desde(s: str) -> Buffer = Buffer::desde(s)
+
+fn buffer_escribe(b: Buffer, s: str) {
+    b.push_str(s);
+}
+
+fn buffer_byte(b: Buffer, c: i32) {
+    b.push(c);
+}
+
+fn buffer_len(b: Buffer) -> i32 = b.len()
+fn buffer_longitud(b: Buffer) -> i32 = b.len()
+fn buffer_vacio(b: Buffer) -> bool = b.is_empty()
+fn buffer_a_str(b: Buffer) -> str = b.to_str()
+
+fn buffer_limpiar(b: Buffer) {
+    b.clear();
+}
+
+fn buffer_poner(b: Buffer, s: str) {
+    b.set_str(s);
+}
+
+fn buffer_contiene(b: Buffer, s: str) -> bool = b.contains(s)
+fn buffer_igual(b: Buffer, s: str) -> bool = b.equals(s)

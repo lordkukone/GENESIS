@@ -237,6 +237,151 @@ fn main() -> i32 = aplicar(doble, 6)
 ''',
      'rc': 12, 'contiene': ['call %f('],
      'no_contiene': ['slot ', 'load ', 'store ', 'firma_fn p_f']},
+    {'nombre': 'closure_captura_escape',
+     'fuente': '''module t;
+fn sumador(a: i32) -> fn(i32) -> i32 {
+    return |x: i32| x + a;
+}
+fn main() -> i32 {
+    mut a = 10;
+    let f = sumador(a);
+    let g = |x: i32| x + a;
+    a = 100;
+    return f(g(5)) - 10;
+}
+''',
+     'rc': 15, 'contiene': ['make_closure', 'call %'],
+     'no_contiene': ['slot __env_lambda']},
+    {'nombre': 'closure_argumento_phi',
+     'fuente': '''module t;
+fn doble(x: i32) -> i32 = x * 2
+fn aplicar(f: fn, x: i32) -> i32 = f(x)
+fn main() -> i32 {
+    let k = 7;
+    mut f = |x: i32| x + k;
+    if f(0) == 7 {
+        f = |x: i32| x + k + 1;
+    }
+    return aplicar(f, 5);
+}
+''',
+     'rc': 13, 'contiene': ['phi fn', 'firma_fn t', 'make_closure'],
+     'no_contiene': ['slot ', 'load ', 'store ']},
+    {'nombre': 'closure_option_enum',
+     'fuente': '''module t;
+enum Op { Suma(fn(i32, i32) -> i32), Nada }
+fn crear(a: i32, ok: bool) -> Option<fn(i32) -> i32> {
+    if ok {
+        return Some(|x: i32| x + a);
+    }
+    return None;
+}
+fn usar(o: Op, a: i32, b: i32) -> i32 {
+    match o {
+        Op::Suma(f) => return f(a, b),
+        Op::Nada => return 0,
+    }
+}
+fn main() -> i32 {
+    let o = Op::Suma(|x: i32, y: i32| x + y);
+    let base = usar(o, 4, 5);
+    match crear(10, true) {
+        Some(f) => return f(base),
+        None => return 0,
+    }
+}
+''',
+     'rc': 19, 'contiene': ['make_closure', 'firma_fn'],
+     'no_contiene': []},
+    {'nombre': 'closure_param_sombra_ref',
+     'fuente': '''module t;
+fn main() -> i32 {
+    let x = 1;
+    let r = &x;
+    let b = 2;
+    let f = |r: i32| r + b;
+    return f(5) + r;
+}
+''',
+     'rc': 8, 'contiene': ['make_closure'], 'no_contiene': []},
+    {'nombre': 'closure_match_sombra_ref',
+     'fuente': '''module t;
+fn main() -> i32 {
+    let x = 1;
+    let r = &x;
+    let b = 2;
+    let f = |p: (i32, i32)| {
+        match p {
+            (r, y) => { return r + y + b; }
+        }
+    };
+    return f((1, 2)) + r;
+}
+''',
+     'rc': 6, 'contiene': ['make_closure'], 'no_contiene': []},
+    {'nombre': 'closure_anidada_captura',
+     'fuente': '''module t;
+fn main() -> i32 {
+    let a = 10;
+    let f = |x: i32| x + a;
+    let g = |y: i32| f(y) + 1;
+    return g(5);
+}
+''',
+     'rc': 16, 'contiene': ['make_closure'], 'no_contiene': []},
+    {'nombre': 'closure_cero_args',
+     'fuente': '''module t;
+fn main() -> i32 {
+    let k = 3;
+    let f = || k + 2;
+    let g = || 5;
+    return f() + g();
+}
+''',
+     'rc': 10, 'contiene': [], 'no_contiene': []},
+    {'nombre': 'closure_void_inferida',
+     'fuente': '''module t;
+fn ejecutar(f: fn, x: i32) { let y = x + 1; f(x); }
+fn main() -> i32 {
+    ejecutar(|x: i32| { let y = x + 1; }, 7);
+    return 9;
+}
+''',
+     'rc': 9, 'contiene': [], 'no_contiene': []},
+    {'nombre': 'closure_retorno_anidado',
+     'fuente': '''module t;
+fn aplicar(f: fn, x: i32) -> i32 = f(x)
+fn main() -> i32 {
+    return aplicar(|x: i32| { if x > 0 { return x; } }, 5);
+}
+''',
+     'rc': 5, 'contiene': [], 'no_contiene': []},
+    {'nombre': 'closure_sombra_fn_global',
+     'fuente': '''module t;
+fn f(x: i32) -> i32 = x * 100
+fn usar(f: fn, x: i32) -> i32 = f(x)
+fn doble(x: i32) -> i32 = x * 2
+fn main() -> i32 {
+    let g = doble;
+    return usar(g, 5) + usar(|x: i32| x + 1, 5);
+}
+''',
+     'rc': 16, 'contiene': [], 'no_contiene': []},
+    {'nombre': 'closure_desugar_sombra_param',
+     'fuente': '''module t;
+fn f(x: i32) -> i32 = x * 100
+fn usar(f: fn(i32) -> i32, x: i32) -> i32 {
+    let r = f(x);
+    let f = |y: i32| y + 1;
+    return r + f(x);
+}
+fn doble(x: i32) -> i32 = x * 2
+fn main() -> i32 {
+    let g = doble;
+    return usar(g, 5);
+}
+''',
+     'rc': 16, 'contiene': [], 'no_contiene': []},
 ]
 
 
@@ -374,7 +519,7 @@ def main():
     total = 0
     phis = 0
     for n in sorted(os.listdir(CARPETA)):
-        if not n.endswith('.gen'):
+        if not n.endswith('.gen') or n.startswith('carencia_'):
             continue
         total += 1
         estado, detalle, nphi = corre_uno(os.path.join(CARPETA, n))
