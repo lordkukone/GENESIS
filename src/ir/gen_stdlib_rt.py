@@ -158,6 +158,11 @@ def _firmas():
         '__rt_atomico_nuevo_i32': ('str', ('i32',)),
         '__rt_atomico_sumar_i32': ('void', ('str', 'i32')),
         '__rt_atomico_cargar_i32': ('i32', ('str',)),
+        '__rt_atomico_cargar_relajado_i32': ('i32', ('str',)),
+        '__rt_atomico_cargar_adquirir_i32': ('i32', ('str',)),
+        '__rt_atomico_guardar_i32': ('void', ('str', 'i32')),
+        '__rt_atomico_guardar_liberar_i32': ('void', ('str', 'i32')),
+        '__rt_atomico_sumar_relajado_i32': ('void', ('str', 'i32')),
         '__rt_math_abs_i32': ('i32', ('i32',)),
         '__rt_math_abs_f32': ('f32', ('f32',)),
         '__rt_math_abs_f64': ('f64', ('f64',)),
@@ -1101,6 +1106,26 @@ static int32_t __rt_atomico_cargar_i32(const char* h) {
     int32_t* p = (int32_t*)(void*)h;
     return __atomic_load_n(p, __ATOMIC_SEQ_CST);
 }
+static int32_t __rt_atomico_cargar_relajado_i32(const char* h) {
+    int32_t* p = (int32_t*)(void*)h;
+    return __atomic_load_n(p, __ATOMIC_RELAXED);
+}
+static int32_t __rt_atomico_cargar_adquirir_i32(const char* h) {
+    int32_t* p = (int32_t*)(void*)h;
+    return __atomic_load_n(p, __ATOMIC_ACQUIRE);
+}
+static void __rt_atomico_guardar_i32(const char* h, int32_t v) {
+    int32_t* p = (int32_t*)(void*)h;
+    __atomic_store_n(p, v, __ATOMIC_SEQ_CST);
+}
+static void __rt_atomico_guardar_liberar_i32(const char* h, int32_t v) {
+    int32_t* p = (int32_t*)(void*)h;
+    __atomic_store_n(p, v, __ATOMIC_RELEASE);
+}
+static void __rt_atomico_sumar_relajado_i32(const char* h, int32_t v) {
+    int32_t* p = (int32_t*)(void*)h;
+    __atomic_fetch_add(p, v, __ATOMIC_RELAXED);
+}
 
 /* ---- math ---- */
 static int32_t __rt_math_abs_i32(int32_t x) { return x < 0 ? -x : x; }
@@ -1378,6 +1403,31 @@ def rt_llvm_code():
         'entry:',
         '  %xa = load atomic i32, ptr %p seq_cst, align 4',
         '  ret i32 %xa',
+        '}',
+        'define i32 @__rt_atomico_cargar_relajado_i32(ptr %p) {',
+        'entry:',
+        '  %xa = load atomic i32, ptr %p monotonic, align 4',
+        '  ret i32 %xa',
+        '}',
+        'define i32 @__rt_atomico_cargar_adquirir_i32(ptr %p) {',
+        'entry:',
+        '  %xa = load atomic i32, ptr %p acquire, align 4',
+        '  ret i32 %xa',
+        '}',
+        'define void @__rt_atomico_guardar_i32(ptr %p, i32 %v) {',
+        'entry:',
+        '  store atomic i32 %v, ptr %p seq_cst, align 4',
+        '  ret void',
+        '}',
+        'define void @__rt_atomico_guardar_liberar_i32(ptr %p, i32 %v) {',
+        'entry:',
+        '  store atomic i32 %v, ptr %p release, align 4',
+        '  ret void',
+        '}',
+        'define void @__rt_atomico_sumar_relajado_i32(ptr %p, i32 %v) {',
+        'entry:',
+        '  %old = atomicrmw add ptr %p, i32 %v monotonic',
+        '  ret void',
         '}',
         'define ptr @__rt_strdup(ptr %s) {',
         'entry:',

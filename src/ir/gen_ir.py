@@ -1292,10 +1292,16 @@ class Baja:
     def _baja_metodo_atomico(self, n, fn, info):
         p = self._extrae_ptr_struct(fn.attrs['base'])
         args = [self.baja_expr(a) for a in n.attrs['args']]
-        if info.get('metodo') == 'sumar':
+        m = info.get('metodo')
+        if m == 'cargar':
+            return self._llama_rt('__rt_atomico_cargar_i32', [p], 'i32')
+        if m in ('cargar_relajado', 'cargar_adquirir'):
+            return self._llama_rt('__rt_atomico_%s_i32' % m, [p], 'i32')
+        if m == 'sumar':
             self._llama_rt('__rt_atomico_sumar_i32', [p, args[0]], 'void')
             return ''
-        return self._llama_rt('__rt_atomico_cargar_i32', [p], 'i32')
+        self._llama_rt('__rt_atomico_%s_i32' % m, [p, args[0]], 'void')
+        return ''
 
     # ------------------------------------------------------------ expresiones
     def baja_expr(self, n):

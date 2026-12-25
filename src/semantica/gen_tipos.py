@@ -2878,26 +2878,26 @@ def _comprueba_ctor_atomico(n, amb, fn):
 def _comprueba_metodo_atomico(n, amb, tb, nombre_m):
     elem = tb[2][0]
     args = n.attrs['args']
-    if nombre_m == 'sumar':
+    if nombre_m in ('sumar', 'sumar_relajado', 'guardar', 'guardar_liberar'):
         if len(args) != 1:
-            raise ErrorTipos('Atomico<%s>.sumar espera 1 argumento, le das %d' % (
-                _nombre_tipo(elem), len(args)), nodo=n)
+            raise ErrorTipos('Atomico<%s>.%s espera 1 argumento, le das %d' % (
+                _nombre_tipo(elem), nombre_m, len(args)), nodo=n)
         t = comprueba_expr(args[0], amb, elem)
         if not _compatible(elem, t):
-            raise ErrorTipos('Atomico<%s>.sumar: esperaba %s, das %s' % (
-                _nombre_tipo(elem), _nombre_tipo(elem), _nombre_tipo(t)), nodo=args[0])
+            raise ErrorTipos('Atomico<%s>.%s: esperaba %s, das %s' % (
+                _nombre_tipo(elem), nombre_m, _nombre_tipo(elem), _nombre_tipo(t)), nodo=args[0])
         n.attrs['builtin_metodo'] = {'kind': 'atomico', 'tipo': tb,
-                                     'metodo': 'sumar', 'elem': elem}
-        n.attrs['fn'].attrs['nombre'] = 'Atomico_sumar'
+                                     'metodo': nombre_m, 'elem': elem}
+        n.attrs['fn'].attrs['nombre'] = 'Atomico_' + nombre_m
         n.attrs['tipo_ret'] = 'void'
         return 'void'
-    if nombre_m == 'cargar':
+    if nombre_m in ('cargar', 'cargar_relajado', 'cargar_adquirir'):
         if args:
-            raise ErrorTipos('Atomico<%s>.cargar no recibe argumentos' %
-                             _nombre_tipo(elem), nodo=n)
+            raise ErrorTipos('Atomico<%s>.%s no recibe argumentos' % (
+                _nombre_tipo(elem), nombre_m), nodo=n)
         n.attrs['builtin_metodo'] = {'kind': 'atomico', 'tipo': tb,
-                                     'metodo': 'cargar', 'elem': elem}
-        n.attrs['fn'].attrs['nombre'] = 'Atomico_cargar'
+                                     'metodo': nombre_m, 'elem': elem}
+        n.attrs['fn'].attrs['nombre'] = 'Atomico_' + nombre_m
         n.attrs['tipo_ret'] = elem
         return elem
     raise ErrorTipos('Atomico<%s> no tiene el metodo %s' % (
