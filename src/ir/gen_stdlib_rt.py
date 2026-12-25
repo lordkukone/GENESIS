@@ -146,6 +146,7 @@ def _firmas():
         '__rt_u32_rotr': ('i32', ('i32', 'i32')),
         '__rt_ord': ('i32', ('str',)),
         '__rt_str_char_at': ('str', ('str', 'i32')),
+        '__rt_str_split': ('str', ('str', 'str')),
         '__rt_vec_nuevo': ('str', ()),
         '__rt_vec_len': ('i32', ('str',)),
         '__rt_vec_limpiar': ('void', ('str',)),
@@ -444,6 +445,30 @@ static const char* __rt_str_char_at(const char* s, int32_t i) {
     r[0] = s[i];
     r[1] = 0;
     return r;
+}
+
+static const char* __rt_vec_nuevo(void);
+static void __rt_vec_push_str(const char* h, const char* x);
+static const char* __rt_str_split(const char* s, const char* sep) {
+    const char* v = __rt_vec_nuevo();
+    const char* p = s;
+    size_t n;
+    if (!s) return v;
+    if (!sep || !sep[0]) { __rt_vec_push_str((const char*)v, s); return v; }
+    n = strlen(sep);
+    while (1) {
+        const char* q = strstr(p, sep);
+        size_t len;
+        char* parte;
+        if (!q) { __rt_vec_push_str((const char*)v, p); break; }
+        len = (size_t)(q - p);
+        parte = (char*)malloc(len + 1);
+        if (!parte) __gen_rt_panic("PANIC: sin memoria");
+        memcpy(parte, p, len); parte[len] = 0;
+        __rt_vec_push_str((const char*)v, parte);
+        p = q + n;
+    }
+    return v;
 }
 
 static bool __gen_rt_es_espacio(char c) {
@@ -3555,6 +3580,59 @@ def rt_llvm_code():
         '  br label %outer',
         'done:',
         '  ret void',
+        '}',
+        'define ptr @__rt_str_split(ptr %s, ptr %sep) {',
+        'entry:',
+        '  %v = call ptr @__rt_vec_nuevo()',
+        '  %sn = icmp eq ptr %s, null',
+        '  br i1 %sn, label %done, label %chksep',
+        'chksep:',
+        '  %sepn = icmp eq ptr %sep, null',
+        '  br i1 %sepn, label %unesc, label %seplen0',
+        'seplen0:',
+        '  %sl = call i64 @strlen(ptr %sep)',
+        '  %slen0 = icmp eq i64 %sl, 0',
+        '  br i1 %slen0, label %unesc, label %go',
+        'unesc:',
+        '  call void @__rt_vec_push_str(ptr %v, ptr %s)',
+        '  br label %done',
+        'go:',
+        '  %seplen = call i64 @strlen(ptr %sep)',
+        '  br label %loop',
+        'loop:',
+        '  %p = phi ptr [ %s, %go ], [ %next, %copydone ]',
+        '  %q = call ptr @strstr(ptr %p, ptr %sep)',
+        '  %qn = icmp eq ptr %q, null',
+        '  br i1 %qn, label %last, label %part',
+        'last:',
+        '  call void @__rt_vec_push_str(ptr %v, ptr %p)',
+        '  br label %done',
+        'part:',
+        '  %pint = ptrtoint ptr %p to i64',
+        '  %qint = ptrtoint ptr %q to i64',
+        '  %d64 = sub i64 %qint, %pint',
+        '  %d1 = add i64 %d64, 1',
+        '  %buf = call ptr @malloc(i64 %d1)',
+        '  %next = getelementptr i8, ptr %q, i64 %seplen',
+        '  br label %copy',
+        'copy:',
+        '  %k = phi i64 [ 0, %part ], [ %k1, %copybody ]',
+        '  %kc = icmp slt i64 %k, %d64',
+        '  br i1 %kc, label %copybody, label %copydone',
+        'copybody:',
+        '  %srcp = getelementptr i8, ptr %p, i64 %k',
+        '  %ch = load i8, ptr %srcp',
+        '  %dstp = getelementptr i8, ptr %buf, i64 %k',
+        '  store i8 %ch, ptr %dstp',
+        '  %k1 = add i64 %k, 1',
+        '  br label %copy',
+        'copydone:',
+        '  %z = getelementptr i8, ptr %buf, i64 %d64',
+        '  store i8 0, ptr %z',
+        '  call void @__rt_vec_push_str(ptr %v, ptr %buf)',
+        '  br label %loop',
+        'done:',
+        '  ret ptr %v',
         '}',
     ]
     return '\n'.join(lineas) + '\n'

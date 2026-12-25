@@ -450,6 +450,8 @@ def normaliza_tipo(t, nodo=None):
 
 
 STR_METODOS = {
+    'split': (('struct', 'Vec', ('str',)), ['str'], 'split'),
+    'dividir': (('struct', 'Vec', ('str',)), ['str'], 'split'),
     'len': ('i32', [], 'len'),
     'longitud': ('i32', [], 'len'),
     'contains': ('bool', ['str'], 'contains'),
@@ -481,6 +483,8 @@ def _comprueba_metodo_str(n, amb, nombre_m):
         if t2 != esp:
             raise ErrorTipos('str.%s arg %d: esperaba %s, das %s' % (
                 nombre_m, i, esp, _nombre_tipo(t2)), nodo=a2)
+    if isinstance(ret, tuple):
+        _instancia_struct(ret, n)
     n.attrs['builtin_metodo'] = {'kind': 'str', 'metodo': canon}
     n.attrs['tipo_ret'] = ret
     return ret

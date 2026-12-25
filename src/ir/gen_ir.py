@@ -1282,12 +1282,24 @@ class Baja:
         rts = {'len': '__rt_str_len', 'contains': '__rt_str_contiene',
                'index_of': '__rt_str_indice', 'starts_with': '__rt_str_empieza',
                'ends_with': '__rt_str_termina', 'parse_i32': '__rt_str_parse_i32',
-               'parse_f64': '__rt_str_parse_f64', 'char_at': '__rt_str_char_at'}
+               'parse_f64': '__rt_str_parse_f64', 'char_at': '__rt_str_char_at',
+               'split': '__rt_str_split'}
         rt = rts.get(canon)
         if rt is None:
             raise NotImplementedError('metodo str no soportado: ' + str(canon))
         ret = n.attrs.get('tipo_ret') or 'void'
-        return self._llama_rt(rt, [base] + args, None if ret == 'void' else ret)
+        if ret == 'void':
+            return self._llama_rt(rt, [base] + args, None)
+        ret_ir = self._tipo_ast(ret)
+        if isinstance(ret, tuple):
+            pv = self._llama_rt(rt, [base] + args, 'str')
+            slot = self._crea_slot_oculto(ret_ir, 'ctor')
+            self.emite('setfield %%%s, _ptr, %s' % (slot, pv))
+            t2 = self.temp()
+            self.emite('%s = load %%%s' % (t2, slot))
+            self.tipos[t2] = ret_ir
+            return t2
+        return self._llama_rt(rt, [base] + args, ret_ir)
 
     def _baja_metodo_atomico(self, n, fn, info):
         p = self._extrae_ptr_struct(fn.attrs['base'])
