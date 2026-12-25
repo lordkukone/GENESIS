@@ -157,7 +157,142 @@ Lectura de esta medición, sin afirmar mejoras:
 - Estas cifras son una línea base reproducible, no una demostración de mejora
   de rendimiento.
 
-## 7. Lo que no está medido
+## 7. Medición de optimizaciones SSA (24/12/2026)
+
+Se añadió una cuarta vía a los dos scripts existentes para medir el pase
+`optimiza_ssa` (plegado constante, propagación de copias/`phi` triviales, DCE e
+inlining): `SSA+LLVM optimizada` en `bench_compilador.py` y `SSA+LLVM opt
+(clang)` en `bench_ejecucion.py`.
+
+### 7.1 Compilación
+
+Comando reproducible:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_compilador.py 3
+```
+
+Conjunto actual: 103 ficheros `.gen` totales, 69 válidos compilados, 776 líneas
+GENESIS, 3 ejecuciones. Mediana (mín–máx):
+
+| Vía | Mediana | Mín–máx | Velocidad mediana |
+|---|---:|---:|---:|
+| C (gcc) | 90,1 ms | 89,8–97,2 ms | 766 prog/s · 8.617 líneas/s |
+| LLVM (clang) | 80,5 ms | 79,2–81,5 ms | 857 prog/s · 9.638 líneas/s |
+| SSA+LLVM (clang) | 97,3 ms | 94,8–97,6 ms | 709 prog/s · 7.972 líneas/s |
+| SSA+LLVM optimizada (clang) | 149,9 ms | 147,3–182,8 ms | 460 prog/s · 5.178 líneas/s |
+
+La vía optimizada añade el coste de `optimiza_ssa` al pipeline (mediana +52,6 ms
+sobre 69 programas; también incluye la inicialización del bucle IA verificado).
+No es una mejora de velocidad de compilación; es el coste medido del pase.
+
+### 7.2 Ejecución
+
+Comando reproducible:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_ejecucion.py
+```
+
+2 workloads, 2.000.000 iteraciones, `-O2`, validación de salida, 2
+calentamientos y 5 ejecuciones cronometradas. Salidas comunes validadas:
+`249706` en `arrays_bucle` y `257117` en `bucle_entero`:
+
+| Workload | Vía | Tiempo mediano (mín–máx) | Working set pico mediano (mín–máx) | Commit pico mediano (mín–máx) |
+|---|---|---:|---:|---:|
+| `arrays_bucle` | C (gcc) | 12,25 ms (12,07–12,43) | 3,65 MiB (3,65–3,65) | 0,58 MiB (0,58–0,59) |
+| `arrays_bucle` | LLVM (clang) | 13,05 ms (12,96–13,19) | 3,85 MiB (3,84–3,85) | 0,62 MiB (0,62–0,63) |
+| `arrays_bucle` | SSA+LLVM (clang) | 12,84 ms (12,72–12,91) | 3,84 MiB (3,84–3,85) | 0,62 MiB (0,62–0,63) |
+| `arrays_bucle` | SSA+LLVM opt (clang) | 12,76 ms (12,67–12,98) | 3,84 MiB (3,84–3,84) | 0,62 MiB (0,61–0,62) |
+| `bucle_entero` | C (gcc) | 18,55 ms (18,39–18,97) | 3,65 MiB (3,65–3,65) | 0,58 MiB (0,58–0,59) |
+| `bucle_entero` | LLVM (clang) | 19,03 ms (18,72–19,53) | 3,85 MiB (3,84–3,85) | 0,62 MiB (0,62–0,63) |
+| `bucle_entero` | SSA+LLVM (clang) | 18,98 ms (18,78–19,68) | 3,85 MiB (3,84–3,85) | 0,62 MiB (0,62–0,62) |
+| `bucle_entero` | SSA+LLVM opt (clang) | 19,05 ms (18,85–19,38) | 3,85 MiB (3,84–3,85) | 0,62 MiB (0,62–0,63) |
+
+Lectura medida, sin afirmar mejora de rendimiento:
+
+- El pase SSA elimina 2 nodos `phi` muertos en `arrays_bucle` y 1 en
+  `bucle_entero` (la SSA pasa de 75 a 73 líneas de instrucciones sin contar la
+  cabecera del comentario `; opt-ssa` en `arrays_bucle`, y de 40 a 39 en
+  `bucle_entero`).
+- Con `clang -O2`, las medianas de ejecución de SSA+LLVM y SSA+LLVM optimizada
+  quedan dentro del ruido de medición (12,84 vs 12,76 ms y 18,98 vs 19,05 ms);
+  no se concluye mejora ni regresión de tiempo de ejecución.
+- El working set y el commit pico no cambian de forma apreciable; el benchmark
+  incluye el arranque del proceso y no aísla el runtime.
+- El beneficio verificado del pase está en las pruebas funcionales: plegado de
+  constantes enteras/bool/flotantes y casts, eliminación de copias y `phi`
+  triviales, DCE a punto fijo y reducción de llamadas por inlining (73/73 en
+  `tests/correr_optimizador.py`).
+
+## 8. Pases SSA reales SCCP y CSE/GVN (24/12/2026)
+
+Comando reproducible:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_optimizador_ssa.py --runs 3
+```
+
+Entorno: Windows-11-10.0.26300-SP0, Python 3.12.9. Corpus: 65 programas
+validos con `main` en `tests/programas`; 3 ejecuciones de `optimiza_ssa`.
+
+### 8.1 Tamano del codigo
+
+| Magnitud | Antes | Despues | Cambio |
+|---|---:|---:|---:|
+| Lineas SSA | 1103 | 885 | -218 (-19,8%) |
+| Bloques | 136 | 111 | -25 (-18,4%) |
+| Nodos `phi` | 30 | 19 | -11 (-36,7%) |
+| Ramas `brfalse` | 51 | 30 | -21 (-41,2%) |
+| Llamadas | 43 | 20 | -23 (-53,5%) |
+| Lineas LLVM | 12830 | 12580 | -250 (-1,9%) |
+
+44/65 programas tienen menos lineas SSA. En una pasada aislada sobre la SSA
+sin optimizar, SCCP reduce 1103 → 1072 lineas SSA y 51 → 39 `brfalse`; CSE
+crea 57 `alias` (cada uno elimina una expresion repetida).
+
+### 8.2 Tiempo del optimizador
+
+| Medicion | Mediana (min-max) | Coste medio |
+|---|---:|---:|
+| `optimiza_ssa` sobre el corpus | 246,95 ms (241,64-268,79 ms) | 3,80 ms/programa |
+| SCCP aislado | 20,72 ms (20,42-21,15 ms) | - |
+| CSE aislado | 10,31 ms (8,57-10,81 ms) | - |
+
+### 8.3 Coste de compilacion actual
+
+`PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_compilador.py 3` imprime
+103 `.gen` totales, 73 validos compilados y 817 lineas; el conjunto no es
+identico al de §7 (69 validos, 776 lineas), por lo que no se compara 1:1:
+
+| Via | Mediana (min-max) | Velocidad mediana |
+|---|---:|---:|
+| C | 160,7 ms (137,9-162,3 ms) | 454 prog/s · 5085 lineas/s |
+| LLVM | 116,4 ms (115,0-140,5 ms) | 627 prog/s · 7020 lineas/s |
+| SSA+LLVM | 147,9 ms (143,5-175,6 ms) | 493 prog/s · 5522 lineas/s |
+| SSA+LLVM optimizada | 318,4 ms (310,9-384,1 ms) | 229 prog/s · 2566 lineas/s |
+
+La via optimizada añade ~170,5 ms de mediana sobre el corpus actual (incluye
+SCCP, CSE, alias, IA verificada, e-graph, inline y DCE). No es una mejora de
+velocidad de compilacion; es el coste medido de los pases.
+
+### 8.4 Ejecucion
+
+`PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_ejecucion.py --runs 3
+--warmup 1` (2 workloads, 2.000.000 iteraciones, `-O2`, salidas validadas:
+`249706` y `257117`):
+
+| Workload | C (gcc) | LLVM (clang) | SSA+LLVM (clang) | SSA+LLVM opt (clang) |
+|---|---:|---:|---:|---:|
+| `arrays_bucle` | 15,89 ms | 14,78 ms | 15,51 ms | 15,18 ms |
+| `bucle_entero` | 22,97 ms | 23,72 ms | 26,26 ms | 25,81 ms |
+
+Working set pico ~3,65-3,85 MiB en todas las vias. Las diferencias entre
+SSA+LLVM y SSA+LLVM optimizada quedan dentro del ruido (y el rango de SSA+LLVM
+en `bucle_entero` es 24,45-47,84 ms); no se afirma mejora ni regresion de
+tiempo de ejecucion.
+
+## 9. Lo que no está medido
 
 - No hay comparación medida frente a C/C++/Rust/Zig nativos (el C del benchmark
   de ejecución es la propia salida de GENESIS).

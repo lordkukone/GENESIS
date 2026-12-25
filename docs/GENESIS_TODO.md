@@ -4,13 +4,13 @@
 [x] backend C (gcc) · backend LLVM (clang) · CUDA (nvcc)
 [x] plegado const · copias · DCE · e-graphs · superopt · STOKE · IA verificada · auto-tuning
 [x] SSA completa de valores (todos los slots promovidos; struct/array/fn con `zero`, `setfield`/`setindex` funcionales, `phi P`/`phi array__...`/`phi fn`, `make_closure` y `call %valor`; sin `slot`/`load`/`store`; verificador IR105–IR107 y 14/14 regresiones SSA de valores)
-[x] closures con captura por valor y valores `fn` completos (retorno, struct/enum, arrays, Option/Result, `fn` anidados y lambdas como argumento) en C, LLVM y SSA; rechazo de mutar capturas
-[x] optimizador SSA: plegado, DCE con efectos (conserva pánico aritmético y retira solo llamadas descartables), alias, inlining de un bloque, mini e-graph y bucle IA verificado integrado en `optimiza_ssa`; verifica la SSA con efectos (IR108/IR109) (tests/correr_faltantes.py, tests/correr_agentes.py, tests/correr_optimizador.py 55/55)
+[x] closures con captura por valor, captura mutable por referencia compartida (celda heap) y valores `fn` completos (retorno, struct/enum, arrays, Option/Result, `fn` anidados y lambdas como argumento) en C, LLVM y SSA; rechazo de mutar capturas no mutables
+[x] optimizador SSA: plegado de enteros/bool/flotantes y casts, DCE a punto fijo con `phi` y con efectos (conserva pánico aritmético y retira solo llamadas descartables), alias y `phi` triviales, inlining encadenado de un bloque, mini e-graph y bucle IA verificado integrado en `optimiza_ssa`; verifica la SSA con efectos (IR108/IR109) (tests/correr_faltantes.py, tests/correr_agentes.py, tests/correr_optimizador.py 73/73; medido en `BENCHMARKS_BASELINE.md` §7)
 [ ] verificador formal de IR · alias analysis · memory SSA
-[ ] captura mutable por referencia y liberacion de entornos de closure
+[x] captura mutable por referencia con celdas heap y gestion de memoria de entornos/celdas (registro, liberacion al volver de main y atexit; pruebas en C, LLVM y SSA); falta liberacion determinista por ambito y GC
 [~] PGO por flags y perfilado de fases en CLI · vectorizacion propia y polyhedral pendientes
 [~] emisor MLIR escalar (`func`/`arith`/`cf`) y optimizador SSA con inlining/e-graph · MLIR completo necesita LLVM dev/mlir-opt
-[x] diagnosticos unificados con codigo, mensaje y linea/columna en parser, semantica, verificadores AST/IR y backends C/LLVM/MLIR/CUDA (pruebas negativas por fase, 54/54 en `correr_faltantes.py`) · CLI y LSP · explicaciones de causa y sugerencia comprobadas contra el fuente · verificador de IR con contraste opcional de efectos IR108/IR109 (66 IR validas + 39 negativos + 4 CFG + 9 efectos)
+[x] diagnosticos unificados con codigo, mensaje y linea/columna en parser, semantica, verificadores AST/IR y backends C/LLVM/MLIR/CUDA (pruebas negativas por fase, 54/54 en `correr_faltantes.py`) · CLI y LSP · explicaciones de causa y sugerencia comprobadas contra el fuente · verificador de IR con contraste opcional de efectos IR108/IR109 (66 IR validas + 41 negativos + 4 CFG + 9 efectos)
 [x] bucle IA verificado integrado en el optimizador SSA y en el CLI (aceptadas, rechazadas y aplicables; tests/correr_agentes.py 96/96)
 [x] ciclo completo del agente programador: escribe o parte de un borrador GENESIS, compila C/LLVM/SSA, ejecuta pruebas reales, lee errores y se corrige con modelo OpenAI-compatible o reparacion local verificada hasta pasar (tests/correr_agentes.py 96/96; CLI `agent` y MCP `genesis_agent`)
 

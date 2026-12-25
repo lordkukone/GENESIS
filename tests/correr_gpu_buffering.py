@@ -77,8 +77,14 @@ def prueba_estatica():
     check('RESULT_JSON' in cu and '--mode single|double|triple|adaptive' in cu,
           'el ejecutable generado permite medir modos y adaptativo')
     check('genesis::AdaptiveBuffering selector(pipe, acfg);' in cu and
-          '--policy throughput|latency|stability' in cu,
+          '--policy throughput|latency|stability' in cu and
+          'static double percentil' not in cu,
           'gpu(cuda) integra el controlador adaptativo de la biblioteca')
+    bench = open(os.path.join(RAIZ, 'benchmarks', 'omega_buffering.cu'), encoding='utf-8').read()
+    check('AdaptiveBuffering selector(pipe, acfg);' in bench and
+          'puntua(' not in bench and 'static double percentil' not in bench and
+          'static double media' not in bench,
+          'el banco usa AdaptiveBuffering sin duplicar sondeo ni puntuacion')
 
     for op, codigo in (('-', 1), ('*', 2)):
         fuente = '''module demo;

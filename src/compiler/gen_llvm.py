@@ -415,6 +415,9 @@ def llvm_de_ir(ir_texto):
             terminado = False
             allocas = []
             punto_allocas = 0
+            mapa_bloque = {'entry': 'entry'}
+            bloque_ssa = 'entry'
+            phis_pend = []
             plist = []
             if params.strip():
                 for p in params.split(','):
@@ -434,6 +437,15 @@ def llvm_de_ir(ir_texto):
             punto_allocas = len(out)
             continue
         if s == '}':
+            # Resuelve los phi con las etiquetas LLVM reales: assert/brfalse
+            # pueden crear bloques nuevos (__gen_ok, __gen_bt) que sustituyen
+            # a la etiqueta SSA de origen.
+            for idx_out, destino, tl, entradas in phis_pend:
+                reales = ['[ %s, %%%s ]' % (val, mapa_bloque.get(pred, pred))
+                          for val, pred in entradas]
+                out[idx_out] = '  %s = phi %s %s' % (destino, tl, ', '.join(reales))
+            phis_pend = []
+            mapa_bloque = {}
             # Todos los alloca van al bloque entry; si se emiten dentro de un
             # bucle, -O0 reserva pila en cada iteracion hasta desbordarla.
             if allocas:
@@ -451,6 +463,8 @@ def llvm_de_ir(ir_texto):
             if not terminado:
                 out.append('  br label %%%s' % etiqueta)
             out.append(etiqueta + ':')
+            bloque_ssa = etiqueta
+            mapa_bloque[etiqueta] = etiqueta
             terminado = False
             continue
         if terminado:
@@ -466,8 +480,9 @@ def llvm_de_ir(ir_texto):
                 pred, val = par[0].strip(), par[1].strip()
                 if pred.startswith('.'):
                     pred = pred[1:]
-                entradas.append('[ %s, %%%s ]' % (val_llvm(val), pred))
-            out.append('  %s = phi %s %s' % (destino, tl, ', '.join(entradas)))
+                entradas.append((val_llvm(val), pred))
+            out.append('')  # se completa al cerrar la funcion
+            phis_pend.append((len(out) - 1, destino, tl, entradas))
             tipos_temp[destino] = tl
             continue
 
@@ -964,6 +979,7 @@ def llvm_de_ir(ir_texto):
             out.append('  call void @exit(i32 1)')
             out.append('  unreachable')
             out.append('%s:' % ok)
+            mapa_bloque[bloque_ssa] = ok
             terminado = False
             continue
         m = re.match(r'panic (.+)', s)
@@ -988,6 +1004,7 @@ def llvm_de_ir(ir_texto):
                 fall = nuevo('__gen_bt')
                 out.append('  br i1 %s, label %%%s, label %%%s' % (cond, fall, destino))
                 out.append('%s:' % fall)
+                mapa_bloque[bloque_ssa] = fall
             terminado = True if ml else False
             continue
         m = re.match(r'jump (\.\w+)', s)

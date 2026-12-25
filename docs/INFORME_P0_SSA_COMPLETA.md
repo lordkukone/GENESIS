@@ -131,7 +131,7 @@ Resultado: **0 fallos**.
 | `correr_optimizador.py` | 39/39 |
 | `correr_constantes.py` | 85/85 |
 | `correr_efectos.py` | 56/56 |
-| `correr_enums.py` | 96/96 (incluye inferencia por retorno, tuplas y patrones con `..`) |
+| `correr_enums.py` | 127/127 (incluye inferencia por retorno, métodos en enums genéricos, tuplas con `t.0` y destructuring, y patrones anidados con variantes y `..`) |
 | `correr_fuzz.py` | 10/10 |
 | `correr_genericos.py` | 111/111 |
 | `correr_gpu_buffering.py` | 48/48 (incluye adaptativo en biblioteca, banco y `gpu(cuda)`) |

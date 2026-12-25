@@ -81,14 +81,6 @@ static bool parsea(int argc, char** argv, Opciones& o) {
     return true;
 }
 
-static void espera_hasta(double objetivo_ms) {
-    // Espera activa: sleep_for en Windows tiene granularidad de ~15 ms y
-    // arruinaria la cadencia simulada de 60/144/240 Hz.
-    while (ahora_ms() < objetivo_ms) {
-        for (volatile int k = 0; k < 64; ++k) {}
-    }
-}
-
 struct Resumen {
     int n_frametime = 0;
     int n_latencia = 0;
@@ -109,22 +101,6 @@ static bool comprueba_cuda(cudaError_t e, const char* que) {
     if (e == cudaSuccess) return true;
     std::fprintf(stderr, "%s: %s\n", que, cudaGetErrorString(e));
     return false;
-}
-
-static double percentil(const std::vector<double>& v, double p) {
-    if (v.empty()) return 0.0;
-    double pos = p * (double)(v.size() - 1);
-    size_t lo = (size_t)pos;
-    size_t hi = std::min(v.size() - 1, lo + 1);
-    double frac = pos - (double)lo;
-    return v[lo] * (1.0 - frac) + v[hi] * frac;
-}
-
-static double media(const std::vector<double>& v) {
-    if (v.empty()) return 0.0;
-    double s = 0.0;
-    for (double x : v) s += x;
-    return s / (double)v.size();
 }
 
 static Resumen resume(const std::vector<FrameSample>& muestras) {
@@ -187,12 +163,6 @@ static Resumen resume(const std::vector<FrameSample>& muestras) {
     return r;
 }
 
-static double puntua(const Resumen& r, const std::string& policy) {
-    if (policy == "latency") return -r.latency_p50;      // menor latencia mediana
-    if (policy == "stability") return -r.p95;            // frametime p95 mas bajo
-    return r.fps_mean;                                    // throughput
-}
-
 static std::string json_escape(const std::string& s) {
     std::string o;
     for (char c : s) {
@@ -211,7 +181,8 @@ static int ejecuta(int argc, char** argv) {
         std::fprintf(stderr, "modo desconocido: %s\n", o.mode.c_str());
         return 2;
     }
-    if (o.policy != "throughput" && o.policy != "latency" && o.policy != "stability") {
+    BufferingPolicy policy;
+    if (!politica_desde_texto(o.policy, policy)) {
         std::fprintf(stderr, "politica desconocida: %s\n", o.policy.c_str());
         return 2;
     }
@@ -272,90 +243,35 @@ static int ejecuta(int argc, char** argv) {
     if (!adaptativo) {
         pipe.start_recording();
         for (int i = 0; i < o.frames; ++i) {
-            if (o.hz > 0.0) espera_hasta(t0 + (double)i * 1000.0 / o.hz);
+            if (o.hz > 0.0) espera_hasta_ms(t0 + (double)i * 1000.0 / o.hz);
             pipe.submit(siguiente_frame++, o.cpu_iters);
             frames_medidos++;
         }
         muestras = pipe.finish();
     } else {
-        // Sondeo inicial: mide los tres candidatos y elige segun la politica.
-        // Los frames de sondeo no cuentan como frames medidos del modo.
-        double suma_score[4] = {0, 0, 0, 0};
-        int n_score[4] = {0, 0, 0, 0};
-        auto sondear = [&](int cand, int w) -> Resumen {
-            pipe.set_active_slots(cand); // drena antes de cambiar (punto seguro)
-            pipe.start_recording();
-            double base = ahora_ms();
-            for (int i = 0; i < w; ++i) {
-                if (o.hz > 0.0) espera_hasta(base + (double)i * 1000.0 / o.hz);
-                pipe.submit(siguiente_frame++, o.cpu_iters);
-                probe_frames++;
-            }
-            return resume(pipe.finish());
-        };
-        auto mejor_candidato = [&]() -> int {
-            int best = 1;
-            double mb = -1e300;
-            for (int c = 1; c <= 3; ++c) {
-                double s = n_score[c] > 0 ? suma_score[c] / n_score[c] : -1e300;
-                if (s > mb) { mb = s; best = c; }
-            }
-            return best;
-        };
-        int rondas = std::max(1, o.probe_rounds);
-        int wprobe = std::max(8, o.window);
-        for (int ronda = 0; ronda < rondas; ++ronda) {
-            for (int c = 1; c <= 3; ++c) {
-                Resumen rr = sondear(c, wprobe);
-                double pv = puntua(rr, o.policy);
-                suma_score[c] += pv;
-                n_score[c]++;
-                if (o.verbose) {
-                    std::printf("  sondeo %d candidato %d: fps=%.1f lat_p50=%.2f p95=%.2f 1%%low=%.1f score=%.1f\n",
-                                ronda, c, rr.fps_mean, rr.latency_p50, rr.latency_p95,
-                                rr.fps_1pct_low, pv);
-                }
-            }
+        AdaptiveConfig acfg;
+        acfg.policy = policy;
+        acfg.probe_rounds = o.probe_rounds;
+        acfg.probe_window = std::max(8, o.window);
+        acfg.exploit_frames = o.exploit;
+        acfg.reeval = (o.reeval != 0);
+        acfg.hz = o.hz;
+        if (o.verbose) {
+            acfg.on_probe = [&](int ronda, int cand, const std::vector<FrameSample>& m,
+                                double score) {
+                Resumen rr = resume(m);
+                std::printf("  sondeo %d candidato %d: fps=%.1f lat_p50=%.2f p95=%.2f 1%%low=%.1f score=%.1f\n",
+                            ronda, cand, rr.fps_mean, rr.latency_p50, rr.latency_p95,
+                            rr.fps_1pct_low, score);
+            };
         }
-        int actual = mejor_candidato();
-        adapt_elegido = actual;
-        historial.push_back(actual);
-
-        // Fase medida con el modo elegido. Si --reeval 1, cada tramo exploit
-        // vuelve a sondear y cambia de modo en punto seguro si otro gana.
-        int restantes = o.frames;
-        while (restantes > 0) {
-            int tramo = restantes;
-            if (o.reeval && restantes > o.exploit) tramo = o.exploit;
-            pipe.set_active_slots(actual);
-            pipe.start_recording();
-            double base = ahora_ms();
-            for (int i = 0; i < tramo; ++i) {
-                if (o.hz > 0.0) espera_hasta(base + (double)i * 1000.0 / o.hz);
-                pipe.submit(siguiente_frame++, o.cpu_iters);
-                frames_medidos++;
-            }
-            auto parcial = pipe.finish();
-            muestras.insert(muestras.end(), parcial.begin(), parcial.end());
-            restantes -= tramo;
-            if (o.reeval && restantes > 0) {
-                for (int c = 1; c <= 3; ++c) {
-                    Resumen rr = sondear(c, wprobe);
-                    suma_score[c] = puntua(rr, o.policy);
-                    n_score[c] = 1;
-                }
-                int nuevo = mejor_candidato();
-                // Histéresis: solo cambia si la mejora supera el 3%.
-                double s_actual = suma_score[actual];
-                double s_nuevo = suma_score[nuevo];
-                bool mejora = s_nuevo > s_actual + std::fabs(s_actual) * 0.03;
-                if (nuevo != actual && mejora) {
-                    actual = nuevo;
-                    historial.push_back(actual);
-                }
-            }
-        }
-        adapt_elegido = actual;
+        AdaptiveBuffering selector(pipe, acfg);
+        selector.choose(siguiente_frame, o.cpu_iters);
+        muestras = selector.measure(siguiente_frame, o.cpu_iters, o.frames);
+        frames_medidos = (uint64_t)o.frames;
+        adapt_elegido = selector.active_slots();
+        probe_frames = selector.probe_frames();
+        historial = selector.history();
     }
 
     Resumen r = resume(muestras);

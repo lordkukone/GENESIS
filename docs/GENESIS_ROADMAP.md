@@ -58,11 +58,11 @@ Orden decidido con Kuki para hacer GENESIS "el mejor":
 Medido en 19 suites, todas en verde: 83 ficheros `.gen` (61 validos, incl. `lib.gen` saltado,
 + 22 tests de error) = 83/83 en C y 83/83 en LLVM con 8/8 regresiones LLVM; 83/83 por
 SSA+LLVM con 30 nodos phi, 5/5 regresiones SSA y 11/11 regresiones SSA de valores (structs, arrays y fn; sin `slot`/`load`/`store`); 83/83 en diferencial C vs LLVM vs SSA;
-verificador 66/66 IR validas, 39 casos invalidos rechazados, 4 regresiones CFG y 9 regresiones de efectos;
-optimizador 55/55 (DCE con efectos en slots y SSA, verificación de efectos, compatible sin efectos); constantes 85/85;
+verificador 66/66 IR validas, 41 casos invalidos rechazados, 4 regresiones CFG y 9 regresiones de efectos;
+optimizador 73/73 (plegado entero/bool/flotante/casts en SSA, alias y `phi` triviales, DCE a punto fijo con `phi`, inlining encadenado de un bloque, DCE con efectos en slots y SSA, verificación de efectos, compatible sin efectos); constantes 85/85;
 genericos y structs genericos 111/111;
-`Option`/`Result` 53/53; enums y patrones 96/96; efectos 59/59; memoria y ownership 24/24; buffering GPU 48/48; Vulkan 20/20 en la corrida del 23/12/2026;
-verificador AST 17/17; fuzzing 11/11; tipos comunes 32/32; tipos IR 9/9 (golden 60/60);
+`Option`/`Result` 53/53; enums y patrones 127/127 (con métodos en `impl` de enums genéricos, acceso/destructuring de tuplas y variantes anidadas en variantes/structs/tuplas/Option/Result); efectos 59/59; memoria y ownership 24/24; buffering GPU 48/48; Vulkan 20/20 en la corrida del 23/12/2026;
+verificador AST 17/17; fuzzing 24/24 (con enums/match generados y negativos); tipos comunes 32/32; tipos IR 9/9 (golden 60/60);
 span OK. Constantes incluye IR104, desplazamientos sin UB y panicos de desplazamientos y
 casts flotante→i32 en C/LLVM/SSA.
 Implementado: IR tipada (i32/f32/f64/bool/str/struct/array), casts `as`, CFG,
@@ -70,7 +70,7 @@ dominadores, SSA con phi (gen_ssa.py), verificador de invariantes (gen_verificad
 modulos locales (`use` carga `modulo.gen` del mismo directorio), lambdas sin captura,
 funciones como valor en parametros y variables locales `fn`, monomorfizacion de funciones,
 metodos, traits y structs genericos, `Option`/`Result` con `?`, enums generales con
-`match` exhaustivo y patrones de structs/variantes con `..`, trait/impl estaticos,
+`match` exhaustivo, metodos en `impl` de enums genericos y patrones de structs/variantes con `..`, trait/impl estaticos,
 limites de arrays comprobados en compilacion/verificador/ejecucion, asignacion indexada mutable y de campos anidados con limites y ownership minimo (raiz mut, sin alias mutables), validacion de
 `break`/`continue`/`return`, seguridad aritmética con desplazamientos sin UB, efectos y
 alias por raiz con seguridad de bucles y DCE del optimizador asistida por efectos

@@ -17,7 +17,7 @@ texto .gen
   -> verificador estructural (gen_verificador_ast.py)
        kinds, atributos, spans, ciclos y JSON del AST
   -> comprobación de tipos (gen_tipos.py)
-       firmas, tipos estrictos, structs, arrays, fn completo y closures con captura por valor
+       firmas, tipos estrictos, structs, arrays, fn completo y closures con captura por valor o mutable por referencia (celda heap)
   -> análisis de efectos y alias (gen_efectos.py)
        pureza, IO, pánico, GPU, escrituras y seguridad de bucles
   -> IR textual de tres direcciones (gen_ir.py)
@@ -67,7 +67,7 @@ está en `docs/GENESIS_PLAN_10.md`.
 - `tests/correr_fuzz.py` aporta fuzzing determinista del frontend/IR y
   programas generados con comparación C/C-opt/LLVM/SSA contra un intérprete
   de referencia, además de optimización con efectos y una regresión que
-  conserva llamadas impuras, con escrituras, con pánico o recursivas.
+  retiene las llamadas con efecto y conserva la salida y el pánico.
 
 ### Tipos compartidos (`src/ir/gen_tipos_ir.py`)
 
@@ -204,12 +204,14 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
   con `while` y las operaciones aritméticas con pánico potencial. Sin `efectos`
   mantiene el comportamiento histórico.
 - Limitaciones: este modulo trabaja solo sobre IR de slots; la optimizacion SSA
-  esta en `gen_opt_ssa.py` (plegado, alias, DCE con efectos, inlining de un
-  bloque, mini e-graph y reglas del bucle IA verificado integrado; con
+  esta en `gen_opt_ssa.py` (plegado de enteros/bool/flotantes y casts, alias y
+  `phi` triviales, DCE a punto fijo con `phi` y con efectos, inlining encadenado
+  de un bloque, mini e-graph y reglas del bucle IA verificado integrado; con
   `efectos` verifica la SSA resultante con IR108/IR109). Faltan desenrollado,
-  vectorizacion, IPO, Memory SSA y pases sobre agregados/phi. El plegado
-    de enteros usa i32 y no modela overflow: deja sin plegar los resultados que no
-  caben; los constantes con overflow se rechazan antes en semántica y verificador.
+  vectorizacion, IPO, Memory SSA, optimizacion de `phi` con valores multiples y
+  pases sobre agregados complejos (`getfield`/`setfield`). El plegado de enteros
+  usa i32 y no modela overflow: deja sin plegar los resultados que no caben; los
+  constantes con overflow se rechazan antes en semántica y verificador.
 
 ### Backends CPU
 
@@ -264,7 +266,7 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
 - `tests/programas/*.gen` con comentarios `// esperado: N`, `// error: tipo`,
   `// panico: mensaje`, `// argv:`.
 - `tests/correr_verificador_ast.py` (17 pruebas), `tests/correr_fuzz.py`
-  (11 pruebas con semilla fija, diferencial generado y optimización con efectos),
+  (24 pruebas con semilla fija, diferencial generado con enums/match y negativos, y optimización con efectos),
   `tests/correr_tipos_comun.py` (32 pruebas de mapas/helpers de tipos y payloads
   `fn`) y `tests/correr_tipos_ir.py` (9 pruebas con golden de IR/C/LLVM para 65 programas).
 - Runners C, LLVM, SSA+LLVM, diferencial, verificador y optimizador; el runner
@@ -293,9 +295,9 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
   protocolo) y comandos CLI nuevos.
 - `benchmarks/bench_compilador.py` mide compilación (parser, tipos, IR,
   optimizador/SSA y generación C/LLVM) sobre los `.gen` que compilan.
-- `benchmarks/bench_ejecucion.py` mide ejecución y memoria pico de C, LLVM y
-  SSA+LLVM sobre `benchmarks/ejecucion/*.gen`; valida que la salida coincide
-  antes de cronometrar y no afirma mejoras.
+- `benchmarks/bench_ejecucion.py` mide ejecución y memoria pico de C, LLVM,
+  SSA+LLVM y SSA+LLVM optimizada sobre `benchmarks/ejecucion/*.gen`; valida que
+  la salida coincide antes de cronometrar y no afirma mejoras sin medirlas.
 
 ## Deuda arquitectónica prioritaria
 

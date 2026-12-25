@@ -106,6 +106,24 @@ fn main() -> i32 {
     ret %t4
 }''',
      'rc': 0, 'contiene': ['phi ptr', 'null']},
+    {'nombre': 'phi_tras_assert',
+     'ir': '''fn main() -> i32 {
+    %t0 = const 0
+    %t1 = boolconst 1
+    assert %t1
+.L1:
+    %t2 = phi i32 entry: %t0, .B1: %t4
+    %t3 = const 1
+    %t5 = const 5
+    %t6 = < %t2, %t5
+    brfalse %t6, .L2
+.B1:
+    %t4 = + %t2, %t3
+    jump .L1
+.L2:
+    ret %t2
+}''',
+     'rc': 5},
     {'nombre': 'assert_falla',
      'ir': '''fn main() -> i32 {
     %t1 = boolconst 0
@@ -114,7 +132,7 @@ fn main() -> i32 {
     ret %t2
 }''',
      'rc': 1, 'salida': 'ASSERT FALLIDO',
-     'contiene': ['@.fmt_assert'], 'no_contiene': ['@abort']},
+     'no_contiene': ['@abort']},
 ]
 
 

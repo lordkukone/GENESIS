@@ -133,18 +133,18 @@ los convierte al diagnostico uniforme.
 | `tests/correr_tests_llvm.py` (LLVM) | 88 OK, 0 FALLO, 0 no soportados + 8/8 regresiones LLVM |
 | `tests/correr_tests_ssa.py` (SSA+LLVM) | 88/88 OK - 30 nodos phi + 5/5 regresiones SSA + 14/14 regresiones SSA de valores (structs, arrays, closures y fn; sin `slot`/`load`/`store`) |
 | `tests/correr_diferencial.py` | 88/88 programas iguales en C, LLVM y SSA+LLVM (codigo y salida); argv real 1/1 |
-| `tests/correr_verificador.py` | 66/66 IR validas (normal, optimizada y SSA, con y sin efectos) + 39 casos invalidos rechazados + 4 regresiones CFG + 9 regresiones de efectos (IR108/IR109) |
-| `tests/correr_optimizador.py` | 55/55 pruebas del optimizador (plegado, DCE de slots y SSA con y sin efectos, conservacion de panico aritmetico, negacion, escrituras funcionales, `while`, indice potencial, copias, promocion, pipeline C/LLVM optimizado, cadenas y alcance por funcion) |
+| `tests/correr_verificador.py` | 66/66 IR validas (normal, optimizada y SSA, con y sin efectos) + 41 casos invalidos rechazados + 4 regresiones CFG + 9 regresiones de efectos (IR108/IR109) |
+| `tests/correr_optimizador.py` | 73/73 pruebas del optimizador (plegado de enteros/bool/flotantes y casts en SSA, DCE de slots y SSA a punto fijo con `phi` y sin/con efectos, conservacion de panico aritmetico, negacion, escrituras funcionales, `while`, indice potencial, alias y `phi` triviales, inlining encadenado de un bloque, promocion, pipeline C/LLVM optimizado, cadenas y alcance por funcion) |
 | `tests/correr_constantes.py` | 85/85 pruebas de constantes, IR095/IR101–IR104, casts flotante→i32, desplazamientos sin UB y panico runtime C/LLVM/SSA |
 | `tests/correr_genericos.py` | 111/111 pruebas de monomorfizacion (IR sin `$T`/`T`, C/LLVM/SSA y errores de inferencia) |
 | `tests/correr_option_result.py` | 53/53 pruebas de `Option`/`Result`, `match` y `?` |
-| `tests/correr_enums.py` | 96/96 pruebas de enums generales, tuplas, `match` exhaustivo con subpatrones anidados de struct/tupla y `..`, y genéricos con inferencia desde retorno |
+| `tests/correr_enums.py` | 127/127 pruebas de enums generales, métodos en enums genéricos (`impl Caja<T>`), tuplas con acceso `t.0` y destructuring `let (a, b) = t`, `match` exhaustivo con subpatrones anidados de struct/tupla/variante (incluidas variantes dentro de variantes, structs, tuplas y Option/Result) y `..`, y genéricos con inferencia desde retorno |
 | `tests/correr_efectos.py` | 59/59 pruebas de efectos, alias por raíz, seguridad de bucles y pánico aritmético en desplazamientos/casts/asignaciones compuestas |
 | `tests/correr_memoria.py` | 24/24 pruebas de memoria mutable indexada, ownership mínimo, compuestas tipadas y diferencial C/LLVM/SSA |
 | `tests/correr_gpu_buffering.py` | 48/48 pruebas de buffering CUDA (single/double/triple/adaptive con reeval, compartido por banco y backend directo) |
 | `tests/correr_graphics_vulkan.py` | 20/20 pruebas en la corrida del 23/12/2026 de ventana/swapchain Vulkan, timings y entrada sintética |
 | `tests/correr_verificador_ast.py` | 17/17 pruebas del AST, spans, ciclos y JSON |
-| `tests/correr_fuzz.py` | 11/11 pruebas de fuzzing, propiedades y no regresión de optimización con efectos |
+| `tests/correr_fuzz.py` | 24/24 pruebas de fuzzing, propiedades, generación de programas con enums/match y negativos, y no regresión de optimización con efectos |
 | `tests/correr_tipos_comun.py` | 32/32 pruebas de mapas, helpers de tipos y payloads `fn` |
 | `tests/correr_span.py` | OK · posiciones exactas del AST |
 
@@ -171,14 +171,17 @@ de linea de comandos declarados en el comentario `// argv:` para las cuatro suit
 - No hay intrinsics/SIMD, informacion de depuracion, ABI avanzada ni enlazado
   general entre modulos; `use` solo resuelve `modulo.gen` del mismo directorio.
 - `gpu(...)` y `rt { }` siguen sin bajado en la IR (se tratan en sus backends).
-- Valores `fn` completos y closures: captura por valor, lambdas con expresion
+- Valores `fn` completos y closures: captura por valor, captura mutable por
+  referencia compartida con celdas heap (`alloc`/`deref`/`deref_store`/
+  `ref_field`/`ref_index`, tipo interno `ref__T`), lambdas con expresion
   o bloque, retorno `fn`, `fn` en structs/enums/arrays/`Option`/`Result`, `fn`
   anidados y lambdas como argumento. En SSA todos los valores `fn` se promueven
   (incluidos los llamados indirectamente): `make_closure`, `phi fn`, `firma_fn`
   para temporales y `call %valor(...)`. El verificador valida `firma_fn`
   (duplicados, tipos y consistencia con `store`/`global`/`make_closure`/`phi`,
-  IR096–IR100). Mutar una captura dentro de la lambda se rechaza; los entornos
-  no se liberan y no hay captura mutable por referencia.
+  IR096–IR100). Mutar una captura no mutable se rechaza; los entornos y celdas
+  usan un registro que se libera al volver de `main` y con `atexit` en salidas
+  tempranas o pánicos (sin liberación determinista por ámbito ni GC).
 - Seguridad de memoria parcial: hay limites de arrays, asignacion indexada
   mutable con raiz `mut` y copia por valor, y aritmetica segura (constantes y
   runtime, incluido overflow de `+`/`-`/`*` y negacion), pero no referencias,

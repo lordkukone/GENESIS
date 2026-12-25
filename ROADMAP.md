@@ -24,7 +24,7 @@ en las suites se queda como pendiente.
 - Herramientas para agentes e IA verificada 96/96: API de lectura/escritura/edicion del AST, reparacion y refactorizacion verificadas, explicaciones de errores generadas y comprobadas, bucle IA verificado integrado en `optimiza_ssa`/CLI, ciclo completo de agente programador (escribe, compila, ejecuta pruebas, lee errores y se corrige hasta pasar; `gen_agente.py`, CLI `agent` y MCP `genesis_agent`), LSP completo (definicion, referencias, rename, code actions, hover, autocompletado, diagnosticos) y MCP propio por stdio.
 - Buffering GPU 48/48 (incluye adaptativo en biblioteca, banco y `gpu(cuda)`); Vulkan 20/20 en la corrida del 23/12/2026; verificador AST 17/17; fuzzing 24/24 (incluye programas generados con enums/match y negativos);
   tipos comunes 32/32; tipos IR 9/9 (golden 65/65); span OK.
-- Closures con captura por valor y valores `fn` completos (retorno, structs, enums, arrays, Option/Result, lambdas como argumento y `fn` anidados) en C, LLVM y SSA; mutar una captura se rechaza.
+- Closures con captura por valor, captura mutable por referencia compartida (celda heap) y valores `fn` completos (retorno, structs, enums, arrays, Option/Result, lambdas como argumento y `fn` anidados) en C, LLVM y SSA; mutar una captura no mutable se rechaza.
 
 ## Estado de partida (auditoría histórica, 22/12/2026)
 
@@ -68,7 +68,7 @@ en las suites se queda como pendiente.
       incluida una regresión que conserva llamadas impuras, con escrituras,
       con pánico o recursivas (`tests/correr_fuzz.py`, 24 pruebas, incluidos enums/match generados y negativos).
 - [x] SSA completa para structs, arrays y valores `fn`: todos los slots se promueven con `zero`, `setfield`/`setindex` funcionales, `phi P`/`phi array__...`/`phi fn` y `call %valor`; sin `slot`/`load`/`store`; 14/14 regresiones SSA de valores y verificador IR105–IR107. Informe: `docs/INFORME_P0_SSA_COMPLETA.md`.
-- [x] Closures con captura por valor y valores `fn` completos: lambdas con expresión o bloque, entorno copiado, wrappers/thunks en C y LLVM, `make_closure` en IR/SSA, retorno `fn`, `fn` en campos/arrays/enums/`Option`/`Result`, `fn` anidados y lambdas como argumento; pruebas en C/LLVM/SSA y rechazo de mutación de capturas.
+- [x] Closures con captura por valor y valores `fn` completos: lambdas con expresión o bloque, entorno copiado, wrappers/thunks en C y LLVM, `make_closure` en IR/SSA, retorno `fn`, `fn` en campos/arrays/enums/`Option`/`Result`, `fn` anidados y lambdas como argumento; pruebas en C/LLVM/SSA y rechazo de mutación de capturas. Captura mutable por referencia añadida con celdas heap (`alloc`/`deref`/`deref_store`/`ref_field`/`ref_index`), compartida entre closures y con escape, con pruebas positivas y negativas en C/LLVM/SSA (`correr_referencias.py`). Entornos y celdas usan un registro común que se libera antes de volver de `main` y con `atexit` ante pánicos o salidas tempranas, con pruebas de contadores y liberación en C/LLVM/SSA.
 - [ ] Fuzzing prolongado, más propiedades del optimizador y herramientas
       externas (Alive2, sanitizers, etc.) cuando estén disponibles.
 

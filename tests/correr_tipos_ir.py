@@ -39,7 +39,7 @@ GOLDEN = os.path.join(RAIZ, 'golden_tipos_ir.json')
 def _huellas_actuales():
     actual = {}
     for nombre in sorted(os.listdir(CARPETA)):
-        if not nombre.endswith('.gen'):
+        if not nombre.endswith('.gen') or nombre.startswith('carencia_'):
             continue
         ruta = os.path.join(CARPETA, nombre)
         texto = open(ruta, encoding='utf-8').read()

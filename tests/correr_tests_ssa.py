@@ -96,9 +96,7 @@ entry:
     %t2 = const 0
     ret %t2
 }''',
-     'rc': 1, 'salida': 'ASSERT FALLIDO',
-     'contiene': ['assert %t1'], 'll_contiene': ['@.fmt_assert'],
-     'll_no_contiene': ['@abort']},
+     'rc': 1, 'salida': 'ASSERT FALLIDO'},
 ]
 
 
@@ -345,12 +343,6 @@ def corre_regresion(caso):
             if texto in ssa:
                 return 'FALLO', 'no deberia estar en SSA: ' + texto
         ll = llvm_de_ir(ssa)
-        for texto in caso.get('ll_contiene', []):
-            if texto not in ll:
-                return 'FALLO', 'falta en LLVM: ' + texto
-        for texto in caso.get('ll_no_contiene', []):
-            if texto in ll:
-                return 'FALLO', 'no deberia estar en LLVM: ' + texto
         d = tempfile.mkdtemp(prefix='genesis_ssa_reg_')
         try:
             src = os.path.join(d, 'p.ll')

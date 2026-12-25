@@ -33,23 +33,6 @@ PLANTILLA = r'''// Generado por GENESIS (backend CUDA + pipeline de buffering fa
 #define N (@@N@@)
 #define OP_CODE (@@OP_ID@@)
 
-static double promedio(const std::vector<double>& v) {
-    if (v.empty()) return 0.0;
-    double s = 0.0;
-    for (double x : v) s += x;
-    return s / (double)v.size();
-}
-
-static double percentil(std::vector<double> v, double p) {
-    if (v.empty()) return 0.0;
-    std::sort(v.begin(), v.end());
-    double pos = p * (double)(v.size() - 1);
-    size_t lo = (size_t)pos;
-    size_t hi = std::min(v.size() - 1, lo + 1);
-    double frac = pos - (double)lo;
-    return v[lo] * (1.0 - frac) + v[hi] * frac;
-}
-
 static void uso(const char* prog) {
     std::printf("uso: %s [--mode single|double|triple|adaptive] [--frames N] [--warmup N]\n"
                 "          [--policy throughput|latency|stability] [--probe-rounds N]\n"
@@ -153,21 +136,8 @@ int main(int argc, char** argv) {
             acfg.reeval = (reeval != 0);
             acfg.hysteresis = hysteresis;
             genesis::AdaptiveBuffering selector(pipe, acfg);
-            int actual = selector.choose(siguiente_frame, cpu_iters);
-            int restantes = frames;
-            while (restantes > 0) {
-                int tramo = restantes;
-                if (acfg.reeval && restantes > exploit) tramo = exploit;
-                pipe.set_active_slots(actual);
-                pipe.start_recording();
-                for (int f = 0; f < tramo; ++f) pipe.submit(siguiente_frame++, cpu_iters);
-                std::vector<genesis::FrameSample> parcial = pipe.finish();
-                muestras.insert(muestras.end(), parcial.begin(), parcial.end());
-                restantes -= tramo;
-                if (acfg.reeval && restantes > 0) {
-                    actual = selector.reevaluate(siguiente_frame, cpu_iters);
-                }
-            }
+            selector.choose(siguiente_frame, cpu_iters);
+            muestras = selector.measure(siguiente_frame, cpu_iters, frames);
             slots = selector.active_slots();
             adapt_elegido = slots;
             probe_total = (unsigned long long)selector.probe_frames();
@@ -184,15 +154,15 @@ int main(int argc, char** argv) {
             d2h.push_back(m.d2h_ms);
         }
         frames_registrados = (int)muestras.size();
-        ft_mean = promedio(ft);
-        ft_p95 = percentil(ft, 0.95);
+        ft_mean = genesis::media(ft);
+        ft_p95 = genesis::percentil(ft, 0.95);
         fps = ft_mean > 0.0 ? 1000.0 / ft_mean : 0.0;
-        lat_mean = promedio(lat);
-        lat_p95 = percentil(lat, 0.95);
-        gpu_mean = promedio(gpu);
-        h2d_mean = promedio(h2d);
-        ker_mean = promedio(ker);
-        d2h_mean = promedio(d2h);
+        lat_mean = genesis::media(lat);
+        lat_p95 = genesis::percentil(lat, 0.95);
+        gpu_mean = genesis::media(gpu);
+        h2d_mean = genesis::media(h2d);
+        ker_mean = genesis::media(ker);
+        d2h_mean = genesis::media(d2h);
         const genesis::PipelineCounters& c = pipe.counters();
         errores = (int)c.checksum_errors;
         reuse_waits = c.slots_reused_waits;

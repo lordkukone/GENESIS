@@ -21,6 +21,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -38,6 +39,14 @@ inline double ahora_ms() {
     using clk = std::chrono::steady_clock;
     static const clk::time_point t0 = clk::now();
     return std::chrono::duration<double, std::milli>(clk::now() - t0).count();
+}
+
+inline void espera_hasta_ms(double objetivo_ms) {
+    // Espera activa: sleep_for en Windows tiene granularidad de ~15 ms y
+    // arruinaria la cadencia simulada de 60/144/240 Hz.
+    while (ahora_ms() < objetivo_ms) {
+        for (volatile int k = 0; k < 64; ++k) {}
+    }
 }
 
 enum class BufferingMode { Single = 1, Double = 2, Triple = 3 };
@@ -474,17 +483,16 @@ inline bool politica_desde_texto(const std::string& s, BufferingPolicy& out) {
     return false;
 }
 
-struct AdaptiveConfig {
-    BufferingPolicy policy = BufferingPolicy::Throughput;
-    int probe_rounds = 2;
-    int probe_window = 60;
-    int exploit_frames = 60;
-    bool reeval = false;
-    double hysteresis = 0.03;
-};
-
-inline double percentil_adaptativo(const std::vector<double>& v, double p) {
+inline double media(const std::vector<double>& v) {
     if (v.empty()) return 0.0;
+    double s = 0.0;
+    for (double x : v) s += x;
+    return s / (double)v.size();
+}
+
+inline double percentil(std::vector<double> v, double p) {
+    if (v.empty()) return 0.0;
+    std::sort(v.begin(), v.end());
     double pos = p * (double)(v.size() - 1);
     size_t lo = (size_t)pos;
     size_t hi = std::min(v.size() - 1, lo + 1);
@@ -492,26 +500,36 @@ inline double percentil_adaptativo(const std::vector<double>& v, double p) {
     return v[lo] * (1.0 - frac) + v[hi] * frac;
 }
 
+struct AdaptiveConfig {
+    BufferingPolicy policy = BufferingPolicy::Throughput;
+    int probe_rounds = 2;
+    int probe_window = 60;
+    int exploit_frames = 60;
+    bool reeval = false;
+    double hysteresis = 0.03;
+    double hz = 0.0;
+    std::function<void(int, int, const std::vector<FrameSample>&, double)> on_probe;
+};
+
 inline double puntua_muestras_adaptativo(const std::vector<FrameSample>& muestras,
                                           BufferingPolicy policy) {
-    std::vector<double> ft, lat;
+    if (policy == BufferingPolicy::Latency) {
+        std::vector<double> lat;
+        lat.reserve(muestras.size());
+        for (const auto& m : muestras) lat.push_back(m.latency_ms);
+        if (lat.empty()) return -1e300;
+        return -percentil(lat, 0.50);
+    }
+    std::vector<double> ft;
+    ft.reserve(muestras.size());
     for (const auto& m : muestras) {
         if (m.frame_time_ms > 0.0) ft.push_back(m.frame_time_ms);
-        lat.push_back(m.latency_ms);
     }
     if (ft.empty()) return -1e300;
-    std::sort(ft.begin(), ft.end());
+    if (policy == BufferingPolicy::Stability) return -percentil(ft, 0.95);
     double suma = 0.0;
     for (double x : ft) suma += x;
-    double fps = 1000.0 / (suma / (double)ft.size());
-    if (policy == BufferingPolicy::Latency) {
-        std::sort(lat.begin(), lat.end());
-        return -percentil_adaptativo(lat, 0.50);
-    }
-    if (policy == BufferingPolicy::Stability) {
-        return -percentil_adaptativo(ft, 0.95);
-    }
-    return fps;
+    return 1000.0 / (suma / (double)ft.size());
 }
 
 class AdaptiveBuffering {
@@ -520,7 +538,7 @@ public:
                                const AdaptiveConfig& cfg = AdaptiveConfig())
         : pipe_(pipe), cfg_(cfg) {
         if (cfg_.probe_rounds < 1 || cfg_.probe_window < 8 ||
-            cfg_.exploit_frames < 1 || cfg_.hysteresis < 0.0)
+            cfg_.exploit_frames < 1 || cfg_.hysteresis < 0.0 || cfg_.hz < 0.0)
             throw std::runtime_error("configuracion adaptativa fuera de rango");
         for (int c = 0; c < 4; ++c) { suma_[c] = 0.0; n_[c] = 0; }
     }
@@ -549,12 +567,43 @@ public:
         return active_;
     }
 
+    // Ejecuta los frames medidos; con reeval alterna tramos de explotacion y
+    // nuevos sondeos. Devuelve las muestras en orden de finalizacion.
+    std::vector<FrameSample> measure(uint64_t& next_frame, int cpu_iters, int frames) {
+        if (frames < 1) throw std::runtime_error("frames debe ser > 0");
+        std::vector<FrameSample> muestras;
+        int restantes = frames;
+        while (restantes > 0) {
+            int tramo = restantes;
+            if (cfg_.reeval && restantes > cfg_.exploit_frames)
+                tramo = cfg_.exploit_frames;
+            pipe_.set_active_slots(active_);
+            pipe_.start_recording();
+            double base = ahora_ms();
+            for (int i = 0; i < tramo; ++i) {
+                espera_cadencia(base, i);
+                pipe_.submit(next_frame++, cpu_iters);
+            }
+            std::vector<FrameSample> parcial = pipe_.finish();
+            muestras.insert(muestras.end(), parcial.begin(), parcial.end());
+            restantes -= tramo;
+            if (cfg_.reeval && restantes > 0)
+                reevaluate(next_frame, cpu_iters);
+        }
+        return muestras;
+    }
+
     int active_slots() const { return active_; }
     uint64_t probe_frames() const { return probe_frames_; }
     const std::vector<int>& history() const { return history_; }
     const AdaptiveConfig& config() const { return cfg_; }
 
 private:
+    void espera_cadencia(double base, int i) const {
+        if (cfg_.hz > 0.0)
+            espera_hasta_ms(base + (double)i * 1000.0 / cfg_.hz);
+    }
+
     void probe_all(uint64_t& next_frame, int cpu_iters) {
         int maxc = std::min(3, pipe_.max_slots());
         for (int c = 0; c < 4; ++c) { suma_[c] = 0.0; n_[c] = 0; }
@@ -562,13 +611,17 @@ private:
             for (int c = 1; c <= maxc; ++c) {
                 pipe_.set_active_slots(c);
                 pipe_.start_recording();
+                double base = ahora_ms();
                 for (int i = 0; i < cfg_.probe_window; ++i) {
+                    espera_cadencia(base, i);
                     pipe_.submit(next_frame++, cpu_iters);
                     probe_frames_++;
                 }
                 std::vector<FrameSample> m = pipe_.finish();
-                suma_[c] += puntua_muestras_adaptativo(m, cfg_.policy);
+                double pv = puntua_muestras_adaptativo(m, cfg_.policy);
+                suma_[c] += pv;
                 n_[c]++;
+                if (cfg_.on_probe) cfg_.on_probe(r, c, m, pv);
             }
         }
     }
