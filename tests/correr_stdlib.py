@@ -2,8 +2,8 @@
 """GENESIS - suite de la biblioteca estandar minima.
 
 Cubre String/Buffer (cadenas y buffers mutables), Vec<T> (arrays dinamicos de
-i32, str y f64), mapas (std::map sobre Vec), ficheros (std::fs) y errores
-comunes (std::error). Incluye:
+i32, str y f64), mapas (std::map sobre Vec), ficheros (std::fs), errores
+comunes (std::error) y len(str) con positivos y negativos. Incluye:
   - pruebas positivas (wrappers de std::string/buffer/vec, metodos, indexado);
   - pruebas diferenciales C, LLVM, SSA+LLVM y SSA optimizado+LLVM;
   - pruebas de errores semanticos y panicos de runtime por limites;
@@ -141,6 +141,34 @@ fn main() -> i32 {
     if len(CADENA) != 3 { return 5; }
     println("{} {}", len(hola), len(compuesta));
     return 0;
+}
+'''
+
+PROG_LEN_EXTRAS = '''module t;
+use std::string;
+struct S { nombre: str, otro: str }
+fn mide(s: str) -> i32 { return len(s); }
+fn devuelve(n: i32) -> str {
+    if n == 0 { return ""; }
+    return "abcde";
+}
+fn main() -> i32 {
+    let s = S { nombre: "abcd", otro: "xy" };
+    let mut b = String::desde("xyz");
+    let t = b.to_str();
+    println("{} {} {}", len(""), len(s.nombre), len(t));
+    if len("") != 0 { return 1; }
+    if len(s.nombre) != 4 { return 2; }
+    if mide("hola mundo") != 10 { return 3; }
+    if len(t) != 3 { return 4; }
+    b.push_str("!");
+    if len(b.to_str()) != 4 { return 5; }
+    if len(devuelve(0)) != 0 { return 6; }
+    if len(devuelve(1)) != 5 { return 7; }
+    let arr: [str; 2] = ["a", "bcd"];
+    if len(arr[1]) != 3 { return 8; }
+    if len(s.nombre + s.otro) != 6 { return 9; }
+    return mide(s.nombre) - 4;
 }
 '''
 
@@ -343,6 +371,40 @@ fn main() -> i32 {
     return len("a", "b");
 }
 ''', 'len espera 1 argumentos, le das 2'),
+    ('len argumento String',
+     '''module t;
+use std::string;
+fn main() -> i32 {
+    let s = String::desde("x");
+    return len(s);
+}
+''', 'len arg 1: esperaba str, das String'),
+    ('len argumento bool',
+     '''module t;
+fn main() -> i32 {
+    return len(true);
+}
+''', 'len arg 1: esperaba str, das bool'),
+    ('len argumento f64',
+     '''module t;
+fn main() -> i32 {
+    return len(1.5f64);
+}
+''', 'len arg 1: esperaba str, das f64'),
+    ('len argumento array',
+     '''module t;
+fn main() -> i32 {
+    let a = [1, 2];
+    return len(a);
+}
+''', 'len arg 1: esperaba str, das [i32; 2]'),
+    ('len como destino de asignacion',
+     '''module t;
+fn main() -> i32 {
+    len("a") = 3;
+    return 0;
+}
+''', 'destino de asignacion no valido'),
 ]
 
 
@@ -510,6 +572,16 @@ def main():
                         '; '.join(fallos) or 'C, LLVM, SSA+LLVM y SSA-opt+LLVM'))
     except Exception as e:
         pruebas.append(('len(str) en C, LLVM y SSA', False, str(e)[:200]))
+
+    try:
+        info_len2 = prepara(PROG_LEN_EXTRAS)
+        fallos = probar_vias(info_len2, 0, '0 4 3\n')
+        pruebas.append(('len(str) en campos, funciones, arrays y String::to_str',
+                        not fallos and 'call __rt_str_len' in info_len2['ir'],
+                        '; '.join(fallos) or 'C, LLVM, SSA+LLVM y SSA-opt+LLVM; runtime __rt_str_len'))
+    except Exception as e:
+        pruebas.append(('len(str) en campos, funciones, arrays y String::to_str',
+                        False, str(e)[:200]))
 
     try:
         info_str = prepara(PROG_STRINGS)

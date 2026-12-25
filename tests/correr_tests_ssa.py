@@ -519,7 +519,7 @@ def main():
     total = 0
     phis = 0
     for n in sorted(os.listdir(CARPETA)):
-        if not n.endswith('.gen') or n.startswith('carencia_'):
+        if not n.endswith('.gen'):
             continue
         total += 1
         estado, detalle, nphi = corre_uno(os.path.join(CARPETA, n))

@@ -28,12 +28,12 @@ fn main() -> i32 {
     if b2.char_at(1) != "b" { return 10; }
     println("buffer ok");
 
-    let s = cadena_nueva();
-    cadena_push_str(s, "xo");
+    let mut s = cadena_nueva();
+    cadena_push_str(&mut s, "xo");
     s.push_str("xete");
-    if cadena_longitud(s) != 6 { return 11; }
-    if cadena_a_str(s) != "xoxete" { return 12; }
-    if cadena_vacia(s) { return 13; }
+    if cadena_longitud(&s) != 6 { return 11; }
+    if cadena_a_str(&s) != "xoxete" { return 12; }
+    if cadena_vacia(&s) { return 13; }
     if !s.igual("xoxete") { return 14; }
     if !s.contiene("xet") { return 15; }
     if !cadena_contiene("xoxete", "oxe") { return 16; }
@@ -42,44 +42,44 @@ fn main() -> i32 {
     if cadena_concatenar("ab", "cd") != "abcd" { return 19; }
     if !cadena_igual("abc", "abc") { return 20; }
     if cadena_igual("abc", "abd") { return 21; }
-    if cadena_len(s) != 6 { return 22; }
+    if cadena_len(&s) != 6 { return 22; }
     let sd = cadena_desde("hola");
-    if cadena_a_str(sd) != "hola" { return 23; }
+    if cadena_a_str(&sd) != "hola" { return 23; }
     s.poner("nuevo");
     if s.a_str() != "nuevo" { return 24; }
     s.push(33);
     if s.to_str() != "nuevo!" { return 25; }
     println("string ok");
 
-    let v = vec_i32_nuevo();
+    let mut v = vec_i32_nuevo();
     mut i = 0;
     while i < 100 {
         v.push(i);
         i += 1;
     }
-    if vec_i32_len(v) != 100 { return 26; }
+    if vec_i32_len(&v) != 100 { return 26; }
     if v[42] != 42 { return 27; }
     v.set(42, 420);
-    if vec_i32_get(v, 42) != 420 { return 28; }
-    vec_i32_set(v, 0, 7);
+    if vec_i32_get(&v, 42) != 420 { return 28; }
+    vec_i32_set(&mut v, 0, 7);
     if v[0] != 7 { return 29; }
-    if vec_i32_pop(v) != 99 { return 30; }
-    if vec_i32_len(v) != 99 { return 31; }
-    if vec_i32_vacio(v) { return 32; }
-    vec_i32_limpiar(v);
-    if !vec_i32_vacio(v) { return 33; }
+    if vec_i32_pop(&mut v) != 99 { return 30; }
+    if vec_i32_len(&v) != 99 { return 31; }
+    if vec_i32_vacio(&v) { return 32; }
+    vec_i32_limpiar(&mut v);
+    if !vec_i32_vacio(&v) { return 33; }
     if !v.is_empty() { return 34; }
     println("vec i32 ok");
 
-    let vs = vec_str_nuevo();
+    let mut vs = vec_str_nuevo();
     vs.push("a");
-    vec_str_push(vs, "b");
-    if vec_str_len(vs) != 2 { return 35; }
+    vec_str_push(&mut vs, "b");
+    if vec_str_len(&vs) != 2 { return 35; }
     if vs[1] != "b" { return 36; }
-    if vec_str_get(vs, 0) != "a" { return 37; }
-    vec_str_set(vs, 1, "c");
+    if vec_str_get(&vs, 0) != "a" { return 37; }
+    vec_str_set(&mut vs, 1, "c");
     if vs[1] != "c" { return 38; }
-    if vec_str_pop(vs) != "c" { return 39; }
+    if vec_str_pop(&mut vs) != "c" { return 39; }
     if vs.pop() != "a" { return 40; }
     if !vs.vacio() { return 41; }
     vs.push("x");
@@ -87,15 +87,15 @@ fn main() -> i32 {
     if !vs.vacio() { return 42; }
     println("vec str ok");
 
-    let vd = vec_f64_nuevo();
+    let mut vd = vec_f64_nuevo();
     vd.push(1.5f64);
-    vec_f64_push(vd, 2.25f64);
-    if vec_f64_len(vd) != 2 { return 43; }
+    vec_f64_push(&mut vd, 2.25f64);
+    if vec_f64_len(&vd) != 2 { return 43; }
     if vd[0] != 1.5f64 { return 44; }
-    if vec_f64_get(vd, 1) != 2.25f64 { return 45; }
-    vec_f64_set(vd, 0, 4.0f64);
+    if vec_f64_get(&vd, 1) != 2.25f64 { return 45; }
+    vec_f64_set(&mut vd, 0, 4.0f64);
     if vd[0] != 4.0f64 { return 46; }
-    if vec_f64_pop(vd) != 2.25f64 { return 47; }
+    if vec_f64_pop(&mut vd) != 2.25f64 { return 47; }
     if vd.get(0) != 4.0f64 { return 48; }
     vd.set(0, 8.0f64);
     vd.limpiar();

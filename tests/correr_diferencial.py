@@ -90,7 +90,7 @@ def main():
     d = tempfile.mkdtemp(prefix='genesis_diff_')
     try:
         for n in sorted(os.listdir(CARPETA)):
-            if not n.endswith('.gen') or n.startswith('carencia_'):
+            if not n.endswith('.gen'):
                 continue
             total += 1
             ruta = os.path.join(CARPETA, n)

@@ -60,7 +60,7 @@ def main():
     corpus = []
     fallos = []
     for nombre in sorted(os.listdir(CARPETA)):
-        if not nombre.endswith('.gen') or nombre.startswith('carencia_'):
+        if not nombre.endswith('.gen'):
             continue
         ruta = os.path.join(CARPETA, nombre)
         try:

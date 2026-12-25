@@ -390,6 +390,32 @@ def prueba_agente():
         falta_gen = True
     yield ('agente exige codigo inicial o generador', falta_gen, 'ok')
 
+    try:
+        ejecuta_agente(texto_inicial='module t;\nfn main() -> i32 = 0;\n')
+        falta_prueba = False
+    except ValueError as e:
+        falta_prueba = 'prueba' in str(e) and 'borrador' in str(e)
+    yield ('agente exige prueba en modo borrador', falta_prueba, 'ok')
+
+    borrador_largo = (
+        'module t;\n'
+        'fn suma(a: i32, b: i32) -> i32 { return a + b; }\n'
+        'fn main() -> i32 {\n'
+        '    let a = 1;\n'
+        '    let b = 2;\n'
+        '    return suma(a, b);\n'
+        '}\n')
+    r_encoge = ejecuta_agente(
+        texto_inicial=borrador_largo,
+        pruebas=[{'nombre': 'retorno 6', 'rc': 6}],
+        generador=lambda m: 'module t;\nfn main() -> i32 = 6;\n',
+        max_intentos=2)
+    yield ('agente rechaza soluciones que encogen el programa',
+           not r_encoge['ok']
+           and 'encoge' in (r_encoge.get('motivo') or '')
+           and 'fn suma' in r_encoge['fuente'],
+           (r_encoge.get('ok'), r_encoge.get('motivo'), r_encoge.get('fuente')))
+
     import http.server
     import threading
     peticiones = []
@@ -711,6 +737,12 @@ def prueba_mcp_directo():
         pruebas_malas = 'pruebas' in str(e)
     yield ('MCP genesis_agent exige pruebas en lista', pruebas_malas, 'ok')
     try:
+        MCP.ejecuta('genesis_agent', {'texto': CODIGO})
+        mcp_sin_prueba = False
+    except ValueError as e:
+        mcp_sin_prueba = 'prueba' in str(e)
+    yield ('MCP genesis_agent exige prueba con borrador', mcp_sin_prueba, 'ok')
+    try:
         MCP.ejecuta('genesis_check', {'texto': 123})
         raro = False
     except Exception:
@@ -855,6 +887,10 @@ def prueba_cli_agentes():
         rc, out, err = _cli('agent')
         yield ('CLI agent exige tarea o borrador',
                rc == 2 and 'uso:' in err, (rc, err[:100]))
+        rc, out, err = _cli('agent', '--borrador', ag_via, '--json')
+        yield ('CLI agent exige prueba en modo borrador',
+               rc == 2 and 'prueba' in err and not out.strip(),
+               (rc, err[:120]))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

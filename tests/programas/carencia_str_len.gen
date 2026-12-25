@@ -1,4 +1,4 @@
-// carencia: len (metodo de String) - con la API real de String
+// carencia cerrada: len (metodo de String) - con la API real de String
 // esperado: 6
 module t;
 

@@ -433,6 +433,10 @@ def cmd_agent(args):
             with open(args.borrador, encoding='utf-8') as f:
                 texto_inicial = f.read()
         pruebas = [parsea_prueba(p) for p in (args.prueba or [])]
+        if texto_inicial is not None and not pruebas:
+            print('falta prueba: en modo borrador use --prueba (por ejemplo, --prueba rc=0)',
+                  file=sys.stderr)
+            return 2
         if texto_inicial is None and not (args.tarea or '').strip():
             print('uso: genesis agent --tarea "..." [--prueba rc=0] [--borrador prog.gen]',
                   file=sys.stderr)

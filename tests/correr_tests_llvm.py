@@ -217,7 +217,7 @@ def corre_regresion(caso):
 def main():
     cuenta = {'OK': 0, 'FALLO': 0, 'NO-SOPORTADO': 0}
     for n in sorted(os.listdir(CARPETA)):
-        if not n.endswith('.gen') or n.startswith('carencia_'):
+        if not n.endswith('.gen'):
             continue
         estado, detalle = corre_uno(os.path.join(CARPETA, n))
         cuenta[estado] += 1

@@ -35,7 +35,10 @@ class Baja:
     def __init__(self, nombres_reservados=None):
         self.lineas = []
         self.t = 0
-        self.nombres_reservados = set(nombres_reservados or ())
+        self.nombres_reservados = {
+            n[1:] if n.startswith('%') else n
+            for n in (nombres_reservados or ())
+        }
         self.etiquetas = 0
         self.slots = []
         self.pila_bucles = []
@@ -59,9 +62,10 @@ class Baja:
     def temp(self):
         while True:
             self.t += 1
-            nombre = '%t' + str(self.t)
-            if nombre not in self.nombres_reservados:
-                return nombre
+            nombre = 't' + str(self.t)
+            if (nombre not in self.nombres_reservados
+                    and nombre not in self.slots):
+                return '%' + nombre
 
     def etiqueta(self):
         self.etiquetas += 1
@@ -346,6 +350,9 @@ class Baja:
                 firma = p.attrs['firma_fn']
                 self._declara_firma_fn(pn, firma)
                 self._declara_firma_fn('p_' + pn, firma)
+            if p.attrs.get('patron') is not None:
+                self._liga_let_patron(p.attrs['patron'], '%' + pn, pt,
+                                      p.attrs.get('firmas_patron') or {})
         cuerpo = fn.attrs['cuerpo']
         if cuerpo.kind == 'bloque':
             self.baja_bloque(cuerpo)
@@ -369,8 +376,12 @@ class Baja:
         return nombre in self.slots
 
     def _nuevo_oculto(self, prefijo):
-        self.contador_ocultos += 1
-        return '__%s%d' % (prefijo, self.contador_ocultos)
+        while True:
+            self.contador_ocultos += 1
+            nombre = '__%s%d' % (prefijo, self.contador_ocultos)
+            if (nombre not in self.slots
+                    and nombre not in self.nombres_reservados):
+                return nombre
 
     def _crea_slot_oculto(self, tipo, prefijo='tmp'):
         nombre = self._nuevo_oculto(prefijo)
@@ -857,8 +868,10 @@ class Baja:
     def _liga_patron_variante_enum(self, pat, slot, tipo_ir, l_fallo):
         _, _p_enum, p_var, p_forma, binds = pat
         info = self.enums.get(tipo_ir)
-        if info is None or l_fallo is None:
-            return
+        if info is None:
+            raise ValueError('patron de variante sobre tipo IR sin enum: %s' % tipo_ir)
+        if l_fallo is None:
+            raise ValueError('patron de variante sin etiqueta de fallo')
         vinfo = info['variantes'][p_var]
         tagv = self.temp()
         self.emite('%s = getfield %%%s, tag' % (tagv, slot))
@@ -884,7 +897,7 @@ class Baja:
     def _liga_patron_variante_builtin(self, pat, slot, tipo_ir, l_fallo):
         variante, sub = pat
         if l_fallo is None:
-            return
+            raise ValueError('patron de variante sin etiqueta de fallo')
         tag_esp = 1 if variante in ('Some', 'Ok') else 0
         tagv = self.temp()
         self.emite('%s = getfield %%%s, tag' % (tagv, slot))
@@ -1148,6 +1161,8 @@ class Baja:
             p = self._llama_rt('__rt_canal_nuevo', [], 'str')
         elif info['kind'] == 'atomico':
             p = self._llama_rt('__rt_atomico_nuevo_i32', [args[0]], 'str')
+        elif info['kind'] == 'mutex':
+            p = self._llama_rt('__rt_mutex_nuevo_i32', [args[0]], 'str')
         else:
             p = self._llama_rt('__rt_vec_nuevo', [], 'str')
         slot = self._crea_slot_oculto(tipo_ir, 'ctor')
@@ -1180,6 +1195,9 @@ class Baja:
             'starts_with': '__rt_buf_empieza',
             'ends_with': '__rt_buf_termina',
             'index_of': '__rt_buf_indice',
+            'replace': '__rt_buf_reemplaza',
+            'to_upper': '__rt_buf_mayus',
+            'to_lower': '__rt_buf_minus',
             'substr': '__rt_buf_substr',
             'trim': '__rt_buf_trim',
         }
@@ -1218,6 +1236,13 @@ class Baja:
             self.emite('%s = == %s, %s' % (b, l, z))
             self.tipos[b] = 'bool'
             return b
+        if canon == 'contains':
+            return self._llama_rt('__rt_vec_contiene_' + sfx, [p, args[0]], 'bool')
+        if canon == 'reverse':
+            self._llama_rt('__rt_vec_rev', [p], 'void')
+            return ''
+        if canon == 'join':
+            return self._llama_rt('__rt_vec_join_str', [p, args[0]], 'str')
         raise NotImplementedError('metodo Vec no soportado: ' + canon)
 
     def _baja_metodo_canal(self, n, fn, info):
@@ -1227,6 +1252,28 @@ class Baja:
             self._llama_rt('__rt_canal_enviar_i32', [p, args[0]], 'void')
             return ''
         return self._llama_rt('__rt_canal_recibir_i32', [p], 'i32')
+
+    def _baja_metodo_mutex(self, n, fn, info):
+        p = self._extrae_ptr_struct(fn.attrs['base'])
+        args = [self.baja_expr(a) for a in n.attrs['args']]
+        if info.get('metodo') == 'guardar':
+            self._llama_rt('__rt_mutex_guardar_i32', [p, args[0]], 'void')
+            return ''
+        return self._llama_rt('__rt_mutex_cargar_i32', [p], 'i32')
+
+    def _baja_metodo_str(self, n, fn, info):
+        base = self.baja_expr(fn.attrs['base'])
+        args = [self.baja_expr(a) for a in n.attrs['args']]
+        canon = info.get('metodo')
+        rts = {'len': '__rt_str_len', 'contains': '__rt_str_contiene',
+               'index_of': '__rt_str_indice', 'starts_with': '__rt_str_empieza',
+               'ends_with': '__rt_str_termina', 'parse_i32': '__rt_str_parse_i32',
+               'parse_f64': '__rt_str_parse_f64', 'char_at': '__rt_str_char_at'}
+        rt = rts.get(canon)
+        if rt is None:
+            raise NotImplementedError('metodo str no soportado: ' + str(canon))
+        ret = n.attrs.get('tipo_ret') or 'void'
+        return self._llama_rt(rt, [base] + args, None if ret == 'void' else ret)
 
     def _baja_metodo_atomico(self, n, fn, info):
         p = self._extrae_ptr_struct(fn.attrs['base'])
@@ -1264,9 +1311,15 @@ class Baja:
             self.tipos[te] = tipo_ir
             return te
         if k == 'spawn':
-            return self.baja_expr(n.attrs['expr'])
+            llam_sp = n.attrs['expr']
+            nom_sp = llam_sp.attrs['fn'].attrs['nombre']
+            tf_sp = self.temp()
+            self.emite('%s = global %%%s' % (tf_sp, nom_sp))
+            self.tipos[tf_sp] = 'fn'
+            return self._llama_rt('__rt_tarea_lanzar_i32', [tf_sp], 'str')
         if k == 'await':
-            return self.baja_expr(n.attrs['expr'])
+            v_aw = self.baja_expr(n.attrs['expr'])
+            return self._llama_rt('__rt_tarea_esperar_i32', [v_aw], 'i32')
         if k == 'constructor':
             return self._baja_constructor(n)
         if k == 'enumctor':
@@ -1586,6 +1639,10 @@ class Baja:
                     return self._baja_metodo_canal(n, fn, info)
                 if info.get('kind') == 'atomico':
                     return self._baja_metodo_atomico(n, fn, info)
+                if info.get('kind') == 'mutex':
+                    return self._baja_metodo_mutex(n, fn, info)
+                if info.get('kind') == 'str':
+                    return self._baja_metodo_str(n, fn, info)
             if fn.kind == 'campo' and n.attrs.get('campo_fn'):
                 cfn = Nodo('campo', span=fn.span, base=fn.attrs['base'], nombre=fn.attrs['nombre'])
                 callee = self.baja_expr(cfn)
@@ -1685,6 +1742,12 @@ class Baja:
             if nombre == 'len':
                 argl = self.baja_expr(n.attrs['args'][0])
                 return self._llama_rt('__rt_str_len', [argl], 'i32')
+            if nombre in ('u32_add', 'u32_shr', 'u32_shl', 'u32_rotr'):
+                argsu = [self.baja_expr(a) for a in n.attrs['args']]
+                return self._llama_rt('__rt_' + nombre, argsu, 'i32')
+            if nombre == 'ord':
+                argo = self.baja_expr(n.attrs['args'][0])
+                return self._llama_rt('__rt_ord', [argo], 'i32')
             temps = []
             for a in n.attrs['args']:
                 temps.append(self.baja_expr(a))
@@ -1767,15 +1830,15 @@ def _registra_enum_ir(b, d):
 
 
 def _recolecta_temporales_reservados(ast):
-    """Nombres %tN de usuario que los temporales internos no deben usar."""
+    """Nombres de usuario que los temporales y slots internos no deben usar."""
     res = set()
     vistos = set()
     pila = [ast]
     while pila:
         x = pila.pop()
         if isinstance(x, str):
-            if x[:1] == 't' and x[1:].isdigit():
-                res.add('%' + x)
+            if x.isidentifier():
+                res.add(x)
             continue
         if x is None or isinstance(x, (int, float, bool)):
             continue
@@ -1784,6 +1847,8 @@ def _recolecta_temporales_reservados(ast):
             continue
         vistos.add(oid)
         if isinstance(x, Nodo):
+            if x.kind == 'str':
+                continue
             pila.extend(x.attrs.values())
         elif isinstance(x, dict):
             pila.extend(x.keys())

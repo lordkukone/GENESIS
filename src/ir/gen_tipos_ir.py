@@ -88,14 +88,6 @@ def es_ref(t):
     return isinstance(t, tuple) and len(t) == 3 and t[0] == 'ref'
 
 
-def es_ref_mut(t):
-    return es_ref(t) and bool(t[1])
-
-
-def tipo_ref(t):
-    return t[2] if es_ref(t) else t
-
-
 def es_primitivo(t, incluir_fn=False):
     return t in (PRIMITIVOS_IR if incluir_fn else PRIMITIVOS_BASE)
 
@@ -161,8 +153,8 @@ def registra_arrays_ir(ir_texto, arrays, orden_arrays):
         if msa:
             registra_array_ir('array__%s__%s' % (
                 msa.group(1), msa.group(2)), arrays, orden_arrays)
-    for tok in re.findall(r'\b(?:ref__)?array__\w+', ir_texto):
-        registra_array_ir(tok[5:] if tok.startswith('ref__') else tok, arrays, orden_arrays)
+    for tok in re.findall(r'\b(?:ref__)?(array__\w+)', ir_texto):
+        registra_array_ir(tok, arrays, orden_arrays)
 
 
 def tipo_a_c(tipo, structs=(), arrays=()):
@@ -297,7 +289,7 @@ def mangle_tipo(t):
     if es_array(t):
         elem = mangle_tipo(t['array'])
         n = t.get('n')
-        return 'array_%s_%s' % (elem, n) if n is not None else 'array_%s' % elem
+        return 'array_%s_%s' % (elem, n) if n is not None else 'array_%s_open' % elem
     if es_ref(t):
         return ('refmut_' if t[1] else 'ref_') + mangle_tipo(t[2])
     txt = t if isinstance(t, str) else nombre_tipo(t)

@@ -44,7 +44,7 @@ CARPETA = os.path.join(RAIZ, 'programas')
 def _textos_programas():
     textos = []
     for nombre in sorted(os.listdir(CARPETA)):
-        if nombre.endswith('.gen') and not nombre.startswith('carencia_'):
+        if nombre.endswith('.gen'):
             textos.append(open(os.path.join(CARPETA, nombre),
                                encoding='utf-8').read())
     return textos

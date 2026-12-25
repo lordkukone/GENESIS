@@ -25,7 +25,7 @@ from gen_tipos_ir import (  # noqa: E402
     clave_tipo as _clave_tipo, componente_ir as componente_ir_comun, es_array as _es_array,
     es_option as _es_option, es_result as _es_result, es_tupla,
     es_struct_generico as _es_struct_generico, es_tipo_fn as _es_tipo_fn,
-    es_ref as _es_ref, es_ref_mut as _es_ref_mut, tipo_ref as _tipo_ref,
+    es_ref as _es_ref,
     info_array_ir, mangle_tipo as _mangle_tipo, nombre_array_ir,
     nombre_ir_tipo as nombre_ir_tipo_comun, nombre_tipo as _nombre_tipo,
     normaliza_tipo as normaliza_tipo_comun, valida_payload_op)
@@ -235,6 +235,11 @@ _SPECS = []
 _NOMBRES_FN = set()
 RETORNO_ACTUAL = []
 ORIGEN_REF_ACTUAL = []
+ORIGEN_REF_FN = {}
+_METODOS_MUTANTES = frozenset((
+    'push_str', 'append', 'agregar', 'push', 'push_char', 'clear', 'limpiar',
+    'set_str', 'poner', 'asignar', 'set', 'pop', 'sacar', 'enviar', 'sumar',
+    'guardar'))
 RETORNO_INFERIDO = []
 _LAMBDAS = []
 _LAMBDA_N = [0]
@@ -282,6 +287,8 @@ def _registra_builtins_stdlib():
         'Canal', ['T'], [('_ptr', 'str')])
     STRUCT_PLANTILLAS['Atomico'] = _plantilla_builtin(
         'Atomico', ['T'], [('_ptr', 'str')])
+    STRUCT_PLANTILLAS['Mutex'] = _plantilla_builtin(
+        'Mutex', ['T'], [('_ptr', 'str')])
     for nombre, (ret, params) in RT_FIRMAS.items():
         FUNCIONES[nombre] = (ret, list(params))
     for base in ('String', 'Buffer'):
@@ -310,6 +317,66 @@ def _es_atomico_builtin(tb):
     return (_es_struct_generico(tb) and tb[1] == 'Atomico' and len(tb[2]) == 1
             and 'Atomico' in STRUCT_PLANTILLAS
             and STRUCT_PLANTILLAS['Atomico'].attrs.get('builtin_stdlib'))
+
+
+def _es_mutex_builtin(tb):
+    return (_es_struct_generico(tb) and tb[1] == 'Mutex' and len(tb[2]) == 1
+            and 'Mutex' in STRUCT_PLANTILLAS
+            and STRUCT_PLANTILLAS['Mutex'].attrs.get('builtin_stdlib'))
+
+
+def _comprueba_ctor_mutex(n, amb, fn):
+    targs = fn.attrs.get('tipo_args') or []
+    if len(targs) != 1:
+        raise ErrorTipos('Mutex necesita 1 argumento de tipo', nodo=n)
+    elem = normaliza_tipo(targs[0], nodo=n)
+    if elem != 'i32':
+        raise ErrorTipos('Mutex<%s>: solo Mutex<i32> soportado por ahora' %
+                         _nombre_tipo(elem), nodo=n)
+    tipo = ('struct', 'Mutex', (elem,))
+    _instancia_struct(tipo, n)
+    variante = fn.attrs.get('variante')
+    if variante != 'nuevo':
+        raise ErrorTipos('Mutex<i32> no tiene el constructor %s' % variante, nodo=n)
+    args = n.attrs['args']
+    if len(args) != 1:
+        raise ErrorTipos('Mutex<i32>::nuevo espera 1 argumento, le das %d' % len(args), nodo=n)
+    t = comprueba_expr(args[0], amb, elem)
+    if not _compatible(elem, t):
+        raise ErrorTipos('Mutex<i32>::nuevo: esperaba i32, das %s' % _nombre_tipo(t), nodo=args[0])
+    n.attrs['builtin_ctor'] = {'kind': 'mutex', 'metodo': 'nuevo',
+                               'tipo': tipo, 'elem': elem}
+    n.attrs['tipo_ret'] = tipo
+    return tipo
+
+
+def _comprueba_metodo_mutex(n, amb, tb, nombre_m):
+    elem = tb[2][0]
+    args = n.attrs['args']
+    if nombre_m == 'guardar':
+        if len(args) != 1:
+            raise ErrorTipos('Mutex<%s>.guardar espera 1 argumento, le das %d' % (
+                _nombre_tipo(elem), len(args)), nodo=n)
+        t = comprueba_expr(args[0], amb, elem)
+        if not _compatible(elem, t):
+            raise ErrorTipos('Mutex<%s>.guardar: esperaba %s, das %s' % (
+                _nombre_tipo(elem), _nombre_tipo(elem), _nombre_tipo(t)), nodo=args[0])
+        n.attrs['builtin_metodo'] = {'kind': 'mutex', 'tipo': tb,
+                                     'metodo': 'guardar', 'elem': elem}
+        n.attrs['fn'].attrs['nombre'] = 'Mutex_guardar'
+        n.attrs['tipo_ret'] = 'void'
+        return 'void'
+    if nombre_m == 'cargar':
+        if args:
+            raise ErrorTipos('Mutex<%s>.cargar no recibe argumentos' %
+                             _nombre_tipo(elem), nodo=n)
+        n.attrs['builtin_metodo'] = {'kind': 'mutex', 'tipo': tb,
+                                     'metodo': 'cargar', 'elem': elem}
+        n.attrs['fn'].attrs['nombre'] = 'Mutex_cargar'
+        n.attrs['tipo_ret'] = elem
+        return elem
+    raise ErrorTipos('Mutex<%s> no tiene el metodo %s' % (
+        _nombre_tipo(elem), nombre_m), nodo=n)
 
 
 def _es_tipo_move(t):
@@ -380,6 +447,43 @@ def _tiene_marcador(x):
 
 def normaliza_tipo(t, nodo=None):
     return normaliza_tipo_comun(t, nodo=nodo, error=ErrorTipos)
+
+
+STR_METODOS = {
+    'len': ('i32', [], 'len'),
+    'longitud': ('i32', [], 'len'),
+    'contains': ('bool', ['str'], 'contains'),
+    'contiene': ('bool', ['str'], 'contains'),
+    'index_of': ('i32', ['str'], 'index_of'),
+    'indice_de': ('i32', ['str'], 'index_of'),
+    'starts_with': ('bool', ['str'], 'starts_with'),
+    'empieza_con': ('bool', ['str'], 'starts_with'),
+    'ends_with': ('bool', ['str'], 'ends_with'),
+    'termina_con': ('bool', ['str'], 'ends_with'),
+    'parse_i32': ('i32', [], 'parse_i32'),
+    'parse_f64': ('f64', [], 'parse_f64'),
+    'char_at': ('str', ['i32'], 'char_at'),
+    'char_en': ('str', ['i32'], 'char_at'),
+}
+
+
+def _comprueba_metodo_str(n, amb, nombre_m):
+    entrada = STR_METODOS.get(nombre_m)
+    if entrada is None:
+        raise ErrorTipos('str no tiene el metodo %s' % nombre_m, nodo=n)
+    ret, params, canon = entrada
+    args = n.attrs['args']
+    if len(args) != len(params):
+        raise ErrorTipos('str.%s espera %d argumentos, le das %d' % (
+            nombre_m, len(params), len(args)), nodo=n)
+    for i, (a2, esp) in enumerate(zip(args, params), 1):
+        t2 = comprueba_expr(a2, amb, esp)
+        if t2 != esp:
+            raise ErrorTipos('str.%s arg %d: esperaba %s, das %s' % (
+                nombre_m, i, esp, _nombre_tipo(t2)), nodo=a2)
+    n.attrs['builtin_metodo'] = {'kind': 'str', 'metodo': canon}
+    n.attrs['tipo_ret'] = ret
+    return ret
 
 
 def _comprueba_math(n, amb, nombre):
@@ -1544,8 +1648,10 @@ def _cubre_columnas(filas, tipos):
                     nuevas.append([None] * len(campos_t) + fila[1:])
                 elif (_patron_es_variante(p0) and len(p0) == 2
                       and p0[0] == var):
-                    sub = p0[1] if var != 'None' else None
-                    nuevas.append(([sub] if sub is not None else []) + fila[1:])
+                    if var == 'None':
+                        nuevas.append(fila[1:])
+                    else:
+                        nuevas.append([p0[1]] + fila[1:])
             if not _cubre_columnas(nuevas, campos_t + resto):
                 return False
         return True
@@ -1694,21 +1800,29 @@ def _liga_subpatron(pat, tipo, amb, nodo, mutable=False):
                 if sub is not None:
                     raise ErrorTipos('el patron None no liga variables', nodo=nodo)
                 return
-            if sub is None:
-                raise ErrorTipos('el patron Some necesita un subpatron', nodo=nodo)
             _liga_subpatron(sub, tipo[1], amb, nodo, mutable)
             return
         if not _es_result(tipo):
             raise ErrorTipos('patron %s no corresponde a %s' % (
                 variante, _nombre_tipo(tipo)), nodo=nodo)
-        if sub is None:
-            raise ErrorTipos('el patron %s necesita un subpatron' % variante, nodo=nodo)
         _liga_subpatron(sub, tipo[1] if variante == 'Ok' else tipo[2],
                         amb, nodo, mutable)
         return
     if isinstance(pat, (tuple, list)):
         raise ErrorTipos('patron de variante no corresponde a %s' % _nombre_tipo(tipo), nodo=nodo)
     raise ErrorTipos('patron %r no corresponde a %s' % (pat, _nombre_tipo(tipo)), nodo=nodo)
+
+
+def _liga_patron_parametro(p, tipo_p, amb):
+    pat = p.attrs.get('patron')
+    if pat is None:
+        return
+    tipo_orig = p.attrs['tipo']
+    if _es_ref(tipo_orig) or (isinstance(tipo_orig, dict) and 'ref' in tipo_orig):
+        raise ErrorTipos('patron no permitido en parametro de referencia', nodo=p)
+    if _patron_tiene_variante(pat, True):
+        raise ErrorTipos('patron refutable no permitido en parametro', nodo=p)
+    _liga_subpatron(pat, tipo_p, amb, p, False)
 
 
 def _liga_patron_enum(vdef, enum_nombre, variante, forma_pat, binds, amb_arm, nodo,
@@ -2663,6 +2777,9 @@ def _comprueba_metodo_vec(n, amb, tb, nombre_m):
         raise ErrorTipos('Vec<%s> no tiene el metodo %s' % (
             _nombre_tipo(elem), nombre_m), nodo=n)
     canon, ret_kind, params = entrada
+    if canon == 'join' and elem != 'str':
+        raise ErrorTipos('Vec<%s>.%s: join solo existe para Vec<str>' % (
+            _nombre_tipo(elem), nombre_m), nodo=n)
     args = n.attrs['args']
     if len(args) != len(params):
         raise ErrorTipos('Vec<%s>.%s espera %d argumentos, le das %d' % (
@@ -2794,9 +2911,20 @@ def _comprueba_expr(n, amb, esperado=None):
     if k == 'ref':
         raise ErrorTipos('un prestamo solo se permite en let local', nodo=n)
     if k == 'spawn':
-        return comprueba_expr(n.attrs['expr'], amb)
+        e_sp = n.attrs['expr']
+        if e_sp.kind != 'llamada' or e_sp.attrs['fn'].kind != 'id' or e_sp.attrs['args']:
+            raise ErrorTipos('spawn: solo se soporta spawn de funcion sin argumentos (spawn f())', nodo=n)
+        ret_sp = comprueba_expr(e_sp, amb)
+        if ret_sp != 'i32':
+            raise ErrorTipos('spawn: la funcion debe devolver i32 (devuelve %s)' % _nombre_tipo(ret_sp), nodo=n)
+        n.attrs['tipo_ret'] = '__tarea'
+        return '__tarea'
     if k == 'await':
-        return comprueba_expr(n.attrs['expr'], amb)
+        t_aw = comprueba_expr(n.attrs['expr'], amb)
+        if t_aw != '__tarea':
+            raise ErrorTipos('await necesita una tarea de spawn, das %s' % _nombre_tipo(t_aw), nodo=n)
+        n.attrs['tipo_ret'] = 'i32'
+        return 'i32'
     if k in ('constructor', 'enumctor'):
         return n.attrs['tipo']
     if k == 'enumvar':
@@ -2951,6 +3079,9 @@ def _comprueba_expr(n, amb, esperado=None):
             if base_ctor == 'Atomico' and 'Atomico' in STRUCT_PLANTILLAS \
                     and STRUCT_PLANTILLAS['Atomico'].attrs.get('builtin_stdlib'):
                 return _comprueba_ctor_atomico(n, amb, fn)
+            if base_ctor == 'Mutex' and 'Mutex' in STRUCT_PLANTILLAS \
+                    and STRUCT_PLANTILLAS['Mutex'].attrs.get('builtin_stdlib'):
+                return _comprueba_ctor_mutex(n, amb, fn)
             return _prepara_enumctor(n, amb, fn.attrs['enum'], fn.attrs['variante'],
                                      n.attrs['args'], 'tupla',
                                      fn.attrs.get('tipo_args'), esperado)
@@ -2958,12 +3089,24 @@ def _comprueba_expr(n, amb, esperado=None):
             base = fn.attrs['base']
             nombre_m = fn.attrs['nombre']
             tb = comprueba_expr(base, amb)
+            if base.kind == 'id' and nombre_m in _METODOS_MUTANTES:
+                try:
+                    _ad_m, _tp_m, _rf_m = amb.resuelve(base.attrs['nombre'])
+                except ErrorTipos:
+                    _ad_m = None
+                if _ad_m is not None and _rf_m is None and amb.prestamos_activos(_ad_m, base.attrs['nombre']):
+                    raise ErrorTipos('prestamo conflictivo: %s (el metodo %s lo modifica)' % (
+                        base.attrs['nombre'], nombre_m), nodo=n)
+            if tb == 'str':
+                return _comprueba_metodo_str(n, amb, nombre_m)
             if _es_vec_builtin(tb):
                 return _comprueba_metodo_vec(n, amb, tb, nombre_m)
             if _es_canal_builtin(tb):
                 return _comprueba_metodo_canal(n, amb, tb, nombre_m)
             if _es_atomico_builtin(tb):
                 return _comprueba_metodo_atomico(n, amb, tb, nombre_m)
+            if _es_mutex_builtin(tb):
+                return _comprueba_metodo_mutex(n, amb, tb, nombre_m)
             generico = _es_struct_generico(tb)
             tipo_base = None
             if generico:
@@ -3513,6 +3656,20 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
             raise ErrorTipos('let %s: anotado %s, recibe %s' % (s.attrs['nombre'], _nombre_tipo(anot), _nombre_tipo(t)))
         if valor.kind == 'id' and _es_tipo_move(t):
             amb.marca_movido(valor.attrs['nombre'])
+        if _es_ref(t) and valor.kind == 'llamada':
+            fn_l = valor.attrs['fn']
+            if fn_l.kind == 'id' and fn_l.attrs['nombre'] in ORIGEN_REF_FN:
+                _oi = ORIGEN_REF_FN[fn_l.attrs['nombre']]
+                args_l = valor.attrs['args']
+                if 0 <= _oi < len(args_l):
+                    base_n = _base_de_ref(args_l[_oi])
+                    if base_n:
+                        try:
+                            _ad_p, _tp_p, _rf_p = amb.resuelve(base_n)
+                            if _rf_p is None:
+                                amb.prestamos.append((_ad_p, base_n, bool(t[1]), s.attrs['nombre']))
+                        except ErrorTipos:
+                            pass
         if anot is not None and _es_array(anot) and _array_tiene_largo_abierto(anot):
             s.attrs['tipo'] = t
         firma = _firma_concreta(t)
@@ -3908,6 +4065,7 @@ def _comprueba_fn_especializada(d, ret_conc):
             raise
         if isinstance(p.attrs['tipo'], tuple) and _es_ref(p.attrs['tipo']):
             amb.registra_ref_param(p.attrs['nombre'], bool(p.attrs['tipo'][1]))
+        _liga_patron_parametro(p, tipo_p, amb)
     if _es_ref(ret_conc):
         raise ErrorTipos('%s: no se puede devolver una referencia: lifetime no verificable' %
                          d.attrs['nombre'], nodo=d)
@@ -4412,6 +4570,7 @@ def analiza(ast):
     # 0) estado limpio en cada compilacion + funciones nativas y structs
     FUNCIONES.clear()
     CONSTANTES.clear()
+    ORIGEN_REF_FN.clear()
     ESTRUCTURAS.clear()
     STRUCT_PLANTILLAS.clear()
     ENUMS.clear()
@@ -4440,6 +4599,11 @@ def analiza(ast):
     FUNCIONES['leer_fichero'] = ('str', ['str'])
     FUNCIONES['escribir_fichero'] = ('i32', ['str', 'str'])
     FUNCIONES['to_str'] = ('str', ['i32'])
+    FUNCIONES['u32_add'] = ('i32', ['i32', 'i32'])
+    FUNCIONES['u32_shr'] = ('i32', ['i32', 'i32'])
+    FUNCIONES['u32_shl'] = ('i32', ['i32', 'i32'])
+    FUNCIONES['u32_rotr'] = ('i32', ['i32', 'i32'])
+    FUNCIONES['ord'] = ('i32', ['str'])
     FUNCIONES['len'] = ('i32', ['str'])
     _registra_builtins_stdlib()
     _carga_constantes(ast)
@@ -4480,9 +4644,6 @@ def analiza(ast):
                     vistos_g.add(g)
                 if gen_impl:
                     m.attrs['genericos'] = gen_impl + propios
-                if m.attrs.get('genericos') and (not m.attrs['params'] or m.attrs['params'][0].attrs['nombre'] != 'self'):
-                    raise ErrorTipos('%s.%s: metodo generico sin self no soportado' % (
-                        tipo_impl, m.attrs['nombre']), nodo=m)
                 for p in m.attrs['params']:
                     if p.attrs['nombre'] == 'self' and not p.attrs['tipo']:
                         if gen_impl:
@@ -4539,6 +4700,9 @@ def analiza(ast):
     for d in ast.attrs['decls']:
         if d.kind == 'impl':
             for m in d.attrs['metodos']:
+                if m.attrs.get('genericos') and (not m.attrs['params'] or m.attrs['params'][0].attrs['nombre'] != 'self'):
+                    raise ErrorTipos('%s.%s: metodo generico sin self no soportado' % (
+                        d.attrs['tipo'], m.attrs['nombre']), nodo=m)
                 original = m.attrs['nombre']
                 cal = d.attrs['tipo'] + '_' + original
                 if cal in vistos_metodos:
@@ -4728,6 +4892,7 @@ def analiza(ast):
             if p.attrs['nombre'] in es_ref_param:
                 amb.registra_ref_param(p.attrs['nombre'],
                                        es_ref_param[p.attrs['nombre']])
+            _liga_patron_parametro(p, tipo_p, amb)
         ret = d.attrs['ret']
         _asegura_tipo(ret, d)
         oref = None
@@ -4745,6 +4910,11 @@ def analiza(ast):
                 raise ErrorTipos('%s: devuelve &mut pero el origen %s no es &mut' % (
                     fn_nombre, oref), nodo=d)
             d.attrs['origen_ref'] = oref
+            try:
+                _nombres_p = [p.attrs['nombre'] for p in d.attrs['params']]
+                ORIGEN_REF_FN[fn_nombre] = _nombres_p.index(oref)
+            except ValueError:
+                pass
         cuerpo = d.attrs['cuerpo']
         RETORNO_ACTUAL.append(ret)
         ORIGEN_REF_ACTUAL.append(oref)

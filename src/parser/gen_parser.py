@@ -138,6 +138,20 @@ def nombres_patron(pat):
     return []
 
 
+def _nombres_usados_ast(nodo, res=None):
+    if res is None:
+        res = set()
+    if isinstance(nodo, Nodo):
+        if nodo.kind == 'id':
+            res.add(nodo.attrs.get('nombre'))
+        for valor in nodo.attrs.values():
+            _nombres_usados_ast(valor, res)
+    elif isinstance(nodo, (list, tuple)):
+        for valor in nodo:
+            _nombres_usados_ast(valor, res)
+    return res
+
+
 # ------------------------------------------------------------------- AST
 class Nodo:
     def __init__(self, kind, span=None, **attrs):
@@ -297,6 +311,13 @@ class Parser:
                     tok_p = self.mira()
                     self.come()
                     params.append(self._nodo('param', tok_p, nombre='self', tipo=receptor))
+                elif self.es('('):
+                    tok_p = self.mira()
+                    patron = self._patron_tupla()
+                    self.come(':')
+                    pt = self.tipo()
+                    params.append(self._nodo('param', tok_p, nombre=None,
+                                             patron=patron, tipo=pt))
                 else:
                     tok_p = self.mira()
                     pn = self.come(tipo='ID')[1]
@@ -313,13 +334,36 @@ class Parser:
             ret = self.tipo()
         if self.es(';'):
             self.come(';')
-            return self._nodo('fn', ini, nombre=nombre, receptor=receptor, genericos=genericos, params=params, ret=ret, cuerpo=None)
-        if self.es('='):
+            cuerpo = None
+        elif self.es('='):
             self.come('=')
             cuerpo = self.expr()
         else:
             cuerpo = self.bloque()
+        self._nombra_params_patron(params, cuerpo)
         return self._nodo('fn', ini, nombre=nombre, receptor=receptor, genericos=genericos, params=params, ret=ret, cuerpo=cuerpo)
+
+    def _nombra_params_patron(self, params, cuerpo):
+        if not any(p.attrs.get('patron') is not None for p in params):
+            return
+        usados = set()
+        for p in params:
+            if p.attrs.get('nombre'):
+                usados.add(p.attrs['nombre'])
+            usados.update(nombres_patron(p.attrs.get('patron')))
+        if cuerpo is not None:
+            _nombres_usados_ast(cuerpo, usados)
+        for i, p in enumerate(params):
+            if p.attrs.get('patron') is None:
+                continue
+            base = '__patron%d' % i
+            nombre = base
+            n = 2
+            while nombre in usados:
+                nombre = '%s_%d' % (base, n)
+                n += 1
+            p.attrs['nombre'] = nombre
+            usados.add(nombre)
 
     # enum := 'enum' ID '{' variante (',' variante)* ','? '}'
     # variante := ID | ID '(' tipo (',' tipo)* ')' | ID '{' campo (',' campo)* ','? '}'
@@ -671,32 +715,10 @@ class Parser:
                 if tok[0] == 'NUM':
                     self.come()
                     patron = int(tok[1])
-                elif tok[1] == '(':
-                    patron = self._patron_tupla()
-                elif tok[0] == 'ID':
-                    self.come()
-                    nombre_pat = tok[1]
-                    if self.es('::'):
-                        self.come('::')
-                        vt = self.come(tipo='ID')
-                        patron = self._patron_variante(nombre_pat, vt[1])
-                    elif self.es('{'):
-                        patron = self._patron_struct(nombre_pat)
-                    elif self.es('('):
-                        if nombre_pat not in ('Some', 'Ok', 'Err'):
-                            raise ErrorSintaxis('patron con argumentos no soportado: %r' % (
-                                nombre_pat,), linea=tok[2], columna=tok[3])
-                        self.come('(')
-                        sub = self._patron_sub()
-                        self.come(')')
-                        patron = (nombre_pat, sub)
-                    elif nombre_pat == 'None':
-                        patron = ('None', None)
-                    else:
-                        patron = nombre_pat
                 else:
-                    raise ErrorSintaxis('patron inesperado: %r' % (tok[1],),
-                                        linea=tok[2], columna=tok[3])
+                    patron = self._patron_sub()
+                    if patron is None:
+                        patron = '_'
                 self.come('=>')
                 if self.es('{'):
                     cuerpo = self.bloque()
@@ -1305,13 +1327,21 @@ def desugar_lambdas(ast):
     finales = []
     for d in ast.attrs['decls']:
         if d.kind == 'fn' and d.attrs['cuerpo'] is not None and d.attrs['cuerpo'].kind == 'bloque':
-            lig = {p.attrs['nombre'] for p in (d.attrs.get('params') or [])}
+            lig = set()
+            for p in d.attrs.get('params') or []:
+                lig.update(nombres_patron(p.attrs.get('patron')))
+                if p.attrs.get('nombre'):
+                    lig.add(p.attrs['nombre'])
             _desugar_cuerpo(d.attrs['cuerpo'], finales, d.attrs['nombre'], usados, globales, lig)
         elif d.kind == 'impl':
             for m in d.attrs['metodos']:
                 if m.attrs['cuerpo'] is not None and m.attrs['cuerpo'].kind == 'bloque':
                     dueno = d.attrs['tipo'] + '_' + m.attrs['nombre']
-                    lig = {p.attrs['nombre'] for p in (m.attrs.get('params') or [])}
+                    lig = set()
+                    for p in m.attrs.get('params') or []:
+                        lig.update(nombres_patron(p.attrs.get('patron')))
+                        if p.attrs.get('nombre'):
+                            lig.add(p.attrs['nombre'])
                     _desugar_cuerpo(m.attrs['cuerpo'], finales, dueno, usados, globales, lig)
         finales.append(d)
     ast.attrs['decls'] = finales

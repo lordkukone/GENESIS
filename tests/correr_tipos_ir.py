@@ -39,7 +39,7 @@ GOLDEN = os.path.join(RAIZ, 'golden_tipos_ir.json')
 def _huellas_actuales():
     actual = {}
     for nombre in sorted(os.listdir(CARPETA)):
-        if not nombre.endswith('.gen') or nombre.startswith('carencia_'):
+        if not nombre.endswith('.gen'):
             continue
         ruta = os.path.join(CARPETA, nombre)
         texto = open(ruta, encoding='utf-8').read()
@@ -100,6 +100,7 @@ def main():
                     'helpers de nombres, arrays y traduccion'))
     abierto = {'array': 'i32', 'n': None}
     abierto_anid = {'array': {'array': 'i32', 'n': 2}, 'n': None}
+    fijo_de_abierto = {'array': {'array': 'i32', 'n': None}, 'n': 2}
     err_ir = False
     try:
         gen_tipos_ir.nombre_ir_tipo(abierto)
@@ -111,10 +112,12 @@ def main():
     except gen_tipos_ir.ErrorTipoInvalido:
         err_arr = True
     pruebas.append((gen_tipos_ir.nombre_tipo(abierto) == '[i32]' and
-                    gen_tipos_ir.mangle_tipo(abierto) == 'array_i32' and
+                    gen_tipos_ir.mangle_tipo(abierto) == 'array_i32_open' and
                     gen_tipos_ir.mangle_tipo(abierto_anid) ==
-                    'array_array_i32_2' and err_ir and err_arr,
-                    'arrays abiertos sin __None en nombres IR'))
+                    'array_array_i32_2_open' and
+                    gen_tipos_ir.mangle_tipo(abierto_anid) !=
+                    gen_tipos_ir.mangle_tipo(fijo_de_abierto) and err_ir and err_arr,
+                    'arrays abiertos sin __None ni colisiones de mangle'))
     pruebas.append((gen_c.TIPO_C is gen_tipos_ir.TIPO_C and
                     gen_llvm.TIPO is gen_tipos_ir.TIPO_LLVM and
                     gen_ir.PRIMITIVOS == gen_tipos_ir.PRIMITIVOS_BASE and

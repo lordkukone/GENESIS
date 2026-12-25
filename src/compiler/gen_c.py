@@ -56,6 +56,8 @@ def _usa_closures(ir_texto):
 
 def c_de_ir(ir_texto):
     lineas = ir_texto.splitlines()
+    sin_cadenas = re.sub(r'"(?:\\.|[^"\\])*"', '""', ir_texto)
+    reservados_c = set(re.findall(r'%([A-Za-z_]\w*)', sin_cadenas))
     modo_closures = _usa_closures(ir_texto)
     usa_mem = bool(modo_closures or ' = alloc ' in ir_texto or '__rt_memoria_' in ir_texto)
     structs = {}
@@ -316,6 +318,15 @@ def c_de_ir(ir_texto):
 
     en_fn = False
     contador_calls = [0]
+
+    def nuevo_call():
+        while True:
+            contador_calls[0] += 1
+            cv = '__gen_call%d' % contador_calls[0]
+            if cv not in reservados_c:
+                reservados_c.add(cv)
+                return cv
+
     tipos_temp = {}       # '%tN' -> tipo C
     tipos_ref = {}        # '%tN' -> tipo IR base de referencia
     tipos_slot = {}       # slot -> tipo C
@@ -672,8 +683,7 @@ def c_de_ir(ir_texto):
                 obj = _ref(nombre)
                 params_fn = ', '.join(sig_actual[1])
                 cast = '%s (*)(void*%s)' % (ret, (', ' + params_fn) if params_fn else '')
-                contador_calls[0] += 1
-                cv = '__gen_call%d' % contador_calls[0]
+                cv = nuevo_call()
                 out.append('    __gen_fn %s = %s;' % (cv, obj))
                 out.append('    %s %s = ((%s)%s.code)(%s.env%s);' % (
                     ret, _ref(m.group(1)), cast, cv, cv, (', ' + args) if args else ''))
@@ -695,8 +705,7 @@ def c_de_ir(ir_texto):
                 obj = _ref(nombre)
                 cast = '%s (*)(void*%s)' % (ret, (', ' + ', '.join(params_fn)) if params_fn else '')
                 args = _ref(m.group(2))
-                contador_calls[0] += 1
-                cv = '__gen_call%d' % contador_calls[0]
+                cv = nuevo_call()
                 out.append('    __gen_fn %s = %s;' % (cv, obj))
                 out.append('    ((%s)%s.code)(%s.env%s);' % (
                     cast, cv, cv, (', ' + args) if args else ''))

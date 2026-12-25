@@ -557,7 +557,7 @@ def main():
     validos = 0
     total = 0
     for n in sorted(os.listdir(CARPETA)):
-        if not n.endswith('.gen') or n.startswith('carencia_'):
+        if not n.endswith('.gen'):
             continue
         texto = open(os.path.join(CARPETA, n), encoding='utf-8').read()
         if re.search(r'//\s*error:', texto):

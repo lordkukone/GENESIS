@@ -238,6 +238,35 @@ fn main() -> i32 = 0
 const A: [i32] = [1, 2];
 fn main() -> i32 = 0
 ''', 'const A: los arrays necesitan longitud fija ([T; N])'),
+    ('const_global_nombre_fn', '''module t;
+const F: i32 = 1;
+fn F() -> i32 { return 2; }
+fn main() -> i32 = 0
+''', 'const F: nombre ya declarado'),
+    ('const_global_nombre_builtin', '''module t;
+const println: i32 = 1;
+fn main() -> i32 = 0
+''', 'const println: nombre ya declarado'),
+    ('const_global_tipo_struct', '''module t;
+struct S { x: i32 }
+const S0: S = S { x: 1 };
+fn main() -> i32 = 0
+''', 'const S0: tipo no soportado en constantes globales: S'),
+    ('const_global_overflow', '''module t;
+const A: i32 = 2147483647 + 1;
+fn main() -> i32 = 0
+''', 'const A: desbordamiento aritmetico'),
+    ('const_global_division_cero', '''module t;
+const A: i32 = 1 / 0;
+fn main() -> i32 = 0
+''', 'const A: division por cero'),
+    ('const_global_asignacion_indice', '''module t;
+const A: [i32; 2] = [1, 2];
+fn main() -> i32 {
+    A[0] = 3;
+    return 0;
+}
+''', 'no se puede modificar la constante global: A'),
 ]
 
 SEMANTICA_BIEN = [
@@ -756,6 +785,23 @@ fn main() -> i32 {
     return DOBLE + NEG + ARR[0];
 }
 ''', 6, 'const-ok 1 1.500000 8'),
+    ('const_globales_avanzado', '''module t;
+const A: i32 = B + 1;
+const B: i32 = 4;
+const NEG: i32 = -B;
+const ARR: [i32; 3] = [A, B, 7];
+const MAT: [[i32; 2]; 2] = [[1, 2], [3, B]];
+const OK: bool = A == 5 && "ab" != "cd" && !(B < 0);
+const S: str = "x" + "y";
+fn usa(v: i32) -> i32 { return v + A; }
+fn sombra() -> i32 { let B = 10; return B; }
+fn main() -> i32 {
+    let mut copia = ARR;
+    copia[0] = 99;
+    println("{} {} {} {} {} {} {}", A, B, NEG, ARR[0], MAT[1][1], S, OK);
+    return usa(copia[0]) + sombra() - 10;
+}
+''', 104, '5 4 -4 5 4 xy 1'),
 ]
 
 

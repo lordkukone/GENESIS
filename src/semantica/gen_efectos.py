@@ -225,6 +225,10 @@ class _Analizador(object):
             ef.retorno_temprano = True
             self._marca_salida('propagar')
             return ef
+        if k == 'spawn' or k == 'await':
+            ef.une(self._analiza_expr(n.attrs['expr']))
+            ef.llamadas_indirectas.add('<' + k + '>')
+            return ef
         if k == 'llamada':
             fn = n.attrs['fn']
             for a in n.attrs['args']:
@@ -451,6 +455,8 @@ class _Analizador(object):
         self.loops_activos = []
         for p in d.attrs.get('params') or []:
             self._declara(self.ambitos, p.attrs['nombre'])
+            for nom in nombres_patron(p.attrs.get('patron')):
+                self._declara(self.ambitos, nom)
         cuerpo = d.attrs.get('cuerpo')
         if cuerpo is None:
             return _Ef()

@@ -603,7 +603,7 @@ def todos_sin_marcadores():
     carpeta = os.path.join(RAIZ, 'programas')
     fallos = []
     for n in sorted(os.listdir(carpeta)):
-        if not n.endswith('.gen') or n.startswith('carencia_'):
+        if not n.endswith('.gen'):
             continue
         ruta = os.path.join(carpeta, n)
         texto = open(ruta, encoding='utf-8').read()

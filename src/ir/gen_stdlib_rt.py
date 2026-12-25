@@ -38,6 +38,12 @@ BUF_METODOS = {
     'ends_with': ('ends_with', 'bool', ['str']),
     'termina_con': ('ends_with', 'bool', ['str']),
     'index_of': ('index_of', 'i32', ['str']),
+    'replace': ('replace', 'str', ['str', 'str']),
+    'reemplazar': ('replace', 'str', ['str', 'str']),
+    'to_upper': ('to_upper', 'str', []),
+    'a_mayusculas': ('to_upper', 'str', []),
+    'to_lower': ('to_lower', 'str', []),
+    'a_minusculas': ('to_lower', 'str', []),
     'indice_de': ('index_of', 'i32', ['str']),
     'char_en': ('char_at', 'str', ['i32']),
     'substr': ('substr', 'str', ['i32', 'i32']),
@@ -70,6 +76,12 @@ VEC_METODOS = {
     'vacio': ('is_empty', 'bool', []),
     'clear': ('clear', 'void', []),
     'limpiar': ('clear', 'void', []),
+    'contains': ('contains', 'bool', ['T']),
+    'contiene': ('contains', 'bool', ['T']),
+    'reverse': ('reverse', 'void', []),
+    'invertir': ('reverse', 'void', []),
+    'join': ('join', 'str', ['str']),
+    'unir': ('join', 'str', ['str']),
 }
 
 ELEM_SFX = {'i32': 'i32', 'str': 'str', 'f64': 'f64', 'f32': 'f32'}
@@ -91,6 +103,14 @@ def _firmas():
         '__rt_buf_empieza': ('bool', ('str', 'str')),
         '__rt_buf_termina': ('bool', ('str', 'str')),
         '__rt_buf_indice': ('i32', ('str', 'str')),
+        '__rt_buf_reemplaza': ('str', ('str', 'str', 'str')),
+        '__rt_buf_mayus': ('str', ('str',)),
+        '__rt_buf_minus': ('str', ('str',)),
+        '__rt_tarea_lanzar_i32': ('str', ('fn',)),
+        '__rt_tarea_esperar_i32': ('i32', ('str',)),
+        '__rt_mutex_nuevo_i32': ('str', ('i32',)),
+        '__rt_mutex_cargar_i32': ('i32', ('str',)),
+        '__rt_mutex_guardar_i32': ('void', ('str', 'i32')),
         '__rt_str_concat': ('str', ('str', 'str')),
         '__rt_i32_a_str': ('str', ('i32',)),
         '__rt_buf_contiene': ('bool', ('str', 'str')),
@@ -99,6 +119,20 @@ def _firmas():
         '__rt_buf_libre': ('void', ('str',)),
         '__rt_str_eq': ('bool', ('str', 'str')),
         '__rt_str_len': ('i32', ('str',)),
+        '__rt_str_indice': ('i32', ('str', 'str')),
+        '__rt_str_contiene': ('bool', ('str', 'str')),
+        '__rt_str_empieza': ('bool', ('str', 'str')),
+        '__rt_str_termina': ('bool', ('str', 'str')),
+        '__rt_str_parse_i32': ('i32', ('str',)),
+        '__rt_str_parse_f64': ('f64', ('str',)),
+        '__rt_vec_rev': ('void', ('str',)),
+        '__rt_vec_join_str': ('str', ('str', 'str')),
+        '__rt_u32_add': ('i32', ('i32', 'i32')),
+        '__rt_u32_shr': ('i32', ('i32', 'i32')),
+        '__rt_u32_shl': ('i32', ('i32', 'i32')),
+        '__rt_u32_rotr': ('i32', ('i32', 'i32')),
+        '__rt_ord': ('i32', ('str',)),
+        '__rt_str_char_at': ('str', ('str', 'i32')),
         '__rt_vec_nuevo': ('str', ()),
         '__rt_vec_len': ('i32', ('str',)),
         '__rt_vec_limpiar': ('void', ('str',)),
@@ -140,6 +174,7 @@ def _firmas():
     }
     for sfx in ELEM_SFX.values():
         f['__rt_vec_push_' + sfx] = ('void', ('str', sfx if sfx != 'str' else 'str'))
+        f['__rt_vec_contiene_' + sfx] = ('bool', ('str', sfx if sfx != 'str' else 'str'))
         f['__rt_vec_get_' + sfx] = (sfx, ('str', 'i32'))
         f['__rt_vec_set_' + sfx] = ('void', ('str', 'i32', sfx))
         f['__rt_vec_pop_' + sfx] = (sfx, ('str',))
@@ -164,6 +199,7 @@ def rt_c_code():
     return r'''
 #include <string.h>
 #include <errno.h>
+#include <windows.h>
 #include <math.h>
 
 typedef struct { char* data; int32_t len; int32_t cap; } __gen_rt_buf;
@@ -315,6 +351,74 @@ static int32_t __rt_str_len(const char* s) {
     return s ? (int32_t)strlen(s) : 0;
 }
 
+static int32_t __rt_str_indice(const char* s, const char* a) {
+    const char* p;
+    if (!s || !a) return -1;
+    p = strstr(s, a);
+    if (!p) return -1;
+    return (int32_t)(p - s);
+}
+static bool __rt_str_contiene(const char* s, const char* a) {
+    if (!s || !a) return false;
+    return strstr(s, a) != NULL;
+}
+static bool __rt_str_empieza(const char* s, const char* a) {
+    size_t n;
+    if (!s || !a) return false;
+    n = strlen(a);
+    return strncmp(s, a, n) == 0;
+}
+static bool __rt_str_termina(const char* s, const char* a) {
+    size_t ls, la;
+    if (!s || !a) return false;
+    ls = strlen(s);
+    la = strlen(a);
+    if (la > ls) return false;
+    return strcmp(s + (ls - la), a) == 0;
+}
+
+static int32_t __rt_str_parse_i32(const char* s) {
+    if (!s) return 0;
+    return (int32_t)strtol(s, 0, 10);
+}
+static double __rt_str_parse_f64(const char* s) {
+    if (!s) return 0.0;
+    return strtod(s, 0);
+}
+
+static int32_t __rt_u32_add(int32_t a, int32_t b) {
+    return (int32_t)((uint32_t)a + (uint32_t)b);
+}
+static int32_t __rt_u32_shr(int32_t a, int32_t n) {
+    return (int32_t)((uint32_t)a >> (n & 31));
+}
+static int32_t __rt_u32_shl(int32_t a, int32_t n) {
+    return (int32_t)((uint32_t)a << (n & 31));
+}
+static int32_t __rt_u32_rotr(int32_t a, int32_t n) {
+    uint32_t x = (uint32_t)a;
+    n &= 31;
+    if (n == 0) return (int32_t)x;
+    return (int32_t)((x >> n) | (x << (32 - n)));
+}
+
+static int32_t __rt_ord(const char* s) {
+    if (!s) return 0;
+    return (int32_t)(unsigned char)s[0];
+}
+static const char* __rt_str_char_at(const char* s, int32_t i) {
+    size_t n;
+    char* r;
+    if (!s) __gen_rt_panic("PANIC: indice fuera de limites");
+    n = strlen(s);
+    if (i < 0 || (size_t)i >= n) __gen_rt_panic("PANIC: indice fuera de limites");
+    r = (char*)malloc(2);
+    if (!r) __gen_rt_panic("PANIC: sin memoria");
+    r[0] = s[i];
+    r[1] = 0;
+    return r;
+}
+
 static bool __gen_rt_es_espacio(char c) {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
 }
@@ -369,6 +473,109 @@ static int32_t __rt_buf_indice(const char* h, const char* s) {
     p = strstr(base, s);
     if (!p) return -1;
     return (int32_t)(p - base);
+}
+
+static void __rt_buf_anade_n(const char* h, const char* s, int32_t n) {
+    __gen_rt_buf* b = (__gen_rt_buf*)(void*)h;
+    if (!s || n <= 0) return;
+    __gen_rt_buf_ensure(b, b->len + n + 1);
+    memcpy(b->data + b->len, s, (size_t)n);
+    b->len += n;
+    b->data[b->len] = 0;
+}
+static const char* __rt_buf_reemplaza(const char* h, const char* viejo, const char* nuevo) {
+    __gen_rt_buf* b = (__gen_rt_buf*)(void*)h;
+    const char* cur;
+    const char* out;
+    size_t lv;
+    int32_t ln;
+    if (!viejo || !*viejo) return __rt_buf_a_str(h);
+    lv = strlen(viejo);
+    ln = nuevo ? (int32_t)strlen(nuevo) : 0;
+    out = __rt_buf_nuevo();
+    cur = b->data ? b->data : "";
+    for (;;) {
+        const char* p = strstr(cur, viejo);
+        if (!p) break;
+        __rt_buf_anade_n(out, cur, (int32_t)(p - cur));
+        __rt_buf_anade_n(out, nuevo, ln);
+        cur = p + lv;
+    }
+    __rt_buf_push_str(out, cur);
+    return __rt_buf_a_str(out);
+}
+static const char* __rt_buf_mayus(const char* h) {
+    __gen_rt_buf* b = (__gen_rt_buf*)(void*)h;
+    const char* r = __rt_buf_nuevo();
+    int32_t i;
+    for (i = 0; i < b->len; i++) {
+        unsigned char c = (unsigned char)b->data[i];
+        if (c >= 'a' && c <= 'z') c = (unsigned char)(c - 32);
+        __rt_buf_push_char(r, (int32_t)c);
+    }
+    return __rt_buf_a_str(r);
+}
+static const char* __rt_buf_minus(const char* h) {
+    __gen_rt_buf* b = (__gen_rt_buf*)(void*)h;
+    const char* r = __rt_buf_nuevo();
+    int32_t i;
+    for (i = 0; i < b->len; i++) {
+        unsigned char c = (unsigned char)b->data[i];
+        if (c >= 'A' && c <= 'Z') c = (unsigned char)(c + 32);
+        __rt_buf_push_char(r, (int32_t)c);
+    }
+    return __rt_buf_a_str(r);
+}
+
+/* ---- tareas (hilos reales, Windows) ---- */
+typedef int32_t (*__gen_rt_tarea_fn)(void);
+typedef struct { HANDLE h; __gen_rt_tarea_fn fn; int32_t res; } __gen_rt_tarea;
+static DWORD WINAPI __gen_rt_tarea_proc(LPVOID p) {
+    __gen_rt_tarea* t = (__gen_rt_tarea*)p;
+    t->res = t->fn();
+    return 0;
+}
+static const char* __rt_tarea_lanzar_i32(__gen_rt_tarea_fn fnp) {
+    __gen_rt_tarea* t = (__gen_rt_tarea*)malloc(sizeof(__gen_rt_tarea));
+    if (!t) __gen_rt_panic("PANIC: sin memoria");
+    t->fn = fnp;
+    t->res = 0;
+    t->h = CreateThread(0, 0, __gen_rt_tarea_proc, (LPVOID)t, 0, 0);
+    if (!t->h) __gen_rt_panic("PANIC: no se pudo crear el hilo");
+    return (const char*)t;
+}
+static int32_t __rt_tarea_esperar_i32(const char* h) {
+    __gen_rt_tarea* t = (__gen_rt_tarea*)(void*)h;
+    int32_t r;
+    WaitForSingleObject(t->h, INFINITE);
+    CloseHandle(t->h);
+    r = t->res;
+    free(t);
+    return r;
+}
+
+/* ---- mutex i32 (SRWLock) ---- */
+typedef struct { SRWLOCK lock; int32_t v; } __gen_rt_mutex;
+static const char* __rt_mutex_nuevo_i32(int32_t v) {
+    __gen_rt_mutex* m = (__gen_rt_mutex*)malloc(sizeof(__gen_rt_mutex));
+    if (!m) __gen_rt_panic("PANIC: sin memoria");
+    InitializeSRWLock(&m->lock);
+    m->v = v;
+    return (const char*)m;
+}
+static int32_t __rt_mutex_cargar_i32(const char* h) {
+    __gen_rt_mutex* m = (__gen_rt_mutex*)(void*)h;
+    int32_t r;
+    AcquireSRWLockExclusive(&m->lock);
+    r = m->v;
+    ReleaseSRWLockExclusive(&m->lock);
+    return r;
+}
+static void __rt_mutex_guardar_i32(const char* h, int32_t v) {
+    __gen_rt_mutex* m = (__gen_rt_mutex*)(void*)h;
+    AcquireSRWLockExclusive(&m->lock);
+    m->v = v;
+    ReleaseSRWLockExclusive(&m->lock);
 }
 
 static const char* __rt_str_concat(const char* a, const char* b) {
@@ -484,6 +691,56 @@ static void __rt_vec_set_str(const char* h, int32_t i, const char* x) {
     __gen_rt_vec* v = (__gen_rt_vec*)(void*)h;
     __gen_rt_vec_check(v, i);
     v->data[i] = (int64_t)(intptr_t)x;
+}
+
+static bool __rt_vec_contiene_i32(const char* h, int32_t x) {
+    __gen_rt_vec* v = (__gen_rt_vec*)(void*)h;
+    int32_t i;
+    for (i = 0; i < v->len; i++) if ((int32_t)v->data[i] == x) return true;
+    return false;
+}
+static bool __rt_vec_contiene_str(const char* h, const char* x) {
+    __gen_rt_vec* v = (__gen_rt_vec*)(void*)h;
+    int32_t i;
+    for (i = 0; i < v->len; i++) {
+        const char* s = (const char*)(intptr_t)v->data[i];
+        if (s && x && strcmp(s, x) == 0) return true;
+    }
+    return false;
+}
+static bool __rt_vec_contiene_f64(const char* h, double x) {
+    __gen_rt_vec* v = (__gen_rt_vec*)(void*)h;
+    int32_t i;
+    for (i = 0; i < v->len; i++) { double d; memcpy(&d, &v->data[i], sizeof(d)); if (d == x) return true; }
+    return false;
+}
+static bool __rt_vec_contiene_f32(const char* h, float x) {
+    __gen_rt_vec* v = (__gen_rt_vec*)(void*)h;
+    int32_t i;
+    for (i = 0; i < v->len; i++) { double d; memcpy(&d, &v->data[i], sizeof(d)); if ((float)d == x) return true; }
+    return false;
+}
+static void __rt_vec_rev(const char* h) {
+    __gen_rt_vec* v = (__gen_rt_vec*)(void*)h;
+    int32_t i = 0, j = v->len - 1;
+    while (i < j) {
+        int64_t t = v->data[i];
+        v->data[i] = v->data[j];
+        v->data[j] = t;
+        i += 1; j -= 1;
+    }
+}
+
+static const char* __rt_vec_join_str(const char* h, const char* sep) {
+    __gen_rt_vec* v = (__gen_rt_vec*)(void*)h;
+    const char* out = __rt_buf_nuevo();
+    int32_t i;
+    for (i = 0; i < v->len; i++) {
+        const char* s = (const char*)(intptr_t)v->data[i];
+        if (i > 0 && sep) __rt_buf_push_str(out, sep);
+        if (s) __rt_buf_push_str(out, s);
+    }
+    return __rt_buf_a_str(out);
 }
 
 static const char* __rt_vec_pop_str(const char* h) {
@@ -674,14 +931,16 @@ static int32_t __rt_fs_borrar(const char* ruta) {
     return -1;
 }
 
-/* ---- canal (cola FIFO de i32) ---- */
+/* ---- canal (cola FIFO de i32, BLOQUEANTE: SRWLock + condvar) ---- */
 typedef struct __gen_rt_cnodo { int32_t v; struct __gen_rt_cnodo* next; } __gen_rt_cnodo;
-typedef struct { __gen_rt_cnodo* head; __gen_rt_cnodo* tail; int32_t n; } __gen_rt_canal;
+typedef struct { __gen_rt_cnodo* head; __gen_rt_cnodo* tail; int32_t n; SRWLOCK lock; CONDITION_VARIABLE cv; } __gen_rt_canal;
 
 static const char* __rt_canal_nuevo(void) {
     __gen_rt_canal* c = (__gen_rt_canal*)malloc(sizeof(__gen_rt_canal));
     if (!c) __gen_rt_panic("PANIC: sin memoria");
     c->head = 0; c->tail = 0; c->n = 0;
+    InitializeSRWLock(&c->lock);
+    InitializeConditionVariable(&c->cv);
     return (const char*)c;
 }
 static void __rt_canal_enviar_i32(const char* h, int32_t v) {
@@ -689,21 +948,28 @@ static void __rt_canal_enviar_i32(const char* h, int32_t v) {
     __gen_rt_cnodo* nd = (__gen_rt_cnodo*)malloc(sizeof(__gen_rt_cnodo));
     if (!nd) __gen_rt_panic("PANIC: sin memoria");
     nd->v = v; nd->next = 0;
+    AcquireSRWLockExclusive(&c->lock);
     if (c->tail) c->tail->next = nd; else c->head = nd;
     c->tail = nd;
     c->n += 1;
+    ReleaseSRWLockExclusive(&c->lock);
+    WakeConditionVariable(&c->cv);
 }
 static int32_t __rt_canal_recibir_i32(const char* h) {
     __gen_rt_canal* c = (__gen_rt_canal*)(void*)h;
     __gen_rt_cnodo* nd;
     int32_t v;
-    if (!c->head) __gen_rt_panic("PANIC: canal vacio");
+    AcquireSRWLockExclusive(&c->lock);
+    while (!c->head) {
+        SleepConditionVariableSRW(&c->cv, &c->lock, INFINITE, 0);
+    }
     nd = c->head;
     v = nd->v;
     c->head = nd->next;
     if (!c->head) c->tail = 0;
-    free(nd);
     c->n -= 1;
+    ReleaseSRWLockExclusive(&c->lock);
+    free(nd);
     return v;
 }
 
@@ -758,7 +1024,8 @@ def rt_llvm_code():
     lineas = [
         '%__rt_buf = type { ptr, i32, i32 }',
         '%__rt_vec = type { ptr, i32, i32 }',
-        '%__rt_canal = type { ptr, ptr, i32 }',
+        '%__rt_canal = type { ptr, ptr, i32, ptr }',
+        '%__rt_tarea = type { ptr, ptr, i32 }',
         '%__rt_cnodo = type { i32, ptr }',
         '@__rt_last_error = global i32 0',
         '@.rt_empty = private constant [1 x i8] c"\\00"',
@@ -776,6 +1043,18 @@ def rt_llvm_code():
         'declare i64 @strlen(ptr)',
         'declare i32 @strcmp(ptr, ptr)',
         'declare i32 @memcmp(ptr, ptr, i64)',
+        'declare i64 @strtol(ptr, ptr, i32)',
+        'declare i32 @llvm.fshr.i32(i32, i32, i32)',
+        'declare double @strtod(ptr, ptr)',
+        'declare ptr @CreateThread(ptr, i64, ptr, ptr, i32, ptr)',
+        'declare i32 @WaitForSingleObject(ptr, i32)',
+        'declare i32 @CloseHandle(ptr)',
+        'declare void @InitializeSRWLock(ptr)',
+        'declare void @InitializeConditionVariable(ptr)',
+        'declare void @AcquireSRWLockExclusive(ptr)',
+        'declare void @ReleaseSRWLockExclusive(ptr)',
+        'declare void @WakeConditionVariable(ptr)',
+        'declare i32 @SleepConditionVariableSRW(ptr, ptr, i32, i32)',
         'declare ptr @strstr(ptr, ptr)',
         'declare ptr @memcpy(ptr, ptr, i64)',
         'declare i32 @snprintf(ptr, i64, ptr, ...)',
@@ -813,7 +1092,7 @@ def rt_llvm_code():
         '}',
         'define ptr @__rt_canal_nuevo() {',
         'entry:',
-        '  %c = call ptr @malloc(i64 24)',
+        '  %c = call ptr @malloc(i64 32)',
         '  %n = icmp eq ptr %c, null',
         '  br i1 %n, label %oom, label %ok',
         'oom:',
@@ -826,6 +1105,18 @@ def rt_llvm_code():
         '  store ptr null, ptr %pt',
         '  %pn = getelementptr %__rt_canal, ptr %c, i32 0, i32 2',
         '  store i32 0, ptr %pn',
+        '  %sy = call ptr @malloc(i64 16)',
+        '  %syn = icmp eq ptr %sy, null',
+        '  br i1 %syn, label %oom2, label %ok2',
+        'oom2:',
+        '  call void @__rt_oom_fail()',
+        '  unreachable',
+        'ok2:',
+        '  call void @InitializeSRWLock(ptr %sy)',
+        '  %cvp = getelementptr i8, ptr %sy, i64 8',
+        '  call void @InitializeConditionVariable(ptr %cvp)',
+        '  %ps = getelementptr %__rt_canal, ptr %c, i32 0, i32 3',
+        '  store ptr %sy, ptr %ps',
         '  ret ptr %c',
         '}',
         'define void @__rt_canal_enviar_i32(ptr %c, i32 %v) {',
@@ -841,6 +1132,9 @@ def rt_llvm_code():
         '  store i32 %v, ptr %pv',
         '  %pnx0 = getelementptr %__rt_cnodo, ptr %nd, i32 0, i32 1',
         '  store ptr null, ptr %pnx0',
+        '  %ps = getelementptr %__rt_canal, ptr %c, i32 0, i32 3',
+        '  %sy = load ptr, ptr %ps',
+        '  call void @AcquireSRWLockExclusive(ptr %sy)',
         '  %ptailp = getelementptr %__rt_canal, ptr %c, i32 0, i32 1',
         '  %tail = load ptr, ptr %ptailp',
         '  %hay = icmp ne ptr %tail, null',
@@ -859,17 +1153,26 @@ def rt_llvm_code():
         '  %nn = load i32, ptr %pnp',
         '  %nn1 = add i32 %nn, 1',
         '  store i32 %nn1, ptr %pnp',
+        '  call void @ReleaseSRWLockExclusive(ptr %sy)',
+        '  %cvp = getelementptr i8, ptr %sy, i64 8',
+        '  call void @WakeConditionVariable(ptr %cvp)',
         '  ret void',
         '}',
         'define i32 @__rt_canal_recibir_i32(ptr %c) {',
         'entry:',
+        '  %ps = getelementptr %__rt_canal, ptr %c, i32 0, i32 3',
+        '  %sy = load ptr, ptr %ps',
+        '  call void @AcquireSRWLockExclusive(ptr %sy)',
+        '  %cvp = getelementptr i8, ptr %sy, i64 8',
+        '  br label %espera',
+        'espera:',
         '  %pheadp = getelementptr %__rt_canal, ptr %c, i32 0, i32 0',
         '  %h = load ptr, ptr %pheadp',
         '  %vacio = icmp eq ptr %h, null',
-        '  br i1 %vacio, label %fail, label %ok',
-        'fail:',
-        '  call void @__rt_canal_empty_fail()',
-        '  unreachable',
+        '  br i1 %vacio, label %dormir, label %ok',
+        'dormir:',
+        '  %wr = call i32 @SleepConditionVariableSRW(ptr %cvp, ptr %sy, i32 -1, i32 0)',
+        '  br label %espera',
         'ok:',
         '  %pv = getelementptr %__rt_cnodo, ptr %h, i32 0, i32 0',
         '  %v = load i32, ptr %pv',
@@ -883,11 +1186,12 @@ def rt_llvm_code():
         '  store ptr null, ptr %ptailp',
         '  br label %noreset',
         'noreset:',
-        '  call void @free(ptr %h)',
         '  %pnp = getelementptr %__rt_canal, ptr %c, i32 0, i32 2',
         '  %nn = load i32, ptr %pnp',
         '  %nn1 = sub i32 %nn, 1',
         '  store i32 %nn1, ptr %pnp',
+        '  call void @ReleaseSRWLockExclusive(ptr %sy)',
+        '  call void @free(ptr %h)',
         '  ret i32 %v',
         '}',
         'define ptr @__rt_atomico_nuevo_i32(i32 %v) {',
@@ -1353,6 +1657,138 @@ def rt_llvm_code():
         '  ret i32 %r',
         'none:',
         '  ret i32 -1',
+        '}',
+        'define void @__rt_buf_anade_n(ptr %b, ptr %s, i32 %n) {',
+        'entry:',
+        '  %sn = icmp eq ptr %s, null',
+        '  %le0 = icmp sle i32 %n, 0',
+        '  %bad = or i1 %sn, %le0',
+        '  br i1 %bad, label %ret, label %go',
+        'go:',
+        '  %plen = getelementptr %__rt_buf, ptr %b, i32 0, i32 1',
+        '  %len = load i32, ptr %plen',
+        '  %newlen = add i32 %len, %n',
+        '  %need = add i32 %newlen, 1',
+        '  call void @__gen_rt_buf_ensure(ptr %b, i32 %need)',
+        '  %pdata = getelementptr %__rt_buf, ptr %b, i32 0, i32 0',
+        '  %data = load ptr, ptr %pdata',
+        '  %off = sext i32 %len to i64',
+        '  %dst = getelementptr i8, ptr %data, i64 %off',
+        '  %n64 = zext i32 %n to i64',
+        '  call ptr @memcpy(ptr %dst, ptr %s, i64 %n64)',
+        '  %noff = sext i32 %newlen to i64',
+        '  %nul = getelementptr i8, ptr %data, i64 %noff',
+        '  store i8 0, ptr %nul',
+        '  store i32 %newlen, ptr %plen',
+        '  br label %ret',
+        'ret:',
+        '  ret void',
+        '}',
+        'define ptr @__rt_buf_reemplaza(ptr %b, ptr %viejo, ptr %nuevo) {',
+        'entry:',
+        '  %vn = icmp eq ptr %viejo, null',
+        '  br i1 %vn, label %copy_self, label %chk',
+        'chk:',
+        '  %f8 = load i8, ptr %viejo',
+        '  %empty = icmp eq i8 %f8, 0',
+        '  br i1 %empty, label %copy_self, label %go',
+        'copy_self:',
+        '  %r0 = call ptr @__rt_buf_a_str(ptr %b)',
+        '  ret ptr %r0',
+        'go:',
+        '  %out = call ptr @__rt_buf_nuevo()',
+        '  %pd = getelementptr %__rt_buf, ptr %b, i32 0, i32 0',
+        '  %data = load ptr, ptr %pd',
+        '  %dn = icmp eq ptr %data, null',
+        '  %base0 = select i1 %dn, ptr @.rt_empty, ptr %data',
+        '  %lv64 = call i64 @strlen(ptr %viejo)',
+        '  %nn = icmp eq ptr %nuevo, null',
+        '  %nsel = select i1 %nn, ptr @.rt_empty, ptr %nuevo',
+        '  %ln64 = call i64 @strlen(ptr %nsel)',
+        '  %ln32 = trunc i64 %ln64 to i32',
+        '  br label %loop',
+        'loop:',
+        '  %cur = phi ptr [ %base0, %go ], [ %cur2, %cont ]',
+        '  %p = call ptr @strstr(ptr %cur, ptr %viejo)',
+        '  %pn = icmp eq ptr %p, null',
+        '  br i1 %pn, label %tail, label %found',
+        'found:',
+        '  %pi = ptrtoint ptr %p to i64',
+        '  %ci = ptrtoint ptr %cur to i64',
+        '  %k64 = sub i64 %pi, %ci',
+        '  %k32 = trunc i64 %k64 to i32',
+        '  call void @__rt_buf_anade_n(ptr %out, ptr %cur, i32 %k32)',
+        '  call void @__rt_buf_anade_n(ptr %out, ptr %nsel, i32 %ln32)',
+        '  %cur2 = getelementptr i8, ptr %p, i64 %lv64',
+        '  br label %cont',
+        'cont:',
+        '  br label %loop',
+        'tail:',
+        '  call void @__rt_buf_push_str(ptr %out, ptr %cur)',
+        '  %res = call ptr @__rt_buf_a_str(ptr %out)',
+        '  ret ptr %res',
+        '}',
+        'define ptr @__rt_buf_mayus(ptr %b) {',
+        'entry:',
+        '  %out = call ptr @__rt_buf_nuevo()',
+        '  %pl = getelementptr %__rt_buf, ptr %b, i32 0, i32 1',
+        '  %len = load i32, ptr %pl',
+        '  %pd = getelementptr %__rt_buf, ptr %b, i32 0, i32 0',
+        '  %data = load ptr, ptr %pd',
+        '  br label %loop',
+        'loop:',
+        '  %i = phi i32 [ 0, %entry ], [ %i2, %next ]',
+        '  %cond = icmp slt i32 %i, %len',
+        '  br i1 %cond, label %body, label %done',
+        'body:',
+        '  %ii = sext i32 %i to i64',
+        '  %pp = getelementptr i8, ptr %data, i64 %ii',
+        '  %c8 = load i8, ptr %pp',
+        '  %c = zext i8 %c8 to i32',
+        '  %ge = icmp sge i32 %c, 97',
+        '  %le = icmp sle i32 %c, 122',
+        '  %up = and i1 %ge, %le',
+        '  %cm = sub i32 %c, 32',
+        '  %r = select i1 %up, i32 %cm, i32 %c',
+        '  call void @__rt_buf_push_char(ptr %out, i32 %r)',
+        '  br label %next',
+        'next:',
+        '  %i2 = add i32 %i, 1',
+        '  br label %loop',
+        'done:',
+        '  %res = call ptr @__rt_buf_a_str(ptr %out)',
+        '  ret ptr %res',
+        '}',
+        'define ptr @__rt_buf_minus(ptr %b) {',
+        'entry:',
+        '  %out = call ptr @__rt_buf_nuevo()',
+        '  %pl = getelementptr %__rt_buf, ptr %b, i32 0, i32 1',
+        '  %len = load i32, ptr %pl',
+        '  %pd = getelementptr %__rt_buf, ptr %b, i32 0, i32 0',
+        '  %data = load ptr, ptr %pd',
+        '  br label %loop',
+        'loop:',
+        '  %i = phi i32 [ 0, %entry ], [ %i2, %next ]',
+        '  %cond = icmp slt i32 %i, %len',
+        '  br i1 %cond, label %body, label %done',
+        'body:',
+        '  %ii = sext i32 %i to i64',
+        '  %pp = getelementptr i8, ptr %data, i64 %ii',
+        '  %c8 = load i8, ptr %pp',
+        '  %c = zext i8 %c8 to i32',
+        '  %ge = icmp sge i32 %c, 65',
+        '  %le = icmp sle i32 %c, 90',
+        '  %up = and i1 %ge, %le',
+        '  %cm = add i32 %c, 32',
+        '  %r = select i1 %up, i32 %cm, i32 %c',
+        '  call void @__rt_buf_push_char(ptr %out, i32 %r)',
+        '  br label %next',
+        'next:',
+        '  %i2 = add i32 %i, 1',
+        '  br label %loop',
+        'done:',
+        '  %res = call ptr @__rt_buf_a_str(ptr %out)',
+        '  ret ptr %res',
         '}',
         'define ptr @__rt_str_concat(ptr %a, ptr %b) {',
         'entry:',
@@ -1968,6 +2404,407 @@ def rt_llvm_code():
         'entry:',
         '  %r = call double @llvm.pow.f64(double %a, double %b)',
         '  ret double %r',
+        '}',
+        'define i32 @__gen_rt_tarea_proc(ptr %p) {',
+        'entry:',
+        '  %pfn = getelementptr %__rt_tarea, ptr %p, i32 0, i32 1',
+        '  %fn = load ptr, ptr %pfn',
+        '  %r = call i32 %fn()',
+        '  %pres = getelementptr %__rt_tarea, ptr %p, i32 0, i32 2',
+        '  store i32 %r, ptr %pres',
+        '  ret i32 0',
+        '}',
+        'define ptr @__rt_tarea_lanzar_i32(ptr %fnp) {',
+        'entry:',
+        '  %t = call ptr @malloc(i64 24)',
+        '  %tn = icmp eq ptr %t, null',
+        '  br i1 %tn, label %oom, label %ok',
+        'oom:',
+        '  call void @__rt_oom_fail()',
+        '  unreachable',
+        'ok:',
+        '  %pf = getelementptr %__rt_tarea, ptr %t, i32 0, i32 1',
+        '  store ptr %fnp, ptr %pf',
+        '  %pr = getelementptr %__rt_tarea, ptr %t, i32 0, i32 2',
+        '  store i32 0, ptr %pr',
+        '  %h = call ptr @CreateThread(ptr null, i64 0, ptr @__gen_rt_tarea_proc, ptr %t, i32 0, ptr null)',
+        '  %hn = icmp eq ptr %h, null',
+        '  br i1 %hn, label %fail, label %ok2',
+        'fail:',
+        '  call void @__rt_oom_fail()',
+        '  unreachable',
+        'ok2:',
+        '  %ph = getelementptr %__rt_tarea, ptr %t, i32 0, i32 0',
+        '  store ptr %h, ptr %ph',
+        '  ret ptr %t',
+        '}',
+        'define i32 @__rt_tarea_esperar_i32(ptr %t) {',
+        'entry:',
+        '  %ph = getelementptr %__rt_tarea, ptr %t, i32 0, i32 0',
+        '  %h = load ptr, ptr %ph',
+        '  %wr = call i32 @WaitForSingleObject(ptr %h, i32 -1)',
+        '  %cr = call i32 @CloseHandle(ptr %h)',
+        '  %pr = getelementptr %__rt_tarea, ptr %t, i32 0, i32 2',
+        '  %r = load i32, ptr %pr',
+        '  call void @free(ptr %t)',
+        '  ret i32 %r',
+        '}',
+        'define i32 @__rt_str_indice(ptr %s, ptr %a) {',
+        'entry:',
+        '  %sn = icmp eq ptr %s, null',
+        '  %an = icmp eq ptr %a, null',
+        '  %bad = or i1 %sn, %an',
+        '  br i1 %bad, label %none, label %go',
+        'go:',
+        '  %p = call ptr @strstr(ptr %s, ptr %a)',
+        '  %pn = icmp eq ptr %p, null',
+        '  br i1 %pn, label %none, label %found',
+        'found:',
+        '  %pi = ptrtoint ptr %p to i64',
+        '  %si = ptrtoint ptr %s to i64',
+        '  %d = sub i64 %pi, %si',
+        '  %r = trunc i64 %d to i32',
+        '  ret i32 %r',
+        'none:',
+        '  ret i32 -1',
+        '}',
+        'define i1 @__rt_str_contiene(ptr %s, ptr %a) {',
+        'entry:',
+        '  %sn = icmp eq ptr %s, null',
+        '  %an = icmp eq ptr %a, null',
+        '  %bad = or i1 %sn, %an',
+        '  br i1 %bad, label %no, label %go',
+        'go:',
+        '  %p = call ptr @strstr(ptr %s, ptr %a)',
+        '  %pn = icmp eq ptr %p, null',
+        '  br i1 %pn, label %no, label %yes',
+        'yes:',
+        '  ret i1 true',
+        'no:',
+        '  ret i1 false',
+        '}',
+        'define i1 @__rt_str_empieza(ptr %s, ptr %a) {',
+        'entry:',
+        '  %sn = icmp eq ptr %s, null',
+        '  %an = icmp eq ptr %a, null',
+        '  %bad = or i1 %sn, %an',
+        '  br i1 %bad, label %no, label %go',
+        'go:',
+        '  %ls = call i64 @strlen(ptr %s)',
+        '  %la = call i64 @strlen(ptr %a)',
+        '  %big = icmp ugt i64 %la, %ls',
+        '  br i1 %big, label %no, label %cmp',
+        'cmp:',
+        '  %r = call i32 @memcmp(ptr %s, ptr %a, i64 %la)',
+        '  %eq = icmp eq i32 %r, 0',
+        '  ret i1 %eq',
+        'no:',
+        '  ret i1 false',
+        '}',
+        'define i1 @__rt_str_termina(ptr %s, ptr %a) {',
+        'entry:',
+        '  %sn = icmp eq ptr %s, null',
+        '  %an = icmp eq ptr %a, null',
+        '  %bad = or i1 %sn, %an',
+        '  br i1 %bad, label %no, label %go',
+        'go:',
+        '  %ls = call i64 @strlen(ptr %s)',
+        '  %la = call i64 @strlen(ptr %a)',
+        '  %big = icmp ugt i64 %la, %ls',
+        '  br i1 %big, label %no, label %cmp',
+        'cmp:',
+        '  %off = sub i64 %ls, %la',
+        '  %tail = getelementptr i8, ptr %s, i64 %off',
+        '  %r = call i32 @strcmp(ptr %tail, ptr %a)',
+        '  %eq = icmp eq i32 %r, 0',
+        '  ret i1 %eq',
+        'no:',
+        '  ret i1 false',
+        '}',
+        'define ptr @__rt_mutex_nuevo_i32(i32 %v) {',
+        'entry:',
+        '  %m = call ptr @malloc(i64 16)',
+        '  %n = icmp eq ptr %m, null',
+        '  br i1 %n, label %oom, label %ok',
+        'oom:',
+        '  call void @__rt_oom_fail()',
+        '  unreachable',
+        'ok:',
+        '  call void @InitializeSRWLock(ptr %m)',
+        '  %pv = getelementptr i8, ptr %m, i64 8',
+        '  store i32 %v, ptr %pv',
+        '  ret ptr %m',
+        '}',
+        'define i32 @__rt_mutex_cargar_i32(ptr %m) {',
+        'entry:',
+        '  call void @AcquireSRWLockExclusive(ptr %m)',
+        '  %pv = getelementptr i8, ptr %m, i64 8',
+        '  %r = load i32, ptr %pv',
+        '  call void @ReleaseSRWLockExclusive(ptr %m)',
+        '  ret i32 %r',
+        '}',
+        'define void @__rt_mutex_guardar_i32(ptr %m, i32 %v) {',
+        'entry:',
+        '  call void @AcquireSRWLockExclusive(ptr %m)',
+        '  %pv = getelementptr i8, ptr %m, i64 8',
+        '  store i32 %v, ptr %pv',
+        '  call void @ReleaseSRWLockExclusive(ptr %m)',
+        '  ret void',
+        '}',
+        'define i32 @__rt_str_parse_i32(ptr %s) {',
+        'entry:',
+        '  %n = icmp eq ptr %s, null',
+        '  br i1 %n, label %zero, label %go',
+        'go:',
+        '  %r = call i64 @strtol(ptr %s, ptr null, i32 10)',
+        '  %r32 = trunc i64 %r to i32',
+        '  ret i32 %r32',
+        'zero:',
+        '  ret i32 0',
+        '}',
+        'define double @__rt_str_parse_f64(ptr %s) {',
+        'entry:',
+        '  %n = icmp eq ptr %s, null',
+        '  br i1 %n, label %zero, label %go',
+        'go:',
+        '  %r = call double @strtod(ptr %s, ptr null)',
+        '  ret double %r',
+        'zero:',
+        '  ret double 0.000000e+00',
+        '}',
+        'define i32 @__rt_u32_add(i32 %a, i32 %b) {',
+        'entry:',
+        '  %r = add i32 %a, %b',
+        '  ret i32 %r',
+        '}',
+        'define i32 @__rt_u32_shr(i32 %a, i32 %n) {',
+        'entry:',
+        '  %r = lshr i32 %a, %n',
+        '  ret i32 %r',
+        '}',
+        'define i32 @__rt_u32_shl(i32 %a, i32 %n) {',
+        'entry:',
+        '  %r = shl i32 %a, %n',
+        '  ret i32 %r',
+        '}',
+        'define i32 @__rt_u32_rotr(i32 %a, i32 %n) {',
+        'entry:',
+        '  %r = call i32 @llvm.fshr.i32(i32 %a, i32 %a, i32 %n)',
+        '  ret i32 %r',
+        '}',
+        'define i32 @__rt_ord(ptr %s) {',
+        'entry:',
+        '  %n = icmp eq ptr %s, null',
+        '  br i1 %n, label %zero, label %go',
+        'go:',
+        '  %c = load i8, ptr %s',
+        '  %r = zext i8 %c to i32',
+        '  ret i32 %r',
+        'zero:',
+        '  ret i32 0',
+        '}',
+        'define ptr @__rt_str_char_at(ptr %s, i32 %i) {',
+        'entry:',
+        '  %sn = icmp eq ptr %s, null',
+        '  br i1 %sn, label %fail, label %go',
+        'go:',
+        '  %l64 = call i64 @strlen(ptr %s)',
+        '  %l32 = trunc i64 %l64 to i32',
+        '  %neg = icmp slt i32 %i, 0',
+        '  %big = icmp sge i32 %i, %l32',
+        '  %bad = or i1 %neg, %big',
+        '  br i1 %bad, label %fail, label %ok',
+        'fail:',
+        '  call void @__rt_bounds_fail()',
+        '  unreachable',
+        'ok:',
+        '  %off = sext i32 %i to i64',
+        '  %pp = getelementptr i8, ptr %s, i64 %off',
+        '  %ch = load i8, ptr %pp',
+        '  %r = call ptr @malloc(i64 2)',
+        '  %rn = icmp eq ptr %r, null',
+        '  br i1 %rn, label %oom, label %put',
+        'oom:',
+        '  call void @__rt_oom_fail()',
+        '  unreachable',
+        'put:',
+        '  store i8 %ch, ptr %r',
+        '  %r1 = getelementptr i8, ptr %r, i64 1',
+        '  store i8 0, ptr %r1',
+        '  ret ptr %r',
+        '}',
+        'define i1 @__rt_vec_contiene_i32(ptr %h, i32 %x) {',
+        'entry:',
+        '  %pl = getelementptr %__rt_vec, ptr %h, i32 0, i32 1',
+        '  %len = load i32, ptr %pl',
+        '  %pd = getelementptr %__rt_vec, ptr %h, i32 0, i32 0',
+        '  %data = load ptr, ptr %pd',
+        '  br label %loop',
+        'loop:',
+        '  %i = phi i32 [ 0, %entry ], [ %i1, %next ]',
+        '  %cond = icmp slt i32 %i, %len',
+        '  br i1 %cond, label %body, label %no',
+        'body:',
+        '  %ii = sext i32 %i to i64',
+        '  %pp = getelementptr i64, ptr %data, i64 %ii',
+        '  %e64 = load i64, ptr %pp',
+        '  %e32 = trunc i64 %e64 to i32',
+        '  %eq = icmp eq i32 %e32, %x',
+        '  br i1 %eq, label %yes, label %next',
+        'yes:',
+        '  ret i1 true',
+        'next:',
+        '  %i1 = add i32 %i, 1',
+        '  br label %loop',
+        'no:',
+        '  ret i1 false',
+        '}',
+        'define i1 @__rt_vec_contiene_str(ptr %h, ptr %x) {',
+        'entry:',
+        '  %pl = getelementptr %__rt_vec, ptr %h, i32 0, i32 1',
+        '  %len = load i32, ptr %pl',
+        '  %pd = getelementptr %__rt_vec, ptr %h, i32 0, i32 0',
+        '  %data = load ptr, ptr %pd',
+        '  br label %loop',
+        'loop:',
+        '  %i = phi i32 [ 0, %entry ], [ %i1, %next ]',
+        '  %cond = icmp slt i32 %i, %len',
+        '  br i1 %cond, label %body, label %no',
+        'body:',
+        '  %ii = sext i32 %i to i64',
+        '  %pp = getelementptr i64, ptr %data, i64 %ii',
+        '  %e64 = load i64, ptr %pp',
+        '  %sp = inttoptr i64 %e64 to ptr',
+        '  %cc = call i32 @strcmp(ptr %sp, ptr %x)',
+        '  %eq = icmp eq i32 %cc, 0',
+        '  br i1 %eq, label %yes, label %next',
+        'yes:',
+        '  ret i1 true',
+        'next:',
+        '  %i1 = add i32 %i, 1',
+        '  br label %loop',
+        'no:',
+        '  ret i1 false',
+        '}',
+        'define i1 @__rt_vec_contiene_f64(ptr %h, double %x) {',
+        'entry:',
+        '  %pl = getelementptr %__rt_vec, ptr %h, i32 0, i32 1',
+        '  %len = load i32, ptr %pl',
+        '  %pd = getelementptr %__rt_vec, ptr %h, i32 0, i32 0',
+        '  %data = load ptr, ptr %pd',
+        '  br label %loop',
+        'loop:',
+        '  %i = phi i32 [ 0, %entry ], [ %i1, %next ]',
+        '  %cond = icmp slt i32 %i, %len',
+        '  br i1 %cond, label %body, label %no',
+        'body:',
+        '  %ii = sext i32 %i to i64',
+        '  %pp = getelementptr i64, ptr %data, i64 %ii',
+        '  %e64 = load i64, ptr %pp',
+        '  %d = bitcast i64 %e64 to double',
+        '  %eq = fcmp oeq double %d, %x',
+        '  br i1 %eq, label %yes, label %next',
+        'yes:',
+        '  ret i1 true',
+        'next:',
+        '  %i1 = add i32 %i, 1',
+        '  br label %loop',
+        'no:',
+        '  ret i1 false',
+        '}',
+        'define i1 @__rt_vec_contiene_f32(ptr %h, float %x) {',
+        'entry:',
+        '  %pl = getelementptr %__rt_vec, ptr %h, i32 0, i32 1',
+        '  %len = load i32, ptr %pl',
+        '  %pd = getelementptr %__rt_vec, ptr %h, i32 0, i32 0',
+        '  %data = load ptr, ptr %pd',
+        '  br label %loop',
+        'loop:',
+        '  %i = phi i32 [ 0, %entry ], [ %i1, %next ]',
+        '  %cond = icmp slt i32 %i, %len',
+        '  br i1 %cond, label %body, label %no',
+        'body:',
+        '  %ii = sext i32 %i to i64',
+        '  %pp = getelementptr i64, ptr %data, i64 %ii',
+        '  %e64 = load i64, ptr %pp',
+        '  %d = bitcast i64 %e64 to double',
+        '  %f = fptrunc double %d to float',
+        '  %eq = fcmp oeq float %f, %x',
+        '  br i1 %eq, label %yes, label %next',
+        'yes:',
+        '  ret i1 true',
+        'next:',
+        '  %i1 = add i32 %i, 1',
+        '  br label %loop',
+        'no:',
+        '  ret i1 false',
+        '}',
+        'define void @__rt_vec_rev(ptr %h) {',
+        'entry:',
+        '  %pl = getelementptr %__rt_vec, ptr %h, i32 0, i32 1',
+        '  %len = load i32, ptr %pl',
+        '  %pd = getelementptr %__rt_vec, ptr %h, i32 0, i32 0',
+        '  %data = load ptr, ptr %pd',
+        '  %len1 = sub i32 %len, 1',
+        '  br label %loop',
+        'loop:',
+        '  %i = phi i32 [ 0, %entry ], [ %i1, %cont ]',
+        '  %j = phi i32 [ %len1, %entry ], [ %j1, %cont ]',
+        '  %cond = icmp slt i32 %i, %j',
+        '  br i1 %cond, label %body, label %done',
+        'body:',
+        '  %ii = sext i32 %i to i64',
+        '  %jj = sext i32 %j to i64',
+        '  %pi = getelementptr i64, ptr %data, i64 %ii',
+        '  %pj = getelementptr i64, ptr %data, i64 %jj',
+        '  %va = load i64, ptr %pi',
+        '  %vb = load i64, ptr %pj',
+        '  store i64 %vb, ptr %pi',
+        '  store i64 %va, ptr %pj',
+        '  br label %cont',
+        'cont:',
+        '  %i1 = add i32 %i, 1',
+        '  %j1 = sub i32 %j, 1',
+        '  br label %loop',
+        'done:',
+        '  ret void',
+        '}',
+        'define ptr @__rt_vec_join_str(ptr %h, ptr %sep) {',
+        'entry:',
+        '  %out = call ptr @__rt_buf_nuevo()',
+        '  %pl = getelementptr %__rt_vec, ptr %h, i32 0, i32 1',
+        '  %len = load i32, ptr %pl',
+        '  %pd = getelementptr %__rt_vec, ptr %h, i32 0, i32 0',
+        '  %data = load ptr, ptr %pd',
+        '  br label %loop',
+        'loop:',
+        '  %i = phi i32 [ 0, %entry ], [ %i2, %cont ]',
+        '  %c = icmp slt i32 %i, %len',
+        '  br i1 %c, label %body, label %done',
+        'body:',
+        '  %pos = icmp sgt i32 %i, 0',
+        '  %sn0 = icmp ne ptr %sep, null',
+        '  %both = and i1 %pos, %sn0',
+        '  br i1 %both, label %pushsep, label %nosep',
+        'pushsep:',
+        '  call void @__rt_buf_push_str(ptr %out, ptr %sep)',
+        '  br label %nosep',
+        'nosep:',
+        '  %ii = sext i32 %i to i64',
+        '  %pp = getelementptr i64, ptr %data, i64 %ii',
+        '  %e64 = load i64, ptr %pp',
+        '  %sp = inttoptr i64 %e64 to ptr',
+        '  %spn = icmp ne ptr %sp, null',
+        '  br i1 %spn, label %pushe, label %cont',
+        'pushe:',
+        '  call void @__rt_buf_push_str(ptr %out, ptr %sp)',
+        '  br label %cont',
+        'cont:',
+        '  %i2 = add i32 %i, 1',
+        '  br label %loop',
+        'done:',
+        '  %res = call ptr @__rt_buf_a_str(ptr %out)',
+        '  ret ptr %res',
         '}',
     ]
     return '\n'.join(lineas) + '\n'

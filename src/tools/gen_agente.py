@@ -392,6 +392,21 @@ def _feedback_pruebas(intento, pruebas):
     return '\n'.join(lineas)
 
 
+def _peso_programa(texto):
+    """Tamano significativo del programa sin espacios ni comentarios sueltos."""
+    peso = 0
+    for linea in _normaliza_codigo(texto).splitlines():
+        s = linea.strip()
+        if not s or s.startswith('//'):
+            continue
+        peso += len(''.join(s.split()))
+    return peso
+
+
+def _encoge_programa(peso_previo, texto_nuevo):
+    return peso_previo is not None and _peso_programa(texto_nuevo) < peso_previo
+
+
 def _reparacion_local(texto, ruta):
     try:
         from gen_repair import repara
@@ -435,6 +450,8 @@ def ejecuta_agente(tarea='', pruebas=None, generador=None, texto_inicial=None,
     pruebas_norm = [normaliza_prueba(p, i, timeout=timeout)
                     for i, p in enumerate(pruebas)]
     if not pruebas_norm:
+        if texto_inicial is not None:
+            raise ValueError('el modo borrador requiere al menos una prueba (--prueba)')
         pruebas_norm = [normaliza_prueba({'nombre': 'ejecucion', 'rc': 0}, timeout=timeout)]
 
     if directorio_trabajo:
@@ -450,6 +467,7 @@ def ejecuta_agente(tarea='', pruebas=None, generador=None, texto_inicial=None,
     mensajes_base = _mensajes_iniciales(tarea, pruebas_norm)
     texto_actual = extrae_codigo(texto_inicial) if texto_inicial is not None else None
     origen = 'borrador' if texto_actual is not None else 'modelo'
+    peso_programa = _peso_programa(texto_actual) if texto_actual is not None else None
     intentos = 0
     motivo = None
     pruebas_finales = []
@@ -483,6 +501,7 @@ def ejecuta_agente(tarea='', pruebas=None, generador=None, texto_inicial=None,
                     break
                 texto_actual = codigo
                 origen = 'modelo'
+                peso_programa = _peso_programa(texto_actual)
 
             intento = intentos + 1
             t_comp = time.perf_counter()
@@ -505,12 +524,19 @@ def ejecuta_agente(tarea='', pruebas=None, generador=None, texto_inicial=None,
                 pruebas_finales = []
 
                 rep = _reparacion_local(texto_actual, ruta) if reparar else None
+                if rep is not None and _encoge_programa(peso_programa, rep['texto']):
+                    rep = None
+                    motivo_encoge = 'la reparacion local encoge el programa'
+                else:
+                    motivo_encoge = None
                 if rep is not None and intento < max_intentos:
                     texto_actual = rep['texto']
+                    peso_programa = max(peso_programa or 0,
+                                        _peso_programa(texto_actual))
                     origen = 'reparacion_local'
                     continue
                 if generador is None:
-                    motivo = 'sin reparacion local ni generador para corregir la compilacion'
+                    motivo = motivo_encoge or 'sin reparacion local ni generador para corregir la compilacion'
                     break
                 if intento >= max_intentos:
                     motivo = 'se agotaron los %d intentos' % max_intentos
@@ -526,7 +552,18 @@ def ejecuta_agente(tarea='', pruebas=None, generador=None, texto_inicial=None,
                     intentos = intento + 1
                     motivo = motivo_gen
                     break
+                if _encoge_programa(peso_programa, nuevo):
+                    historial.append({
+                        'intento': intento + 1, 'origen': 'modelo', 'fase': 'tamano',
+                        'ok': False, 'texto': nuevo, 'diagnosticos': [], 'pruebas': [],
+                        'errores': ['el codigo propuesto encoge el programa'],
+                        'feedback': 'El codigo propuesto encoge el programa; no elimines codigo para corregir.',
+                    })
+                    intentos = intento + 1
+                    motivo = 'el codigo propuesto encoge el programa'
+                    break
                 texto_actual = nuevo
+                peso_programa = max(peso_programa or 0, _peso_programa(texto_actual))
                 origen = 'modelo'
                 continue
 
@@ -577,7 +614,19 @@ def ejecuta_agente(tarea='', pruebas=None, generador=None, texto_inicial=None,
                 intentos = intento + 1
                 motivo = motivo_gen
                 break
+            if _encoge_programa(peso_programa, nuevo):
+                historial.append({
+                    'intento': intento + 1, 'origen': 'modelo', 'fase': 'tamano',
+                    'ok': False, 'texto': nuevo, 'diagnosticos': [], 'pruebas': [],
+                    'errores': ['el codigo propuesto encoge el programa'],
+                    'feedback': 'El codigo propuesto encoge el programa; no elimines codigo para corregir.',
+                })
+                intentos = intento + 1
+                errores_finales.append('el codigo propuesto encoge el programa')
+                motivo = 'el codigo propuesto encoge el programa'
+                break
             texto_actual = nuevo
+            peso_programa = max(peso_programa or 0, _peso_programa(texto_actual))
             origen = 'modelo'
 
         if not ok_final and motivo is None:

@@ -73,6 +73,9 @@ def _usa_closures(ir_texto):
 
 def llvm_de_ir(ir_texto):
     lineas = ir_texto.splitlines()
+    sin_cadenas = re.sub(r'"(?:\\.|[^"\\])*"', '""', ir_texto)
+    reservados_llvm = set(re.findall(r'%([A-Za-z_]\w*)', sin_cadenas))
+    reservados_llvm.update(('__r', '__env', '__envp', '__envcopy'))
     modo_closures = _usa_closures(ir_texto)
     usa_mem = bool(modo_closures or ' = alloc ' in ir_texto or '__rt_memoria_' in ir_texto)
     structs = {}       # nombre -> [(campo, tipo genesis)]
@@ -351,8 +354,12 @@ def llvm_de_ir(ir_texto):
     usa_assert = False
 
     def nuevo(prefijo):
-        contador[0] += 1
-        return '%s%d' % (prefijo, contador[0])
+        while True:
+            contador[0] += 1
+            nombre = '%s%d' % (prefijo, contador[0])
+            if nombre not in reservados_llvm:
+                reservados_llvm.add(nombre)
+                return nombre
 
     def val_llvm(v):
         v = v.strip()

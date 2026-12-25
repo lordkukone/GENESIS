@@ -1,4 +1,4 @@
-// carencia: constante global (hoy no existe) - y un array pequeno en el global
+// carencia cerrada: constante global y un array pequeno en el global
 // esperado: 10
 module t;
 

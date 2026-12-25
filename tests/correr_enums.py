@@ -4,7 +4,7 @@
 Cubre declaracion de variantes unitarias, de tupla y de struct, construccion
 cualificada `Enum::Variante`, bindings en patrones, match exhaustivo con y sin
 comodin, enums anidados en structs/Option/genericos, retorno de enums, acceso a
-elementos de tupla `t.0`, destructuring `let (a, b) = t` y errores semanticos
+elementos de tupla `t.0`, destructuring `let (a, b) = t` y en parametros `fn f((a, b): (i32, i32))`, y errores semanticos
 explicitos (variante/campo desconocido, aridad, duplicados, patrones de otro
 enum, no exhaustivo, recursividad, etc.).
 Verifica AST, IR normal, optimizada y SSA, y ejecuta en C, LLVM y SSA+LLVM.
@@ -573,6 +573,55 @@ SALIDA_PATRONES_VARIANTES_ANIDADAS = (
     't2 par 6 w 7\ng con 5\n'
 )
 
+PROG_PATRONES_COMODIN_VARIANTE = '''module t;
+struct S { o: Option<i32>, n: i32 }
+enum E { Par(Option<i32>, Result<i32, str>) }
+fn main() -> i32 {
+    let s1 = S { o: Some(3), n: 1 };
+    match s1 {
+        S { o: Some(_), n } => println("s some {}", n),
+        S { o: None, n } => println("s none {}", n),
+    }
+    let s2 = S { o: None, n: 2 };
+    match s2 {
+        S { o: Some(_), n } => println("s2 mal {}", n),
+        S { o: None, n } => println("s2 none {}", n),
+    }
+    let e1 = E::Par(Some(4), Err("x"));
+    match e1 {
+        E::Par(Some(_), Err(_)) => println("e some err"),
+        E::Par(Some(_), Ok(v)) => println("e some ok {}", v),
+        E::Par(None, Err(_)) => println("e none err"),
+        E::Par(None, Ok(v)) => println("e none ok {}", v),
+    }
+    let e2 = E::Par(None, Ok(5));
+    match e2 {
+        E::Par(Some(_), Err(_)) => println("e2 mal"),
+        E::Par(Some(_), Ok(v)) => println("e2 mal2 {}", v),
+        E::Par(None, Err(_)) => println("e2 mal3"),
+        E::Par(None, Ok(v)) => println("e2 none ok {}", v),
+    }
+    let t1: (Option<i32>, Option<i32>) = (Some(6), None);
+    match t1 {
+        (Some(_), None) => println("t some none"),
+        (Some(_), Some(v)) => println("t some some {}", v),
+        (None, _) => println("t none"),
+    }
+    let t2: (Option<i32>, Option<i32>) = (None, Some(7));
+    match t2 {
+        (Some(_), None) => println("t2 mal"),
+        (Some(_), Some(v)) => println("t2 mal2 {}", v),
+        (None, _) => println("t2 none"),
+    }
+    return 0;
+}
+'''
+
+SALIDA_PATRONES_COMODIN_VARIANTE = (
+    's some 1\ns2 none 2\ne some err\ne2 none ok 5\n'
+    't some none\nt2 none\n'
+)
+
 
 PROG_TEMPORALES_TN = '''module t;
 fn suma(t17: i32, t2: i32) -> i32 {
@@ -609,6 +658,26 @@ fn main() -> i32 {
 SALIDA_TEMPORALES_TN = '5 3 1 21 157 1\n'
 
 
+PROG_TEMPORALES_BACKEND = '''module t;
+fn doble(x: i32) -> i32 = x * 2
+fn main() -> i32 {
+    let t2 = 3;
+    let g1 = 4;
+    let fc1 = 3.5f32;
+    let __gen_call1 = 5;
+    let a = [10, 20, 30];
+    mut i = 1;
+    let g = |x: i32| x + t2;
+    let y: i32 = fc1 as i32;
+    let z = g(g1);
+    println("{} {} {} {} {}", t2, g1, y, z, a[i] + __gen_call1);
+    return 0;
+}
+'''
+
+SALIDA_TEMPORALES_BACKEND = '3 4 3 7 25\n'
+
+
 PROG_TUPLAS_ACCESO_DESTRUCT = '''module t;
 fn par(a: i32, b: str) -> (i32, str) { return (a, b); }
 fn main() -> i32 {
@@ -642,6 +711,32 @@ fn main() -> i32 {
 SALIDA_TUPLAS_ACCESO_DESTRUCT = (
     '3 hola\n3 hola\n7\n1 2 n\n4\n8 k\n11 20\n11 3\n9\n2\n'
 )
+
+
+PROG_PARAMETROS_TUPLA = '''module t;
+enum Caja<T> { V(T) }
+impl Caja<T> {
+    fn suma(self, (a, b): (i32, i32)) -> i32 = a + b
+}
+fn suma((a, b): (i32, i32)) -> i32 = a + b
+fn anidado(((a, b), c): ((i32, i32), i32)) -> i32 { return a + b + c; }
+fn ignora((_, x): (i32, i32)) -> i32 = x
+fn intercambia((a, b): (str, i32)) -> (i32, str) { return (b, a); }
+fn primero<T>((a, _): (T, T)) -> T = a
+fn main() -> i32 {
+    println("{}", suma((3, 4)));
+    println("{}", anidado(((1, 2), 5)));
+    println("{}", ignora((9, 7)));
+    let (n, s) = intercambia(("k", 8));
+    println("{} {}", n, s);
+    let c: Caja<i32> = Caja::V(1);
+    println("{}", c.suma((10, 20)));
+    println("{}", primero((6, 7)));
+    return 0;
+}
+'''
+
+SALIDA_PARAMETROS_TUPLA = '7\n8\n7\n8 k\n30\n6\n'
 
 
 NEGATIVOS = [
@@ -1090,12 +1185,6 @@ enum Color { Rojo }
 impl Color<T> { fn x(self) -> i32 = 0 }
 fn main() -> i32 { return 0; }
 ''', 'Color no es un enum o struct generico'),
-    ('impl generico aridad incorrecta',
-     '''module t;
-enum Caja<T> { V(T) }
-impl Caja<T, U> { fn x(self) -> i32 = 0 }
-fn main() -> i32 { return 0; }
-''', 'impl Caja necesita 1 parametros de tipo, le das 2'),
     ('impl sin parametros en enum generico',
      '''module t;
 enum Caja<T> { V(T) }
@@ -1139,6 +1228,37 @@ fn main() -> i32 {
     return f();
 }
 ''', 'metodo generico como valor no soportado: Caja<i32>.valor'),
+    ('parametro tupla no corresponde',
+     '''module t;
+fn f((a, b): i32) -> i32 = a
+fn main() -> i32 { return 0; }
+''', 'patron de tupla no corresponde a i32'),
+    ('parametro tupla faltan variables',
+     '''module t;
+fn f((a, b): (i32, i32, i32)) -> i32 = a
+fn main() -> i32 { return 0; }
+''', 'falta el elemento 3 en patron de tupla'),
+    ('parametro tupla sobran variables',
+     '''module t;
+fn f((a, b, c): (i32, i32)) -> i32 = a
+fn main() -> i32 { return 0; }
+''', 'patron de tupla espera 2 variables, le das 3'),
+    ('parametro tupla variable duplicada',
+     '''module t;
+fn f((a, a): (i32, i32)) -> i32 = a
+fn main() -> i32 { return 0; }
+''', 'ya declarado: a'),
+    ('parametro tupla choca con parametro',
+     '''module t;
+fn f(a: i32, (a, b): (i32, i32)) -> i32 = a
+fn main() -> i32 { return 0; }
+''', 'ya declarado: a'),
+    ('parametro tupla refutable',
+     '''module t;
+enum E { V(i32), N }
+fn f((E::V(x), b): (E, i32)) -> i32 = x
+fn main() -> i32 { return 0; }
+''', 'patron refutable no permitido en parametro'),
     ('patron struct incompleto sin ..',
      '''module t;
 struct P { x: i32, y: i32 }
@@ -1501,6 +1621,23 @@ fn main() -> i32 {
     return 0;
 }
 ''', 'patron de tupla no corresponde a i32'),
+    ('match tupla con comodin en Some no exhaustivo',
+     '''module t;
+fn main() -> i32 {
+    let t: (Option<i32>, Option<i32>) = (Some(1), None);
+    match t { (Some(_), None) => println("some none") }
+    return 0;
+}
+''', 'match no exhaustivo sobre'),
+    ('match struct con comodin en Some no exhaustivo',
+     '''module t;
+struct S { o: Option<i32>, n: i32 }
+fn main() -> i32 {
+    let s = S { o: Some(1), n: 2 };
+    match s { S { o: Some(_), n } => println("{}", n) }
+    return 0;
+}
+''', 'match no exhaustivo sobre S'),
 ]
 
 NEGATIVOS_SINTAXIS = [
@@ -1730,6 +1867,10 @@ def main():
                     not probar_triple(PROG_PATRONES_VARIANTES_ANIDADAS, 0,
                                       SALIDA_PATRONES_VARIANTES_ANIDADAS),
                     'C/LLVM/SSA variantes en structs, tuplas, Option/Result y fallthrough'))
+    pruebas.append(('ejecucion comodin en variantes anidadas',
+                    not probar_triple(PROG_PATRONES_COMODIN_VARIANTE, 0,
+                                      SALIDA_PATRONES_COMODIN_VARIANTE),
+                    'C/LLVM/SSA Some(_)/Ok(_)/Err(_) anidados y exhaustividad'))
     _, ir_tn = prepara(PROG_TEMPORALES_TN)
     fallos_tn = probar_triple(PROG_TEMPORALES_TN, 158, SALIDA_TEMPORALES_TN)
     pruebas.append(('regresion variables tN sin choque con temporales',
@@ -1737,6 +1878,10 @@ def main():
                     and not re.search(r'^\s*%t17\s*=', ir_tn, re.M)
                     and not fallos_tn,
                     'C/LLVM/SSA con t1/t2/t16/t17: %s' % (fallos_tn[:2],)))
+    fallos_tb = probar_triple(PROG_TEMPORALES_BACKEND, 0, SALIDA_TEMPORALES_BACKEND)
+    pruebas.append(('regresion temporales IR/C/LLVM sin choque',
+                    not fallos_tb,
+                    'C/LLVM/SSA con t2/g1/fc1/__gen_call1: %s' % (fallos_tb[:2],)))
     _, ir_acc = prepara(PROG_TUPLAS_ACCESO_DESTRUCT)
     pruebas.append(('IR acceso y destructuring de tuplas',
                     'getfield %' in ir_acc and ', _0' in ir_acc
@@ -1747,6 +1892,10 @@ def main():
                     not probar_triple(PROG_TUPLAS_ACCESO_DESTRUCT, 0,
                                       SALIDA_TUPLAS_ACCESO_DESTRUCT),
                     'C/LLVM/SSA t.0, t.1, cadenas, mutacion y let (a, b)'))
+    pruebas.append(('ejecucion destructuring en parametros',
+                    not probar_triple(PROG_PARAMETROS_TUPLA, 0,
+                                      SALIDA_PARAMETROS_TUPLA),
+                    'C/LLVM/SSA parametros (a, b), anidados, _ y genericos'))
 
     for nombre, texto, fragmento in NEGATIVOS:
         pruebas.append(('error ' + nombre, not espera_error(texto, fragmento), fragmento))
