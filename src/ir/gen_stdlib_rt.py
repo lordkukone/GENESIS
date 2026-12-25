@@ -80,6 +80,10 @@ VEC_METODOS = {
     'contiene': ('contains', 'bool', ['T']),
     'reverse': ('reverse', 'void', []),
     'invertir': ('reverse', 'void', []),
+    'first': ('first', 'T', []),
+    'primero': ('first', 'T', []),
+    'last': ('last', 'T', []),
+    'ultimo': ('last', 'T', []),
     'sort': ('sort', 'void', []),
     'ordenar': ('sort', 'void', []),
     'insert': ('insert', 'void', ['i32', 'T']),
@@ -194,8 +198,6 @@ def _firmas():
         '__rt_fs_existe': ('bool', ('str',)),
         '__rt_fs_borrar': ('i32', ('str',)),
         '__rt_fs_error': ('i32', ()),
-        '__rt_memoria_viva': ('i32', ()),
-        '__rt_memoria_liberar': ('void', ()),
     }
     for sfx in ELEM_SFX.values():
         f['__rt_vec_push_' + sfx] = ('void', ('str', sfx if sfx != 'str' else 'str'))
@@ -210,6 +212,14 @@ def _firmas():
 
 
 RT_FIRMAS = _firmas()
+# Helpers de contadores y liberacion manual: solo pruebas internas, no se
+# registran como funciones del lenguaje.
+RT_FIRMAS_PRUEBAS = {
+    '__rt_memoria_viva': ('i32', ()),
+    '__rt_memoria_liberar': ('void', ()),
+}
+RT_FIRMAS_TODAS = dict(RT_FIRMAS)
+RT_FIRMAS_TODAS.update(RT_FIRMAS_PRUEBAS)
 
 
 def usa_runtime(ir_texto):
@@ -3819,6 +3829,21 @@ static void* __gen_mem_alloc(size_t n) {
     return p;
 }
 
+static void __gen_mem_free_ptr(void* p) {
+    size_t i;
+    if (!p) return;
+    __gen_mem_lock();
+    for (i = 0; i < __gen_mem_n; i++) {
+        if (__gen_mem_ptrs[i] == p) {
+            free(__gen_mem_ptrs[i]);
+            __gen_mem_n--;
+            __gen_mem_ptrs[i] = __gen_mem_ptrs[__gen_mem_n];
+            break;
+        }
+    }
+    __gen_mem_unlock();
+}
+
 static int32_t __rt_memoria_viva(void) {
     int32_t r;
     __gen_mem_lock();
@@ -3918,6 +3943,38 @@ store:
   ret ptr %p
 }
 
+define internal void @__gen_mem_free_ptr_body(ptr %p) {
+entry:
+  %isnull = icmp eq ptr %p, null
+  br i1 %isnull, label %done, label %search
+search:
+  %n = load i64, ptr @__gen_mem_n
+  %ptrs = load ptr, ptr @__gen_mem_ptrs
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %search ], [ %inext, %next ]
+  %cond = icmp ult i64 %i, %n
+  br i1 %cond, label %check, label %done
+check:
+  %slot = getelementptr ptr, ptr %ptrs, i64 %i
+  %cur = load ptr, ptr %slot
+  %eq = icmp eq ptr %cur, %p
+  br i1 %eq, label %found, label %next
+found:
+  call void @free(ptr %cur)
+  %n1 = sub i64 %n, 1
+  %lastslot = getelementptr ptr, ptr %ptrs, i64 %n1
+  %last = load ptr, ptr %lastslot
+  store ptr %last, ptr %slot
+  store i64 %n1, ptr @__gen_mem_n
+  br label %done
+next:
+  %inext = add i64 %i, 1
+  br label %loop
+done:
+  ret void
+}
+
 define internal i32 @__rt_memoria_viva_body() {
 entry:
   %n = load i64, ptr @__gen_mem_n
@@ -3989,6 +4046,22 @@ lock:
   %r = call i32 @__rt_memoria_viva_body()
   store atomic i32 0, ptr @__gen_mem_lock_v release, align 4
   ret i32 %r
+}
+define internal void @__gen_mem_free_ptr(ptr %p) {
+entry:
+  br label %spin
+spin:
+  %old = atomicrmw xchg ptr @__gen_mem_lock_v, i32 1 acquire
+  %was = icmp eq i32 %old, 0
+  br i1 %was, label %lock, label %wait
+wait:
+  %w = load atomic volatile i32, ptr @__gen_mem_lock_v monotonic, align 4
+  %wz = icmp eq i32 %w, 0
+  br i1 %wz, label %spin, label %wait
+lock:
+  call void @__gen_mem_free_ptr_body(ptr %p)
+  store atomic i32 0, ptr @__gen_mem_lock_v release, align 4
+  ret void
 }
 define internal void @__rt_memoria_liberar() {
 entry:

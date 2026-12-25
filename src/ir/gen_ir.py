@@ -1427,6 +1427,20 @@ class Baja:
         if canon == 'reverse':
             self._llama_rt('__rt_vec_rev', [p], 'void')
             return ''
+        if canon == 'first':
+            _z = self.temp()
+            self.emite('%s = const 0' % _z)
+            self.tipos[_z] = 'i32'
+            return self._llama_rt('__rt_vec_get_' + sfx, [p, _z], elem)
+        if canon == 'last':
+            _l = self._llama_rt('__rt_vec_len', [p], 'i32')
+            _uno = self.temp()
+            self.emite('%s = const 1' % _uno)
+            self.tipos[_uno] = 'i32'
+            _ix = self.temp()
+            self.emite('%s = - %s, %s' % (_ix, _l, _uno))
+            self.tipos[_ix] = 'i32'
+            return self._llama_rt('__rt_vec_get_' + sfx, [p, _ix], elem)
         if canon == 'join':
             return self._llama_rt('__rt_vec_join_str', [p, args[0]], 'str')
         if canon == 'sort':
