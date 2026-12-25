@@ -3176,11 +3176,19 @@ def _comprueba_expr(n, amb, esperado=None):
                         _nombre_tipo(tb), nombre_m), nodo=fn)
                 if _ref_self:
                     n.attrs['self_ref'] = (bool(params_m[0][1]), params_m[0][2])
-                    if params_m[0][1]:
-                        _b = fn.attrs['base']
-                        if _b.kind == 'id' and not amb.es_mutable(_b.attrs['nombre']):
-                            raise ErrorTipos('%s.%s: prestamo mutable de variable inmutable: %s (usa mut)' % (
-                                _nombre_tipo(tb), nombre_m, _b.attrs['nombre']), nodo=fn)
+                    _b = fn.attrs['base']
+                    if params_m[0][1] and _b.kind == 'id' and not amb.es_mutable(_b.attrs['nombre']):
+                        raise ErrorTipos('%s.%s: prestamo mutable de variable inmutable: %s (usa mut)' % (
+                            _nombre_tipo(tb), nombre_m, _b.attrs['nombre']), nodo=fn)
+                    if _b.kind == 'id':
+                        try:
+                            _ad, _tpb, _rfb = amb.resuelve(_b.attrs['nombre'])
+                        except ErrorTipos:
+                            _ad = None
+                            _rfb = None
+                        if _ad is not None and _rfb is None:
+                            _comprueba_conflicto_prestamo(amb, _ad, _b.attrs['nombre'],
+                                                          bool(params_m[0][1]), fn)
                 _comprueba_args_concretos('%s.%s' % (_nombre_tipo(tb), nombre_m), args, params_m[1:], amb, n)
                 fn.attrs['nombre'] = clave
                 n.attrs['tipo_ret'] = ret or 'void'

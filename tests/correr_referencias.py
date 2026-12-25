@@ -832,6 +832,48 @@ fn main() -> i32 {
     return resultados
 
 
+NEGATIVOS += [
+    ('metodo_mut_sin_mut', r"""
+module refs;
+struct C { v: i32 }
+impl C {
+    fn inc(&mut self) -> i32 { self.v += 1; return self.v; }
+}
+fn main() -> i32 {
+    let c = C { v: 7 };
+    let r = c.inc();
+    return r;
+}
+""", 'prestamo mutable de variable inmutable: c (usa mut)'),
+    ('metodo_mut_con_prestamo', r"""
+module refs;
+struct C { v: i32 }
+impl C {
+    fn inc(&mut self) -> i32 { self.v += 1; return self.v; }
+}
+fn main() -> i32 {
+    mut c = C { v: 1 };
+    let r = &c;
+    c.inc();
+    return r.v;
+}
+""", 'prestamo mutable conflictivo: c'),
+    ('metodo_lee_con_mut', r"""
+module refs;
+struct C { v: i32 }
+impl C {
+    fn lee(&self) -> i32 { return self.v; }
+}
+fn main() -> i32 {
+    mut c = C { v: 1 };
+    let m = &mut c;
+    let x = c.lee();
+    return m.v + x;
+}
+""", 'prestamo mutable activo'),
+]
+
+
 def main():
     fallos = []
     for nombre, fuente, salida in POSITIVOS:
