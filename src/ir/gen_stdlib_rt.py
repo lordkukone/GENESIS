@@ -1246,6 +1246,84 @@ static double __rt_math_pow_f64(double a, double b) { return pow(a, b); }
 '''
 
 
+def tareas_llvm_code():
+    """Helpers LLVM para esperar tareas vivas al liberar memoria."""
+    lineas = [
+        '@__gen_tareas_h = internal global [4096 x ptr] zeroinitializer',
+        '@__gen_tareas_n = internal global i32 0',
+        '@__gen_tareas_wait_fn = internal global ptr null',
+        '',
+        'define void @__gen_tareas_esperar() {',
+        'entry:',
+        '  br label %loop',
+        'loop:',
+        '  %i = phi i32 [ 0, %entry ], [ %i1, %next ]',
+        '  %n = load i32, ptr @__gen_tareas_n',
+        '  %c = icmp slt i32 %i, %n',
+        '  br i1 %c, label %body, label %done',
+        'body:',
+        '  %idx = sext i32 %i to i64',
+        '  %p = getelementptr [4096 x ptr], ptr @__gen_tareas_h, i32 0, i64 %idx',
+        '  %h = load ptr, ptr %p',
+        '  %w = call i32 @WaitForSingleObject(ptr %h, i32 -1)',
+        '  br label %next',
+        'next:',
+        '  %i1 = add i32 %i, 1',
+        '  br label %loop',
+        'done:',
+        '  store i32 0, ptr @__gen_tareas_n',
+        '  ret void',
+        '}',
+        '',
+        'define void @__gen_tareas_apunta(ptr %h) {',
+        'entry:',
+        '  %n = load i32, ptr @__gen_tareas_n',
+        '  %ok = icmp slt i32 %n, 4096',
+        '  br i1 %ok, label %put, label %fn',
+        'put:',
+        '  %idx = sext i32 %n to i64',
+        '  %p = getelementptr [4096 x ptr], ptr @__gen_tareas_h, i32 0, i64 %idx',
+        '  store ptr %h, ptr %p',
+        '  %n1 = add i32 %n, 1',
+        '  store i32 %n1, ptr @__gen_tareas_n',
+        '  br label %fn',
+        'fn:',
+        '  store ptr @__gen_tareas_esperar, ptr @__gen_tareas_wait_fn',
+        '  ret void',
+        '}',
+        '',
+        'define void @__gen_tareas_quita(ptr %h) {',
+        'entry:',
+        '  %n = load i32, ptr @__gen_tareas_n',
+        '  br label %loop',
+        'loop:',
+        '  %i = phi i32 [ 0, %entry ], [ %i1, %cont ]',
+        '  %c = icmp slt i32 %i, %n',
+        '  br i1 %c, label %body, label %done',
+        'body:',
+        '  %idx = sext i32 %i to i64',
+        '  %p = getelementptr [4096 x ptr], ptr @__gen_tareas_h, i32 0, i64 %idx',
+        '  %v = load ptr, ptr %p',
+        '  %eq = icmp eq ptr %v, %h',
+        '  br i1 %eq, label %found, label %cont',
+        'found:',
+        '  %n1 = sub i32 %n, 1',
+        '  %idx1 = sext i32 %n1 to i64',
+        '  %pl = getelementptr [4096 x ptr], ptr @__gen_tareas_h, i32 0, i64 %idx1',
+        '  %last = load ptr, ptr %pl',
+        '  store ptr %last, ptr %p',
+        '  store i32 %n1, ptr @__gen_tareas_n',
+        '  ret void',
+        'cont:',
+        '  %i1 = add i32 %i, 1',
+        '  br label %loop',
+        'done:',
+        '  ret void',
+        '}',
+    ]
+    return '\n'.join(lineas) + '\n'
+
+
 def rt_llvm_code():
     """Declaraciones, tipos y definiciones LLVM IR de los helpers __rt_*."""
     lineas = [
@@ -2754,12 +2832,14 @@ def rt_llvm_code():
         'ok2:',
         '  %ph = getelementptr %__rt_tarea, ptr %t, i32 0, i32 0',
         '  store ptr %h, ptr %ph',
+        '  call void @__gen_tareas_apunta(ptr %h)',
         '  ret ptr %t',
         '}',
         'define i32 @__rt_tarea_esperar_i32(ptr %t) {',
         'entry:',
         '  %ph = getelementptr %__rt_tarea, ptr %t, i32 0, i32 0',
         '  %h = load ptr, ptr %ph',
+        '  call void @__gen_tareas_quita(ptr %h)',
         '  %wr = call i32 @WaitForSingleObject(ptr %h, i32 -1)',
         '  %cr = call i32 @CloseHandle(ptr %h)',
         '  %pr = getelementptr %__rt_tarea, ptr %t, i32 0, i32 2',
@@ -2802,6 +2882,7 @@ def rt_llvm_code():
         'ok2:',
         '  %ph = getelementptr %__rt_tarea1, ptr %t, i32 0, i32 0',
         '  store ptr %h, ptr %ph',
+        '  call void @__gen_tareas_apunta(ptr %h)',
         '  ret ptr %t',
         '}',
         'define i32 @__rt_str_indice(ptr %s, ptr %a) {',
@@ -3844,6 +3925,11 @@ entry:
 
 define internal void @__gen_mem_liberar_todo() {
 entry:
+  %wf = load ptr, ptr @__gen_tareas_wait_fn
+  %wfn = icmp ne ptr %wf, null
+  br i1 %wfn, label %waiti, label %spin
+waiti:
+  call void @__gen_tareas_esperar()
   br label %spin
 spin:
   %old = atomicrmw xchg ptr @__gen_mem_lock_v, i32 1 acquire
