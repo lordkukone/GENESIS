@@ -1243,15 +1243,29 @@ class Baja:
             return ''
         if canon == 'join':
             return self._llama_rt('__rt_vec_join_str', [p, args[0]], 'str')
+        if canon == 'sort':
+            self._llama_rt('__rt_vec_sort_' + sfx, [p], 'void')
+            return ''
+        if canon == 'insert':
+            self._llama_rt('__rt_vec_insert_' + sfx, [p, args[0], args[1]], 'void')
+            return ''
+        if canon == 'remove':
+            return self._llama_rt('__rt_vec_remove_' + sfx, [p, args[0]], elem)
+        if canon == 'extend':
+            otro = self._extrae_ptr_struct(n.attrs['args'][0])
+            self._llama_rt('__rt_vec_extend', [p, otro], 'void')
+            return ''
         raise NotImplementedError('metodo Vec no soportado: ' + canon)
 
     def _baja_metodo_canal(self, n, fn, info):
         p = self._extrae_ptr_struct(fn.attrs['base'])
         args = [self.baja_expr(a) for a in n.attrs['args']]
+        elem = info.get('elem', 'i32')
+        sfx = ELEM_SFX.get(elem, 'i32')
         if info.get('metodo') == 'enviar':
-            self._llama_rt('__rt_canal_enviar_i32', [p, args[0]], 'void')
+            self._llama_rt('__rt_canal_enviar_' + sfx, [p, args[0]], 'void')
             return ''
-        return self._llama_rt('__rt_canal_recibir_i32', [p], 'i32')
+        return self._llama_rt('__rt_canal_recibir_' + sfx, [p], elem)
 
     def _baja_metodo_mutex(self, n, fn, info):
         p = self._extrae_ptr_struct(fn.attrs['base'])

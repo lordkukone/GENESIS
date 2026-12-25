@@ -2785,7 +2785,7 @@ def _comprueba_metodo_vec(n, amb, tb, nombre_m):
         raise ErrorTipos('Vec<%s>.%s espera %d argumentos, le das %d' % (
             _nombre_tipo(elem), nombre_m, len(params), len(args)), nodo=n)
     for i, (a, esp_kind) in enumerate(zip(args, params), 1):
-        esperado = elem if esp_kind == 'T' else esp_kind
+        esperado = elem if esp_kind == 'T' else (tb if esp_kind == 'V' else esp_kind)
         t = comprueba_expr(a, amb, esperado)
         if not _compatible(esperado, t):
             raise ErrorTipos('Vec<%s>.%s arg %d: esperaba %s, das %s' % (
@@ -2805,16 +2805,16 @@ def _comprueba_ctor_canal(n, amb, fn):
     if len(targs) != 1:
         raise ErrorTipos('Canal necesita 1 argumento de tipo', nodo=n)
     elem = normaliza_tipo(targs[0], nodo=n)
-    if elem != 'i32':
-        raise ErrorTipos('Canal<%s>: solo Canal<i32> soportado por ahora' %
+    if elem not in ('i32', 'str', 'f64', 'f32'):
+        raise ErrorTipos('Canal<%s>: elemento no soportado (i32, str, f64 o f32)' %
                          _nombre_tipo(elem), nodo=n)
     tipo = ('struct', 'Canal', (elem,))
     _instancia_struct(tipo, n)
     variante = fn.attrs.get('variante')
     if variante != 'nuevo':
-        raise ErrorTipos('Canal<i32> no tiene el constructor %s' % variante, nodo=n)
+        raise ErrorTipos('Canal<%s> no tiene el constructor %s' % (_nombre_tipo(elem), variante), nodo=n)
     if n.attrs['args']:
-        raise ErrorTipos('Canal<i32>::nuevo no recibe argumentos', nodo=n)
+        raise ErrorTipos('Canal<%s>::nuevo no recibe argumentos' % _nombre_tipo(elem), nodo=n)
     n.attrs['builtin_ctor'] = {'kind': 'canal', 'metodo': 'nuevo',
                                'tipo': tipo, 'elem': elem}
     n.attrs['tipo_ret'] = tipo
