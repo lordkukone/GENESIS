@@ -30,6 +30,22 @@ GCC = r'C:\msys64\mingw64\bin\gcc.exe'
 VCVARS = r'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat'
 NVCC = r'C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.4\bin\nvcc.exe'
 
+def _cu_arch():
+    import subprocess as _sp
+    env = os.environ.get('GENESIS_CUDA_ARCH')
+    if env:
+        env = str(env)
+        return env if env.startswith('sm_') else ('sm_' + env.replace('.', ''))
+    try:
+        r = _sp.run(['nvidia-smi', '--query-gpu=compute_cap', '--format=csv,noheader'],
+                    capture_output=True, text=True, timeout=10)
+        cc = (r.stdout or '').strip().split('\n')[0].strip()
+        if '.' in cc:
+            return 'sm_' + cc.replace('.', '')
+    except Exception:
+        pass
+    return 'sm_120'
+
 
 def tiene_gpu(ast):
     for d in ast.attrs['decls']:
@@ -69,8 +85,8 @@ def main():
         exe = os.path.join(d, 'kernel.exe')
         with open(fuente, 'w', encoding='utf-8') as f:
             f.write(cu)
-        cmd = ('call "%s" >nul 2>&1 && "%s" -std=c++17 -O3 -arch=sm_120 '
-               '-I "%s" "%s" -o "%s"' % (VCVARS, NVCC, CUDA_DIR, fuente, exe))
+        cmd = ('call "%s" >nul 2>&1 && "%s" -std=c++17 -O3 -arch=%s '
+               '-I "%s" "%s" -o "%s"' % (VCVARS, NVCC, _cu_arch(), CUDA_DIR, fuente, exe))
         r = subprocess.run(cmd, capture_output=True, text=True, shell=True)
         if r.returncode != 0:
             print('NVCC FALLO:', (r.stdout or '')[:1000], (r.stderr or '')[:1000])
