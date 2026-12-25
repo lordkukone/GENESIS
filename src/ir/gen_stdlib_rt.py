@@ -609,11 +609,15 @@ static const char* __rt_buf_minus(const char* h) {
 
 /* ---- tareas (hilos reales, Windows) ---- */
 static void (*__gen_tareas_wait_fn)(void);
+#ifndef __GEN_TAREAS_VIVAS
+#define __GEN_TAREAS_VIVAS
+static int __gen_tareas_vivas = 0;
+#endif
 static HANDLE __gen_tareas_h[4096];
 static int __gen_tareas_n = 0;
-static void __gen_tareas_esperar(void) { int i; for (i = 0; i < __gen_tareas_n; i++) WaitForSingleObject(__gen_tareas_h[i], INFINITE); __gen_tareas_n = 0; }
-static void __gen_tareas_apunta(HANDLE h) { if (__gen_tareas_n < 4096) __gen_tareas_h[__gen_tareas_n++] = h; __gen_tareas_wait_fn = __gen_tareas_esperar; }
-static void __gen_tareas_quita(HANDLE h) { int i; for (i = 0; i < __gen_tareas_n; i++) if (__gen_tareas_h[i] == h) { __gen_tareas_h[i] = __gen_tareas_h[--__gen_tareas_n]; return; } }
+static void __gen_tareas_esperar(void) { int i; for (i = 0; i < __gen_tareas_n; i++) WaitForSingleObject(__gen_tareas_h[i], INFINITE); __gen_tareas_n = 0; __gen_tareas_vivas = 0; }
+static void __gen_tareas_apunta(HANDLE h) { if (__gen_tareas_n < 4096) __gen_tareas_h[__gen_tareas_n++] = h; __gen_tareas_wait_fn = __gen_tareas_esperar; __gen_tareas_vivas += 1; }
+static void __gen_tareas_quita(HANDLE h) { int i; for (i = 0; i < __gen_tareas_n; i++) if (__gen_tareas_h[i] == h) { __gen_tareas_h[i] = __gen_tareas_h[--__gen_tareas_n]; __gen_tareas_vivas -= 1; return; } }
 typedef int32_t (*__gen_rt_tarea_fn)(void);
 typedef struct { HANDLE h; __gen_rt_tarea_fn fn; int32_t res; } __gen_rt_tarea;
 static DWORD WINAPI __gen_rt_tarea_proc(LPVOID p) {
@@ -3765,6 +3769,10 @@ static size_t __gen_mem_n = 0;
 static size_t __gen_mem_cap = 0;
 static int __gen_mem_atexit = 0;
 static void (*__gen_tareas_wait_fn)(void);
+#ifndef __GEN_TAREAS_VIVAS
+#define __GEN_TAREAS_VIVAS
+static int __gen_tareas_vivas = 0;
+#endif
 static volatile int __gen_mem_lock_v = 0;
 static void __gen_mem_lock(void) { while (__gen_at_xchg_acq(&__gen_mem_lock_v, 1)) { while (__gen_mem_lock_v) { } } }
 static void __gen_mem_unlock(void) { __gen_at_store_rel(&__gen_mem_lock_v, 0); }
@@ -3820,7 +3828,7 @@ static int32_t __rt_memoria_viva(void) {
 }
 
 static void __rt_memoria_liberar(void) {
-    __gen_mem_liberar_todo();
+    if (__gen_tareas_vivas == 0) __gen_mem_liberar_todo();
 }
 '''
 
