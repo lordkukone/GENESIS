@@ -3170,9 +3170,17 @@ def _comprueba_expr(n, amb, esperado=None):
                 return ret_final
             if clave in FUNCIONES:
                 ret, params_m = FUNCIONES[clave]
-                if not params_m or not _compatible(params_m[0], tb):
+                _ref_self = bool(params_m) and _es_ref(params_m[0]) and _compatible(params_m[0][2], tb)
+                if not params_m or not (_compatible(params_m[0], tb) or _ref_self):
                     raise ErrorTipos('%s.%s: metodo sin parametro self no soportado' % (
                         _nombre_tipo(tb), nombre_m), nodo=fn)
+                if _ref_self:
+                    n.attrs['self_ref'] = (bool(params_m[0][1]), params_m[0][2])
+                    if params_m[0][1]:
+                        _b = fn.attrs['base']
+                        if _b.kind == 'id' and not amb.es_mutable(_b.attrs['nombre']):
+                            raise ErrorTipos('%s.%s: prestamo mutable de variable inmutable: %s (usa mut)' % (
+                                _nombre_tipo(tb), nombre_m, _b.attrs['nombre']), nodo=fn)
                 _comprueba_args_concretos('%s.%s' % (_nombre_tipo(tb), nombre_m), args, params_m[1:], amb, n)
                 fn.attrs['nombre'] = clave
                 n.attrs['tipo_ret'] = ret or 'void'

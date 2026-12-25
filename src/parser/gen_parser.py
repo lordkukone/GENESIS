@@ -266,7 +266,13 @@ class Parser:
                 self.come('{')
                 metodos = []
                 while not self.es('}'):
-                    metodos.append(self.fn())
+                    _m = self.fn()
+                    for _pp in _m.attrs.get('params', []):
+                        if _pp.attrs.get('nombre') == 'self':
+                            _tp = _pp.attrs.get('tipo')
+                            if isinstance(_tp, dict) and _tp.get('ref') is None:
+                                _tp['ref'] = tipo
+                    metodos.append(_m)
                 self.come('}')
                 decls.append(self._nodo('impl', ini, rasgo=rasgo, tipo=tipo,
                                         genericos=genericos, metodos=metodos))
@@ -311,6 +317,20 @@ class Parser:
                     tok_p = self.mira()
                     self.come()
                     params.append(self._nodo('param', tok_p, nombre='self', tipo=receptor))
+                elif self.es('&'):
+                    tok_p = self.mira()
+                    self.come('&')
+                    rmut = False
+                    if self.es('mut'):
+                        self.come('mut')
+                        rmut = True
+                    if self.mira()[0] == 'ID' and self.mira()[1] == 'self':
+                        self.come()
+                        params.append(self._nodo('param', tok_p, nombre='self',
+                                                 tipo={'ref': receptor, 'mut': rmut}))
+                    else:
+                        raise ErrorSintaxis('en parametros de metodo: tras & solo se admite self o mut self',
+                                            linea=tok_p[2], columna=tok_p[3])
                 elif self.es('('):
                     tok_p = self.mira()
                     patron = self._patron_tupla()
