@@ -608,6 +608,12 @@ static const char* __rt_buf_minus(const char* h) {
 }
 
 /* ---- tareas (hilos reales, Windows) ---- */
+static void (*__gen_tareas_wait_fn)(void);
+static HANDLE __gen_tareas_h[4096];
+static int __gen_tareas_n = 0;
+static void __gen_tareas_esperar(void) { int i; for (i = 0; i < __gen_tareas_n; i++) WaitForSingleObject(__gen_tareas_h[i], INFINITE); __gen_tareas_n = 0; }
+static void __gen_tareas_apunta(HANDLE h) { if (__gen_tareas_n < 4096) __gen_tareas_h[__gen_tareas_n++] = h; __gen_tareas_wait_fn = __gen_tareas_esperar; }
+static void __gen_tareas_quita(HANDLE h) { int i; for (i = 0; i < __gen_tareas_n; i++) if (__gen_tareas_h[i] == h) { __gen_tareas_h[i] = __gen_tareas_h[--__gen_tareas_n]; return; } }
 typedef int32_t (*__gen_rt_tarea_fn)(void);
 typedef struct { HANDLE h; __gen_rt_tarea_fn fn; int32_t res; } __gen_rt_tarea;
 static DWORD WINAPI __gen_rt_tarea_proc(LPVOID p) {
@@ -622,11 +628,13 @@ static const char* __rt_tarea_lanzar_i32(__gen_rt_tarea_fn fnp) {
     t->res = 0;
     t->h = CreateThread(0, 0, __gen_rt_tarea_proc, (LPVOID)t, 0, 0);
     if (!t->h) __gen_rt_panic("PANIC: no se pudo crear el hilo");
+    __gen_tareas_apunta(t->h);
     return (const char*)t;
 }
 static int32_t __rt_tarea_esperar_i32(const char* h) {
     __gen_rt_tarea* t = (__gen_rt_tarea*)(void*)h;
     int32_t r;
+    __gen_tareas_quita(t->h);
     WaitForSingleObject(t->h, INFINITE);
     CloseHandle(t->h);
     r = t->res;
@@ -649,6 +657,7 @@ static const char* __rt_tarea_lanzar_arg_i32(__gen_rt_tarea_fn1 fnp, int32_t arg
     t->arg = arg;
     t->h = CreateThread(0, 0, __gen_rt_tarea_proc1, (LPVOID)t, 0, 0);
     if (!t->h) __gen_rt_panic("PANIC: no se pudo crear el hilo");
+    __gen_tareas_apunta(t->h);
     return (const char*)t;
 }
 
@@ -3674,12 +3683,14 @@ static void** __gen_mem_ptrs = NULL;
 static size_t __gen_mem_n = 0;
 static size_t __gen_mem_cap = 0;
 static int __gen_mem_atexit = 0;
+static void (*__gen_tareas_wait_fn)(void);
 static volatile int __gen_mem_lock_v = 0;
 static void __gen_mem_lock(void) { while (__gen_at_xchg_acq(&__gen_mem_lock_v, 1)) { while (__gen_mem_lock_v) { } } }
 static void __gen_mem_unlock(void) { __gen_at_store_rel(&__gen_mem_lock_v, 0); }
 
 static void __gen_mem_liberar_todo(void) {
     size_t i;
+    if (__gen_tareas_wait_fn) __gen_tareas_wait_fn();
     __gen_mem_lock();
     for (i = 0; i < __gen_mem_n; i++) {
         free(__gen_mem_ptrs[i]);
