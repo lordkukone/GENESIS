@@ -245,6 +245,9 @@ def cmd_run(args):
     if args.via == 'webgl1':
         gw = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'backends', 'webgl', 'gen_webgl1.py')
         return subprocess.run([sys.executable, gw, args.archivo]).returncode
+    if args.via == 'directx':
+        gd = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'backends', 'dx11', 'gen_dx11.py')
+        return subprocess.run([sys.executable, gd, args.archivo]).returncode
     with tempfile.TemporaryDirectory(prefix='genesis_run_') as d:
         salida = os.path.join(d, 'prog.exe')
         info = _prepara(args.archivo)
@@ -537,7 +540,7 @@ def main(argv=None):
     def opciones_build(sp):
         sp.add_argument('archivo')
         sp.add_argument('-o', '--salida')
-        sp.add_argument('--via', choices=['c', 'llvm', 'ssa', 'ssa-opt', 'cuda', 'opencl', 'vulkan', 'webgl2', 'webgl1'], default='llvm')
+        sp.add_argument('--via', choices=['c', 'llvm', 'ssa', 'ssa-opt', 'cuda', 'opencl', 'vulkan', 'webgl2', 'webgl1', 'directx'], default='llvm')
         sp.add_argument('--opt', type=int, choices=[0, 1, 2, 3], default=2)
         sp.add_argument('--debug', action='store_true')
         sp.add_argument('--pgo', choices=['generate', 'use'])
