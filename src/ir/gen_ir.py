@@ -16,6 +16,7 @@ Opcodes:
 Sin dependencias. Uso: python gen_ir.py [archivo.gen]
 """
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
@@ -57,6 +58,12 @@ class Baja:
         self.firmas_patron = {}
         self.ref_fns = {}
         self.fn_ref_meta = None
+        self.mem_registros = []
+        self.mem_marcas = {}
+        self.mem_pila = []
+        self.mem_por_celda = {}
+        self.mem_next_id = 0
+        self.mem_base = 0
 
     # ------------------------------------------------------------ utilidades
     def temp(self):
@@ -300,6 +307,12 @@ class Baja:
         self.tipos_slot = {}
         self.slots = []
         self.renombres = {}
+        self.mem_registros = []
+        self.mem_marcas = {}
+        self.mem_pila = []
+        self.mem_por_celda = {}
+        self.mem_base = len(self.lineas)
+        base_mem = self.mem_base
         self.celdas = {}
         self.capturas = {}
         self.firmas_patron = {}
@@ -341,15 +354,28 @@ class Baja:
                 self.emite('slot %s %%%s' % (pt, pn))
                 self.emite('store %%%s, %%%s' % (pn, '__in_' + pn))
                 continue
-            self.slots.append(pn)
-            self.tipos_slot[pn] = pt
-            self.tipos['%p_' + pn] = pt
-            self.emite('slot %s %%p_%s' % (pt, pn))
-            self.emite('store %%p_%s, %%%s' % (pn, pn))
-            if pt == 'fn' and p.attrs.get('firma_fn') is not None:
-                firma = p.attrs['firma_fn']
-                self._declara_firma_fn(pn, firma)
-                self._declara_firma_fn('p_' + pn, firma)
+            if pt == 'fn':
+                self.slots.append(pn)
+                self.tipos_slot[pn] = pt
+                self.tipos['%p_' + pn] = pt
+                self.emite('slot %s %%p_%s' % (pt, pn))
+                self.emite('store %%p_%s, %%%s' % (pn, pn))
+                if p.attrs.get('firma_fn') is not None:
+                    firma = p.attrs['firma_fn']
+                    self._declara_firma_fn(pn, firma)
+                    self._declara_firma_fn('p_' + pn, firma)
+                if p.attrs.get('patron') is not None:
+                    self._liga_let_patron(p.attrs['patron'], '%' + pn, pt,
+                                          p.attrs.get('firmas_patron') or {})
+                continue
+            original = p.attrs['nombre']
+            slot = self._reserva_slot_visible('p_' + pn, pt)
+            self.renombres[original] = slot
+            self.slots.append(slot)
+            self.tipos_slot[slot] = pt
+            self.tipos['%' + slot] = pt
+            self.emite('slot %s %%%s' % (pt, slot))
+            self.emite('store %%%s, %%%s' % (slot, pn))
             if p.attrs.get('patron') is not None:
                 self._liga_let_patron(p.attrs['patron'], '%' + pn, pt,
                                       p.attrs.get('firmas_patron') or {})
@@ -357,8 +383,10 @@ class Baja:
         if cuerpo.kind == 'bloque':
             self.baja_bloque(cuerpo)
         else:
+            amb = self._abre_ambito_mem()
             v = self.baja_expr(cuerpo)
             self._emite_ret(v)
+            self._cierra_ambito_mem(amb)
         ultimo = ''
         for l in reversed(self.lineas):
             if l.strip():
@@ -371,6 +399,7 @@ class Baja:
                 self.emite('ret void')
         self.lineas.append('}')
         self.lineas.append('')
+        self._cierra_limpieza_mem(base_mem)
 
     def busca_slot(self, nombre):
         return nombre in self.slots
@@ -546,10 +575,148 @@ class Baja:
         else:
             self.baja_sentencia(cuerpo)
 
+    def _abre_ambito_mem(self):
+        amb = {'inicio': len(self.lineas), 'fin': None, 'registros': []}
+        self.mem_pila.append(amb)
+        return amb
+
+    def _cierra_ambito_mem(self, amb):
+        if self.mem_pila and self.mem_pila[-1] is amb:
+            self.mem_pila.pop()
+        elif amb in self.mem_pila:
+            self.mem_pila.remove(amb)
+        amb['fin'] = len(self.lineas) - 1
+        for rec in amb['registros']:
+            idx = len(self.lineas)
+            self.emite('liberar %s' % rec['temp'])
+            self.mem_marcas[idx] = rec
+
+    def _registra_mem(self, temp, tipo):
+        if not self.mem_pila:
+            self._abre_ambito_mem()
+        self.mem_next_id += 1
+        rec = {'id': self.mem_next_id, 'tipo': tipo, 'temp': temp,
+               'celdas': set(), 'escapada': False,
+               'ambito': self.mem_pila[-1]}
+        self.mem_pila[-1]['registros'].append(rec)
+        self.mem_registros.append(rec)
+        return rec
+
+    def _cierra_limpieza_mem(self, base):
+        if not self.mem_registros or not self.mem_marcas:
+            return
+        recs = self.mem_registros
+        byid = {r['id']: r for r in recs}
+        owners_temp = {r['temp']: {r['id']} for r in recs}
+        owners_slot = {}
+        usos = {r['id']: [] for r in recs}
+
+        def own_of(val):
+            val = val.strip()
+            if not val.startswith('%'):
+                return set()
+            if re.match(r'^%t\d+$', val):
+                return set(owners_temp.get(val, ()))
+            return set(owners_slot.get(val[1:], ()))
+
+        def marca_uso(ids, idx):
+            for rid in ids:
+                usos[rid].append(idx)
+
+        def escapa(ids):
+            for rid in ids:
+                byid[rid]['escapada'] = True
+
+        def tokens_owner(line, excl=None):
+            ids = set()
+            for mt in re.finditer(r'%t\d+', line):
+                tok = mt.group(0)
+                if tok == excl:
+                    continue
+                ids |= owners_temp.get(tok, set())
+            return ids
+
+        for gi in range(base, len(self.lineas)):
+            if gi in self.mem_marcas:
+                continue
+            raw = self.lineas[gi].strip()
+            if not raw or raw.endswith(':') or raw.startswith('slot '):
+                continue
+            m_dest = re.match(r'^(%t\d+)\s*=\s*(.*)$', raw)
+            dest = m_dest.group(1) if m_dest else None
+            if raw.startswith('store '):
+                mst = re.match(r'^store\s+%(\w+),\s*(.+)$', raw)
+                if mst:
+                    slot = mst.group(1)
+                    val = mst.group(2).strip()
+                    own = own_of(val)
+                    if own:
+                        owners_slot.setdefault(slot, set()).update(own)
+                        marca_uso(own, gi)
+                    continue
+            mload = re.match(r'^%t\d+\s*=\s*load\s+%(\w+)$', raw)
+            if mload:
+                own = set(owners_slot.get(mload.group(1), ()))
+                if own:
+                    owners_temp[dest] = own
+                    marca_uso(own, gi)
+                continue
+            mcall = re.match(r'^(?:(%t\d+)\s*=\s*)?call\s+([%\w]+)\((.*)\)$', raw)
+            if mcall:
+                target = mcall.group(2)
+                if target.startswith('%'):
+                    marca_uso(own_of(target), gi)
+                else:
+                    marca_uso(set(owners_slot.get(target, ())), gi)
+                for a in mcall.group(3).split(','):
+                    oa = own_of(a)
+                    if oa:
+                        escapa(oa)
+                        marca_uso(oa, gi)
+                continue
+            if raw.startswith('ret'):
+                mret = re.match(r'^ret\s+(.+)$', raw)
+                val = mret.group(1).strip() if mret else ''
+                o = own_of(val)
+                if o:
+                    escapa(o)
+                    marca_uso(o, gi)
+                continue
+            ids = tokens_owner(raw, dest)
+            if ids:
+                marca_uso(ids, gi)
+                if raw.startswith(('setfield ', 'setindex ', 'deref_store ')):
+                    cerr = [rid for rid in ids if byid[rid]['tipo'] == 'closure']
+                    if cerr:
+                        escapa(cerr)
+
+        for rec in recs:
+            rid = rec['id']
+            amb = rec['ambito']
+            ini, fin = amb['inicio'], amb['fin']
+            for u in usos[rid]:
+                if u < ini or (fin is not None and u > fin):
+                    rec['escapada'] = True
+                    break
+        for rec in recs:
+            if rec['tipo'] == 'closure' and rec['escapada']:
+                for cid in rec['celdas']:
+                    crec = byid.get(cid)
+                    if crec is not None:
+                        crec['escapada'] = True
+        quitar = {idx for idx, rec in self.mem_marcas.items()
+                  if rec['escapada']}
+        if quitar:
+            self.lineas[base:] = [
+                line for i, line in enumerate(self.lineas[base:], base)
+                if i not in quitar]
+
     def baja_bloque(self, b):
         previos = dict(self.renombres)
+        amb = self._abre_ambito_mem()
         for s in b.attrs['sentencias']:
             self.baja_sentencia(s)
+        self._cierra_ambito_mem(amb)
         self.renombres = previos
 
     def _nueva_celda(self, nombre, tipo, valor):
@@ -562,6 +729,7 @@ class Baja:
         self.emite('deref_store %s, %s' % (celda, valor))
         self.renombres[nombre] = clave
         self.celdas[clave] = (celda, tipo)
+        self.mem_por_celda[clave] = self._registra_mem(celda, 'celda')
 
     # ------------------------------------------------------------ sentencias
     def baja_sentencia(self, s):
@@ -607,6 +775,24 @@ class Baja:
         elif k == 'assign':
             target = s.attrs['target']
             op = s.attrs['op']
+            if target.kind == 'id' and target.attrs.get('ref_campo'):
+                _rz, _cp = target.attrs['ref_campo']
+                _sz = self._slot_visible(self.renombres.get(_rz, _rz))
+                _tc = self._tipo_ast(target.attrs.get('ref_campo_tipo') or 'i32')
+                _cur = None
+                if op != '=':
+                    _cur = self.temp()
+                    self.emite('%s = getfield %%%s, %s' % (_cur, _sz, _cp))
+                    self.tipos[_cur] = _tc
+                _v = self.baja_expr(s.attrs['valor'])
+                if op != '=':
+                    _opm = {'+=': '+', '-=': '-', '*=': '*', '/=': '/'}
+                    _nuevo = self.temp()
+                    self.emite('%s = %s %s, %s' % (_nuevo, _opm[op], _cur, _v))
+                    self.tipos[_nuevo] = _tc
+                    _v = _nuevo
+                self.emite('setfield %%%s, %s, %s' % (_sz, _cp, _v))
+                return
             if target.kind == 'id':
                 nombre_t = self._nombre_id(target)
                 destino = self._slot_visible(nombre_t)
@@ -1396,11 +1582,15 @@ class Baja:
                 return t
             env_tipo = n.attrs['env_tipo']
             slot = self._crea_slot_oculto(env_tipo, 'env')
+            celdas_cap = set()
             for i, cap in enumerate(capturas):
                 orig = cap[0]
                 por_ref = bool(cap[2]) if len(cap) > 2 else False
                 if por_ref:
                     vo = self._ptr_captura(orig, n.span)
+                    crec = self.mem_por_celda.get(self._slot_visible(orig))
+                    if crec is not None:
+                        celdas_cap.add(crec['id'])
                 else:
                     vo = self.baja_expr(Nodo('id', span=n.span, nombre=orig))
                 self.emite('setfield %%%s, c%d, %s' % (slot, i, vo))
@@ -1410,7 +1600,16 @@ class Baja:
             t = self.temp()
             self.emite('%s = make_closure %%%s, %s' % (t, nombre, ev))
             self.tipos[t] = 'fn'
+            rec = self._registra_mem(t, 'closure')
+            rec['celdas'].update(celdas_cap)
             return t
+        if k == 'id' and n.attrs.get('ref_campo'):
+            _rz, _cp = n.attrs['ref_campo']
+            _sz = self._slot_visible(self.renombres.get(_rz, _rz))
+            _t = self.temp()
+            self.emite('%s = getfield %%%s, %s' % (_t, _sz, _cp))
+            self.tipos[_t] = self._tipo_ast(n.attrs.get('ref_campo_tipo') or 'i32')
+            return _t
         if k == 'id':
             nombre = self._nombre_id(n)
             slot = self._slot_visible(nombre)

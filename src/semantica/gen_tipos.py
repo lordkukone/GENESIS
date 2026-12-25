@@ -30,7 +30,8 @@ from gen_tipos_ir import (  # noqa: E402
     nombre_ir_tipo as nombre_ir_tipo_comun, nombre_tipo as _nombre_tipo,
     normaliza_tipo as normaliza_tipo_comun, valida_payload_op)
 from gen_stdlib_rt import (  # noqa: E402
-    RT_FIRMAS, BUF_METODOS, BUF_CONSTRUCTORES, VEC_METODOS, ELEM_SFX)
+    RT_FIRMAS, RT_FIRMAS_PRUEBAS, BUF_METODOS, BUF_CONSTRUCTORES, VEC_METODOS,
+    ELEM_SFX)
 
 
 def _codigo_error_semantico(mensaje):
@@ -236,6 +237,7 @@ _NOMBRES_FN = set()
 RETORNO_ACTUAL = []
 ORIGEN_REF_ACTUAL = []
 ORIGEN_REF_FN = {}
+PRESTAMO_CAMPO = {}
 _METODOS_MUTANTES = frozenset((
     'push_str', 'append', 'agregar', 'push', 'push_char', 'clear', 'limpiar',
     'set_str', 'poner', 'asignar', 'set', 'pop', 'sacar', 'enviar', 'sumar',
@@ -275,7 +277,7 @@ def _plantilla_builtin(nombre, genericos, campos):
     return nodo
 
 
-def _registra_builtins_stdlib():
+def _registra_builtins_stdlib(pruebas_internas=False):
     """Tipos integrados String, Buffer y Vec<T> y runtime __rt_*."""
     for nombre in ('String', 'Buffer'):
         ESTRUCTURAS[nombre] = {'_ptr': 'str'}
@@ -291,6 +293,9 @@ def _registra_builtins_stdlib():
         'Mutex', ['T'], [('_ptr', 'str')])
     for nombre, (ret, params) in RT_FIRMAS.items():
         FUNCIONES[nombre] = (ret, list(params))
+    if pruebas_internas:
+        for nombre, (ret, params) in RT_FIRMAS_PRUEBAS.items():
+            FUNCIONES[nombre] = (ret, list(params))
     for base in ('String', 'Buffer'):
         for alias, (_canon, ret, args) in BUF_METODOS.items():
             FUNCIONES[base + '_' + alias] = (ret, [base] + list(args))
@@ -1826,7 +1831,7 @@ def _liga_patron_parametro(p, tipo_p, amb):
         raise ErrorTipos('patron no permitido en parametro de referencia', nodo=p)
     if _patron_tiene_variante(pat, True):
         raise ErrorTipos('patron refutable no permitido en parametro', nodo=p)
-    _liga_subpatron(pat, tipo_p, amb, p, False)
+    _liga_subpatron(pat, tipo_p, amb, p, bool(p.attrs.get('mutable', False)))
 
 
 def _liga_patron_enum(vdef, enum_nombre, variante, forma_pat, binds, amb_arm, nodo,
@@ -2204,7 +2209,7 @@ def _comprueba_lambda(n, amb, esperado=None):
     amb_lam = Ambito(amb)
     amb_lam.limite_lambda = amb_lam
     for p, tp in zip(params, tipos_p):
-        amb_lam.declara(p.attrs['nombre'], tp)
+        amb_lam.declara(p.attrs['nombre'], tp, p.attrs.get('mutable', False))
     cuerpo = n.attrs['cuerpo']
     RETORNO_ACTUAL.append(None)
     try:
@@ -3023,6 +3028,10 @@ def _comprueba_expr(n, amb, esperado=None):
             if otros and (es_mut or any(m for m, _ in otros)):
                 raise ErrorTipos('prestamo conflictivo: %s' % dest_nombre, nodo=n)
             n.attrs['alias_de'] = dest_nombre
+            if nombre in PRESTAMO_CAMPO:
+                _rc_raiz, _rc_campo = PRESTAMO_CAMPO[nombre]
+                n.attrs['ref_campo'] = (_rc_raiz, _rc_campo)
+                n.attrs['ref_campo_tipo'] = tipo
             return tipo
         if any(m for m, _ in amb.prestamos_activos(amb_dest, nombre)):
             raise ErrorTipos('no se puede leer una variable con prestamo mutable activo: %s' % nombre, nodo=n)
@@ -3526,18 +3535,30 @@ def _recolecta_ids(x, out):
             _recolecta_ids(_v, out)
 
 
-def comprueba_bloque(b, amb, tipo_ret, en_bucle=False):
+def _filtra_prestamos_nll(amb, usados):
+    """Caduca prestamos cuyo nombre de referencia ya no se usa en ningun ambito."""
+    a = amb
+    while a:
+        a.prestamos = [pr for pr in a.prestamos
+                       if pr[3] == pr[1] or pr[3] in usados]
+        a = a.padre
+
+
+def comprueba_bloque(b, amb, tipo_ret, en_bucle=False, futuro=None):
     amb = Ambito(amb)
     termina = False
+    futuro = set(futuro or ())
     sentencias = b.attrs['sentencias']
     for i, s in enumerate(sentencias):
-        # NLL: un prestamo declarado en este bloque caduca tras su ultimo uso
-        usados = set()
+        # NLL: un prestamo caduca tras su ultimo uso, tambien en bloques anidados
+        usados = set(futuro)
         for siguiente in sentencias[i:]:
             _recolecta_ids(siguiente, usados)
-        amb.prestamos = [pr for pr in amb.prestamos
-                         if pr[3] == pr[1] or pr[3] in usados]
-        termina = comprueba_sentencia(s, amb, tipo_ret, en_bucle)
+        _filtra_prestamos_nll(amb, usados)
+        resto = set(futuro)
+        for siguiente in sentencias[i + 1:]:
+            _recolecta_ids(siguiente, resto)
+        termina = comprueba_sentencia(s, amb, tipo_ret, en_bucle, resto)
     return termina
 
 
@@ -3579,13 +3600,22 @@ def _comprueba_let_prestamo(s, amb, anot=None):
     ref = s.attrs['valor']
     nombre_ref = s.attrs['nombre']
     interno = ref.attrs['valor']
-    if interno.kind != 'id':
-        raise ErrorTipos('prestamo solo de una variable local', nodo=ref)
-    objetivo = interno.attrs['nombre']
+    if interno.kind == 'id':
+        objetivo = interno.attrs['nombre']
+    elif interno.kind == 'campo' and interno.attrs['base'].kind == 'id':
+        objetivo = interno.attrs['base'].attrs['nombre']
+    else:
+        raise ErrorTipos('prestamo solo de una variable local (o de un campo suyo)', nodo=ref)
     try:
-        amb_destino, tipo_destino, ref_destino = amb.resuelve(objetivo)
+        amb_destino, tipo_base, ref_destino = amb.resuelve(objetivo)
     except ErrorTipos:
         raise ErrorTipos('no declarado: %s' % objetivo, nodo=interno)
+    if interno.kind == 'campo':
+        tipo_destino = _tipo_campo_lvalue(tipo_base, interno.attrs['nombre'], interno)
+        s.attrs['prestamo_campo'] = interno.attrs['nombre']
+        PRESTAMO_CAMPO[nombre_ref] = (objetivo, interno.attrs['nombre'])
+    else:
+        tipo_destino = tipo_base
     if ref_destino is not None:
         raise ErrorTipos('no se puede prestar un prestamo: %s' % objetivo, nodo=ref)
     if _fuera_de_lambda(amb, amb_destino):
@@ -3633,6 +3663,10 @@ def _comprueba_lvalue(target, amb):
             if amb.prestamos_activos(dest_amb, dest_nombre, ignorar=nombre):
                 raise ErrorTipos('prestamo mutable conflictivo: %s ya esta prestada' % dest_nombre, nodo=target)
             target.attrs['alias_de'] = dest_nombre
+            if nombre in PRESTAMO_CAMPO:
+                _rc_raiz, _rc_campo = PRESTAMO_CAMPO[nombre]
+                target.attrs['ref_campo'] = (_rc_raiz, _rc_campo)
+                target.attrs['ref_campo_tipo'] = tipo
             return tipo, dest_nombre
         if amb.prestamos_activos(amb_destino, nombre):
             raise ErrorTipos('no se puede modificar una variable prestada: %s' % nombre, nodo=target)
@@ -3666,13 +3700,13 @@ def _comprueba_lvalue(target, amb):
     raise ErrorTipos('destino de asignacion no valido: solo variable, indice o campo', nodo=target)
 
 
-def _comprueba_brazo_match(cuerpo, amb, tipo_ret, en_bucle):
+def _comprueba_brazo_match(cuerpo, amb, tipo_ret, en_bucle, futuro=None):
     if cuerpo.kind == 'bloque':
-        return comprueba_bloque(cuerpo, amb, tipo_ret, en_bucle)
-    return comprueba_sentencia(cuerpo, amb, tipo_ret, en_bucle)
+        return comprueba_bloque(cuerpo, amb, tipo_ret, en_bucle, futuro)
+    return comprueba_sentencia(cuerpo, amb, tipo_ret, en_bucle, futuro)
 
 
-def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
+def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
     k = s.kind
     if k == 'let':
         valor = s.attrs['valor']
@@ -3782,11 +3816,11 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
             for aa, ss in sn.items():
                 aa.movidos.clear(); aa.movidos.update(ss)
         _s0 = _snap_mov()
-        a = comprueba_bloque(s.attrs['si'], amb, tipo_ret, en_bucle)
+        a = comprueba_bloque(s.attrs['si'], amb, tipo_ret, en_bucle, futuro)
         _s1 = _snap_mov()
         if s.attrs['no']:
             _rest_mov(_s0)
-            b = comprueba_bloque(s.attrs['no'], amb, tipo_ret, en_bucle)
+            b = comprueba_bloque(s.attrs['no'], amb, tipo_ret, en_bucle, futuro)
             _s2 = _snap_mov()
         else:
             b = False
@@ -3807,7 +3841,10 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
         c = comprueba_expr(s.attrs['cond'], amb)
         if c != 'bool':
             raise ErrorTipos('la condicion del while es ' + _nombre_tipo(c))
-        comprueba_bloque(s.attrs['cuerpo'], amb, tipo_ret, True)
+        fut_loop = set(futuro or ())
+        _recolecta_ids(s.attrs['cond'], fut_loop)
+        _recolecta_ids(s.attrs['cuerpo'], fut_loop)
+        comprueba_bloque(s.attrs['cuerpo'], amb, tipo_ret, True, fut_loop)
         return False
     if k == 'for':
         ti = comprueba_expr(s.attrs['ini'], amb)
@@ -3817,7 +3854,9 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
         amb2 = Ambito(amb)
         amb2.comprueba_sin_sombra_prestada(s.attrs['var'])
         amb2.declara(s.attrs['var'], 'i32')
-        comprueba_bloque(s.attrs['cuerpo'], amb2, tipo_ret, True)
+        fut_loop = set(futuro or ())
+        _recolecta_ids(s.attrs['cuerpo'], fut_loop)
+        comprueba_bloque(s.attrs['cuerpo'], amb2, tipo_ret, True, fut_loop)
         return False
     if k == 'gpu':
         # gpu(cuda)/gpu(tensor): los buffers (a, b, c) son simbolicos del kernel
@@ -3829,7 +3868,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
         unidad = s.attrs.get('unidad')
         if unidad == 'rt':
             try:
-                comprueba_bloque(s.attrs['cuerpo'], Ambito(amb), tipo_ret, en_bucle)
+                comprueba_bloque(s.attrs['cuerpo'], Ambito(amb), tipo_ret, en_bucle, futuro)
                 s.attrs['rt_valido'] = True
                 return False
             except ErrorTipos:
@@ -3897,7 +3936,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
                     raise ErrorTipos('patron de variante no corresponde a %s' % tv_nombre, nodo=s)
                 else:
                     raise ErrorTipos('patron %r no corresponde a %s' % (patron, tv_nombre), nodo=s)
-                if not _comprueba_brazo_match(cuerpo, amb_arm, tipo_ret, en_bucle):
+                if not _comprueba_brazo_match(cuerpo, amb_arm, tipo_ret, en_bucle, futuro):
                     todos_terminan = False
             if not hay_comodin:
                 faltan = [v for v in info['orden'] if v not in vistos]
@@ -3950,7 +3989,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
                     patrones.append(patron)
                 else:
                     raise ErrorTipos('patron %r no corresponde a %s' % (patron, _nombre_tipo(tv)), nodo=s)
-                if not _comprueba_brazo_match(cuerpo, amb_arm, tipo_ret, en_bucle):
+                if not _comprueba_brazo_match(cuerpo, amb_arm, tipo_ret, en_bucle, futuro):
                     todos_terminan = False
             if not hay_comodin:
                 faltan = []
@@ -3995,7 +4034,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
                     raise ErrorTipos('patron de variante no corresponde a %s' % tv_nombre, nodo=s)
                 else:
                     raise ErrorTipos('patron %r no corresponde a %s' % (patron, tv_nombre), nodo=s)
-                if not _comprueba_brazo_match(cuerpo, amb_arm, tipo_ret, en_bucle):
+                if not _comprueba_brazo_match(cuerpo, amb_arm, tipo_ret, en_bucle, futuro):
                     todos_terminan = False
             if not hay_exhaustivo:
                 if not patrones:
@@ -4028,7 +4067,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
                     raise ErrorTipos('patron de variante no corresponde a %s' % tv_nombre, nodo=s)
                 else:
                     raise ErrorTipos('patron %r no corresponde a %s' % (patron, tv_nombre), nodo=s)
-                if not _comprueba_brazo_match(cuerpo, amb_arm, tipo_ret, en_bucle):
+                if not _comprueba_brazo_match(cuerpo, amb_arm, tipo_ret, en_bucle, futuro):
                     todos_terminan = False
             if not hay_exhaustivo:
                 if not patrones:
@@ -4056,7 +4095,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
                 raise ErrorTipos('patron %s duplicado en match' % patron, nodo=s)
             else:
                 vistos.add(patron)
-            if not _comprueba_brazo_match(cuerpo, amb, tipo_ret, en_bucle):
+            if not _comprueba_brazo_match(cuerpo, amb, tipo_ret, en_bucle, futuro):
                 todos_terminan = False
         if not hay_comodin:
             raise ErrorTipos('match sobre %s requiere comodin _' % _nombre_tipo(tv), nodo=s)
@@ -4117,9 +4156,9 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
     raise ErrorTipos('sentencia desconocida: ' + k)
 
 
-def comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
+def comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
     try:
-        return _comprueba_sentencia(s, amb, tipo_ret, en_bucle)
+        return _comprueba_sentencia(s, amb, tipo_ret, en_bucle, futuro)
     except ErrorTipos as e:
         if e.linea is None:
             e.ubicar(s)
@@ -4142,7 +4181,8 @@ def _comprueba_fn_especializada(d, ret_conc):
             _valida_tipo_concreto(tipo_p[2], p, 'parametro %s' % p.attrs['nombre'])
             tipo_p = tipo_p[2]
         try:
-            amb.declara(p.attrs['nombre'], tipo_p)
+            amb.declara(p.attrs['nombre'], tipo_p,
+                        p.attrs.get('mutable', False))
         except ErrorTipos as e:
             if e.linea is None:
                 e.ubicar(p)
@@ -4650,10 +4690,11 @@ def _datos_firma_metodo(m):
     return len(gen), tiene_self, tipos_p, _sustituir_tipo(m.attrs['ret'], mapa)
 
 
-def analiza(ast):
+def analiza(ast, pruebas_internas=False):
     # 0) estado limpio en cada compilacion + funciones nativas y structs
     FUNCIONES.clear()
     CONSTANTES.clear()
+    PRESTAMO_CAMPO.clear()
     ORIGEN_REF_FN.clear()
     ESTRUCTURAS.clear()
     STRUCT_PLANTILLAS.clear()
@@ -4692,7 +4733,7 @@ def analiza(ast):
     FUNCIONES['u32_rotr'] = ('i32', ['i32', 'i32'])
     FUNCIONES['ord'] = ('i32', ['str'])
     FUNCIONES['len'] = ('i32', ['str'])
-    _registra_builtins_stdlib()
+    _registra_builtins_stdlib(pruebas_internas=pruebas_internas)
     _carga_constantes(ast)
     stdlib_sombreados = set()
     plantillas_decl = {}
@@ -4924,7 +4965,8 @@ def analiza(ast):
         if ret == '$INF' and not d.attrs.get('genericos'):
             amb = Ambito()
             for p in d.attrs['params']:
-                amb.declara(p.attrs['nombre'], p.attrs['tipo'])
+                amb.declara(p.attrs['nombre'], p.attrs['tipo'],
+                            p.attrs.get('mutable', False))
             try:
                 t = comprueba_expr(d.attrs['cuerpo'], amb)
             except Exception:
@@ -4971,7 +5013,8 @@ def analiza(ast):
             elif _es_tipo_fn(tipo_p):
                 p.attrs['firma_fn'] = _firma_concreta(tipo_p)
             try:
-                amb.declara(p.attrs['nombre'], tipo_p)
+                amb.declara(p.attrs['nombre'], tipo_p,
+                            p.attrs.get('mutable', False))
             except ErrorTipos as e:
                 if e.linea is None:
                     e.ubicar(p)
