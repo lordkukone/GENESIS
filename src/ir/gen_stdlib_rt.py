@@ -3740,8 +3740,9 @@ def mem_llvm_code():
 @__gen_mem_n = internal global i64 0
 @__gen_mem_cap = internal global i64 0
 @__gen_mem_atexit = internal global i32 0
+@__gen_mem_lock_v = internal global i32 0
 
-define internal void @__gen_mem_liberar_todo() {
+define internal void @__gen_mem_liberar_todo_body() {
 entry:
   %n = load i64, ptr @__gen_mem_n
   %ptrs = load ptr, ptr @__gen_mem_ptrs
@@ -3769,7 +3770,7 @@ reset:
   ret void
 }
 
-define internal ptr @__gen_mem_alloc(i64 %size) {
+define internal ptr @__gen_mem_alloc_body(i64 %size) {
 entry:
   %esz = icmp eq i64 %size, 0
   %sz = select i1 %esz, i64 1, i64 %size
@@ -3817,16 +3818,81 @@ store:
   ret ptr %p
 }
 
-define internal i32 @__rt_memoria_viva() {
+define internal i32 @__rt_memoria_viva_body() {
 entry:
   %n = load i64, ptr @__gen_mem_n
   %v = trunc i64 %n to i32
   ret i32 %v
 }
 
+define internal void @__rt_memoria_liberar_body() {
+entry:
+  call void @__gen_mem_liberar_todo_body()
+  ret void
+}
+
+define internal void @__gen_mem_liberar_todo() {
+entry:
+  br label %spin
+spin:
+  %old = atomicrmw xchg ptr @__gen_mem_lock_v, i32 1 acquire
+  %was = icmp eq i32 %old, 0
+  br i1 %was, label %lock, label %wait
+wait:
+  %w = load atomic volatile i32, ptr @__gen_mem_lock_v monotonic, align 4
+  %wz = icmp eq i32 %w, 0
+  br i1 %wz, label %spin, label %wait
+lock:
+  call void @__gen_mem_liberar_todo_body()
+  store atomic i32 0, ptr @__gen_mem_lock_v release, align 4
+  ret void
+}
+define internal ptr @__gen_mem_alloc(i64 %size) {
+entry:
+  br label %spin
+spin:
+  %old = atomicrmw xchg ptr @__gen_mem_lock_v, i32 1 acquire
+  %was = icmp eq i32 %old, 0
+  br i1 %was, label %lock, label %wait
+wait:
+  %w = load atomic volatile i32, ptr @__gen_mem_lock_v monotonic, align 4
+  %wz = icmp eq i32 %w, 0
+  br i1 %wz, label %spin, label %wait
+lock:
+  %r = call ptr @__gen_mem_alloc_body(i64 %size)
+  store atomic i32 0, ptr @__gen_mem_lock_v release, align 4
+  ret ptr %r
+}
+define internal i32 @__rt_memoria_viva() {
+entry:
+  br label %spin
+spin:
+  %old = atomicrmw xchg ptr @__gen_mem_lock_v, i32 1 acquire
+  %was = icmp eq i32 %old, 0
+  br i1 %was, label %lock, label %wait
+wait:
+  %w = load atomic volatile i32, ptr @__gen_mem_lock_v monotonic, align 4
+  %wz = icmp eq i32 %w, 0
+  br i1 %wz, label %spin, label %wait
+lock:
+  %r = call i32 @__rt_memoria_viva_body()
+  store atomic i32 0, ptr @__gen_mem_lock_v release, align 4
+  ret i32 %r
+}
 define internal void @__rt_memoria_liberar() {
 entry:
-  call void @__gen_mem_liberar_todo()
+  br label %spin
+spin:
+  %old = atomicrmw xchg ptr @__gen_mem_lock_v, i32 1 acquire
+  %was = icmp eq i32 %old, 0
+  br i1 %was, label %lock, label %wait
+wait:
+  %w = load atomic volatile i32, ptr @__gen_mem_lock_v monotonic, align 4
+  %wz = icmp eq i32 %w, 0
+  br i1 %wz, label %spin, label %wait
+lock:
+  call void @__rt_memoria_liberar_body()
+  store atomic i32 0, ptr @__gen_mem_lock_v release, align 4
   ret void
 }
 '''
