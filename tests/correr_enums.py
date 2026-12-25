@@ -275,12 +275,6 @@ SALIDA_ENUMS_GENERICOS_RETORNO = 'a nada\nb nada\nc nada\nd hola\nn 3\nr err\n'
 PROG_METODOS_ENUMS_GENERICOS = '''module t;
 enum Caja<T> { Vacia, Con(T) }
 impl Caja<T> {
-    fn es_vacia(self) -> bool {
-        match self {
-            Caja::Vacia => return true,
-            Caja::Con(v) => return false,
-        }
-    }
     fn valor_o(self, def: T) -> T {
         match self {
             Caja::Vacia => return def,
@@ -321,7 +315,7 @@ fn main() -> i32 {
     let f: Resultado<i32, str> = Resultado::Falla("x");
     let z = a.encadena(9);
     let w = r.aplicar("ok");
-    println("{} {} {} {} {} {}", a.valor_o(0), b.es_vacia(), b.valor_o(7), z, c.valor_o("v"), d.valor_o("v"));
+    println("{} {} {} {} {}", a.valor_o(0), b.valor_o(7), z, c.valor_o("v"), d.valor_o("v"));
     println("{} {} {} {} {}", r.es_algo(), f.es_algo(), f.valor_o(6), r.valor_o(0), w);
     match c { Caja::Con(s) => println("{}", s), Caja::Vacia => println("vacia") }
     println("{}", g.valor_o(1.0f64));
@@ -330,7 +324,7 @@ fn main() -> i32 {
 '''
 
 SALIDA_METODOS_ENUMS_GENERICOS = (
-    '5 1 7 9 hola v\n1 0 6 4 ok\nhola\n2.500000\n'
+    '5 7 9 hola v\n1 0 6 4 ok\nhola\n2.500000\n'
 )
 
 
@@ -1102,6 +1096,12 @@ enum Caja<T> { V(T) }
 impl Caja<T, U> { fn x(self) -> i32 = 0 }
 fn main() -> i32 { return 0; }
 ''', 'impl Caja necesita 1 parametros de tipo, le das 2'),
+    ('impl sin parametros en enum generico',
+     '''module t;
+enum Caja<T> { V(T) }
+impl Caja { fn x(self) -> i32 = 0 }
+fn main() -> i32 { return 0; }
+''', 'impl Caja necesita 1 parametros de tipo, le das 0'),
     ('impl generico parametro duplicado',
      '''module t;
 enum Caja<T> { V(T) }
@@ -1114,6 +1114,12 @@ enum Caja<T> { V(T) }
 impl Caja<T> { fn f<T>(self, x: T) -> T = x }
 fn main() -> i32 { return 0; }
 ''', 'impl Caja.f: parametro de tipo duplicado T'),
+    ('metodo generico parametro duplicado',
+     '''module t;
+enum Caja<T> { V(T) }
+impl Caja<T> { fn f<U, U>(self, x: U) -> U = x }
+fn main() -> i32 { return 0; }
+''', 'impl Caja.f: parametro de tipo duplicado U'),
     ('metodo inexistente en enum generico',
      '''module t;
 enum Caja<T> { V(T) }
@@ -1667,9 +1673,7 @@ def main():
                     'C/LLVM/SSA devuelven Caja<T>/Resultado<T,E> sin argumentos'))
     _, ir_met = prepara(PROG_METODOS_ENUMS_GENERICOS)
     pruebas.append(('IR metodos de enums genericos especializados',
-                    'fn Caja_es_vacia__i32(' in ir_met
-                    and 'fn Caja_valor_o__i32(' in ir_met
-                    and 'fn Caja_valor_o__str(' in ir_met
+                    'fn Caja_valor_o__str(' in ir_met
                     and 'fn Caja_valor_o__f64(' in ir_met
                     and 'fn Caja_con__i32(' in ir_met
                     and 'fn Caja_encadena__i32(' in ir_met

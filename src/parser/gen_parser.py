@@ -238,15 +238,7 @@ class Parser:
                     raise ErrorSintaxis('impl generico no soportado',
                                         linea=self.mira()[2], columna=self.mira()[3])
                 primero = self.come(tipo='ID')[1]
-                genericos = []
-                if self.es('<'):
-                    self.come('<')
-                    while True:
-                        genericos.append(self.come(tipo='ID')[1])
-                        if not self.es(','):
-                            break
-                        self.come(',')
-                    self._cierra_generico()
+                genericos = self._parametros_genericos()
                 rasgo = None
                 if self.es('for'):
                     if genericos:
@@ -267,15 +259,7 @@ class Parser:
             elif self.es('struct'):
                 self.come('struct')
                 nombre = self.come(tipo='ID')[1]
-                genericos = []
-                if self.es('<'):
-                    self.come('<')
-                    while True:
-                        genericos.append(self.come(tipo='ID')[1])
-                        if not self.es(','):
-                            break
-                        self.come(',')
-                    self._cierra_generico()
+                genericos = self._parametros_genericos()
                 self.come('{')
                 campos = []
                 while not self.es('}'):
@@ -304,15 +288,7 @@ class Parser:
             self.come('.')
             receptor = nombre
             nombre = self.come(tipo='ID')[1]
-        genericos = []
-        if self.es('<'):
-            self.come('<')
-            while True:
-                genericos.append(self.come(tipo='ID')[1])
-                if not self.es(','):
-                    break
-                self.come(',')
-            self.come('>')
+        genericos = self._parametros_genericos()
         self.come('(')
         params = []
         if not self.es(')'):
@@ -351,15 +327,7 @@ class Parser:
         ini = self.mira()
         self.come('enum')
         nombre = self.come(tipo='ID')[1]
-        genericos = []
-        if self.es('<'):
-            self.come('<')
-            while True:
-                genericos.append(self.come(tipo='ID')[1])
-                if not self.es(','):
-                    break
-                self.come(',')
-            self._cierra_generico()
+        genericos = self._parametros_genericos()
         self.come('{')
         variantes = []
         while not self.es('}'):
@@ -469,6 +437,18 @@ class Parser:
             self._cierra_generico()
             return {'base': nombre, 'generico': args}
         return nombre
+
+    def _parametros_genericos(self):
+        genericos = []
+        if self.es('<'):
+            self.come('<')
+            while True:
+                genericos.append(self.come(tipo='ID')[1])
+                if not self.es(','):
+                    break
+                self.come(',')
+            self._cierra_generico()
+        return genericos
 
     def _cierra_generico(self):
         # Soporta cierres anidados como Option<Result<i32, str>>, que el lexer

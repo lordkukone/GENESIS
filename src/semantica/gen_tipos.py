@@ -4460,24 +4460,29 @@ def analiza(ast):
         if d.kind == 'impl':
             gen_impl = list(d.attrs.get('genericos') or [])
             tipo_impl = d.attrs['tipo']
-            if gen_impl:
-                plantilla = plantillas_decl.get(tipo_impl)
-                if plantilla is None:
-                    raise ErrorTipos('%s no es un enum o struct generico' % tipo_impl, nodo=d)
+            plantilla = plantillas_decl.get(tipo_impl)
+            if plantilla is not None:
                 gen_tpl = plantilla.attrs.get('genericos') or []
                 if len(set(gen_impl)) != len(gen_impl):
                     raise ErrorTipos('impl %s: parametro de tipo duplicado' % tipo_impl, nodo=d)
                 if len(gen_impl) != len(gen_tpl):
                     raise ErrorTipos('impl %s necesita %d parametros de tipo, le das %d' % (
                         tipo_impl, len(gen_tpl), len(gen_impl)), nodo=d)
+            elif gen_impl:
+                raise ErrorTipos('%s no es un enum o struct generico' % tipo_impl, nodo=d)
             for m in d.attrs['metodos']:
-                if gen_impl:
-                    propios = list(m.attrs.get('genericos') or [])
-                    repetidos = [g for g in propios if g in gen_impl]
-                    if repetidos:
+                propios = list(m.attrs.get('genericos') or [])
+                vistos_g = set()
+                for g in gen_impl + propios:
+                    if g in vistos_g:
                         raise ErrorTipos('impl %s.%s: parametro de tipo duplicado %s' % (
-                            tipo_impl, m.attrs['nombre'], repetidos[0]), nodo=m)
+                            tipo_impl, m.attrs['nombre'], g), nodo=m)
+                    vistos_g.add(g)
+                if gen_impl:
                     m.attrs['genericos'] = gen_impl + propios
+                if m.attrs.get('genericos') and (not m.attrs['params'] or m.attrs['params'][0].attrs['nombre'] != 'self'):
+                    raise ErrorTipos('%s.%s: metodo generico sin self no soportado' % (
+                        tipo_impl, m.attrs['nombre']), nodo=m)
                 for p in m.attrs['params']:
                     if p.attrs['nombre'] == 'self' and not p.attrs['tipo']:
                         if gen_impl:
@@ -4534,9 +4539,6 @@ def analiza(ast):
     for d in ast.attrs['decls']:
         if d.kind == 'impl':
             for m in d.attrs['metodos']:
-                if m.attrs.get('genericos') and (not m.attrs['params'] or m.attrs['params'][0].attrs['nombre'] != 'self'):
-                    raise ErrorTipos('%s.%s: metodo generico sin self no soportado' % (
-                        d.attrs['tipo'], m.attrs['nombre']), nodo=m)
                 original = m.attrs['nombre']
                 cal = d.attrs['tipo'] + '_' + original
                 if cal in vistos_metodos:
