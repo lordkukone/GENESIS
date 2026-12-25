@@ -41,7 +41,7 @@ ENV['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
 
 def prepara(fuente):
     ast = parsear(fuente)
-    analiza(ast)
+    analiza(ast, pruebas_internas=True)
     ir = a_ir(ast)
     exige_ir_valida(ir)
     ir_ssa = a_ssa(ir)
@@ -482,14 +482,30 @@ fn main() -> i32 {
 module refs;
 fn main() -> i32 {
     mut total = 0;
-    for i in 0..500 {
+    for i in 0..5000 {
         let f = |x: i32| x + i;
         total += f(1);
     }
     println("{} {}", total, __rt_memoria_viva());
     return 0;
 }
-''', '125250 500\n'),
+''', '12502500 0\n'),
+    ('closure_memoria_bucle_celdas', r'''
+module refs;
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    mut total = 0;
+    for i in 0..2000 {
+        let mut x = i;
+        let inc = || { x += 1; };
+        inc();
+        total += x;
+    }
+    let z = __rt_memoria_viva();
+    println("{} {} {}", a, total, z);
+    return 0;
+}
+''', '0 2001000 0\n'),
     ('nll_prestamo_caduca', r'''
 module refs;
 fn main() -> i32 {
@@ -513,6 +529,47 @@ fn main() -> i32 {
     return 0;
 }
 ''', 'x=2\n'),
+    ('nll_ultimo_uso_en_bloque_anidado', r'''
+module refs;
+fn main() -> i32 {
+    mut x = 1;
+    let r = &mut x;
+    if 1 == 1 {
+        r += 1;
+        x += 10;
+    }
+    println("x={}", x);
+    return 0;
+}
+''', 'x=12\n'),
+    ('nll_compartido_caduca_en_rama', r'''
+module refs;
+fn main() -> i32 {
+    mut x = 1;
+    let r = &x;
+    if 1 == 1 {
+        println("r={}", r);
+        x = 5;
+    }
+    println("x={}", x);
+    return 0;
+}
+''', 'r=1\nx=5\n'),
+    ('mut_param_con_referencia', r'''
+module refs;
+fn ajusta(mut x: i32, m: &mut i32) -> i32 {
+    x += 1;
+    m += 10;
+    return x + m;
+}
+fn main() -> i32 {
+    let a = 5;
+    mut b = 1;
+    let r = ajusta(a, &mut b);
+    println("{} {} {}", a, b, r);
+    return 0;
+}
+''', '5 11 17\n'),
     ('twophase_push_len', r'''
 module refs;
 fn main() -> i32 {
@@ -670,6 +727,38 @@ fn main() -> i32 {
     return 0;
 }
 ''', 'prestamo mutable conflictivo: x ya esta prestada'),
+    ('nll_prestamo_vivo_en_rama', r'''
+module refs;
+fn main() -> i32 {
+    mut x = 1;
+    let r = &x;
+    if 1 == 1 {
+        x = 2;
+        println("r={}", r);
+    }
+    return 0;
+}
+''', 'no se puede modificar una variable prestada: x'),
+    ('nll_mut_vivo_hasta_ultimo_uso', r'''
+module refs;
+fn main() -> i32 {
+    mut x = 1;
+    let m = &mut x;
+    x = 2;
+    let y = m;
+    return y;
+}
+''', 'no se puede modificar una variable prestada: x'),
+    ('param_inmutable_no_muta', r'''
+module refs;
+fn cambia(x: i32) -> i32 {
+    x += 1;
+    return x;
+}
+fn main() -> i32 {
+    return cambia(1);
+}
+''', 'variable inmutable: x (usa mut)'),
     ('shared_con_mut_activo', r'''
 module refs;
 fn main() -> i32 {
@@ -914,6 +1003,53 @@ fn main() -> i32 {
     return a + b;
 }
 """, 'uso despues de mover: t'),
+    ('memoria_liberar_no_expuesto', r"""
+module refs;
+fn main() -> i32 {
+    __rt_memoria_liberar();
+    return 0;
+}
+""", 'funcion no declarada: __rt_memoria_liberar'),
+    ('memoria_viva_no_expuesto', r"""
+module refs;
+fn main() -> i32 {
+    return __rt_memoria_viva();
+}
+""", 'funcion no declarada: __rt_memoria_viva'),
+]
+
+
+NEGATIVOS += [
+    ('campo_mut_inmutable', r"""
+module refs;
+struct P { x: i32, y: i32 }
+fn main() -> i32 {
+    let p = P { x: 1, y: 2 };
+    let r = &mut p.x;
+    r += 1;
+    return r;
+}
+""", 'prestamo mutable de variable inmutable'),
+    ('campo_dos_prestamos', r"""
+module refs;
+struct P { x: i32, y: i32 }
+fn main() -> i32 {
+    mut p = P { x: 1, y: 2 };
+    let r = &mut p.x;
+    let s = &p.x;
+    return r + s;
+}
+""", 'conflictivo'),
+    ('campo_assign_prestado', r"""
+module refs;
+struct P { x: i32, y: i32 }
+fn main() -> i32 {
+    mut p = P { x: 1, y: 2 };
+    let r = &p.x;
+    p.x = 9;
+    return r;
+}
+""", 'no se puede modificar una variable prestada'),
 ]
 
 
