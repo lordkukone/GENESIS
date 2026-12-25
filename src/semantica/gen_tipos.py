@@ -384,7 +384,7 @@ def _es_tipo_move(t):
     if isinstance(t, str):
         if t in ('i32', 'f32', 'f64', 'bool', 'str', 'char', 'void'):
             return False
-        if t == 'String':
+        if t in ('String', '__tarea'):
             return True
         if t in ESTRUCTURAS:
             for _cn, ct in ESTRUCTURAS[t].items():
@@ -401,7 +401,7 @@ def _es_tipo_move(t):
             return False
     if isinstance(t, tuple) and t:
         if t[0] == 'struct':
-            if t[1] in ('Vec', 'Canal', 'Atomico'):
+            if t[1] in ('Vec', 'Canal', 'Atomico', 'Mutex'):
                 return True
             try:
                 clave = _clave_estructura(t)
@@ -1842,6 +1842,9 @@ def _liga_patron_enum(vdef, enum_nombre, variante, forma_pat, binds, amb_arm, no
             raise ErrorTipos('el patron %s::%s no liga variables' % (enum_nombre, variante), nodo=nodo)
         if forma_pat == 'struct':
             raise ErrorTipos('el patron %s::%s no usa campos' % (enum_nombre, variante), nodo=nodo)
+        if forma_pat == 'tupla':
+            raise ErrorTipos('el patron %s::%s no usa argumentos posicionales' % (
+                enum_nombre, variante), nodo=nodo)
         return
     if forma == 'tupla':
         if forma_pat != 'tupla':
@@ -2931,6 +2934,8 @@ def _comprueba_expr(n, amb, esperado=None):
         t_aw = comprueba_expr(n.attrs['expr'], amb)
         if t_aw != '__tarea':
             raise ErrorTipos('await necesita una tarea de spawn, das %s' % _nombre_tipo(t_aw), nodo=n)
+        if n.attrs['expr'].kind == 'id':
+            amb.marca_movido(n.attrs['expr'].attrs['nombre'])
         n.attrs['tipo_ret'] = 'i32'
         return 'i32'
     if k in ('constructor', 'enumctor'):
@@ -3174,9 +3179,10 @@ def _comprueba_expr(n, amb, esperado=None):
                 if not params_m or not (_compatible(params_m[0], tb) or _ref_self):
                     raise ErrorTipos('%s.%s: metodo sin parametro self no soportado' % (
                         _nombre_tipo(tb), nombre_m), nodo=fn)
+                _prestado = False
+                _b = fn.attrs['base']
                 if _ref_self:
                     n.attrs['self_ref'] = (bool(params_m[0][1]), params_m[0][2])
-                    _b = fn.attrs['base']
                     if params_m[0][1] and _b.kind == 'id' and not amb.es_mutable(_b.attrs['nombre']):
                         raise ErrorTipos('%s.%s: prestamo mutable de variable inmutable: %s (usa mut)' % (
                             _nombre_tipo(tb), nombre_m, _b.attrs['nombre']), nodo=fn)
@@ -3189,7 +3195,13 @@ def _comprueba_expr(n, amb, esperado=None):
                         if _ad is not None and _rfb is None:
                             _comprueba_conflicto_prestamo(amb, _ad, _b.attrs['nombre'],
                                                           bool(params_m[0][1]), fn)
-                _comprueba_args_concretos('%s.%s' % (_nombre_tipo(tb), nombre_m), args, params_m[1:], amb, n)
+                            _ad.prestamos.append((_ad, _b.attrs['nombre'], bool(params_m[0][1]), '__self'))
+                            _prestado = True
+                try:
+                    _comprueba_args_concretos('%s.%s' % (_nombre_tipo(tb), nombre_m), args, params_m[1:], amb, n)
+                finally:
+                    if _prestado:
+                        _ad.prestamos.pop()
                 fn.attrs['nombre'] = clave
                 n.attrs['tipo_ret'] = ret or 'void'
                 return ret or 'void'
@@ -3759,10 +3771,37 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False):
         c = comprueba_expr(s.attrs['cond'], amb)
         if c != 'bool':
             raise ErrorTipos('la condicion del if es ' + _nombre_tipo(c))
+        def _snap_mov():
+            r = {}
+            aa = amb
+            while aa:
+                r[aa] = set(aa.movidos)
+                aa = aa.padre
+            return r
+        def _rest_mov(sn):
+            for aa, ss in sn.items():
+                aa.movidos.clear(); aa.movidos.update(ss)
+        _s0 = _snap_mov()
         a = comprueba_bloque(s.attrs['si'], amb, tipo_ret, en_bucle)
-        b = False
+        _s1 = _snap_mov()
         if s.attrs['no']:
+            _rest_mov(_s0)
             b = comprueba_bloque(s.attrs['no'], amb, tipo_ret, en_bucle)
+            _s2 = _snap_mov()
+        else:
+            b = False
+            _s2 = _s0
+        if a and b:
+            pass
+        elif a:
+            _rest_mov(_s2 if s.attrs['no'] else _s0)
+        elif s.attrs['no'] and b:
+            _rest_mov(_s1)
+        else:
+            _m = {}
+            for aa in _s0:
+                _m[aa] = _s1.get(aa, set()) | _s2.get(aa, set())
+            _rest_mov(_m)
         return a and b
     if k == 'while':
         c = comprueba_expr(s.attrs['cond'], amb)

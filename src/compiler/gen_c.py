@@ -668,6 +668,10 @@ def c_de_ir(ir_texto):
         if m:
             nombre = m.group(2)
             args = _ref(m.group(3))
+            if nombre == '__rt_tarea_lanzar_i32' and modo_closures:
+                _mm = re.match(r'%t\d+', m.group(3).strip())
+                if _mm and tipos_temp.get(_mm.group(0)) == 'fn':
+                    args = '(__gen_rt_tarea_fn)(%s.code)' % _ref(_mm.group(0))
             if nombre in firmas_c:
                 ret = firmas_c[nombre][0]
                 out.append('    %s %s = %s(%s);' % (ret, _ref(m.group(1)), nombre, args))

@@ -874,6 +874,49 @@ fn main() -> i32 {
 ]
 
 
+NEGATIVOS += [
+    ('metodo_alias_self', r"""
+module refs;
+struct C { v: i32 }
+impl C {
+    fn f(&mut self, x: &mut i32) -> i32 {
+        x += 1;
+        self.v += 1;
+        return x + self.v;
+    }
+}
+fn main() -> i32 {
+    mut c = C { v: 1 };
+    return c.f(&mut c.v);
+}
+""", 'prestamo mutable conflictivo: c'),
+    ('move_entre_ramas', r"""
+module refs;
+fn main() -> i32 {
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    v.push(1);
+    let moved = v;
+    if argv(1) > 0 {
+        v = Vec<i32>::nuevo();
+    }
+    v.push(2);
+    return moved.len();
+}
+""", 'uso despues de mover: v'),
+    ('doble_await', r"""
+module refs;
+fn trabajo() -> i32 { return 42; }
+fn main() -> i32 {
+    let t = spawn trabajo();
+    let t2 = t;
+    let a = await t;
+    let b = await t2;
+    return a + b;
+}
+""", 'uso despues de mover: t'),
+]
+
+
 def main():
     fallos = []
     for nombre, fuente, salida in POSITIVOS:

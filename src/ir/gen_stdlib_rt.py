@@ -222,9 +222,37 @@ def _cstr_llvm(nombre, texto):
     return '@%s = private constant [%d x i8] c"%s"' % (nombre, len(datos), esc)
 
 
+def _at_c_code():
+    return r'''#ifndef __GEN_AT_HELPERS
+#define __GEN_AT_HELPERS
+#ifdef _MSC_VER
+#include <windows.h>
+#include <intrin.h>
+static int32_t __gen_at_load_seq(int32_t* p) { return (int32_t)InterlockedCompareExchange((volatile LONG*)p, 0, 0); }
+static int32_t __gen_at_load_acq(int32_t* p) { return (int32_t)InterlockedCompareExchange((volatile LONG*)p, 0, 0); }
+static int32_t __gen_at_load_rel(int32_t* p) { return *p; }
+static void __gen_at_store_seq(int32_t* p, int32_t v) { InterlockedExchange((volatile LONG*)p, (LONG)v); }
+static void __gen_at_store_rel(int32_t* p, int32_t v) { _ReadWriteBarrier(); *p = v; }
+static int32_t __gen_at_add_seq(int32_t* p, int32_t v) { return (int32_t)InterlockedExchangeAdd((volatile LONG*)p, (LONG)v); }
+static int32_t __gen_at_add_rel(int32_t* p, int32_t v) { return (int32_t)InterlockedExchangeAdd((volatile LONG*)p, (LONG)v); }
+static int32_t __gen_at_xchg_acq(int32_t* p, int32_t v) { return (int32_t)InterlockedExchange((volatile LONG*)p, (LONG)v); }
+#else
+static int32_t __gen_at_load_seq(int32_t* p) { return __atomic_load_n(p, __ATOMIC_SEQ_CST); }
+static int32_t __gen_at_load_acq(int32_t* p) { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
+static int32_t __gen_at_load_rel(int32_t* p) { return __atomic_load_n(p, __ATOMIC_RELAXED); }
+static void __gen_at_store_seq(int32_t* p, int32_t v) { __atomic_store_n(p, v, __ATOMIC_SEQ_CST); }
+static void __gen_at_store_rel(int32_t* p, int32_t v) { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
+static int32_t __gen_at_add_seq(int32_t* p, int32_t v) { return __atomic_fetch_add(p, v, __ATOMIC_SEQ_CST); }
+static int32_t __gen_at_add_rel(int32_t* p, int32_t v) { return __atomic_fetch_add(p, v, __ATOMIC_RELAXED); }
+static int32_t __gen_at_xchg_acq(int32_t* p, int32_t v) { return __atomic_exchange_n(p, v, __ATOMIC_ACQUIRE); }
+#endif
+#endif
+'''
+
+
 def rt_c_code():
     """Definiciones C de los helpers __rt_* (se insertan solo si se usan)."""
-    return r'''
+    return _at_c_code() + r'''
 #include <string.h>
 #include <errno.h>
 #include <windows.h>
@@ -1142,44 +1170,45 @@ static double __rt_canal_recibir_f64(const char* h) { int64_t b = __rt_canal_rec
 static void __rt_canal_enviar_f32(const char* h, float x) { double d = (double)x; int64_t b; memcpy(&b, &d, sizeof(b)); __rt_canal_enviar_b64(h, b); }
 static float __rt_canal_recibir_f32(const char* h) { int64_t b = __rt_canal_recibir_b64(h); double d; memcpy(&d, &b, sizeof(d)); return (float)d; }
 
+
 /* ---- atomico i32 ---- */
 static const char* __rt_atomico_nuevo_i32(int32_t v) {
     int32_t* p = (int32_t*)malloc(4);
     if (!p) __gen_rt_panic("PANIC: sin memoria");
-    __atomic_store_n(p, v, __ATOMIC_SEQ_CST);
+    __gen_at_store_seq(p, v);
     return (const char*)p;
 }
 static void __rt_atomico_sumar_i32(const char* h, int32_t v) {
     int32_t* p = (int32_t*)(void*)h;
-    __atomic_fetch_add(p, v, __ATOMIC_SEQ_CST);
+    __gen_at_add_seq(p, v);
 }
 static int32_t __rt_atomico_cargar_i32(const char* h) {
     int32_t* p = (int32_t*)(void*)h;
-    return __atomic_load_n(p, __ATOMIC_SEQ_CST);
+    return __gen_at_load_seq(p);
 }
 static int32_t __rt_atomico_cargar_relajado_i32(const char* h) {
     int32_t* p = (int32_t*)(void*)h;
-    return __atomic_load_n(p, __ATOMIC_RELAXED);
+    return __gen_at_load_rel(p);
 }
 static int32_t __rt_atomico_cargar_adquirir_i32(const char* h) {
     int32_t* p = (int32_t*)(void*)h;
-    return __atomic_load_n(p, __ATOMIC_ACQUIRE);
+    return __gen_at_load_acq(p);
 }
 static void __rt_atomico_guardar_i32(const char* h, int32_t v) {
     int32_t* p = (int32_t*)(void*)h;
-    __atomic_store_n(p, v, __ATOMIC_SEQ_CST);
+    __gen_at_store_seq(p, v);
 }
 static void __rt_atomico_guardar_liberar_i32(const char* h, int32_t v) {
     int32_t* p = (int32_t*)(void*)h;
-    __atomic_store_n(p, v, __ATOMIC_RELEASE);
+    __gen_at_store_rel(p, v);
 }
 static void __rt_atomico_sumar_relajado_i32(const char* h, int32_t v) {
     int32_t* p = (int32_t*)(void*)h;
-    __atomic_fetch_add(p, v, __ATOMIC_RELAXED);
+    __gen_at_add_rel(p, v);
 }
 
 /* ---- math ---- */
-static int32_t __rt_math_abs_i32(int32_t x) { return x < 0 ? -x : x; }
+static int32_t __rt_math_abs_i32(int32_t x) { return x < 0 ? (int32_t)(0u - (uint32_t)x) : x; }
 static float __rt_math_abs_f32(float x) { return x < 0.0f ? -x : x; }
 static double __rt_math_abs_f64(double x) { return x < 0.0 ? -x : x; }
 static int32_t __rt_math_min_i32(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -3640,14 +3669,18 @@ def rt_llvm_code():
 
 def mem_c_code():
     """Gestor C de entornos de closure y celdas (registro + liberacion)."""
-    return r'''
+    return _at_c_code() + r'''
 static void** __gen_mem_ptrs = NULL;
 static size_t __gen_mem_n = 0;
 static size_t __gen_mem_cap = 0;
 static int __gen_mem_atexit = 0;
+static volatile int __gen_mem_lock_v = 0;
+static void __gen_mem_lock(void) { while (__gen_at_xchg_acq(&__gen_mem_lock_v, 1)) { while (__gen_mem_lock_v) { } } }
+static void __gen_mem_unlock(void) { __gen_at_store_rel(&__gen_mem_lock_v, 0); }
 
 static void __gen_mem_liberar_todo(void) {
     size_t i;
+    __gen_mem_lock();
     for (i = 0; i < __gen_mem_n; i++) {
         free(__gen_mem_ptrs[i]);
     }
@@ -3655,10 +3688,12 @@ static void __gen_mem_liberar_todo(void) {
     __gen_mem_ptrs = NULL;
     __gen_mem_n = 0;
     __gen_mem_cap = 0;
+    __gen_mem_unlock();
 }
 
 static void* __gen_mem_alloc(size_t n) {
     void* p;
+    __gen_mem_lock();
     if (!__gen_mem_atexit) {
         __gen_mem_atexit = 1;
         atexit(__gen_mem_liberar_todo);
@@ -3680,11 +3715,16 @@ static void* __gen_mem_alloc(size_t n) {
         __gen_mem_cap = nc;
     }
     __gen_mem_ptrs[__gen_mem_n++] = p;
+    __gen_mem_unlock();
     return p;
 }
 
 static int32_t __rt_memoria_viva(void) {
-    return (int32_t)__gen_mem_n;
+    int32_t r;
+    __gen_mem_lock();
+    r = (int32_t)__gen_mem_n;
+    __gen_mem_unlock();
+    return r;
 }
 
 static void __rt_memoria_liberar(void) {
