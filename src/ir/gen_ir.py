@@ -1336,6 +1336,9 @@ class Baja:
             tf_sp = self.temp()
             self.emite('%s = global %%%s' % (tf_sp, nom_sp))
             self.tipos[tf_sp] = 'fn'
+            if llam_sp.attrs['args']:
+                varg = self.baja_expr(llam_sp.attrs['args'][0])
+                return self._llama_rt('__rt_tarea_lanzar_arg_i32', [tf_sp, varg], 'str')
             return self._llama_rt('__rt_tarea_lanzar_i32', [tf_sp], 'str')
         if k == 'await':
             v_aw = self.baja_expr(n.attrs['expr'])

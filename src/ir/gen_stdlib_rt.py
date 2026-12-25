@@ -115,6 +115,7 @@ def _firmas():
         '__rt_buf_mayus': ('str', ('str',)),
         '__rt_buf_minus': ('str', ('str',)),
         '__rt_tarea_lanzar_i32': ('str', ('fn',)),
+        '__rt_tarea_lanzar_arg_i32': ('str', ('fn', 'i32')),
         '__rt_tarea_esperar_i32': ('i32', ('str',)),
         '__rt_mutex_nuevo_i32': ('str', ('i32',)),
         '__rt_mutex_cargar_i32': ('i32', ('str',)),
@@ -578,6 +579,24 @@ static int32_t __rt_tarea_esperar_i32(const char* h) {
     r = t->res;
     free(t);
     return r;
+}
+
+typedef int32_t (*__gen_rt_tarea_fn1)(int32_t);
+typedef struct { HANDLE h; __gen_rt_tarea_fn1 fn; int32_t res; int32_t arg; } __gen_rt_tarea1;
+static DWORD WINAPI __gen_rt_tarea_proc1(LPVOID p) {
+    __gen_rt_tarea1* t = (__gen_rt_tarea1*)p;
+    t->res = t->fn(t->arg);
+    return 0;
+}
+static const char* __rt_tarea_lanzar_arg_i32(__gen_rt_tarea_fn1 fnp, int32_t arg) {
+    __gen_rt_tarea1* t = (__gen_rt_tarea1*)malloc(sizeof(__gen_rt_tarea1));
+    if (!t) __gen_rt_panic("PANIC: sin memoria");
+    t->fn = fnp;
+    t->res = 0;
+    t->arg = arg;
+    t->h = CreateThread(0, 0, __gen_rt_tarea_proc1, (LPVOID)t, 0, 0);
+    if (!t->h) __gen_rt_panic("PANIC: no se pudo crear el hilo");
+    return (const char*)t;
 }
 
 /* ---- mutex i32 (SRWLock) ---- */
@@ -1171,6 +1190,7 @@ def rt_llvm_code():
         '%__rt_vec = type { ptr, i32, i32 }',
         '%__rt_canal = type { ptr, ptr, i32, ptr }',
         '%__rt_tarea = type { ptr, ptr, i32 }',
+        '%__rt_tarea1 = type { ptr, ptr, i32, i32 }',
         '%__rt_cnodo = type { i64, ptr }',
         '@__rt_last_error = global i32 0',
         '@.rt_empty = private constant [1 x i8] c"\\00"',
@@ -2683,6 +2703,43 @@ def rt_llvm_code():
         '  %r = load i32, ptr %pr',
         '  call void @free(ptr %t)',
         '  ret i32 %r',
+        '}',
+        'define i32 @__gen_rt_tarea_proc1(ptr %p) {',
+        'entry:',
+        '  %pfn = getelementptr %__rt_tarea1, ptr %p, i32 0, i32 1',
+        '  %fn = load ptr, ptr %pfn',
+        '  %parg = getelementptr %__rt_tarea1, ptr %p, i32 0, i32 3',
+        '  %arg = load i32, ptr %parg',
+        '  %r = call i32 %fn(i32 %arg)',
+        '  %pres = getelementptr %__rt_tarea1, ptr %p, i32 0, i32 2',
+        '  store i32 %r, ptr %pres',
+        '  ret i32 0',
+        '}',
+        'define ptr @__rt_tarea_lanzar_arg_i32(ptr %fnp, i32 %arg) {',
+        'entry:',
+        '  %t = call ptr @malloc(i64 24)',
+        '  %tn = icmp eq ptr %t, null',
+        '  br i1 %tn, label %oom, label %ok',
+        'oom:',
+        '  call void @__rt_oom_fail()',
+        '  unreachable',
+        'ok:',
+        '  %pf = getelementptr %__rt_tarea1, ptr %t, i32 0, i32 1',
+        '  store ptr %fnp, ptr %pf',
+        '  %pr = getelementptr %__rt_tarea1, ptr %t, i32 0, i32 2',
+        '  store i32 0, ptr %pr',
+        '  %pa = getelementptr %__rt_tarea1, ptr %t, i32 0, i32 3',
+        '  store i32 %arg, ptr %pa',
+        '  %h = call ptr @CreateThread(ptr null, i64 0, ptr @__gen_rt_tarea_proc1, ptr %t, i32 0, ptr null)',
+        '  %hn = icmp eq ptr %h, null',
+        '  br i1 %hn, label %fail, label %ok2',
+        'fail:',
+        '  call void @__rt_oom_fail()',
+        '  unreachable',
+        'ok2:',
+        '  %ph = getelementptr %__rt_tarea1, ptr %t, i32 0, i32 0',
+        '  store ptr %h, ptr %ph',
+        '  ret ptr %t',
         '}',
         'define i32 @__rt_str_indice(ptr %s, ptr %a) {',
         'entry:',

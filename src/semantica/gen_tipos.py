@@ -2912,8 +2912,12 @@ def _comprueba_expr(n, amb, esperado=None):
         raise ErrorTipos('un prestamo solo se permite en let local', nodo=n)
     if k == 'spawn':
         e_sp = n.attrs['expr']
-        if e_sp.kind != 'llamada' or e_sp.attrs['fn'].kind != 'id' or e_sp.attrs['args']:
-            raise ErrorTipos('spawn: solo se soporta spawn de funcion sin argumentos (spawn f())', nodo=n)
+        if e_sp.kind != 'llamada' or e_sp.attrs['fn'].kind != 'id' or len(e_sp.attrs['args']) > 1:
+            raise ErrorTipos('spawn: se soporta spawn de funcion sin argumentos o con 1 argumento i32', nodo=n)
+        if e_sp.attrs['args']:
+            t_sp = comprueba_expr(e_sp.attrs['args'][0], amb, 'i32')
+            if not _compatible('i32', t_sp):
+                raise ErrorTipos('spawn: el argumento debe ser i32, das %s' % _nombre_tipo(t_sp), nodo=n)
         ret_sp = comprueba_expr(e_sp, amb)
         if ret_sp != 'i32':
             raise ErrorTipos('spawn: la funcion debe devolver i32 (devuelve %s)' % _nombre_tipo(ret_sp), nodo=n)
