@@ -3476,10 +3476,31 @@ def comprueba_expr(n, amb, esperado=None):
         raise
 
 
+
+def _recolecta_ids(x, out):
+    if isinstance(x, Nodo):
+        if x.kind == 'id':
+            _n = x.attrs.get('nombre')
+            if _n:
+                out.add(_n)
+        for _v in x.attrs.values():
+            _recolecta_ids(_v, out)
+    elif isinstance(x, (list, tuple)):
+        for _v in x:
+            _recolecta_ids(_v, out)
+
+
 def comprueba_bloque(b, amb, tipo_ret, en_bucle=False):
     amb = Ambito(amb)
     termina = False
-    for s in b.attrs['sentencias']:
+    sentencias = b.attrs['sentencias']
+    for i, s in enumerate(sentencias):
+        # NLL: un prestamo declarado en este bloque caduca tras su ultimo uso
+        usados = set()
+        for siguiente in sentencias[i:]:
+            _recolecta_ids(siguiente, usados)
+        amb.prestamos = [pr for pr in amb.prestamos
+                         if pr[3] == pr[1] or pr[3] in usados]
         termina = comprueba_sentencia(s, amb, tipo_ret, en_bucle)
     return termina
 
@@ -4599,6 +4620,9 @@ def analiza(ast):
     FUNCIONES['leer_fichero'] = ('str', ['str'])
     FUNCIONES['escribir_fichero'] = ('i32', ['str', 'str'])
     FUNCIONES['to_str'] = ('str', ['i32'])
+    FUNCIONES['to_f64'] = ('f64', ['i32'])
+    FUNCIONES['to_f32'] = ('f32', ['i32'])
+    FUNCIONES['to_i32'] = ('i32', ['f64'])
     FUNCIONES['u32_add'] = ('i32', ['i32', 'i32'])
     FUNCIONES['u32_shr'] = ('i32', ['i32', 'i32'])
     FUNCIONES['u32_shl'] = ('i32', ['i32', 'i32'])

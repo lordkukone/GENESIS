@@ -490,6 +490,39 @@ fn main() -> i32 {
     return 0;
 }
 ''', '125250 500\n'),
+    ('nll_prestamo_caduca', r'''
+module refs;
+fn main() -> i32 {
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    v.push(1);
+    let r = &v;
+    let n = r;
+    v.push(2);
+    println("len={}", v.len());
+    return 0;
+}
+''', 'len=2\n'),
+    ('nll_doble_mut_sin_uso', r'''
+module refs;
+fn main() -> i32 {
+    mut x = 1;
+    let a = &mut x;
+    let b = &mut x;
+    b += 1;
+    println("x={}", x);
+    return 0;
+}
+''', 'x=2\n'),
+    ('twophase_push_len', r'''
+module refs;
+fn main() -> i32 {
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    v.push(1);
+    v.push(v.len());
+    println("{}", v.len());
+    return 0;
+}
+''', '2\n'),
 ]
 
 NEGATIVOS = [
@@ -633,6 +666,7 @@ fn main() -> i32 {
     mut x = 1;
     let a = &mut x;
     let b = &mut x;
+    let y = a;
     return 0;
 }
 ''', 'prestamo mutable conflictivo: x ya esta prestada'),
@@ -642,6 +676,7 @@ fn main() -> i32 {
     mut x = 1;
     let a = &mut x;
     let b: &i32 = &x;
+    let y = a;
     return 0;
 }
 ''', 'prestamo inmutable conflictivo: x tiene prestamo mutable activo'),

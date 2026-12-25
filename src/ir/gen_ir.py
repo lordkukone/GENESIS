@@ -1759,6 +1759,13 @@ class Baja:
             if nombre == 'to_str':
                 argt = self.baja_expr(n.attrs['args'][0])
                 return self._llama_rt('__rt_i32_a_str', [argt], 'str')
+            if nombre in ('to_f64', 'to_f32', 'to_i32'):
+                argf = self.baja_expr(n.attrs['args'][0])
+                if nombre == 'to_f64':
+                    return self._llama_rt('__rt_i32_a_f64', [argf], 'f64')
+                if nombre == 'to_f32':
+                    return self._llama_rt('__rt_i32_a_f32', [argf], 'f32')
+                return self._llama_rt('__rt_f64_a_i32', [argf], 'i32')
             if nombre == 'len':
                 argl = self.baja_expr(n.attrs['args'][0])
                 return self._llama_rt('__rt_str_len', [argl], 'i32')

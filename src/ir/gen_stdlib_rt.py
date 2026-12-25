@@ -121,6 +121,9 @@ def _firmas():
         '__rt_mutex_guardar_i32': ('void', ('str', 'i32')),
         '__rt_str_concat': ('str', ('str', 'str')),
         '__rt_i32_a_str': ('str', ('i32',)),
+        '__rt_i32_a_f64': ('f64', ('i32',)),
+        '__rt_i32_a_f32': ('f32', ('i32',)),
+        '__rt_f64_a_i32': ('i32', ('f64',)),
         '__rt_buf_contiene': ('bool', ('str', 'str')),
         '__rt_buf_igual': ('bool', ('str', 'str')),
         '__rt_buf_vacio': ('bool', ('str',)),
@@ -622,6 +625,10 @@ static const char* __rt_i32_a_str(int32_t x) {
     snprintf(r, 16, "%d", x);
     return r;
 }
+
+static double __rt_i32_a_f64(int32_t x) { return (double)x; }
+static float __rt_i32_a_f32(int32_t x) { return (float)x; }
+static int32_t __rt_f64_a_i32(double x) { return (int32_t)x; }
 
 /* ---- vectores dinamicos ---- */
 static void __gen_rt_vec_ensure(__gen_rt_vec* v, int32_t need) {
@@ -2038,6 +2045,21 @@ def rt_llvm_code():
         'fmt:',
         '  %n = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %r, i64 16, ptr @.rt_fmt_i32, i32 %x)',
         '  ret ptr %r',
+        '}',
+        'define double @__rt_i32_a_f64(i32 %x) {',
+        'entry:',
+        '  %r = sitofp i32 %x to double',
+        '  ret double %r',
+        '}',
+        'define float @__rt_i32_a_f32(i32 %x) {',
+        'entry:',
+        '  %r = sitofp i32 %x to float',
+        '  ret float %r',
+        '}',
+        'define i32 @__rt_f64_a_i32(double %x) {',
+        'entry:',
+        '  %r = fptosi double %x to i32',
+        '  ret i32 %r',
         '}',
         # ---- vec
         'define ptr @__rt_vec_nuevo() {',
