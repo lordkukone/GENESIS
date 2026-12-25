@@ -51,7 +51,7 @@ runtime `__rt_*` en C/LLVM/SSA).
 | Medición de buffering (`benchmarks/bench_buffering.py`) | 25 corridas en RTX 5070 y RTX 5060 Ti (SM 12.0): single/double/triple, 3 políticas adaptive + reeval, 60/144/240 Hz simulados, 0 errores de comprobación, fuga 0 bytes; revisión de cierre corrigió drift cronológico e histéresis de reeval; detalle en `docs/OMEGA_BUFFERING.md` |
 | Gráficos Vulkan fase 2 inicial (`tests/correr_graphics_vulkan.py`) | 20/20 pruebas en la corrida del 23/12/2026: compilación de shaders, ventana/swapchain real, FIFO 60, ritmo 45, IMMEDIATE, entrada sintética y modo inválido; detalle en `docs/OMEGA_GRAPHICS.md` |
 | Verificador AST (`tests/correr_verificador_ast.py`) | 17/17 pruebas · nodos, atributos, spans, ciclos y JSON |
-| Fuzzing y propiedades (`tests/correr_fuzz.py`) | 24/24 pruebas · 88 programas `.gen`, 2×320 entradas de frontend, 500 mutaciones de IR, programas generados con enums/match (variantes, patrones anidados y 8 negativos) y no regresión de optimización con efectos en C/SSA |
+| Fuzzing y propiedades (`tests/correr_fuzz.py`) | 28/28 pruebas · 88 programas `.gen`, 2×320 entradas de frontend, 500 mutaciones de IR, programas generados con enums/match (todas las variantes positivas, patrones anidados y 8 negativos) y no regresión de optimización con efectos en C/SSA |
 | Tipos comunes (`tests/correr_tipos_comun.py`) | 32/32 pruebas · mapas, helpers i32, payloads `fn` y reexportaciones |
 | Tipos IR (`tests/correr_tipos_ir.py`) | 9/9 pruebas · golden de IR/C/LLVM idéntico en 65/65 programas |
 | Span del AST (`tests/correr_span.py`) | OK · posiciones exactas |
@@ -187,7 +187,7 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
   `.gen`). Pruebas en `tests/correr_verificador_ast.py` (17/17).
 - Fuzzing determinista del frontend/IR y programas generados con intérprete
   de referencia y ejecución diferencial C/C-opt/LLVM/SSA en
-  `tests/correr_fuzz.py` (24/24, semilla 20261223), con optimización con
+  `tests/correr_fuzz.py` (28/28, semilla 20261223), con optimización con
 efectos que conserva la salida y el pánico y retiene las llamadas con efecto.
 - Mapas y helpers de tipos unificados en `src/ir/gen_tipos_ir.py`:
   primitivos/escalares, `TIPO_C`, `TIPO_LLVM` (con tipos GPU/cuantización),

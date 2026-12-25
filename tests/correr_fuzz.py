@@ -214,7 +214,7 @@ def _programa_enum_simple(rng, idx):
     x = rng.randint(-9, 9)
     y = rng.randint(-9, 9)
     uval = rng.randint(-9, 9)
-    activo = rng.choice(('U', 'T', 'S'))
+    activo = ('U', 'T', 'S')[idx % 3]
     patron_t = rng.choice(('a, b', 'a, _', '_, b'))
     if patron_t == 'a, b':
         val_t, cuerpo_t = x - y, 'println("{}", a - b)'
@@ -264,7 +264,7 @@ def _programa_enum_anidado(rng, idx):
     y = rng.randint(-9, 9)
     z = rng.randint(-9, 9)
     uval = rng.randint(-9, 9)
-    activo = rng.choice(('U', 'Par', 'ConNada', 'ConCon', 'ConPar'))
+    activo = ('U', 'Par', 'ConNada', 'ConCon', 'ConPar')[idx % 5]
     patron_par = rng.choice(('E::Par((a, b), c)', 'E::Par((a, b), _)'))
     if patron_par == 'E::Par((a, b), c)':
         val_par = x * 10 + y + z
@@ -309,7 +309,7 @@ fn main() -> i32 {
     return ('enum_anidado_%d' % idx, fuente, esperado)
 
 
-def genera_programas(seed=SEMILLA, n_expr=3, n_for=2, n_enum=2, n_anidado=2):
+def genera_programas(seed=SEMILLA, n_expr=3, n_for=2, n_enum=3, n_anidado=5):
     rng = random.Random(seed)
     casos = []
     operadores_cmp = ['<', '>', '<=', '>=', '==', '!=']
@@ -360,7 +360,7 @@ fn main() -> i32 {
     return casos
 
 
-def genera_negativos_enums(seed=SEMILLA + 7, n=8):
+def genera_negativos_enums(seed=SEMILLA + 7):
     rng = random.Random(seed)
     a = rng.randint(-9, 9)
     b = rng.randint(-9, 9)
@@ -462,8 +462,7 @@ fn main() -> i32 {
 }
 ''' % (a, b), 'patron refutable no permitido en let'),
     ]
-    rng.shuffle(casos)
-    return casos[:n]
+    return casos
 
 
 def ejecuta(compilador, ruta_path, codigo, ext, d, nombre):
@@ -608,8 +607,16 @@ def main():
     # Determinismo del generador de programas.
     c1 = genera_programas(SEMILLA)
     c2 = genera_programas(SEMILLA)
-    pruebas.append((c1 == c2 and len(c1) == 9,
-                    'generador de programas determinista (%d casos)' % len(c1)))
+    fuentes_enum = [fuente for nombre, fuente, _ in c1
+                    if nombre.startswith('enum_')]
+    texto_enums = '\n'.join(fuentes_enum)
+    variantes_ok = all(
+        marca in texto_enums for marca in (
+            'let e = E::U;', 'let e = E::T(', 'let e = E::S {',
+            'let e = E::Par((', 'Caja::Nada, t:', 'Caja::Con(',
+            'Caja::Par('))
+    pruebas.append((c1 == c2 and len(c1) == 13 and variantes_ok,
+                    'generador de programas determinista (%d casos) y variantes positivas completas' % len(c1)))
     neg1 = genera_negativos_enums(SEMILLA + 7)
     neg2 = genera_negativos_enums(SEMILLA + 7)
     pruebas.append((neg1 == neg2 and len(neg1) == 8,

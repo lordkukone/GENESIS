@@ -29,7 +29,7 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 | Faltantes y herramientas (`correr_faltantes.py`) | 54/54 (diagnósticos unificados con código/mensaje/línea/columna y pruebas negativas, MLIR escalar, pipeline LLVM, SSA con inlining/e-graph, std/paquetes, CLI, formateador, LSP, `rt` válido) |
 | Herramientas para agentes e IA verificada (`correr_agentes.py`) | 96/96 (API de AST, reparación/refactorización y explicaciones verificadas, bucle IA integrado en `optimiza_ssa`/CLI, ciclo completo del agente programador, LSP completo y MCP propio) |
 | Verificador AST (`correr_verificador_ast.py`) | 17/17 |
-| Fuzzing y propiedades (`correr_fuzz.py`) | 24/24 (incluye generación de programas con enums/match y negativos) |
+| Fuzzing y propiedades (`correr_fuzz.py`) | 28/28 (incluye generación de programas con enums/match, todas las variantes positivas y negativos) |
 | Tipos comunes (`correr_tipos_comun.py`) | 32/32 |
 | Tipos IR (`correr_tipos_ir.py`) | 9/9 · golden 65/65 |
 | Span del AST (`correr_span.py`) | OK |
@@ -246,7 +246,7 @@ Fecha: 23/12/2026. Estado: implementado y validado.
 - Añadido `tests/correr_verificador_ast.py`: 17 pruebas; revisa los 83 `.gen`
   (incluida la serialización JSON que antes fallaba en tuplas con `Nodo`),
   AST antes y después de semántica, `use` real y negativos estructurales.
-- Añadido `tests/correr_fuzz.py`: 24 pruebas con semilla fija `20261223`:
+- Añadido `tests/correr_fuzz.py`: 28 pruebas con semilla fija `20261223`:
   - fuzzing de parser/semántica/IR con 320 entradas por semilla y dos semillas;
   - 500 mutaciones de IR comprobadas por `verificar_ir`;
   - generador determinista de programas válidos con intérprete de referencia;

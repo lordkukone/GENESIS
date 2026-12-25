@@ -75,7 +75,7 @@ Medido el 23/12/2026 en `buffy/p0-ssa-completa` (base `feat/genesis-arquitectura
 | Buffering GPU (`tests/correr_gpu_buffering.py`) | 48/48 pruebas · biblioteca CUDA con single/double/triple/adaptive (politicas y reeval) y backend directo |
 | Gráficos Vulkan (`tests/correr_graphics_vulkan.py`) | 20/20 pruebas en la corrida del 23/12/2026 · shaders, ventana/swapchain, FIFO, IMMEDIATE, entrada sintética y modo inválido |
 | Verificador AST (`tests/correr_verificador_ast.py`) | 17/17 pruebas · nodos, atributos, spans, ciclos y JSON |
-| Fuzzing y propiedades (`tests/correr_fuzz.py`) | 24/24 pruebas · 88 programas `.gen`, 2×320 entradas de frontend, 500 mutaciones de IR, programas generados con enums/match (variantes, patrones y 8 negativos) y no regresión de optimización con efectos en C/SSA |
+| Fuzzing y propiedades (`tests/correr_fuzz.py`) | 28/28 pruebas · 88 programas `.gen`, 2×320 entradas de frontend, 500 mutaciones de IR, programas generados con enums/match (todas las variantes positivas, patrones y 8 negativos) y no regresión de optimización con efectos en C/SSA |
 | Tipos comunes (`tests/correr_tipos_comun.py`) | 32/32 pruebas · mapas, helpers i32, payloads `fn` y reexportaciones |
 | Tipos IR (`tests/correr_tipos_ir.py`) | 9/9 pruebas · golden de IR/C/LLVM idéntico en 65/65 programas |
 | Span del AST (`tests/correr_span.py`) | OK · posiciones exactas |
@@ -113,7 +113,7 @@ python tests/correr_gpu_ir.py      # GPU/RT a IR: 37 pruebas · 0 fallos
 python tests/correr_gpu_buffering.py  # buffering GPU: 48 pruebas · 0 fallos
 python tests/correr_graphics_vulkan.py # Vulkan: 20 pruebas · 0 fallos (corrida 23/12/2026)
 python tests/correr_verificador_ast.py # verificador AST: 17 pruebas · 0 fallos
-python tests/correr_fuzz.py           # fuzzing: 24 pruebas · 0 fallos
+python tests/correr_fuzz.py           # fuzzing: 28 pruebas · 0 fallos
 python tests/correr_tipos_comun.py    # tipos comunes: 32 pruebas · 0 fallos
 python tests/correr_tipos_ir.py       # tipos IR: 9 pruebas · golden 65/65
 python tests/correr_span.py           # span del AST: OK

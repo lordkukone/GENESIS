@@ -113,6 +113,7 @@ fn main() -> i32 {
     mut x = 1;
     let r = &x;
     x = 2;
+    let y = r;
     return 0;
 }
 '''

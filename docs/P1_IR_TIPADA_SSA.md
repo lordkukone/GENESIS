@@ -144,7 +144,7 @@ los convierte al diagnostico uniforme.
 | `tests/correr_gpu_buffering.py` | 48/48 pruebas de buffering CUDA (single/double/triple/adaptive con reeval, compartido por banco y backend directo) |
 | `tests/correr_graphics_vulkan.py` | 20/20 pruebas en la corrida del 23/12/2026 de ventana/swapchain Vulkan, timings y entrada sintética |
 | `tests/correr_verificador_ast.py` | 17/17 pruebas del AST, spans, ciclos y JSON |
-| `tests/correr_fuzz.py` | 24/24 pruebas de fuzzing, propiedades, generación de programas con enums/match y negativos, y no regresión de optimización con efectos |
+| `tests/correr_fuzz.py` | 28/28 pruebas de fuzzing, propiedades, generación de programas con enums/match (todas las variantes positivas) y negativos, y no regresión de optimización con efectos |
 | `tests/correr_tipos_comun.py` | 32/32 pruebas de mapas, helpers de tipos y payloads `fn` |
 | `tests/correr_span.py` | OK · posiciones exactas del AST |
 
