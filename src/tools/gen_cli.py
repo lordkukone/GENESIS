@@ -185,6 +185,9 @@ def _ruta_salida(args):
 
 def cmd_build(args):
     via = args.via
+    if via == 'cuda':
+        gb = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compiler', 'genesis_build.py')
+        return subprocess.run([sys.executable, gb, args.archivo]).returncode
     info = _prepara(args.archivo)
     salida = _ruta_salida(args)
     if via == 'c':
@@ -227,6 +230,18 @@ def cmd_debug(args):
 
 def cmd_run(args):
     extra = args.programa_args or []
+    if args.via == 'cuda':
+        gb = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compiler', 'genesis_build.py')
+        return subprocess.run([sys.executable, gb, args.archivo, '--run']).returncode
+    if args.via == 'opencl':
+        go = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'backends', 'opencl', 'gen_opencl.py')
+        return subprocess.run([sys.executable, go, args.archivo]).returncode
+    if args.via == 'vulkan':
+        gv = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'backends', 'vulkan', 'gen_vulkan.py')
+        return subprocess.run([sys.executable, gv, args.archivo]).returncode
+    if args.via == 'webgl2':
+        gw = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'backends', 'webgl', 'gen_webgl.py')
+        return subprocess.run([sys.executable, gw, args.archivo]).returncode
     with tempfile.TemporaryDirectory(prefix='genesis_run_') as d:
         salida = os.path.join(d, 'prog.exe')
         info = _prepara(args.archivo)
@@ -519,7 +534,7 @@ def main(argv=None):
     def opciones_build(sp):
         sp.add_argument('archivo')
         sp.add_argument('-o', '--salida')
-        sp.add_argument('--via', choices=['c', 'llvm', 'ssa', 'ssa-opt'], default='llvm')
+        sp.add_argument('--via', choices=['c', 'llvm', 'ssa', 'ssa-opt', 'cuda', 'opencl', 'vulkan', 'webgl2'], default='llvm')
         sp.add_argument('--opt', type=int, choices=[0, 1, 2, 3], default=2)
         sp.add_argument('--debug', action='store_true')
         sp.add_argument('--pgo', choices=['generate', 'use'])
