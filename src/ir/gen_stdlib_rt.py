@@ -3927,7 +3927,13 @@ entry:
 
 define internal void @__rt_memoria_liberar_body() {
 entry:
+  %tv = load i32, ptr @__gen_tareas_n
+  %hay = icmp ne i32 %tv, 0
+  br i1 %hay, label %skip, label %go
+go:
   call void @__gen_mem_liberar_todo_body()
+  br label %skip
+skip:
   ret void
 }
 
