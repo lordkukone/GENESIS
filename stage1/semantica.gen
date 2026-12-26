@@ -1019,11 +1019,8 @@ fn ultimo_hijo(hij: &mut Vec<i32>, her: &mut Vec<i32>, idx: i32) -> i32 {
     return u;
 }
 
-fn firmas(txt: &mut Vec<str>, hij: &mut Vec<i32>, her: &mut Vec<i32>, root: i32) {
-    mut x = hij[root];
-    while x >= 0 {
-        let nk = hij[x];
-        if txt[nk] == "fn" {
+fn firma_una(txt: &mut Vec<str>, hij: &mut Vec<i32>, her: &mut Vec<i32>, x: i32) {
+    let nk = hij[x];
             mut nn = her[nk];
             if txt[nn] == "async" { nn = her[nn]; }
             mut nm = txt[nn];
@@ -1051,6 +1048,19 @@ fn firmas(txt: &mut Vec<str>, hij: &mut Vec<i32>, her: &mut Vec<i32>, root: i32)
             linea.push_str(" | "); linea.push_str(ps.to_str());
             linea.push_str(" | "); linea.push_str(rtt);
             println("{}", linea.to_str());
+        }
+
+fn firmas(txt: &mut Vec<str>, hij: &mut Vec<i32>, her: &mut Vec<i32>, root: i32) {
+    mut x = hij[root];
+    while x >= 0 {
+        let nk = hij[x];
+        if txt[nk] == "fn" { firma_una(txt, hij, her, x); }
+        if txt[nk] == "impl" || txt[nk] == "trait" {
+            mut h = hij[x];
+            while h >= 0 {
+                if hij[h] >= 0 && txt[hij[h]] == "fn" { firma_una(txt, hij, her, h); }
+                h = her[h];
+            }
         }
         x = her[x];
     }
