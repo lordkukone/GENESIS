@@ -41,6 +41,8 @@ _RE_BIN = re.compile(
 _RE_UN = re.compile(r'^\s*%t(\d+)\s*=\s*(-|!|~)%t(\d+)\s*$')
 _RE_ALIAS = re.compile(r'^\s*%t(\d+)\s*=\s*alias\s+(%[\w]+)\s*$')
 _RE_PHI = re.compile(r'^\s*%t(\d+)\s*=\s*phi\s+\S+\s+(.+?)\s*$')
+_RE_CONST_DEF = re.compile(
+    r'^\s*%t(\d+)\s*=\s*(const|boolconst|fconst|dconst)\s+(.+?)\s*$')
 _RE_FCONST = re.compile(
     r'^\s*%t(\d+)\s*=\s*(fconst|dconst)\s+(-?\d+\.\d+(?:[eE][+-]?\d+)?)\s*$')
 _RE_FBIN = re.compile(
@@ -80,6 +82,12 @@ _OPS_PURAS = {
     'fcmp_eq', 'fcmp_ne', 'fcmp_lt', 'fcmp_gt', 'fcmp_le', 'fcmp_ge',
     'dcmp_eq', 'dcmp_ne', 'dcmp_lt', 'dcmp_gt', 'dcmp_le', 'dcmp_ge',
 }
+_OPS_ARIT_PANICO_SSA = set(_OPS_ARIT_PANICO) | {
+    'fadd', 'fsub', 'fmul', 'fdiv', 'dadd', 'dsub', 'dmul', 'ddiv',
+    'fneg', 'dneg', 'f+', 'f-', 'f*', 'f/', 'd+', 'd-', 'd*', 'd/',
+}
+
+
 def _funciones_con_panico_aritmetico(efectos):
     """Funciones con panico aritmetico propio o por llamada directa."""
     if not isinstance(efectos, dict):
@@ -459,12 +467,28 @@ def pliega_ssa(texto):
     return '\n'.join(salida), cambios
 
 
+def _clave_constante(op, valor):
+    valor = valor.strip()
+    if op in ('const', 'boolconst'):
+        try:
+            return (op, int(valor))
+        except ValueError:
+            return (op, valor)
+    try:
+        if op == 'fconst':
+            return (op, struct.pack('<f', float(valor)))
+        return (op, struct.pack('<d', float(valor)))
+    except (ValueError, OverflowError):
+        return (op, valor)
+
+
 def propaga_alias_ssa(texto):
     """Propaga copias SSA: alias encadenados y `phi` con valores iguales.
 
     Sustituye `%t = alias %u`, colapsa `phi` cuyos predecesores aportan el
-    mismo valor resuelto y elimina las definiciones de copia. Tambien actualiza
-    las lineas `firma_fn tN:` cuando el temporal era una copia.
+    mismo valor resuelto o constantes equivalentes en temporales distintos, y
+    elimina las definiciones de copia. Tambien actualiza las lineas
+    `firma_fn tN:` cuando el temporal era una copia.
     """
     lineas = texto.splitlines()
     salida = []
@@ -481,8 +505,15 @@ def propaga_alias_ssa(texto):
             fin += 1
         bloque = lineas[i:fin + 1]
         alias = {}
+        constantes = {}
         eliminadas = set()
         for idx, bl in enumerate(bloque[1:-1], 1):
+            mc = _RE_CONST_DEF.match(bl)
+            if mc:
+                dest = '%t' + mc.group(1)
+                op, valor = mc.group(2), mc.group(3).strip()
+                constantes[dest] = (
+                    _clave_constante(op, valor), '%s %s' % (op, valor))
             m = _RE_ALIAS.match(bl)
             if m:
                 dest, origen = '%t' + m.group(1), m.group(2)
@@ -523,6 +554,20 @@ def propaga_alias_ssa(texto):
                     if valor != dest:
                         alias[dest] = valor
                         eliminadas.add(idx)
+                        cambio_phi = True
+                elif entradas:
+                    claves = []
+                    for valor in entradas:
+                        info = constantes.get(valor)
+                        if info is None:
+                            break
+                        claves.append(info[0])
+                    if len(claves) == len(entradas) and len(set(claves)) == 1:
+                        sangria = bl[:len(bl) - len(bl.lstrip())]
+                        texto = constantes[entradas[0]][1]
+                        bloque[idx] = '%s%s = %s' % (sangria, dest, texto)
+                        constantes[dest] = (claves[0], texto)
+                        cambios += 1
                         cambio_phi = True
 
         vistas_firma = set()
@@ -610,7 +655,7 @@ def elimina_muertos_ssa(texto, funciones_puras=None, efectos=None):
                                else op)
                     if op_base in _OPS_PURAS:
                         conserva = (efectos_info is not None
-                                    and op_base in _OPS_ARIT_PANICO
+                                    and op_base in _OPS_ARIT_PANICO_SSA
                                     and (actual_fn not in conocidas
                                          or actual_fn in con_panico))
                         if not conserva:
@@ -745,9 +790,12 @@ def inline_ssa(texto, max_instr=24):
         nonlocal contador
         texto_c = '\n'.join(cuerpo)
         mapa_t = {}
+        params_ref = {'%' + p for p in mapa_params}
         def repl(m):
             nonlocal contador
             orig = m.group(0)
+            if orig in params_ref:
+                return orig
             if orig not in mapa_t:
                 mapa_t[orig] = '%%t%d' % contador
                 contador += 1
@@ -849,6 +897,12 @@ def aplica_egraph_ssa(texto):
         import mini_egraph
     except ImportError:
         return texto, 0
+
+    def alias_o_const(dest, ref):
+        if re.match(r'^%[\w]+$', ref):
+            return '    %s = alias %s' % (dest, ref)
+        return '    %s = const %s' % (dest, ref)
+
     valores = {}
     salida = []
     cambios = 0
@@ -873,11 +927,11 @@ def aplica_egraph_ssa(texto):
                 # FIX: solo se simplifica si el operando ES una constante CONOCIDA.
                 # (antes: operandos desconocidos/phi se sustituian por 0 -> x+phi => x)
                 if op == '+' and vb is not None and vb == 0:
-                    salida.append('    %s = alias %s' % (d, a))
+                    salida.append(alias_o_const(d, a))
                     cambios += 1
                     continue
                 if op == '+' and va is not None and va == 0:
-                    salida.append('    %s = alias %s' % (d, b))
+                    salida.append(alias_o_const(d, b))
                     cambios += 1
                     continue
                 if op == '*' and ((vb is not None and vb == 0) or (va is not None and va == 0)):
@@ -885,15 +939,15 @@ def aplica_egraph_ssa(texto):
                     cambios += 1
                     continue
                 if op == '*' and vb is not None and vb == 1:
-                    salida.append('    %s = alias %s' % (d, a))
+                    salida.append(alias_o_const(d, a))
                     cambios += 1
                     continue
                 if op == '*' and va is not None and va == 1:
-                    salida.append('    %s = alias %s' % (d, b))
+                    salida.append(alias_o_const(d, b))
                     cambios += 1
                     continue
                 if op == '-' and vb is not None and vb == 0:
-                    salida.append('    %s = alias %s' % (d, a))
+                    salida.append(alias_o_const(d, a))
                     cambios += 1
                     continue
         salida.append(l)

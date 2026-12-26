@@ -505,10 +505,46 @@ class Baja:
     def _tipo_structlit(self, n):
         return self._tipo_ast(n.attrs.get('tipo_struct') or n.attrs['tipo'].attrs['nombre'])
 
-    def _emite_campos_struct(self, slot, campos):
+    def _emite_campos_struct(self, slot, campos, tipo=None):
+        defs = self.structs.get(tipo, {}) if isinstance(tipo, str) else {}
         for cn, ce in campos:
-            v = self.baja_expr(ce)
+            ft = defs.get(cn, 'i32')
+            if isinstance(ft, str) and ft.startswith('ref__'):
+                v = self._ptr_campo_ref(ce)
+            else:
+                v = self.baja_expr(ce)
             self.emite('setfield %%%s, %s, %s' % (slot, cn, v))
+
+    def _ptr_campo_ref(self, ce):
+        """Puntero para un campo &T: desde &lvalue o desde una variable prestamo."""
+        if ce.kind == 'ref':
+            return self._ptr_de_lvalue(ce.attrs['valor'])
+        nombre = ce.attrs['nombre']
+        info = self.refs_proy.get(nombre)
+        if info is not None:
+            ptr_raiz, _tr = self._raiz_ref_lvalue(info['root_slot'], info['span'])
+            if ptr_raiz is not None:
+                ptr, _t = self._ptr_lvalue_celda(ptr_raiz, info['tipo_raiz'], info['pasos'])
+                return ptr
+        nom_d = ce.attrs.get('alias_de') or nombre
+        slot = self._slot_visible(nom_d)
+        ptr_raiz, _tr = self._raiz_ref_lvalue(slot, getattr(ce, 'span', None))
+        if ptr_raiz is not None:
+            return ptr_raiz
+        raise ValueError('campo referencia desde una variable que no vive en celda: %s' % nombre)
+
+    def _ptr_de_lvalue(self, interno):
+        """Puntero (ref__T) a un lvalue local: &x, &p.x, &a[i]."""
+        root_slot, pasos = self._pasos_lvalue(interno)
+        ptr_raiz, tipo_raiz = self._raiz_ref_lvalue(root_slot, getattr(interno, 'span', None))
+        if ptr_raiz is None:
+            raise ValueError('referencia a variable que no vive en celda: %s' % (
+                interno.attrs.get('nombre', '?')))
+        if not pasos:
+            return ptr_raiz
+        pasos_info = self._tipos_lvalue(root_slot, pasos, tipo_raiz)
+        ptr, _tipo = self._ptr_lvalue_celda(ptr_raiz, tipo_raiz, pasos_info)
+        return ptr
 
     def _inicializa_array(self, nombre, items, visible=False):
         temps = [self.baja_expr(it) for it in items]
@@ -671,6 +707,37 @@ class Baja:
                 self.emite('setindex %%%s, %s, %s' % (base, paso[1], t))
             else:
                 self.emite('setfield %%%s, %s, %s' % (base, paso[1], t))
+
+    def _escribe_campo_ref(self, root_slot, pasos_info, op, valor_nodo):
+        """q.r = v / q.r += v a traves de un campo de referencia."""
+        ultimo = pasos_info[-1]
+        if len(pasos_info) == 1:
+            base_slot = root_slot
+        else:
+            t_prev = self._lee_lvalue(root_slot, pasos_info[:-1])
+            base_slot = self._crea_slot_oculto(pasos_info[-2][2], 'cr')
+            self.emite('store %%%s, %s' % (base_slot, t_prev))
+        ptr = self.temp()
+        self.emite('%s = getfield %%%s, %s' % (ptr, base_slot, ultimo[1]))
+        self.tipos[ptr] = ultimo[2]
+        v = self.baja_expr(valor_nodo)
+        if op != '=':
+            actual = self.temp()
+            self.emite('%s = deref %s' % (actual, ptr))
+            tipo = ultimo[2][5:]
+            self.tipos[actual] = tipo
+            nuevo = self.temp()
+            if tipo in ('f32', 'f64'):
+                pref = 'f' if tipo == 'f32' else 'd'
+                opmap = {'+=': 'add', '-=': 'sub', '*=': 'mul', '/=': 'div'}
+                self.emite('%s = %s%s %s, %s' % (nuevo, pref, opmap[op], actual, v))
+                self.tipos[nuevo] = tipo
+            else:
+                sym = {'+=': '+', '-=': '-', '*=': '*', '/=': '/', '%=': '%'}[op]
+                self.emite('%s = %s %s, %s' % (nuevo, sym, actual, v))
+                self.tipos[nuevo] = 'i32'
+            v = nuevo
+        self.emite('deref_store %s, %s' % (ptr, v))
 
     def baja_cuerpo(self, cuerpo):
         if cuerpo.kind == 'bloque':
@@ -923,7 +990,7 @@ class Baja:
                 tipo = self._tipo_structlit(valor)
                 slot = self._reserva_slot_visible(nombre)
                 self.emite('slot %s %%%s' % (tipo, slot))
-                self._emite_campos_struct(slot, valor.attrs['campos'])
+                self._emite_campos_struct(slot, valor.attrs['campos'], tipo)
                 self.slots.append(slot)
                 self.tipos_slot[slot] = tipo
                 self.renombres[nombre] = slot
@@ -1055,6 +1122,9 @@ class Baja:
                     self.emite('deref_store %s, %s' % (ptr, v))
                 else:
                     pasos_info = self._tipos_lvalue(root_slot, pasos)
+                    if pasos_info and isinstance(pasos_info[-1][2], str) and pasos_info[-1][2].startswith('ref__'):
+                        self._escribe_campo_ref(root_slot, pasos_info, op, s.attrs['valor'])
+                        return
                     v = self.baja_expr(s.attrs['valor'])
                     if op != '=':
                         actual = self._lee_lvalue(root_slot, pasos_info)
@@ -2083,6 +2153,11 @@ class Baja:
             self.emite('%s = getfield %%%s, %s' % (t, nombre, campo))
             ft = self.structs.get(tb, {}).get(campo, 'i32')
             self.tipos[t] = ft
+            if isinstance(ft, str) and ft.startswith('ref__'):
+                d = self.temp()
+                self.emite('%s = deref %s' % (d, t))
+                self.tipos[d] = ft[5:]
+                return d
             return t
         if k == 'tuplelit':
             tipo = self._tipo_ast(normaliza_tipo(n.attrs.get('tipo')))
@@ -2097,7 +2172,7 @@ class Baja:
         if k == 'structlit':
             tipo = self._tipo_structlit(n)
             slot = self._crea_slot_oculto(tipo, 'st')
-            self._emite_campos_struct(slot, n.attrs['campos'])
+            self._emite_campos_struct(slot, n.attrs['campos'], tipo)
             t = self.temp()
             self.emite('%s = load %%%s' % (t, slot))
             self.tipos[t] = tipo
@@ -2352,7 +2427,11 @@ def a_ir(ast):
             nombre = d.attrs['nombre']
             campos = []
             for c, t in d.attrs['campos']:
-                campos.append((c, b._tipo_ast(t)))
+                tt = normaliza_tipo(t)
+                if _es_ref(tt):
+                    campos.append((c, 'ref__' + b._tipo_ast(tt[2])))
+                else:
+                    campos.append((c, b._tipo_ast(t)))
             b.structs[nombre] = dict(campos)
             b.campos_orden[nombre] = campos
             b.orden_structs.append(nombre)

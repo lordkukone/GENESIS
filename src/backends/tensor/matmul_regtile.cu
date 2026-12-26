@@ -1,5 +1,7 @@
 // wmma con register tiling: bloque 64x64, 4 warps, cada warp acumula 2x2 fragmentos (32x32)
 #include <cstdio>
+#include <cstdlib>
+#include <math.h>
 #include <cuda_fp16.h>
 #include <mma.h>
 #include <cuda_runtime.h>
@@ -71,8 +73,35 @@ int main() {
     for (int r = 0; r < 3; r++) matmul_regtile<<<bloques, 128>>>(da, db, dc, N);
     cudaEventRecord(e1); cudaEventSynchronize(e1);
     float ms = 0; cudaEventElapsedTime(&ms, e0, e1); ms /= 3;
+    float* hc = (float*)malloc((size_t)TAM * sizeof(float));
+    if (!hc || cudaMemcpy(hc, dc, (size_t)TAM * sizeof(float), cudaMemcpyDeviceToHost) != cudaSuccess) {
+        printf("error al copiar C a CPU\n");
+        free(hc);
+        return 1;
+    }
+    float error_max = 0.0f;
+    for (int sr = 0; sr < 8; sr++) {
+        for (int sc = 0; sc < 8; sc++) {
+            int fila = sr * (N / 8) + 17;
+            int col = sc * (N / 8) + 29;
+            double suma = 0.0;
+            for (int k = 0; k < N; k++) {
+                suma += (double)__half2float(ha[fila * N + k]) *
+                        (double)__half2float(hb[k * N + col]);
+            }
+            float esperado = (float)suma;
+            float rel = fabsf(hc[fila * N + col] - esperado) /
+                        (fabsf(esperado) + 1e-3f);
+            if (rel > error_max)
+                error_max = rel;
+        }
+    }
     double flops = 2.0 * N * N * N;
     int dev = 0; cudaGetDevice(&dev); cudaDeviceProp prop; cudaGetDeviceProperties(&prop, dev);
-    printf("GPU: %s (SM %d.%d)  regtile %.2f ms -> %.0f GFLOPS\n", prop.name, prop.major, prop.minor, ms, flops / (ms * 1e6));
-    return 0;
+    bool ok = error_max <= 1e-2f;
+    printf("GPU: %s (SM %d.%d)  regtile %.2f ms -> %.0f GFLOPS  error_rel=%.6f  %s\n",
+           prop.name, prop.major, prop.minor, ms, flops / (ms * 1e6), error_max,
+           ok ? "comprobacion OK" : "comprobacion FALLO");
+    free(hc);
+    return ok ? 0 : 1;
 }

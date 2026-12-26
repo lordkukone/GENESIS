@@ -9,19 +9,19 @@ use std::map;
 use std::error;
 
 fn main() -> i32 {
-    let b = Buffer::nuevo();
-    buffer_escribe(b, "ho");
-    buffer_byte(b, 108);
+    let mut b = Buffer::nuevo();
+    buffer_escribe(&mut b, "ho");
+    buffer_byte(&mut b, 108);
     b.push_str("a");
-    if buffer_a_str(b) != "hola" { return 1; }
-    if !buffer_igual(b, "hola") { return 2; }
-    if buffer_len(b) != 4 { return 3; }
-    if !buffer_contiene(b, "ol") { return 4; }
-    buffer_poner(b, "mundo");
-    if buffer_longitud(b) != 5 { return 5; }
+    if buffer_a_str(&b) != "hola" { return 1; }
+    if !buffer_igual(&b, "hola") { return 2; }
+    if buffer_len(&b) != 4 { return 3; }
+    if !buffer_contiene(&b, "ol") { return 4; }
+    buffer_poner(&mut b, "mundo");
+    if buffer_longitud(&b) != 5 { return 5; }
     if !b.equals("mundo") { return 6; }
-    buffer_limpiar(b);
-    if !buffer_vacio(b) { return 7; }
+    buffer_limpiar(&mut b);
+    if !buffer_vacio(&b) { return 7; }
     if !b.is_empty() { return 8; }
     let b2 = buffer_desde("abc");
     if !b2.igual_a("abc") { return 9; }

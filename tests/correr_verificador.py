@@ -523,32 +523,55 @@ fn main() -> i32 {
 
 
 def regresiones_temporales_reservados():
-    """Choque entre variables de usuario tN y temporales %tN."""
+    """Choque entre parametros/slots tN y temporales %tN en la misma funcion."""
     pruebas = []
-    # positivo: temporal no reservado convive con variable t17 en otra funcion
+    # positivo: en la misma funcion, %t18 no choca con el parametro t17
     ir_ok = '''fn foo(t17: i32) -> i32 {
-    %t1 = const 0
-    ret %t1
-}
-fn main() -> i32 {
     %t18 = const 1
     ret %t18
 }'''
     ds_ok = verificar_ir(ir_ok)
-    pruebas.append(('temporal_no_reservado_positivo',
-                    not any(d.codigo == 'IR043' for d in ds_ok), str(ds_ok[:2])))
-    # negativo: temporal %t17 choca con variable t17 (global)
+    pruebas.append(('temporal_misma_funcion_positivo',
+                    not any(d.codigo in ('IR043', 'IR044') for d in ds_ok),
+                    str(ds_ok[:2])))
+    # negativo: en la misma funcion, %t17 choca con el parametro t17
     ir_bad = '''fn foo(t17: i32) -> i32 {
+    %t17 = const 1
+    ret %t17
+}'''
+    ds_bad = verificar_ir(ir_bad)
+    pruebas.append(('temporal_misma_funcion_negativo',
+                    any(d.codigo == 'IR044' for d in ds_bad),
+                    str(ds_bad[:2])))
+    # positivo: t17 en otra funcion (parametro o slot) no reserva %t17 en main
+    ir_cross = '''fn foo(t17: i32) -> i32 {
     %t1 = const 0
+    ret %t1
+}
+fn bar() -> i32 {
+    slot i32 %t17
+    %t1 = const 2
     ret %t1
 }
 fn main() -> i32 {
     %t17 = const 1
     ret %t17
 }'''
-    ds_bad = verificar_ir(ir_bad)
-    pruebas.append(('temporal_reservado_negativo',
-                    any(d.codigo == 'IR043' for d in ds_bad), str(ds_bad[:2])))
+    ds_cross = verificar_ir(ir_cross)
+    pruebas.append(('temporal_otra_funcion_valido',
+                    not ds_cross, str(ds_cross[:2])))
+    # positivo: una funcion t17 no reserva %t17 como temporal local
+    ir_fn = '''fn t17() -> i32 {
+    %t1 = const 1
+    ret %t1
+}
+fn main() -> i32 {
+    %t17 = call t17()
+    ret %t17
+}'''
+    ds_fn = verificar_ir(ir_fn)
+    pruebas.append(('temporal_junto_a_funcion_t17_valido',
+                    not ds_fn, str(ds_fn[:2])))
     return pruebas
 
 

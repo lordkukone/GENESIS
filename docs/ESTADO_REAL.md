@@ -1,65 +1,68 @@
 # GENESIS - ESTADO REAL (medido)
 
-Fecha: 24/12/2026 (actualización: bajada de bloques `gpu(...)` y `rt { }` a la IR y al pipeline principal, referencias `&T`/`&mut T` con préstamos y lifetimes verificables, pases SSA reales SCCP y CSE/GVN con medición y biblioteca estándar mínima)
+Fecha: 26/12/2026 (actualización: conteos de suites medidos ahora)
 Rama: `buffy/p0-ssa-completa` (base `feat/genesis-arquitectura-10`; incluye límites de arrays, control de flujo, optimizador seguro, constantes, división y desplazamientos seguros, genéricos, Option/Result, enums, efectos, memoria mutable y ownership mínimo, buffering GPU, tipos IR, tipos comunes y SSA completa de valores)
 
 Este documento es la referencia de lo que existe y lo que falta. Los documentos
 de diseño (`GENESIS_ARCHITECTURE.md`, `GENESIS_LANGUAGE_SPEC.md`,
 `GENESIS_IR_SPEC.md`, etc.) describen objetivos; no son características
 implementadas. La auditoría y el plan actualizados están en
-`docs/GENESIS_PLAN_10.md`; las 24 suites están en verde. Estado más reciente: C 88/88,
-LLVM 88/88 + 8/8 regresiones, SSA+LLVM 88/88 + 5/5 regresiones + 14/14 valores SSA, diferencial
-88/88, verificador 66/66 + 41 negativos + 4 regresiones CFG + 9 de efectos, optimizador 73/73, pases SSA 20/20, constantes 100/100,
-genéricos 111/111, Option/Result 53/53, enums 128/128, efectos 59/59,
-memoria mutable y ownership 27/27, referencias inmutables y mutables 38/38, GPU/RT a IR 37/37, buffering GPU 48/48 y
-Vulkan 20/20 en la corrida del 23/12/2026; verificador AST 17/17, fuzzing/propiedades 24/24 (88 programas
-`.gen` revisados; 2×320 entradas de fuzzing frontend, 500 mutaciones de IR y optimización con efectos) y
-tipos comunes 32/32, tipos IR 9/9 (golden de IR/C/LLVM para 65 programas), span del AST OK
-y faltantes y herramientas 54/54 (diagnósticos unificados con código/mensaje/línea/columna y pruebas negativas en parser, semántica, verificadores y backends, MLIR escalar, pipeline LLVM
+`docs/GENESIS_PLAN_10.md`; se ejecutaron las 28 suites: 25 en verde y 3 con fallos (`correr_enums`, `correr_memoria`, `correr_tipos_ir`). Estado medido el 26/12/2026:
+C 108 tests (0 fallos: 84 programas compilados, `lib.gen` saltado y 23 errores),
+LLVM 108 OK + 9/9 regresiones, SSA+LLVM 108 OK + 39 nodos `phi` + 5/5 regresiones + 22/22 valores SSA,
+diferencial 108/108, verificador 85/85 IR válidas + 45 negativos + 4 regresiones CFG + 10 de efectos + 4 temporales,
+optimizador 76/76, pases SSA 25/25, constantes 100/100, genéricos 119/119, Option/Result 53/53, enums 147 pruebas · 1 fallo,
+efectos 68/68, memoria mutable y ownership 46 pruebas · 2 fallos, referencias inmutables y mutables 134/134, GPU/RT a IR 37/37,
+buffering GPU 56/56 y Vulkan 21/21; verificador AST 17/17, fuzzing/propiedades 28/28 (108 programas `.gen`
+revisados; 2×320 entradas de fuzzing frontend, 500 mutaciones de IR, 13 casos generados y 8 negativos) y fuzzing del verificador 400 casos OK,
+tipos comunes 32/32, tipos IR 10 pruebas · 3 fallos (golden: IR 83/84, C 71/84, LLVM 0/84), span del AST OK (10 nodos)
+y faltantes y herramientas 52/52 (diagnósticos unificados con código/mensaje/línea/columna y pruebas negativas en parser, semántica, verificadores y backends, MLIR escalar, pipeline LLVM
 textual, optimizador SSA con inlining/e-graph, `std`/paquetes, CLI con caché y
-perfilado, formateador, LSP con diagnósticos y `rt { }` válido), y herramientas
+perfilado, formateador, LSP con diagnósticos y `rt { }` válido), herramientas
 para agentes e IA verificada 115/115 (API de AST, reparación y refactorización
 verificadas, explicaciones comprobadas, bucle IA integrado, ciclo completo del
-agente programador, LSP completo y MCP), y biblioteca estándar mínima 34/34
+agente programador, LSP completo y MCP), biblioteca estándar mínima 34/34
 (`String`/`Buffer` mutables, `Vec<T>`, mapas, ficheros, errores comunes y
-runtime `__rt_*` en C/LLVM/SSA).
+runtime `__rt_*` en C/LLVM/SSA) y carencias 15/15.
 
 ## Lo medido
 
 | Prueba | Resultado |
 |---|---|
-| Ficheros `.gen` | 88 totales: 66 válidos (65 con `main` compilados y `lib.gen`, que se salta) + 22 tests de error |
-| Ficheros de prueba en C (`tests/correr_tests.py`) | 88/88 (0 fallos) |
-| Ficheros de prueba en LLVM (`tests/correr_tests_llvm.py`) | 88 OK · 0 fallos · 0 no soportados · 8/8 regresiones LLVM (incluye `assert_falla`) |
-| SSA + LLVM (`tests/correr_tests_ssa.py`) | 88/88 · 30 nodos `phi` · 5/5 regresiones SSA (incluye `ssa_assert_falla`) · 14/14 regresiones SSA de valores (structs, arrays, closures y fn; sin `slot`/`load`/`store`) |
-| Diferencial C vs LLVM vs SSA+LLVM (`tests/correr_diferencial.py`) | 88/88 con mismo código de salida y misma salida impresa; argv real 1/1 |
-| Verificador de IR (`tests/correr_verificador.py`) | 66/66 IR válidas (normal, optimizada y SSA, con y sin efectos) + 41 casos inválidos rechazados + 4 regresiones CFG + 9 regresiones de efectos (IR108/IR109; IR094/IR095, IR101–IR109) |
-| Optimizador (`tests/correr_optimizador.py`) | 73/73 pruebas · 0 fallos · plegado de enteros/bool/flotantes y casts en SSA, propagación de alias y `phi` triviales, DCE a punto fijo con `phi`, inlining encadenado de un bloque, DCE con efectos (pureza/escrituras/pánico aritmético/índice/`while`) en slots y SSA, verificación de efectos, compatibilidad sin efectos, promoción y C/LLVM optimizados |
+| Ficheros `.gen` | 108 totales: 85 válidos (84 con `main` compilados y `lib.gen`, que se salta) + 23 tests de error |
+| Ficheros de prueba en C (`tests/correr_tests.py`) | 108 tests · 0 fallos (84 compilados + 1 librería saltada + 23 errores) |
+| Ficheros de prueba en LLVM (`tests/correr_tests_llvm.py`) | 108 OK · 0 fallos · 0 no soportados · 9/9 regresiones LLVM (incluye `assert_falla`) |
+| SSA + LLVM (`tests/correr_tests_ssa.py`) | 108 OK · 39 nodos `phi` · 5/5 regresiones SSA (incluye `ssa_assert_falla`) · 22/22 regresiones SSA de valores (structs, arrays, closures y fn; sin `slot`/`load`/`store`) |
+| Diferencial C vs LLVM vs SSA+LLVM (`tests/correr_diferencial.py`) | 108/108 con mismo código de salida y misma salida impresa; argv real 1/1 |
+| Verificador de IR (`tests/correr_verificador.py`) | 85/85 IR válidas (normal, optimizada y SSA, con y sin efectos) + 45 casos inválidos rechazados + 4 regresiones CFG + 10 regresiones de efectos + 4 regresiones temporales |
+| Optimizador (`tests/correr_optimizador.py`) | 76/76 pruebas · 0 fallos · plegado de enteros/bool/flotantes y casts en SSA, propagación de alias y `phi` triviales, DCE a punto fijo con `phi`, inlining encadenado de un bloque (incluidos parámetros llamados `tN`), DCE con efectos (pureza/escrituras/pánico aritmético/índice/`while`) en slots y SSA, verificación de efectos, compatibilidad sin efectos, promoción y C/LLVM optimizados |
 | Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 100/100 pruebas · 0 fallos · constantes globales `const` (escalares, `str` y arrays fijos; referencias adelantadas, shadowing y rechazo de duplicados, colisiones de nombre, tipos no soportados, ciclos, mutación y errores constantes), semántica, IR095/IR101–IR104, casts flotante→i32, desplazamientos definidos sin UB y pánico runtime C/LLVM/SSA |
-| Monomorfización (`tests/correr_genericos.py`) | 111/111 pruebas · C/LLVM/SSA con funciones/métodos genéricos (impl/traits), i32/f32/f64/bool/str, structs, arrays y errores explícitos |
+| Monomorfización (`tests/correr_genericos.py`) | 119/119 pruebas · C/LLVM/SSA con funciones/métodos genéricos (impl/traits), i32/f32/f64/bool/str, structs, arrays y errores explícitos |
 | Tipo array (`tests/correr_arrays.py`) | 24/24 pruebas · `[T; N]` fijo y `[T]` abierto en funciones, métodos, retornos anidados y callbacks; arrays en structs, `Option`/`Result`, enums y referencias; límites en compilación y pánico en ejecución; negativos de tipo, longitud y retorno |
 | `Option`/`Result` y `?` (`tests/correr_option_result.py`) | 53/53 pruebas · constructores, `match` exhaustivo con rechazo de ramas tras `_`, propagación temprana, tipos anidados/structs y genéricos en C/LLVM/SSA |
-| Enums generales y `match` exhaustivo (`tests/correr_enums.py`) | 139/139 pruebas · variantes unitarias/de tupla/struct, bindings, enums genéricos monomorfizados con inferencia desde retorno (`vacia<T>() -> Caja<T>`) y métodos en `impl Caja<T>`/`impl Resultado<T, E>` (encadenados y con genéricos propios), tuplas con acceso `t.0`, destructuring `let (a, b) = t` y parámetros con destructuring `fn f((a, b): (i32, i32))`, patrones exhaustivos anidados de structs/tuplas/variantes (incluidas variantes dentro de variantes, structs, tuplas y Option/Result, con fallthrough entre ramas) y `..`, enums anidados en structs/Option/genéricos, negativos en C/LLVM/SSA y regresión de temporales sin colisión con locales `t1`/`t2`/`t16`/`t17`/`g1`/`fc1`/`__gen_call1` |
-| Faltantes y herramientas (`tests/correr_faltantes.py`) | 54/54 pruebas · diagnósticos unificados con código/mensaje/línea/columna en parser, semántica, verificadores AST/IR y backends C/LLVM/MLIR/CUDA con pruebas negativas, emisor MLIR escalar (`mlir-opt` ausente), pipeline LLVM con optimización textual, optimizador SSA con inlining/e-graph, `std::math`/`std::io`, paquetes locales, CLI con caché/perfil/PGO/LTO, formateador, LSP con diagnósticos y bajada de `rt { }` válido |
+| Enums generales y `match` exhaustivo (`tests/correr_enums.py`) | 147 pruebas · 1 fallo · variantes unitarias/de tupla/struct, bindings, enums genéricos monomorfizados con inferencia desde retorno (`vacia<T>() -> Caja<T>`) y métodos en `impl Caja<T>`/`impl Resultado<T, E>` (encadenados y con genéricos propios), tuplas con acceso `t.0`, destructuring `let (a, b) = t` y parámetros con destructuring `fn f((a, b): (i32, i32))`, patrones exhaustivos anidados de structs/tuplas/variantes (incluidas variantes dentro de variantes, structs, tuplas y Option/Result, con fallthrough entre ramas) y `..`, enums anidados en structs/Option/genéricos, negativos en C/LLVM/SSA y regresión de temporales sin colisión con locales `t1`/`t2`/`t16`/`t17`/`g1`/`fc1`/`__gen_call1` |
+| Faltantes y herramientas (`tests/correr_faltantes.py`) | 52/52 pruebas · diagnósticos unificados con código/mensaje/línea/columna en parser, semántica, verificadores AST/IR y backends C/LLVM/MLIR/CUDA con pruebas negativas, emisor MLIR escalar (17/85 programas válidos; `mlir-opt` ausente), pipeline LLVM con optimización textual, optimizador SSA con inlining/e-graph, `std::math`/`std::io`, paquetes locales, CLI con caché/perfil y flags PGO/LTO con límites medidos, formateador, LSP con diagnósticos y bajada de `rt { }` válido |
 | Biblioteca estándar mínima (`tests/correr_stdlib.py`) | 34/34 pruebas · `String`/`Buffer` mutables, `Vec<T>` (`i32`/`str`/`f64`) con indexado, mapas `std::map`, ficheros `std::fs`, errores comunes `std::error`, `len(str)` en literales, variables, constantes, campos, funciones, arrays y `String::to_str`, runtime C/LLVM condicional, diferencial C/LLVM/SSA+LLVM/SSA-opt+LLVM, 23 negativos semánticos y 3 pánicos de runtime |
 | Herramientas para agentes e IA verificada (`tests/correr_agentes.py`) | 115/115 pruebas · API de lectura/escritura/edición del AST, reparación y refactorización verificadas, explicaciones de errores generadas y comprobadas, bucle IA verificado integrado en `optimiza_ssa`/CLI, ciclo completo del agente programador (`gen_agente.py`: escribe, compila, ejecuta pruebas, lee errores y se corrige hasta pasar; exige prueba en modo borrador y rechaza soluciones que encogen el programa; CLI `agent` y MCP), LSP completo (definición, referencias, rename, code actions, hover, autocompletado, diagnósticos) y MCP propio por stdio |
-| Efectos y paralelismo (`tests/correr_efectos.py`) | 59/59 pruebas · pureza, IO, entorno, pánico, GPU, alias por raíz, seguridad de bucles, pánico aritmético en desplazamientos/casts/asignaciones compuestas y motivos de rechazo conservadores |
-| Memoria mutable y ownership mínimo (`tests/correr_memoria.py`) | 27/27 pruebas · asignación indexada y campos anidados, límites en compilación/ejecución, raíz `mut` explícita, asignaciones compuestas tipadas, préstamos locales (incluidos prestamos `mut` en bloque), sin alias mutables (copia por valor) y diferencial C/LLVM/SSA |
-| Referencias inmutables y mutables (`tests/correr_referencias.py`) | 38/38 pruebas · `&T`/`&mut T` en parámetros, anotaciones `let` y argumentos; ABI oculta `__refret_<fn>` con copia de entrada/salida para `&mut`; reglas mínimas de préstamo y lifetimes verificables; 13 positivos con diferencial C/LLVM/SSA+LLVM y 25 negativos |
+| Efectos y paralelismo (`tests/correr_efectos.py`) | 68/68 pruebas · pureza, IO, entorno, pánico, GPU, alias por raíz, seguridad de bucles, pánico aritmético en desplazamientos/casts/asignaciones compuestas y motivos de rechazo conservadores |
+| Memoria mutable y ownership mínimo (`tests/correr_memoria.py`) | 46 pruebas · 2 fallos · asignación indexada y campos anidados, límites en compilación/ejecución, raíz `mut` explícita y parámetros `mut x: T` por valor, asignaciones compuestas tipadas, préstamos locales (incluidos prestamos `mut` en bloque), sin alias mutables (copia por valor) y diferencial C/LLVM/SSA |
+| Referencias inmutables y mutables (`tests/correr_referencias.py`) | 134/134 pruebas · `&T`/`&mut T` en parámetros, anotaciones `let` y argumentos; ABI oculta `__refret_<fn>` con copia de entrada/salida para `&mut`; reglas mínimas de préstamo, NLL por último uso incluido en bloques y ramas y parámetros `mut x: T`; lifetimes verificables; positivos con diferencial C/LLVM/SSA+LLVM y negativos |
 | GPU/RT a IR (`tests/correr_gpu_ir.py`) | 37/37 pruebas · `gpu(cuda)`/`gpu(tensor)` a `gpu_map`/`gpu_matmul`, `gpu_nop`, `rt` válido a host y simbólico a `gpu_map rt`; verificador (IR110–IR113), efectos, SSA, optimizador, diferencial C/LLVM/SSA+LLVM, `gen_cuda.genera_cuda_desde_ir` y negativos semánticos |
-| Buffering GPU fase 1 (`tests/correr_gpu_buffering.py`) | 48/48 pruebas · biblioteca CUDA con single/double/triple/adaptive (throughput/latency/stability, reeval con histeresis) compartida por banco y backend directo `gpu(cuda)` |
+| Buffering GPU fase 1 (`tests/correr_gpu_buffering.py`) | 56/56 pruebas · biblioteca CUDA con single/double/triple/adaptive (throughput/latency/stability, reeval con histeresis) compartida por banco y backend directo `gpu(cuda)` |
 | Medición de buffering (`benchmarks/bench_buffering.py`) | 25 corridas en RTX 5070 y RTX 5060 Ti (SM 12.0): single/double/triple, 3 políticas adaptive + reeval, 60/144/240 Hz simulados, 0 errores de comprobación, fuga 0 bytes; revisión de cierre corrigió drift cronológico e histéresis de reeval; detalle en `docs/OMEGA_BUFFERING.md` |
-| Gráficos Vulkan fase 2 inicial (`tests/correr_graphics_vulkan.py`) | 20/20 pruebas en la corrida del 23/12/2026: compilación de shaders, ventana/swapchain real, FIFO 60, ritmo 45, IMMEDIATE, entrada sintética y modo inválido; detalle en `docs/OMEGA_GRAPHICS.md` |
+| Gráficos Vulkan fase 2 inicial (`tests/correr_graphics_vulkan.py`) | 21/21 pruebas en la corrida del 26/12/2026: compilación de shaders, ventana/swapchain real, FIFO 60, ritmo 45, IMMEDIATE, entrada sintética y modo inválido; detalle en `docs/OMEGA_GRAPHICS.md` |
 | Verificador AST (`tests/correr_verificador_ast.py`) | 17/17 pruebas · nodos, atributos, spans, ciclos y JSON |
-| Fuzzing y propiedades (`tests/correr_fuzz.py`) | 28/28 pruebas · 88 programas `.gen`, 2×320 entradas de frontend, 500 mutaciones de IR, programas generados con enums/match (todas las variantes positivas, patrones anidados y 8 negativos) y no regresión de optimización con efectos en C/SSA |
+| Fuzzing y propiedades (`tests/correr_fuzz.py`) | 28/28 pruebas · 108 programas `.gen`, 2×320 entradas de frontend, 500 mutaciones de IR, 13 casos generados y 8 negativos con enums/match y no regresión de optimización con efectos en C/SSA |
+| Fuzzing del verificador (`tests/correr_fuzz_verificador.py`) | 400 casos OK |
 | Tipos comunes (`tests/correr_tipos_comun.py`) | 32/32 pruebas · mapas, helpers i32, payloads `fn` y reexportaciones |
-| Tipos IR (`tests/correr_tipos_ir.py`) | 9/9 pruebas · golden de IR/C/LLVM idéntico en 65/65 programas |
-| Span del AST (`tests/correr_span.py`) | OK · posiciones exactas |
+| Tipos IR (`tests/correr_tipos_ir.py`) | 10 pruebas · 3 fallos · golden de IR/C/LLVM: IR 83/84, C 71/84, LLVM 0/84 |
+| Span del AST (`tests/correr_span.py`) | OK · 10 nodos revisados, posiciones exactas |
+| Carencias (`tests/correr_carencias.py`) | 15/15 OK · 0 pendientes |
 | Medición gráfica (`benchmarks/bench_graphics.py`) | 5 corridas en RTX 5070: FIFO 60 Hz fijo (171/174 intervalos cerca del refresco), VRR no activo (`fixed_refresh`), IMMEDIATE/MAILBOX sin bloqueo de host (3.672/4.176 FPS) pero sin marcas por frame por coalescencia, entrada sintética FIFO 60 ~49 ms entrada->presentación (120/120 eventos); CSV/JSON en `benchmarks/resultados_omega/graphics_*` |
-| Benchmark de ejecución (`benchmarks/bench_ejecucion.py`) | 2 workloads × 4 vías (C, LLVM, SSA+LLVM y SSA+LLVM optimizada): misma salida validada; 2M iteraciones, `-O2`, 5 ejecuciones cronometradas; medición 24/12/2026 en `BENCHMARKS_BASELINE.md` §7 |
-| Optimización SSA medida (`benchmarks/bench_compilador.py`) | 24/12/2026: 69 válidos, 776 líneas; SSA+LLVM 97,3 ms vs SSA+LLVM optimizada 149,9 ms (mediana de 3); el pase añade ~52,6 ms y reduce 2 `phi` muertos en `arrays_bucle` y 1 en `bucle_entero`; detalles en `BENCHMARKS_BASELINE.md` §7 |
-| Pases SSA (`tests/correr_pases_ssa.py`) | 20/20 pruebas · 0 fallos · SCCP (lattice UNDEF/CONST/OVER, plegado de `brfalse` a `jump`, eliminación de bloques inalcanzables, `phi` constantes y limpieza de predecesores muertos), CSE/GVN con árbol dominador, conservación de llamadas/efectos en ramas constantes muertas, integración en `optimiza_ssa` y corpus real |
-| Pases SSA medidos (`benchmarks/bench_optimizador_ssa.py`) | 24/12/2026: 65 programas · SSA 1103 → 885 líneas (-19,8%), bloques 136 → 111 (-18,4%), `phi` 30 → 19 (-36,7%), `brfalse` 51 → 30 (-41,2%), llamadas 43 → 20 (-53,5%), LLVM 12.830 → 12.580 líneas (-1,9%); `optimiza_ssa` mediana 246,95 ms, SCCP 20,72 ms, CSE 10,31 ms; detalles en `BENCHMARKS_BASELINE.md` §8 |
+| Benchmark de ejecución (`benchmarks/bench_ejecucion.py`) | 25/12/2026: 2 workloads × 4 vías (C, LLVM, SSA+LLVM y SSA+LLVM optimizada): misma salida validada; 2M iteraciones, `-O2`, 3 ejecuciones cronometradas; medición en `BENCHMARKS_BASELINE.md` §7 |
+| Optimización SSA medida (`benchmarks/bench_compilador.py`) | 25/12/2026: 85 válidos, 949 líneas; SSA+LLVM 179,3 ms vs SSA+LLVM optimizada 334,2 ms (mediana de 3); el pase añade ~154,9 ms; detalles en `BENCHMARKS_BASELINE.md` §7 |
+| Pases SSA (`tests/correr_pases_ssa.py`) | 25/25 pruebas · 0 fallos · SCCP (lattice UNDEF/CONST/OVER, plegado de `brfalse` a `jump`, eliminación de bloques inalcanzables, `phi` constantes y limpieza de predecesores muertos también con literales), propagación de alias y `phi` con constantes equivalentes en temporales distintos, CSE/GVN con árbol dominador, conservación de llamadas/efectos en ramas constantes muertas, integración en `optimiza_ssa` y corpus real |
+| Pases SSA medidos (`benchmarks/bench_optimizador_ssa.py`) | 25/12/2026: 84 programas · SSA 1387 → 1164 líneas (-16,1%), bloques 168 → 143 (-14,9%), `phi` 39 → 26 (-33,3%), `brfalse` 62 → 41 (-33,9%), llamadas 86 → 63 (-26,7%), LLVM 47.441 → 47.189 líneas (-0,5%), 56/84 programas con menos líneas SSA; SCCP 1387 → 1356 líneas y 62 → 50 `brfalse`, CSE 80 `alias`; `optimiza_ssa` mediana 363,73 ms, SCCP 28,07 ms, CSE 13,89 ms; detalles en `BENCHMARKS_BASELINE.md` §8 |
 
 Los tests de error incluyen los casos de `fn` como valor (`error_fn_*`),
 índices constantes fuera de rango (`error_array_indice_fuera.gen`), `break`/
@@ -100,7 +103,10 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
     `a[i].x = v`, `c.valor[i] = v`) con operadores compuestos; la IR baja a
     `setindex`/`setfield` dinámicos y slots ocultos para cadenas anidadas;
   - la raíz debe ser una variable `mut`; se rechazan variables inmutables,
-    parámetros, variables de bucle y destinos temporales (`f().x = 1`);
+    parámetros sin `mut`, variables de bucle y destinos temporales (`f().x = 1`);
+  - parámetros `mut x: T` (y `mut (a, b): (T1, T2)`) son mutables dentro de la
+    función y se pasan por valor, sin cambiar la variable del llamador; se
+    admiten en funciones, métodos y funciones genéricas;
   - índices constantes fuera de rango rechazados en semántica; índices
     dinámicos comprobados en C/LLVM/SSA con `PANIC: indice fuera de limites`;
   - arrays y structs se copian por valor: dos variables `mut` no comparten
@@ -122,12 +128,14 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
     campos de struct/enum, arrays/tipos compuestos y parámetros `fn`, captura
     o parámetros ref en closures, préstamos de préstamos, modificación a través
     de `&T`, ocultar una variable prestada y prestar variables capturadas;
-  - límites: ámbito léxico sin NLL ni lifetimes nominales, sin punteros reales
-    en IR/SSA/backends, y los préstamos locales `let` solo pueden apuntar a una
-    variable local (no a campos/índices). `let mut r = &x` no se acepta
-    (un préstamo no se declara `mut`); una escritura sobre la raiz mientras el
-    préstamo está vivo se rechaza aunque sea después del último uso del
-    préstamo, y las escrituras sobre el préstamo mutable (`m[i] = ...`) se
+  - NLL por último uso: un préstamo local caduca cuando su variable ya no se
+    usa en las sentencias restantes del bloque ni en los bloques o ramas
+    anidados que siguen; un préstamo usado después de una escritura o de otro
+    préstamo sigue activo y provoca conflicto;
+  - límites: sin lifetimes nominales ni punteros reales en IR/SSA/backends, y
+    los préstamos locales `let` solo pueden apuntar a una variable local (no a
+    campos/índices). `let mut r = &x` no se acepta (un préstamo no se declara
+    `mut`), y las escrituras sobre el préstamo mutable (`m[i] = ...`) se
     resuelven a la raíz; los efectos registran esa escritura en la raíz y no
     crean una rama compartida falsa en bucles.
 - Seguridad aritmética de constantes y división:
@@ -156,17 +164,17 @@ casos límite corregidos de CFG, SSA, LLVM y verificación de límites de arrays
     `PANIC: cast a i32 fuera de rango`.
 - Monomorfización real de funciones y métodos genéricos por llamada: `id<T>`, `suma<T>`, métodos en `impl`, `impl Trait for Tipo` y métodos en `impl` de enums genéricos (`impl Caja<T> { ... }`, `impl Resultado<T, E> { ... }`), métodos de trait con cuerpo por defecto, varios parámetros de tipo, retorno inferido en forma corta, cuerpos en bloque y parámetros `fn(T) -> T`; la IR y los backends reciben solo tipos concretos (sin `$T`/`T`). Se rechazan usar una función o método genérico como valor, métodos genéricos sin `self`, traits genéricos de tipo e impls con métodos faltantes, extra o de firma incompatible.
 - `Option<T>` y `Result<T, E>` con constructores `Some`/`None`/`Ok`/`Err`; `match` con patrones de variante (`Some(v)`, `None`, `Ok(v)`, `Err(e)`), comodín `_`, rechazo de patrones duplicados, de otra variante o de ramas posteriores al comodín y comprobación de exhaustividad; y propagación temprana con `?` en Option y Result (incluida la expresión `Some(f()?)` y el interior de bucles). Las especializaciones de funciones, métodos y traits genéricos aceptan Option/Result como tipos concretos. La representación en IR son structs cerrados `Option__<T>` y `Result__<T>__<E>` con etiqueta `tag` y campos `valor`/`error`; no hay `null`.
-- Enums generales definidos por el usuario (`enum Nombre { ... }`), incluidos enums genéricos monomorfizados (`enum Resultado<T, E> { ... }`), con variantes unitarias, de tupla y de struct; construcción cualificada `Enum::Variante`, `Enum::Variante(...)`, `Enum::Variante { campo: valor }` y `Enum<tipos>::Variante`; inferencia de argumentos de tipo desde el contexto o los valores; `match` exhaustivo con patrones `Enum::Variante`, bindings posicionales o por campo, comodín `_`, rechazo de variantes/campos desconocidos, duplicados, aridad incorrecta, patrones de otro enum y recursión sin indirección. Admiten métodos en `impl Caja<T> { ... }` y `impl Resultado<T, E> { ... }` monomorfizados por cada instancia concreta, con `self` del tipo genérico, métodos con genéricos propios y llamadas encadenadas `self.metodo().otro()`; se rechazan `impl` sin los argumentos de tipo requeridos y parámetros genéricos duplicados, incluidos los propios del método. El `match` admite patrones de struct (`P { x: a, .. }`, `Caja { b, .. }`) y patrones de variantes de struct con `..`, además de campos posicionales o por nombre. En IR se bajan a un struct con `tag: i32` y un campo por variante/campo; funcionan anidados en structs genéricos, arrays, `Option` y funciones genéricas. La llamada a una función genérica sin argumentos que devuelve un enum genérico infiere sus parámetros desde el tipo esperado (`let c: Caja<i32> = vacia()`), con rechazo si no hay contexto o si entra en conflicto con los argumentos. Los patrones admiten subpatrones anidados recursivos (`E::Par((a, b), c)`, `P { q: Q { y }, .. }`, `Some((a, b))`, `Some(Caja::Con(x))`, `Res::OkT(Caja::Par(a, s))`), incluidas variantes de enum/Option/Result dentro de otros patrones; en IR las variantes anidadas refutables emiten comparaciones de `tag` que saltan a la rama siguiente. La cobertura exhaustiva es recursiva sobre enums, Option/Result, structs, tuplas y escalares; las variantes anidadas refutables se rechazan en `let`. Pruebas en `tests/correr_enums.py` (139/139).
-- Tuplas como tipo `(T1, T2)` y literales `(a, b)`, con aridad fija, inferencia desde el contexto, parámetros/retornos, acceso a elementos con `t.0`, `t.1` (también encadenado y sobre temporales), asignación a elementos con `mut`, destructuring en `let (a, b) = t` (anidado, con `_`, `..`, anotación opcional y `mut`), destructuring de tuplas en parámetros de funciones y métodos `fn f((a, b): (T1, T2))` (anidado, con `_`, en expresiones y genéricos; rechaza patrones refutables, tipos no tupla, aridad incorrecta, duplicados y referencias), y `match` exhaustivo con patrones `(a, b)`, `(a, _)` y `..` (`(a, ..)`); también `..` en variantes de tupla (`E::Par(a, ..)`). Se bajan a structs internos monomorfizados `__tuplaN__...` con campos `_0.._n`, con plantilla generada bajo demanda para cualquier aridad, y funcionan en IR, C, LLVM y SSA. Pruebas positivas y negativas, incluidos bordes de temporales, shadowing, `..` solo, patrones anidados de variantes y exhaustividad, destructuring en parámetros de funciones/métodos y temporales IR/C/LLVM sin colisión con locales `t1`/`t2`/`t16`/`t17` y `g1`/`fc1`/`__gen_call1`, en `tests/correr_enums.py` (139/139).
+- Enums generales definidos por el usuario (`enum Nombre { ... }`), incluidos enums genéricos monomorfizados (`enum Resultado<T, E> { ... }`), con variantes unitarias, de tupla y de struct; construcción cualificada `Enum::Variante`, `Enum::Variante(...)`, `Enum::Variante { campo: valor }` y `Enum<tipos>::Variante`; inferencia de argumentos de tipo desde el contexto o los valores; `match` exhaustivo con patrones `Enum::Variante`, bindings posicionales o por campo, comodín `_`, rechazo de variantes/campos desconocidos, duplicados, aridad incorrecta, patrones de otro enum y recursión sin indirección. Admiten métodos en `impl Caja<T> { ... }` y `impl Resultado<T, E> { ... }` monomorfizados por cada instancia concreta, con `self` del tipo genérico, métodos con genéricos propios y llamadas encadenadas `self.metodo().otro()`; se rechazan `impl` sin los argumentos de tipo requeridos y parámetros genéricos duplicados, incluidos los propios del método. El `match` admite patrones de struct (`P { x: a, .. }`, `Caja { b, .. }`) y patrones de variantes de struct con `..`, además de campos posicionales o por nombre. En IR se bajan a un struct con `tag: i32` y un campo por variante/campo; funcionan anidados en structs genéricos, arrays, `Option` y funciones genéricas. La llamada a una función genérica sin argumentos que devuelve un enum genérico infiere sus parámetros desde el tipo esperado (`let c: Caja<i32> = vacia()`), con rechazo si no hay contexto o si entra en conflicto con los argumentos. Los patrones admiten subpatrones anidados recursivos (`E::Par((a, b), c)`, `P { q: Q { y }, .. }`, `Some((a, b))`, `Some(Caja::Con(x))`, `Res::OkT(Caja::Par(a, s))`), incluidas variantes de enum/Option/Result dentro de otros patrones; en IR las variantes anidadas refutables emiten comparaciones de `tag` que saltan a la rama siguiente. La cobertura exhaustiva es recursiva sobre enums, Option/Result, structs, tuplas y escalares; las variantes anidadas refutables se rechazan en `let`. Pruebas en `tests/correr_enums.py` (147 pruebas · 1 fallo).
+- Tuplas como tipo `(T1, T2)` y literales `(a, b)`, con aridad fija, inferencia desde el contexto, parámetros/retornos, acceso a elementos con `t.0`, `t.1` (también encadenado y sobre temporales), asignación a elementos con `mut`, destructuring en `let (a, b) = t` (anidado, con `_`, `..`, anotación opcional y `mut`), destructuring de tuplas en parámetros de funciones y métodos `fn f((a, b): (T1, T2))` (anidado, con `_`, en expresiones y genéricos; rechaza patrones refutables, tipos no tupla, aridad incorrecta, duplicados y referencias), y `match` exhaustivo con patrones `(a, b)`, `(a, _)` y `..` (`(a, ..)`); también `..` en variantes de tupla (`E::Par(a, ..)`). Se bajan a structs internos monomorfizados `__tuplaN__...` con campos `_0.._n`, con plantilla generada bajo demanda para cualquier aridad, y funcionan en IR, C, LLVM y SSA. Pruebas positivas y negativas, incluidos bordes de temporales, shadowing, `..` solo, patrones anidados de variantes y exhaustividad, destructuring en parámetros de funciones/métodos y temporales IR/C/LLVM sin colisión con locales `t1`/`t2`/`t16`/`t17` y `g1`/`fc1`/`__gen_call1`, en `tests/correr_enums.py` (147 pruebas · 1 fallo).
 - Traits/impl con resolución estática y validación de contrato; faltan traits genéricos de tipo, despacho dinámico, associated types y const generics.
 - Structs genéricos definidos por el usuario con monomorfización por argumentos
   de tipo y nombres canónicos en IR (`Caja__i32`, `Par__i32__f64`,
   `Caja__Option__i32`); layouts en C/LLVM y rechazo de recursión sin
-  indirección. Pruebas en `tests/correr_genericos.py` (111/111).
+  indirección. Pruebas en `tests/correr_genericos.py` (119/119).
 - Análisis estático de efectos, alias por raíz y seguridad de bucles paralelos
   en `src/semantica/gen_efectos.py`: pureza, IO, entorno, pánico, GPU,
   llamadas directas/indirectas, lecturas/escrituras y motivos para rechazar
-  paralelización; API JSON y CLI, con 59 pruebas. Los `while` se rechazan
+  paralelización; API JSON y CLI, con 68 pruebas. Los `while` se rechazan
   siempre; los `for` se rechazan por límites con efectos, IO, entorno, pánico
   explícito, GPU, salidas tempranas, escrituras compartidas, reducciones o
   llamadas impuras/desconocidas/indirectas. El pánico aritmético incluye las
@@ -194,8 +202,8 @@ efectos que conserva la salida y el pánico y retiene las llamadas con efecto.
   representación canónica, nombres IR, mangle/claves, arrays `array__...`
   (con formato heredado `array:` solo en el verificador) y helpers i32; los
   módulos previos conservan sus reexportaciones y fallbacks. Pruebas en
-  `tests/correr_tipos_comun.py` (32/32) y golden de IR/C/LLVM para los 65
-  programas válidos en `tests/correr_tipos_ir.py` (9/9).
+  `tests/correr_tipos_comun.py` (32/32) y golden de IR/C/LLVM para los 84
+  programas válidos en `tests/correr_tipos_ir.py` (10 pruebas · 3 fallos; IR 83/84, C 71/84, LLVM 0/84).
 
 ## Limitaciones actuales de Option/Result y ?
 
@@ -239,8 +247,8 @@ efectos que conserva la salida y el pánico y retiene las llamadas con efecto.
   sobre tipos no numéricos antes de bajar a IR; la propagación de alias e
   inlining SSA no sustituyen `%tN` dentro de cadenas y la DCE SSA analiza
   temporales por función. Se simplificaron la pureza del verificador y los
-  helpers/constantes compartidos del optimizador. Pruebas: memoria 27/27,
-  optimizador 73/73, verificador 41 negativos + 9 regresiones de efectos.
+  helpers/constantes compartidos del optimizador. Pruebas actuales: memoria 44/46,
+  optimizador 76/76, verificador 85/85 + 45 negativos + 4 regresiones CFG + 10 de efectos + 4 temporales.
   Revisión de integración en optimizador y pipeline: se conservan llamadas con
   `while` o índice potencial, la negación con pánico y las escrituras
   funcionales; se validan efectos en LLVM sin SSA, `gen_cli profile`,
@@ -257,7 +265,7 @@ efectos que conserva la salida y el pánico y retiene las llamadas con efecto.
   `genesis_build.py` (modo binario `a op b`; opciones `--mode`, `--frames`,
   `--warmup`; con `--mode adaptive`, `--policy`, `--probe-rounds`,
   `--probe-frames`, `--exploit`, `--reeval` y `--hysteresis`),
-  con pruebas en `tests/correr_gpu_buffering.py` (48/48) y medición en
+  con pruebas en `tests/correr_gpu_buffering.py` (56/56) y medición en
   `benchmarks/bench_gpu_buffering.py`.
 - Pipeline GPU/RT en IR (`src/ir/gen_gpu_ir.py`): `gpu(cuda)` y `gpu(tensor)`
   se validan en semántica y bajan a `gpu_map cuda, c, a, b, N, op`,
@@ -306,13 +314,13 @@ efectos que conserva la salida y el pánico y retiene las llamadas con efecto.
   `std/map.gen` (`Mapa<K, V>` sobre `Vec<T>` con búsqueda lineal),
   `std/error.gen` (`Error` y códigos comunes) y `std/fs.gen` (`Result<T, Error>`
   para leer/escribir/anexar/existe/borrar).
-- **Pruebas**: `tests/correr_stdlib.py` 34/34 y `tests/stdlib_basico.gen`; las
-  suites previas siguen en verde y el golden de IR/C/LLVM de los 65 programas
-  existentes no cambia.
+- **Pruebas**: `tests/correr_stdlib.py` 34/34 y `tests/stdlib_basico.gen`; el
+  golden de IR/C/LLVM de los 84 programas existentes queda en IR 83/84,
+  C 71/84 y LLVM 0/84 en `tests/correr_tipos_ir.py`.
 
 ## Implementado en este ciclo (pases SSA reales SCCP y CSE/GVN)
 
-Fecha: 24/12/2026. Estado: implementado, probado y medido; 24 suites en verde.
+Fecha: 25/12/2026. Estado actual medido el 26/12/2026: 28 suites ejecutadas, 25 en verde y 3 con fallos.
 
 - `src/ir/gen_pases_ssa.py` (nuevo):
   - `sccp_ssa`/`propaga_constantes_ssa`: SCCP con lattice UNDEF/CONST/OVER
@@ -331,18 +339,20 @@ Fecha: 24/12/2026. Estado: implementado, probado y medido; 24 suites en verde.
   `propaga_alias_ssa` → IA → e-graph → inline → DCE, con verificación final y
   efectos. Se mantiene la conservación de funciones no `void` sin `ret`
   estructural (`while true`).
-- `tests/correr_pases_ssa.py` (nuevo): 20/20 pruebas de SCCP, CSE, integración,
+- `tests/correr_pases_ssa.py` (nuevo): 25/25 pruebas de SCCP, CSE, integración,
   corpus real, API y conservación de llamada con pánico en rama constante.
 - `benchmarks/bench_optimizador_ssa.py` (nuevo) y medición: ver
-  `BENCHMARKS_BASELINE.md` §8; SSA pasa de 1103 a 885 líneas (-19,8%) en
-  65 programas, y `optimiza_ssa` tarda 246,95 ms de mediana (3,80 ms/programa).
+  `BENCHMARKS_BASELINE.md` §8; SSA pasa de 1387 a 1164 líneas (-16,1%) en
+  84 programas, y `optimiza_ssa` tarda 363,73 ms de mediana (4,33 ms/programa).
+  SCCP pre calcula una vez por funcion las mascaras de categorias de efecto
+  alcanzables y reutiliza el CFG cuando ninguna rama cambia.
 - `tests/correr_stdlib.py`: mensajes esperados de `Vec` actualizados a
   `usa i32, str, f64 o f32`; `tests/correr_gpu_ir.py` ajustado para usar `%`
   como operador no soportado (la `/` ya está soportada en GPU).
 
 ## Implementado en el ciclo anterior (integración de efectos en verificador y pases SSA)
 
-Fecha: 23/12/2026. Estado: implementado, probado y medido; 21 suites en verde (22 con la biblioteca estándar mínima).
+Fecha: 23/12/2026 (sección histórica; estado actual medido el 26/12/2026: 28 suites ejecutadas, 25 en verde y 3 con fallos).
 
 - `gen_verificador.py`: `verificar_ir` y `exige_ir_valida` aceptan `efectos`
   opcional; calculan un resumen de efectos de la IR/SSA por función con cierre
@@ -364,8 +374,8 @@ Fecha: 23/12/2026. Estado: implementado, probado y medido; 21 suites en verde (2
 - `gen_efectos`: `panico_aritmetico` cubre también `<<`/`>>`, casts y
   asignaciones compuestas; `panico_indice` marca accesos indexados y
   `bucle_while` marca funciones con `while`. Se añadieron regresiones en
-  `correr_efectos.py` (59/59), `correr_verificador.py` (66 IR + 41 negativos +
-  4 CFG + 9 efectos) y `correr_optimizador.py` (73/73, incluida la ejecución
+  `correr_efectos.py` (68/68), `correr_verificador.py` (85/85 + 45 negativos +
+  4 CFG + 10 efectos + 4 temporales) y `correr_optimizador.py` (76/76, incluida la ejecución
   C/LLVM optimizada).
 - Corrección asociada en SSA: `propaga_alias_ssa` actualiza `firma_fn` al
   resolver aliases y la DCE elimina `firma_fn` huérfanos; así la SSA optimizada
@@ -419,8 +429,8 @@ Fecha: 23/12/2026. Estado: implementado, probado y medido; 21 suites en verde (2
   (`--tarea`, `--borrador`, `--prueba`, `--via`, `--salida`, `--json`), `mcp`
   y `emit ssa-opt`; `profile` informa las reglas IA aceptadas, rechazadas y
   aplicables.
-- Resultado medido: `tests/correr_agentes.py` 96/96 y las 20 suites previas en
-  verde (21/21, 0 fallos). Las pruebas nuevas cubren el ciclo con generador
+- Medición actual (26/12/2026): `tests/correr_agentes.py` 115/115; 28 suites
+  ejecutadas (25 en verde y 3 con fallos). Las pruebas nuevas cubren el ciclo con generador
   guionizado (error de compilación -> prueba fallida -> programa correcto),
   varias pruebas con `argv`/`stdout`, reparación local sin modelo, límite de
   intentos, endpoint OpenAI local HTTP, MCP y CLI.
@@ -433,11 +443,19 @@ Fecha: 23/12/2026. Estado: implementado, probado y medido; 21 suites en verde (2
   `gen_cli.py check --json` y el LSP consumen este formato.
 - **MLIR escalar** (`src/ir/gen_mlir.py`): emite `module`, `func.func`, `arith`,
   `cf` y `func.call` para funciones escalares; rechaza con `ErrorMLIR` y línea
-  lo que queda fuera del subconjunto. No hay `mlir-opt` en el entorno, así que
-  la verificación externa no se ejecutó.
+  lo que queda fuera del subconjunto. Medido sobre los 85 programas válidos:
+  17 emiten MLIR y 68 fallan (sobre todo por `phi`, `argv`, `assert`, arrays,
+  strings y tipos agregados). No hay `mlir-opt` ni `mlir-translate` en `PATH`
+  ni en `C:\Program Files\LLVM\bin`, así que la verificación externa no se
+  ejecutó.
 - **Pipeline LLVM** (`src/compiler/gen_llvm_pipeline.py`): plegado y DCE textual
-  de LLVM IR, uso opcional de `opt`/`llc` si existen, `clang` con `-O0..-O3`,
-  `-g`, LTO y PGO por flags; detección medida de herramientas.
+  de LLVM IR; `clang` 23.1.7 con `-O0..-O3` y `-g` cubre `.ll`, `.s`, `.o` y
+  ejecutable. `opt`, `llc`, `llvm-as`, `llvm-config` están ausentes (`None`),
+  así que las ramas opcionales de `opt`/`llc` no se ejecutan (`opt_llvm=false`,
+  `llc=false`). LTO pasa `-flto` a clang pero falla aquí (`LTO requires
+  -fuse-ld=lld`); PGO `generate` compila, pero `use` falla sin `default.profdata`
+  y no hay integración con `llvm-profdata`. `debug` solo lanza `gdb`/`lldb` si
+  están en `PATH` (no están; `lldb.exe` existe en LLVM sin usarse).
 - **Optimizador SSA** (`src/ir/gen_opt_ssa.py`): plegado i32/bool seguro, alias,
   DCE, inlining de funciones de un bloque y mini e-graph integrado (`x+0`, `x*1`,
   `x*0`, `x-0`). Verifica la IR SSA estricta resultante.
@@ -450,7 +468,7 @@ Fecha: 23/12/2026. Estado: implementado, probado y medido; 21 suites en verde (2
   `check/build/run/emit/profile/fmt/lsp/pkg/cache/debug`; caché incremental de
   ejecutables LLVM, perfilado de fases, formateador consciente de cadenas y
   comentarios, LSP con `publishDiagnostics` en `didOpen`/`didChange`/`didSave`.
-  `debug` lanza `gdb`/`lldb` si están instalados (no están en este entorno).
+  `debug` lanza `gdb`/`lldb` si están en `PATH` (no están en `PATH`; `lldb.exe` existe en LLVM sin usarse).
 - **`rt { }`**: el cuerpo válido se comprueba y se baja al bloque host; el
   bloque simbólico histórico de `rt_bloque.gen` se valida como kernel GPU `rt`
   y se baja a `gpu_map rt, ...` (IR verificable y diferencial C/LLVM/SSA).
@@ -462,21 +480,25 @@ GENESIS no sustituye hoy a Rust ni a C, y hay que decirlo claro:
 - El borrow checker aún no es completo.
 - El compilador está escrito en Python y no se auto-compila.
 - El ecosistema es cero.
-- 88 programas de prueba no son los millones de líneas que un lenguaje real aguanta.
+- 108 programas de prueba no son los millones de líneas que un lenguaje real aguanta.
 
 La comparación justa es otra: Rust tiene décadas de trabajo y GENESIS tiene ideas que Rust no trae en el core, como efectos, GPU y verificación propia. GENESIS va un día a la vez. Cada suite que suma lo acerca un poco más, y eso hay que darlo a conocer sin vender humo.
 
 ## No implementado (pendiente)
 
-- **MLIR completo y LLVM avanzado**: no hay `mlir-opt`, `opt`, `llc`, `llvm-as`
-  ni `llvm-config` en el entorno; el emisor MLIR es escalar y no tiene dialectos
-  propios. Faltan vectorización, IPO, LTO/PGO de extremo a extremo y caché para C.
+- **MLIR completo y LLVM avanzado**: no hay `mlir-opt`, `mlir-translate`,
+  `opt`, `llc`, `llvm-as`, `llvm-dis` ni `llvm-config` en `PATH` ni en
+  `C:\Program Files\LLVM\bin`; el emisor MLIR es escalar (17/85 programas
+  válidos) y no tiene dialectos propios. `clang` cubre generación y optimización
+  `-O0..-O3`; LTO falla por `-fuse-ld=lld`/`lld` fuera de `PATH`, PGO no es de
+  extremo a extremo y faltan vectorización, IPO, pases LLVM (`opt`) y caché para C.
 - **Préstamos / ownership / lifetimes completos**: hay referencias `&T`/`&mut T`
   con reglas mínimas de préstamo y lifetimes verificables (ámbito léxico, sin
   escape de referencias, ABI de copia de entrada/salida para `&mut`) y reglas
   mínimas de ownership (raíz `mut` explícita, sin destinos temporales, límites
-  en compilación/ejecución y copia por valor sin alias mutables), pero no
-  lifetimes nominales, NLL, punteros reales en IR ni verificación de memoria
+  en compilación/ejecución y copia por valor sin alias mutables), con NLL por
+  último uso y parámetros `mut x: T`, pero no lifetimes nominales, NLL completo
+  sobre CFG complejos, punteros reales en IR ni verificación de memoria
   completa tipo Rust.
 - **`async` / `await`**: no existen. Tampoco hilos, tareas, canales ni runtime escalable.
 - **Paquetes y biblioteca estándar amplia**: hay paquetes locales con
@@ -521,83 +543,78 @@ La comparación justa es otra: Rust tiene décadas de trabajo y GENESIS tiene id
 
 ## Benchmark del compilador (medido)
 
-Medido el 22/12/2026 en `feat/p0-p1-genesis` con
-`PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_compilador.py` (5 ejecuciones;
-mediana y rango), tras los cambios de constantes, división y overflow aritmético
-en ejecución. Entorno: Intel Core i9-10900K (10 núcleos, 20 hilos lógicos),
+Medido el 25/12/2026 en `buffy/p0-ssa-completa` con
+`PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_compilador.py 3` (3 ejecuciones;
+mediana y rango). Entorno: Intel Core i9-10900K (10 núcleos, 20 hilos lógicos),
 Windows 11 Pro 10.0.26300, Python 3.12.9, gcc de MSYS2 y clang 23.1.7.
-Alcance: tres pipelines sobre los 56 ficheros válidos (549 líneas GENESIS) de
-`tests/programas`: C (parser, tipos, IR, optimizador y generación C), LLVM
-(parser, tipos, IR y generación LLVM) y SSA+LLVM (parser, tipos, IR, SSA y
-generación LLVM). No incluye gcc, clang ni verificación de IR.
+Alcance: cuatro pipelines sobre 108 `.gen` totales, 85 válidos compilados y
+949 líneas GENESIS de `tests/programas`: C (parser, tipos, IR, optimizador y
+generación C), LLVM (parser, tipos, IR y generación LLVM), SSA+LLVM (parser,
+tipos, IR, SSA y generación LLVM) y SSA+LLVM optimizada (añade `optimiza_ssa`).
+No incluye gcc, clang ni verificación de IR.
 
 | Vía | Programas | Tiempo mediana (mín–máx) | Velocidad mediana |
 |---|---:|---:|---:|
-| C | 56 (549 líneas) | 42,1 ms (41,6–47,2 ms) | 1.332 prog/s · 13.054 líneas/s |
-| LLVM | 56 (549 líneas) | 37,5 ms (36,4–37,9 ms) | 1.494 prog/s · 14.642 líneas/s |
-| SSA+LLVM | 56 (549 líneas) | 47,8 ms (46,8–48,7 ms) | 1.172 prog/s · 11.489 líneas/s |
+| C | 85 (949 líneas) | 163,9 ms (159,1–177,6 ms) | 519 prog/s · 5.789 líneas/s |
+| LLVM | 85 (949 líneas) | 145,5 ms (144,1–154,2 ms) | 584 prog/s · 6.523 líneas/s |
+| SSA+LLVM | 85 (949 líneas) | 179,3 ms (168,1–181,0 ms) | 474 prog/s · 5.292 líneas/s |
+| SSA+LLVM optimizada | 85 (949 líneas) | 334,2 ms (324,7–394,8 ms) | 254 prog/s · 2.839 líneas/s |
 
-El baseline anterior (54 válidos, 535 líneas) fue C 36,7 ms, LLVM 31,1 ms y
-SSA+LLVM 40,8 ms. El conjunto cambió al añadir pruebas de límites; las cifras
-no deben interpretarse como mejora o regresión de velocidad. La medición previa
-del mismo conjunto fue C 43,6 ms, LLVM 39,1 ms y SSA+LLVM 53,8 ms. El conjunto
-de 56 ficheros válidos no cambió. Detalle en `BENCHMARKS_BASELINE.md`.
+Detalle histórico en `BENCHMARKS_BASELINE.md`.
 
 ## Benchmark de ejecución (medido)
 
-Medido el 22/12/2026 con
-`PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_ejecucion.py` (2 workloads,
-2.000.000 iteraciones, `-O2`, validación de salida, 2 calentamientos y 5
-ejecuciones cronometradas), tras los cambios de constantes, división y overflow
-aritmético en ejecución. Mide tiempo de pared y memoria pico del proceso
+Medido el 25/12/2026 con
+`PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_ejecucion.py --runs 3 --warmup 1`
+(2 workloads, 2.000.000 iteraciones, `-O2`, validación de salida, 1 calentamiento
+y 3 ejecuciones cronometradas). Mide tiempo de pared y memoria pico del proceso
 completo; C usa gcc y LLVM/SSA+LLVM usan clang. Salidas comunes validadas:
 `249706` en `arrays_bucle` y `257117` en `bucle_entero`.
 
-| Workload | C (gcc) | LLVM (clang) | SSA+LLVM (clang) |
-|---|---:|---:|---:|
-| `arrays_bucle` tiempo mediano | 15,89 ms | 16,91 ms | 17,03 ms |
-| `bucle_entero` tiempo mediano | 21,55 ms | 21,41 ms | 21,85 ms |
-| Working set pico (rango de medianas) | 3,66–3,67 MiB | 3,85–3,85 MiB | 3,85–3,85 MiB |
+| Workload | C (gcc) | LLVM (clang) | SSA+LLVM (clang) | SSA+LLVM optimizada (clang) |
+|---|---:|---:|---:|---:|
+| `arrays_bucle` tiempo mediano | 15,77 ms | 16,91 ms | 14,88 ms | 16,05 ms |
+| `bucle_entero` tiempo mediano | 22,58 ms | 22,12 ms | 22,53 ms | 22,79 ms |
 
-Las diferencias son pequeñas y están dominadas por arranque/runtime; las tres
-vías no asignan memoria dinámica en estos workloads. No se concluye mejora ni
-regresión frente a la medición anterior (arrays 13,95–16,78 ms; bucle
-24,98–25,07 ms). Rangos, commit pico y método completo en
-`BENCHMARKS_BASELINE.md`.
+Working set pico mediano: 3,59 MiB en C y 3,78 MiB en LLVM/SSA+LLVM (3,77–3,78 MiB con SSA optimizada); commit pico mediano: 0,58–0,63 MiB en todas las vías.
+
+Las diferencias son pequeñas y están dominadas por arranque/runtime; las vías
+no asignan memoria dinámica en estos workloads. No se concluye mejora ni
+regresión. Rangos y método completo en `BENCHMARKS_BASELINE.md`.
 
 ## Benchmark de pases SSA (medido)
 
-Medido el 24/12/2026 con `PYTHONDONTWRITEBYTECODE=1 python\
+Medido el 25/12/2026 con `PYTHONDONTWRITEBYTECODE=1 python\
 benchmarks/bench_optimizador_ssa.py --runs 3` (Windows 11, Python 3.12.9;
-65 programas válidos con `main` en `tests/programas`; 3 ejecuciones):
+84 programas válidos con `main` en `tests/programas`; 3 ejecuciones):
 
-| Magnitud | Antes | Despues | Cambio |
+| Magnitud | Antes | Después | Cambio |
 |---|---:|---:|---:|
-| Lineas SSA | 1103 | 885 | -218 (-19,8%) |
-| Bloques | 136 | 111 | -25 (-18,4%) |
-| Nodos `phi` | 30 | 19 | -11 (-36,7%) |
-| Ramas `brfalse` | 51 | 30 | -21 (-41,2%) |
-| Llamadas | 43 | 20 | -23 (-53,5%) |
-| Lineas LLVM | 12830 | 12580 | -250 (-1,9%) |
+| Líneas SSA | 1387 | 1164 | -223 (-16,1%) |
+| Bloques | 168 | 143 | -25 (-14,9%) |
+| Nodos `phi` | 39 | 26 | -13 (-33,3%) |
+| Ramas `brfalse` | 62 | 41 | -21 (-33,9%) |
+| Llamadas | 86 | 63 | -23 (-26,7%) |
+| Líneas LLVM | 47441 | 47189 | -252 (-0,5%) |
 
-44/65 programas tienen menos lineas SSA. Aislados sobre la SSA sin optimizar:
-SCCP reduce 1103 → 1072 lineas SSA y 51 → 39 `brfalse`; CSE crea 57 `alias`
-(uno por expresion repetida eliminada). Tiempos: `optimiza_ssa` mediana
-246,95 ms (rango 241,64-268,79 ms; 3,80 ms/programa), SCCP aislado 20,72 ms
-(20,42-21,15 ms) y CSE aislado 10,31 ms (8,57-10,81 ms).
+56/84 programas tienen menos líneas SSA. Aislados sobre la SSA sin optimizar:
+SCCP reduce 1387 → 1356 líneas SSA y 62 → 50 `brfalse`; CSE crea 80 `alias`
+(uno por expresión repetida eliminada). Tiempos: `optimiza_ssa` mediana
+363,73 ms (rango 319,41-376,22 ms; 4,33 ms/programa), SCCP aislado 28,07 ms
+(24,44-30,02 ms) y CSE aislado 13,89 ms (11,11-16,43 ms).
 
-Coste de compilacion actual (`benchmarks/bench_compilador.py 3`; el script
-imprime 103 `.gen` totales, 73 validos compilados y 817 lineas; el conjunto no
-es identico al de §7, 69/776): C 160,7 ms (137,9-162,3 ms), LLVM 116,4 ms
-(115,0-140,5 ms), SSA+LLVM 147,9 ms (143,5-175,6 ms) y SSA+LLVM optimizada
-318,4 ms (310,9-384,1 ms), es decir el pase añade ~170,5 ms de mediana.
+Coste de compilación actual (`benchmarks/bench_compilador.py 3`; 108 `.gen`
+totales, 85 válidos compilados y 949 líneas): C 163,9 ms (159,1-177,6 ms),
+LLVM 145,5 ms (144,1-154,2 ms), SSA+LLVM 179,3 ms (168,1-181,0 ms) y
+SSA+LLVM optimizada 334,2 ms (324,7-394,8 ms), es decir el pase añade ~154,9 ms
+de mediana.
 
-Ejecucion actual (`benchmarks/bench_ejecucion.py --runs 3 --warmup 1`):
-`arrays_bucle` C 15,89 ms, LLVM 14,78 ms, SSA+LLVM 15,51 ms y SSA+LLVM optimizada
-15,18 ms; `bucle_entero` C 22,97 ms, LLVM 23,72 ms, SSA+LLVM 26,26 ms y
-SSA+LLVM optimizada 25,81 ms; working set pico ~3,65-3,85 MiB. Las diferencias
-entre SSA+LLVM y SSA+LLVM optimizada estan dentro del ruido; no se afirma
-mejora de tiempo de ejecucion.
+Ejecución actual (`benchmarks/bench_ejecucion.py --runs 3 --warmup 1`):
+`arrays_bucle` C 15,77 ms, LLVM 16,91 ms, SSA+LLVM 14,88 ms y SSA+LLVM optimizada
+16,05 ms; `bucle_entero` C 22,58 ms, LLVM 22,12 ms, SSA+LLVM 22,53 ms y
+SSA+LLVM optimizada 22,79 ms; working set pico ~3,59-3,78 MiB. Las diferencias
+entre SSA+LLVM y SSA+LLVM optimizada están dentro del ruido; no se afirma
+mejora de tiempo de ejecución.
 
 ## Cifras no medidas en este estado
 

@@ -238,31 +238,64 @@ def _eval_sccp_linea(s, valores):
     return dest, _OVER
 
 
+_CAT_CALL = 1
+_CAT_PANICO = 2
+_CAT_IO = 4
+_CAT_ENTORNO = 8
+_CAT_GPU = 16
+_CATS_NOMBRES = (
+    ('call', _CAT_CALL), ('panico', _CAT_PANICO), ('io', _CAT_IO),
+    ('entorno', _CAT_ENTORNO), ('gpu', _CAT_GPU))
+_RE_CALL_EFECTO = re.compile(r'\bcall\s+')
+
+
+def _mascaras_efecto(cfg):
+    """Mascara de categorias de efecto alcanzables desde cada bloque.
+
+    Se calcula una vez por funcion con propagacion inversa sobre el CFG, en
+    lugar de recorrer el subgrafo y reclasificar lineas por cada rama plegada.
+    """
+    mascaras = {}
+    preds = {}
+    for b in cfg.bloques:
+        m = 0
+        for s in b.lineas:
+            if _RE_CALL_EFECTO.search(s):
+                m |= _CAT_CALL
+            if s.startswith(('panic ', 'assert ')):
+                m |= _CAT_PANICO
+            if s.startswith(('println ', 'printf ', 'lee ')):
+                m |= _CAT_IO
+            if s.startswith(('argv ', 'lee ')):
+                m |= _CAT_ENTORNO
+            if s.startswith('gpu_'):
+                m |= _CAT_GPU
+        mascaras[b.nombre] = m
+        preds[b.nombre] = []
+    for b in cfg.bloques:
+        for d in b.succ:
+            if d in preds:
+                preds[d].append(b.nombre)
+    cola = [n for n, m in mascaras.items() if m]
+    en_cola = set(cola)
+    while cola:
+        actual = cola.pop()
+        en_cola.discard(actual)
+        m = mascaras[actual]
+        for p in preds[actual]:
+            nuevo = mascaras[p] | m
+            if nuevo != mascaras[p]:
+                mascaras[p] = nuevo
+                if p not in en_cola:
+                    cola.append(p)
+                    en_cola.add(p)
+    return mascaras
+
+
 def _categorias_efecto(cfg, inicio):
     """Categorias de efectos presentes en el subgrafo alcanzable desde inicio."""
-    if inicio is None or inicio not in cfg.mapa:
-        return set()
-    cats = set()
-    vistos = {inicio}
-    pila = [inicio]
-    while pila:
-        b = cfg.mapa[pila.pop()]
-        for s in b.lineas:
-            if re.search(r'\bcall\s+', s):
-                cats.add('call')
-            if s.startswith(('panic ', 'assert ')):
-                cats.add('panico')
-            if s.startswith(('println ', 'printf ', 'lee ')):
-                cats.add('io')
-            if s.startswith(('argv ', 'lee ')):
-                cats.add('entorno')
-            if s.startswith('gpu_'):
-                cats.add('gpu')
-        for d in b.succ:
-            if d in cfg.mapa and d not in vistos:
-                vistos.add(d)
-                pila.append(d)
-    return cats
+    m = _mascaras_efecto(cfg).get(inicio, 0)
+    return {nombre for nombre, bit in _CATS_NOMBRES if m & bit}
 
 
 def _transforma_sccp(header, cuerpo):
@@ -357,6 +390,8 @@ def _transforma_sccp(header, cuerpo):
     # --- transformacion de lineas por bloque
     transformadas = {b.nombre: list(b.lineas) for b in cfg.bloques}
     cambios = 0
+    mascaras_efecto = None
+    cambio_rama = False
     for b in cfg.bloques:
         if b.nombre not in ejecutables:
             continue
@@ -381,14 +416,17 @@ def _transforma_sccp(header, cuerpo):
                             kept_succ, removed_succ = objetivo, caida
                         # Conservar efectos/pánico que el analisis AST ve en
                         # la rama muerta (p.ej. call falla() dentro de if false).
-                        cats_rem = _categorias_efecto(cfg, removed_succ)
-                        cats_kept = _categorias_efecto(cfg, kept_succ)
-                        if 'call' in cats_rem or (cats_rem - cats_kept):
+                        if mascaras_efecto is None:
+                            mascaras_efecto = _mascaras_efecto(cfg)
+                        cats_rem = mascaras_efecto.get(removed_succ, 0)
+                        cats_kept = mascaras_efecto.get(kept_succ, 0)
+                        if (cats_rem & _CAT_CALL) or (cats_rem & ~cats_kept):
                             destino = None
                     if destino is not None:
                         nueva = 'jump ' + destino
                         if nueva != s:
                             cambios += 1
+                            cambio_rama = True
                         nuevas.append(nueva)
                         continue
             dest, cand = _eval_sccp_linea(s, valores)
@@ -410,19 +448,24 @@ def _transforma_sccp(header, cuerpo):
                 continue
             nuevas.append(s)
         transformadas[b.nombre] = nuevas
-    # --- reconstruir para recalcular CFG, quitar bloques muertos y limpiar phis
-    inter = []
-    for b in cfg.bloques:
-        if b.nombre != 'entry':
-            inter.append(b.nombre + ':')
-        inter.extend(transformadas[b.nombre])
-    cfg2 = construir_cfg(inter)
+    # --- si ninguna rama cambio, el CFG y sus sucesores siguen siendo validos;
+    # solo se recalcula alcanzabilidad una vez, sin reconstruir el CFG.
+    if cambio_rama:
+        inter = []
+        for b in cfg.bloques:
+            if b.nombre != 'entry':
+                inter.append(b.nombre + ':')
+            inter.extend(transformadas[b.nombre])
+        cfg2 = construir_cfg(inter)
+    else:
+        cfg2 = cfg
     alcanzables = set(cfg2.alcanzables())
     mfn = _RE_FN.match(header)
     ret_tipo = mfn.group(3) if mfn else 'void'
     if ret_tipo != 'void':
         hay_ret = any(
-            any(re.match(r'^ret(\s|$)', x) for x in b.lineas)
+            any(re.match(r'^ret(\s|$)', x) for x in (
+                transformadas[b.nombre] if not cambio_rama else b.lineas))
             for b in cfg2.bloques if b.nombre in alcanzables)
         if not hay_ret:
             # El verificador exige un ret estructural en funciones no void.
@@ -438,7 +481,8 @@ def _transforma_sccp(header, cuerpo):
             continue
         preds = {p for p in b.pred if p in alcanzables}
         nuevas = []
-        for s in b.lineas:
+        lineas_b = transformadas[b.nombre] if not cambio_rama else b.lineas
+        for s in lineas_b:
             mp = _RE_PHI.match(s.split('=', 1)[1].strip()) if '=' in s else None
             if mp and _RE_ASIG.match(s):
                 dest = _RE_ASIG.match(s).group(1)
@@ -451,19 +495,36 @@ def _transforma_sccp(header, cuerpo):
                         entradas.append((pred, val))
                 if len(entradas) != len(mp.group(2).split(',')):
                     cambios += 1
+                tipo_phi = mp.group(1)
                 if len(entradas) == 1:
                     val = entradas[0][1]
                     if re.match(r'^%[\w]+$', val):
-                        nuevas.append('%s = alias %s' % (dest, val))
+                        nueva = '%s = alias %s' % (dest, val)
                     elif re.match(r'^-?\d+$', val):
-                        nuevas.append('%s = const %s' % (dest, val))
+                        op = 'boolconst' if tipo_phi == 'bool' else 'const'
+                        nueva = '%s = %s %s' % (dest, op, val)
+                    elif val in ('true', 'false'):
+                        nueva = '%s = boolconst %d' % (
+                            dest, 1 if val == 'true' else 0)
+                    elif (tipo_phi in ('f32', 'f64') and re.match(
+                            r'^-?\d+\.\d+(?:[eE][+-]?\d+)?$', val)):
+                        op = 'fconst' if tipo_phi == 'f32' else 'dconst'
+                        nueva = '%s = %s %s' % (dest, op, val)
+                    elif re.match(r'^"(?:\\.|[^"\\])*"$', val):
+                        nueva = '%s = const %s' % (dest, val)
                     else:
-                        nuevas.append(s)
+                        nueva = '%s = phi %s %s' % (
+                            dest, tipo_phi,
+                            ', '.join('%s: %s' % (p, v) for p, v in entradas))
+                    if nueva != s:
+                        cambios += 1
+                    nuevas.append(nueva)
                     continue
                 if len(entradas) == 0:
+                    nuevas.append(s)
                     continue
                 nueva = '%s = phi %s %s' % (
-                    dest, mp.group(1),
+                    dest, tipo_phi,
                     ', '.join('%s: %s' % (p, v) for p, v in entradas))
                 if nueva != s:
                     cambios += 1

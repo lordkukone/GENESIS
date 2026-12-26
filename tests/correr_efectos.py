@@ -554,6 +554,19 @@ fn main() -> i32 {
                         for nombre, datos in cierre['funciones'].items()),
                     'la funcion sintetica de la lambda conserva su IO'))
 
+    memoria = analiza_texto('''module t;
+fn libera() -> void { __rt_memoria_liberar(); }
+fn contador() -> i32 = __rt_memoria_viva()
+fn llama() -> i32 { contador(); return 0; }
+fn main() -> i32 { libera(); return llama(); }
+''', pruebas_internas=True)
+    pruebas.append((memoria['funciones']['libera']['memoria']
+                    and not memoria['funciones']['libera']['pura'],
+                    'liberar memoria se clasifica como efecto memoria'))
+    pruebas.append((memoria['funciones']['contador']['memoria']
+                    and not memoria['funciones']['llama']['pura'],
+                    'contador de memoria impuro y transitivo'))
+
     # Contrato de resumen y archivo/CLI.
     ruta = os.path.join(RAIZ, 'programas', 'bucle_for.gen')
     por_archivo = analiza_archivo(ruta)

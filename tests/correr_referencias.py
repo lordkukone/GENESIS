@@ -413,6 +413,59 @@ fn main() -> i32 {
     return 0;
 }
 ''', 'ok\n'),
+    ('closure_mut_contador_orden_inverso', r'''
+module refs;
+fn main() -> i32 {
+    mut x = 0;
+    let get = || { return x; };
+    let inc = || { x += 1; };
+    inc();
+    println("{} {}", get(), x);
+    return 0;
+}
+''', '1 1\n'),
+    ('closure_mut_metodo_self', r'''
+module refs;
+struct C { v: i32 }
+impl C {
+    fn inc(&mut self) -> i32 { self.v += 1; return self.v; }
+}
+fn main() -> i32 {
+    mut c = C { v: 1 };
+    let f = || { c.inc(); };
+    f();
+    f();
+    println("{}", c.v);
+    return 0;
+}
+''', '3\n'),
+    ('closure_mut_metodo_nll', r'''
+module refs;
+struct C { v: i32 }
+impl C {
+    fn inc(&mut self) -> i32 { self.v += 1; return self.v; }
+}
+fn main() -> i32 {
+    mut c = C { v: 1 };
+    let f = || { c.inc(); };
+    f();
+    let r = &mut c;
+    r.v += 10;
+    println("{}", c.v);
+    return 0;
+}
+''', '12\n'),
+    ('closure_mut_vec_metodo', r'''
+module refs;
+fn main() -> i32 {
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    let f = || { v.push(7); };
+    f();
+    f();
+    println("{} {}", v.len(), v[0]);
+    return 0;
+}
+''', '2 7\n'),
     ('closure_memoria_entorno', r'''
 module refs;
 fn main() -> i32 {
@@ -506,6 +559,265 @@ fn main() -> i32 {
     return 0;
 }
 ''', '0 2001000 0\n'),
+    ('closure_mut_bucle_escapa_var', r'''
+module refs;
+fn base() -> i32 { return 0; }
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    mut f = base;
+    for i in 0..3 {
+        let mut x = i * 10;
+        f = || { x += 1; return x; };
+    }
+    let b = __rt_memoria_viva();
+    let r1 = f();
+    let r2 = f();
+    __rt_memoria_liberar();
+    let z = __rt_memoria_viva();
+    println("{} {} {} {} {}", a, b, r1, r2, z);
+    return 0;
+}
+''', '0 6 21 22 0\n'),
+    ('closure_mut_bucle_escapa_break', r'''
+module refs;
+fn base() -> i32 { return 0; }
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    mut f = base;
+    for i in 0..5 {
+        let mut x = i;
+        f = || { x += 100; return x; };
+        if i == 1 { break; }
+    }
+    let b = __rt_memoria_viva();
+    let r1 = f();
+    let r2 = f();
+    __rt_memoria_liberar();
+    let z = __rt_memoria_viva();
+    println("{} {} {} {} {}", a, b, r1, r2, z);
+    return 0;
+}
+''', '0 4 101 201 0\n'),
+    ('closure_mut_bucle_escapa_array', r'''
+module refs;
+fn base() -> i32 { return 0; }
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    let mut fs = [base];
+    for i in 0..3 {
+        let mut x = i;
+        fs[0] = || { x += 10; return x; };
+    }
+    let b = __rt_memoria_viva();
+    let r1 = fs[0]();
+    let r2 = fs[0]();
+    __rt_memoria_liberar();
+    let z = __rt_memoria_viva();
+    println("{} {} {} {} {}", a, b, r1, r2, z);
+    return 0;
+}
+''', '0 6 12 22 0\n'),
+    ('closure_mut_retorno_bucle', r'''
+module refs;
+fn crear() -> fn() -> i32 {
+    for i in 0..3 {
+        let mut x = i;
+        let f = || { x += 1; return x; };
+        if i == 2 { return f; }
+    }
+    return || { return 0; };
+}
+fn main() -> i32 {
+    let c = crear();
+    println("{} {}", c(), c());
+    return 0;
+}
+''', '3 4\n'),
+    ('closure_mut_bucle_local', r'''
+module refs;
+fn main() -> i32 {
+    mut x = 0;
+    for i in 0..3 {
+        let mut y = i;
+        let g = || { y += 1; x += y; };
+        g();
+        let r = y;
+        println("{} {}", r, x);
+    }
+    return 0;
+}
+''', '1 1\n2 3\n3 6\n'),
+    ('closure_memoria_retorno_temprano', r'''
+module refs;
+fn helper(n: i32) -> i32 {
+    let f = |x: i32| x + n;
+    return f(1);
+}
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    mut total = 0;
+    for i in 0..100 { total += helper(i); }
+    let z = __rt_memoria_viva();
+    println("{} {} {}", a, total, z);
+    return 0;
+}
+''', '0 5050 0\n'),
+    ('closure_memoria_control_bucle', r'''
+module refs;
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    mut t = 0;
+    for i in 0..100 {
+        let f = |x: i32| x + i;
+        if i % 2 == 0 { t += f(1); continue; }
+        let g = |x: i32| x + i + 1;
+        t += g(1);
+    }
+    mut u = 0;
+    for i in 0..100 {
+        let f = |x: i32| x + i;
+        u += f(1);
+        if i == 10 { break; }
+    }
+    let z = __rt_memoria_viva();
+    println("{} {} {} {}", a, t, u, z);
+    return 0;
+}
+''', '0 5100 66 0\n'),
+    ('closure_memoria_while', r'''
+module refs;
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    mut i = 0;
+    mut total = 0;
+    while i < 1000 {
+        let f = |x: i32| x + i;
+        total += f(1);
+        i += 1;
+    }
+    let z = __rt_memoria_viva();
+    println("{} {} {}", a, total, z);
+    return 0;
+}
+''', '0 500500 0\n'),
+    ('closure_memoria_helper', r'''
+module refs;
+fn aplicar(f: fn(i32) -> i32, x: i32) -> i32 { return f(x); }
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    mut total = 0;
+    for i in 0..1000 {
+        let f = |x: i32| x + i;
+        total += aplicar(f, 1);
+    }
+    let z = __rt_memoria_viva();
+    println("{} {} {}", a, total, z);
+    return 0;
+}
+''', '0 500500 0\n'),
+    ('closure_memoria_helper_escape', r'''
+module refs;
+fn guardar(f: fn(i32) -> i32) -> fn(i32) -> i32 { return f; }
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    mut total = 0;
+    for i in 0..100 {
+        let f = |x: i32| x + i;
+        let g = guardar(f);
+        total += g(1);
+    }
+    let z = __rt_memoria_viva();
+    println("{} {} {}", a, total, z);
+    return 0;
+}
+''', '0 5050 100\n'),
+    ('closure_memoria_anidada_escape', r'''
+module refs;
+fn crear() -> fn() -> i32 {
+    let mut n = 0;
+    let outer = || { return || { n += 1; return n; }; };
+    return outer();
+}
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    let c = crear();
+    let b = __rt_memoria_viva();
+    let r1 = c();
+    let r2 = c();
+    __rt_memoria_liberar();
+    let z = __rt_memoria_viva();
+    println("{} {} {} {} {}", a, b, r1, r2, z);
+    return 0;
+}
+''', '0 2 1 2 0\n'),
+    ('closure_memoria_struct_bucle', r'''
+module refs;
+struct Caja { f: fn(i32) -> i32 }
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    mut t = 0;
+    for i in 0..1000 {
+        let c = Caja { f: |x: i32| x + i };
+        let g = c.f;
+        t += g(1);
+    }
+    let z = __rt_memoria_viva();
+    println("{} {} {}", a, t, z);
+    return 0;
+}
+''', '0 500500 0\n'),
+    ('closure_memoria_array_bucle', r'''
+module refs;
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    mut t = 0;
+    for i in 0..1000 {
+        let arr = [|x: i32| x + i];
+        let g = arr[0];
+        t += g(1);
+    }
+    let z = __rt_memoria_viva();
+    println("{} {} {}", a, t, z);
+    return 0;
+}
+''', '0 500500 0\n'),
+    ('closure_memoria_struct_escape', r'''
+module refs;
+struct Caja { f: fn(i32) -> i32 }
+fn crear(n: i32) -> Caja {
+    return Caja { f: |x: i32| x + n };
+}
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    let c = crear(10);
+    let r1 = c.f(5);
+    let r2 = c.f(8);
+    let b = __rt_memoria_viva();
+    __rt_memoria_liberar();
+    let z = __rt_memoria_viva();
+    println("{} {} {} {} {}", a, r1, r2, b, z);
+    return 0;
+}
+''', '0 15 18 1 0\n'),
+    ('closure_memoria_campo_escape', r'''
+module refs;
+struct Caja { f: fn(i32) -> i32 }
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    mut c = Caja { f: |x: i32| x + 1 };
+    if true {
+        let n = 10;
+        let g = |x: i32| x + n;
+        c.f = g;
+    }
+    let r = c.f(5);
+    let b = __rt_memoria_viva();
+    __rt_memoria_liberar();
+    let z = __rt_memoria_viva();
+    println("{} {} {} {}", a, r, b, z);
+    return 0;
+}
+''', '0 15 1 0\n'),
     ('nll_prestamo_caduca', r'''
 module refs;
 fn main() -> i32 {
@@ -580,6 +892,99 @@ fn main() -> i32 {
     return 0;
 }
 ''', '2\n'),
+    ('ref_local_campo', r'''
+module refs;
+struct P { x: i32, y: i32 }
+fn main() -> i32 {
+    mut p = P { x: 1, y: 2 };
+    let r = &mut p.x;
+    let s = &mut p.y;
+    r += 5;
+    s += 10;
+    let t = r + s;
+    let x = p.x;
+    let y = p.y;
+    println("{} {} {}", x, y, t);
+    return 0;
+}
+''', '6 12 18\n'),
+    ('ref_local_indice', r'''
+module refs;
+fn main() -> i32 {
+    mut a = [1, 2, 3];
+    let r = &mut a[1];
+    r = r * 2;
+    let s = &mut a[2];
+    s += 20;
+    let z = r + s;
+    let b = a[1];
+    let c = a[2];
+    println("{} {} {} {}", a[0], b, c, z);
+    return 0;
+}
+''', '1 4 23 27\n'),
+    ('ref_local_indice_dinamico', r'''
+module refs;
+fn main() -> i32 {
+    mut a = [1, 2, 3];
+    mut i = 1;
+    let r = &mut a[i];
+    i = 2;
+    r = 9;
+    let b = a[1];
+    let c = a[2];
+    println("{} {} {}", a[0], b, c);
+    return 0;
+}
+''', '1 9 3\n'),
+    ('ref_local_proyeccion_anidada', r'''
+module refs;
+struct Q { x: i32, y: i32 }
+struct P { v: [i32; 3], q: Q }
+fn main() -> i32 {
+    mut p = P { v: [1, 2, 3], q: Q { x: 1, y: 2 } };
+    let r = &mut p.v[2];
+    let s = &mut p.q.x;
+    r += 10;
+    s += 20;
+    let t = r + s;
+    let v = p.v[2];
+    let q = p.q.x;
+    println("{} {} {}", v, q, t);
+    return 0;
+}
+''', '13 21 34\n'),
+    ('ref_local_pasar_arg', r'''
+module refs;
+struct P { x: i32, y: i32 }
+fn inc(v: &mut i32) { v += 1; }
+fn main() -> i32 {
+    mut p = P { x: 1, y: 2 };
+    let r = &mut p.x;
+    inc(r);
+    inc(r);
+    let s = &mut p.y;
+    inc(s);
+    let x = p.x;
+    let y = p.y;
+    println("{} {}", x, y);
+    return 0;
+}
+''', '3 3\n'),
+    ('args_campos_disjuntos', r'''
+module refs;
+struct P { x: i32, y: i32 }
+fn f(a: &mut i32, b: &mut i32) -> i32 {
+    a += b;
+    return a;
+}
+fn main() -> i32 {
+    mut p = P { x: 1, y: 2 };
+    let z = f(&mut p.x, &mut p.y);
+    println("{} {} {}", p.x, p.y, z);
+    return 0;
+}
+''', '3 2 3\n'),
 ]
 
 NEGATIVOS = [
@@ -590,11 +995,12 @@ fn mal(x: &i32, y: &i32) -> &i32 {
 }
 fn main() -> i32 { return 0; }
 ''', 'no se puede devolver una referencia'),
-    ('struct_campo_ref', r'''
+    ('struct_anidar_ref', r'''
 module refs;
 struct R { r: &i32 }
+struct S { r: R }
 fn main() -> i32 { return 0; }
-''', 'una referencia no puede ser campo'),
+''', 'contiene referencias y no puede anidarse'),
     ('enum_campo_ref', r'''
 module refs;
 enum E { A(&i32), B }
@@ -618,6 +1024,97 @@ fn main() -> i32 {
     return 0;
 }
 ''', 'no se puede mutar una variable capturada inmutable'),
+    ('closure_mut_prestamo_vivo', r'''
+module refs;
+fn main() -> i32 {
+    mut x = 1;
+    let inc = || { x += 1; };
+    let r = &mut x;
+    r += 1;
+    inc();
+    return 0;
+}
+''', 'prestamo mutable conflictivo: x'),
+    ('closure_tras_prestamo_mut_vivo', r'''
+module refs;
+fn main() -> i32 {
+    mut x = 1;
+    let r = &mut x;
+    let inc = || { x += 1; };
+    inc();
+    return r;
+}
+''', 'prestamo mutable conflictivo: x'),
+    ('closure_metodo_mut_prestamo_vivo', r'''
+module refs;
+struct C { v: i32 }
+impl C {
+    fn inc(&mut self) -> i32 { self.v += 1; return self.v; }
+}
+fn main() -> i32 {
+    mut c = C { v: 1 };
+    let f = || { c.inc(); };
+    let r = &mut c;
+    r.v += 10;
+    f();
+    return 0;
+}
+''', 'prestamo mutable conflictivo: c'),
+    ('closure_metodo_mut_inmutable', r'''
+module refs;
+struct C { v: i32 }
+impl C {
+    fn inc(&mut self) -> i32 { self.v += 1; return self.v; }
+}
+fn main() -> i32 {
+    let c = C { v: 1 };
+    let f = || { c.inc(); };
+    f();
+    return c.v;
+}
+''', 'no se puede mutar una variable capturada inmutable: c'),
+    ('closure_vec_mut_prestamo_vivo', r'''
+module refs;
+fn main() -> i32 {
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    let f = || { v.push(1); };
+    let r = &mut v;
+    f();
+    return 0;
+}
+''', 'prestamo mutable conflictivo: v'),
+    ('closure_prestar_capturada', r'''
+module refs;
+fn main() -> i32 {
+    mut x = 1;
+    let f = || { let r = &mut x; r += 1; };
+    f();
+    return x;
+}
+''', 'no se puede prestar una variable capturada en una closure: x'),
+    ('closure_arg_ref_capturada', r'''
+module refs;
+fn inc(m: &mut i32) { m += 1; }
+fn main() -> i32 {
+    mut x = 1;
+    let f = || { inc(&mut x); };
+    f();
+    return x;
+}
+''', 'no se puede prestar una variable capturada en una closure: x'),
+    ('bucle_closure_prestamo_vivo', r'''
+module refs;
+fn main() -> i32 {
+    mut total = 0;
+    for i in 0..3 {
+        let f = || { total += i; };
+        let r = &mut total;
+        r += 1;
+        f();
+    }
+    return total;
+}
+''', 'prestamo mutable conflictivo: total'),
     ('closure_captura_ref', r'''
 module refs;
 fn crear(x: &i32) -> fn(i32) -> i32 {
@@ -893,6 +1390,9 @@ fn main() -> i32 {
              'sin registro de entorno/celda en C'),
             ('C_free', ('free(__gen_mem_ptrs[i]);' in c_txt and 'free(__gen_mem_ptrs);' in c_txt),
              'sin free de asignaciones en C'),
+            ('C_free_ptr', ('static void __gen_mem_free_ptr(void* p)' in c_txt
+                            and '__gen_mem_free_ptr(' in c_txt),
+             'sin liberacion por ambito en C'),
             ('C_atexit', ('atexit(__gen_mem_liberar_todo)' in c_txt),
              'sin limpieza atexit en C'),
             ('C_limpieza_ret', ('__gen_mem_liberar_todo();\n    return' in c_txt),
@@ -901,6 +1401,8 @@ fn main() -> i32 {
              'sin registro de entorno/celda en LLVM'),
             ('LLVM_free', ('call void @free(ptr' in llvm_txt),
              'sin free de asignaciones en LLVM'),
+            ('LLVM_free_ptr', ('call void @__gen_mem_free_ptr(ptr' in llvm_txt),
+             'sin liberacion por ambito en LLVM'),
             ('LLVM_atexit', ('@atexit(ptr @__gen_mem_liberar_todo)' in llvm_txt),
              'sin limpieza atexit en LLVM'),
             ('LLVM_limpieza_ret', ('call void @__gen_mem_liberar_todo()\n  ret' in llvm_txt),
@@ -909,6 +1411,8 @@ fn main() -> i32 {
              'sin registro de entorno/celda en SSA'),
             ('SSA_free', ('call void @free(ptr' in ssa_llvm),
              'sin free de asignaciones en SSA'),
+            ('SSA_free_ptr', ('call void @__gen_mem_free_ptr(ptr' in ssa_llvm),
+             'sin liberacion por ambito en SSA'),
             ('SSA_atexit', ('@atexit(ptr @__gen_mem_liberar_todo)' in ssa_llvm),
              'sin limpieza atexit en SSA'),
             ('SSA_limpieza_ret', ('call void @__gen_mem_liberar_todo()\n  ret' in ssa_llvm),
@@ -1050,6 +1554,108 @@ fn main() -> i32 {
     return r;
 }
 """, 'no se puede modificar una variable prestada'),
+    ('campo_raiz_conflicto', r"""
+module refs;
+struct P { x: i32, y: i32 }
+fn main() -> i32 {
+    mut p = P { x: 1, y: 2 };
+    let r = &mut p.x;
+    let s = &mut p;
+    let z = r + s.x;
+    return z;
+}
+""", 'conflictivo'),
+    ('raiz_campo_conflicto', r"""
+module refs;
+struct P { x: i32, y: i32 }
+fn main() -> i32 {
+    mut p = P { x: 1, y: 2 };
+    let r = &mut p;
+    let s = &mut p.x;
+    let z = r.x + s;
+    return z;
+}
+""", 'conflictivo'),
+    ('indice_dinamico_conflicto', r"""
+module refs;
+fn main() -> i32 {
+    mut a = [1, 2, 3];
+    mut i = 1;
+    let r = &mut a[i];
+    let s = &mut a[1];
+    let z = r + s;
+    return z;
+}
+""", 'conflictivo'),
+    ('indices_dinamicos_conflicto', r"""
+module refs;
+fn main() -> i32 {
+    mut a = [1, 2, 3];
+    mut i = 0;
+    mut j = 1;
+    let r = &mut a[i];
+    let s = &mut a[j];
+    let z = r + s;
+    return z;
+}
+""", 'conflictivo'),
+    ('indice_raiz_conflicto', r"""
+module refs;
+fn main() -> i32 {
+    mut a = [1, 2, 3];
+    let r = &mut a[0];
+    let s = &mut a;
+    let z = r + s[1];
+    return z;
+}
+""", 'conflictivo'),
+    ('indice_assign_prestado', r"""
+module refs;
+fn main() -> i32 {
+    mut a = [1, 2, 3];
+    let r = &a[0];
+    a[0] = 9;
+    return r;
+}
+""", 'no se puede modificar una variable prestada'),
+    ('indice_mut_inmutable', r"""
+module refs;
+fn main() -> i32 {
+    let a = [1, 2, 3];
+    let r = &mut a[1];
+    r += 1;
+    return r;
+}
+""", 'prestamo mutable de variable inmutable'),
+    ('leer_campo_mut_prestado', r"""
+module refs;
+struct P { x: i32, y: i32 }
+fn main() -> i32 {
+    mut p = P { x: 1, y: 2 };
+    let r = &mut p.x;
+    let y = p.x;
+    return y + r;
+}
+""", 'no se puede leer una variable con prestamo mutable activo: p'),
+    ('leer_indice_mut_prestado', r"""
+module refs;
+fn main() -> i32 {
+    mut a = [1, 2, 3];
+    let r = &mut a[0];
+    let y = a[0];
+    return y + r;
+}
+""", 'no se puede leer una variable con prestamo mutable activo: a'),
+    ('ref_local_inmutable_campo', r"""
+module refs;
+struct P { x: i32 }
+fn main() -> i32 {
+    mut p = P { x: 1 };
+    let r = &p.x;
+    r = 5;
+    return r;
+}
+""", 'no se puede modificar a traves de un prestamo inmutable: r'),
 ]
 
 

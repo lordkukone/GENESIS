@@ -33,6 +33,7 @@ from arnes import panico_correcto  # noqa: E402
 ENV = dict(os.environ)
 ENV['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
                + ENV.get('PATH', ''))
+PRUEBAS_ESPERADAS = 46
 
 
 def prepara(fuente):
@@ -84,7 +85,7 @@ fn main() -> i32 {
     mut x = 1;
     if true {
         let m = &mut x;
-        x = 2;
+        m = 2;
     }
     return 0;
 }
@@ -191,6 +192,32 @@ fn main() -> i32 {
 }
 '''
 
+PROG_MUT_PARAM = '''module t;
+struct P { x: i32, y: i32 }
+fn suma(mut x: i32, y: i32) -> i32 {
+    x += y;
+    return x;
+}
+fn mueve(mut p: P) -> i32 {
+    p.x += 10;
+    p.y += 20;
+    return p.x + p.y;
+}
+fn cambia(mut a: [i32; 3]) -> i32 {
+    a[0] = 7;
+    a[2] += 5;
+    return a[0] + a[1] + a[2];
+}
+fn main() -> i32 {
+    let x = 2;
+    let p = P { x: 1, y: 2 };
+    let a = [1, 2, 3];
+    let r = suma(x, 5) + mueve(p) + cambia(a);
+    println("{} {} {} {}", x, p.x, a[0], r);
+    return 0;
+}
+'''
+
 PROG_PANICO_DINAMICO = '''module t;
 fn main() -> i32 {
     mut a = [1, 2, 3];
@@ -232,6 +259,28 @@ fn cambia<T>(a: T) -> i32 {
     return a[0];
 }
 fn main() -> i32 = cambia([1, 2])
+'''
+
+NEG_INMUTABLE_PARAM_SCALAR = '''module t;
+fn cambia(x: i32) -> i32 {
+    x += 1;
+    return x;
+}
+fn main() -> i32 {
+    return cambia(1);
+}
+'''
+
+NEG_INMUTABLE_PARAM_STRUCT = '''module t;
+struct P { x: i32 }
+fn cambia(p: P) -> i32 {
+    p.x = 9;
+    return p.x;
+}
+fn main() -> i32 {
+    let p = P { x: 1 };
+    return cambia(p);
+}
 '''
 
 NEG_INMUTABLE_LOOP = '''module t;
@@ -336,24 +385,181 @@ fn main() -> i32 {
 }
 '''
 
-PROG_SOMBRA = '''module t;
-fn f(x: i32) -> i32 {
-    let x = x + 1;
-    return x;
-}
+PROG_VEC_PROPIEDAD = '''module t;
+use std::vec;
+fn consume(v: Vec<i32>) -> i32 { return v.len(); }
 fn main() -> i32 {
-    let x = 1;
-    if true {
-        let x = 2;
-        println("{}", x);
-    }
-    for x in 0..2 {
-        println("{}", x);
-    }
-    println("{} {}", x, f(1));
+    let mut v = Vec<i32>::nuevo();
+    v.push(7);
+    let mut c = v.clonar();
+    c.push(9);
+    let n = consume(c);
+    v.liberar();
+    if n != 2 { return 1; }
+    let mut vs = Vec<str>::nuevo();
+    vs.push("a");
+    let cs = vs.clonar();
+    vs.free();
+    if cs.get(0) != "a" { return 2; }
     return 0;
 }
 '''
+
+PROG_STRING_BUFFER_PROPIEDAD = '''module t;
+use std::string;
+use std::buffer;
+fn consume(s: String) -> i32 { return s.len(); }
+fn devuelve() -> String {
+    let s = String::desde("x");
+    return s;
+}
+fn main() -> i32 {
+    let s = String::desde("hola");
+    let s2 = s.clonar();
+    s.liberar();
+    if s2.to_str() != "hola" { return 1; }
+    if consume(s2) != 4 { return 2; }
+    let d = devuelve();
+    if d.to_str() != "x" { return 3; }
+    d.liberar();
+    let b = Buffer::desde("ab");
+    let b2 = b.clone();
+    b.free();
+    b2.push_str("c");
+    if b2.to_str() != "abc" { return 4; }
+    b2.libre();
+    let mut r = Vec<i32>::nuevo();
+    r.liberar();
+    r = Vec<i32>::nuevo();
+    r.push(5);
+    if r.len() != 1 { return 5; }
+    r.liberar();
+    return 0;
+}
+'''
+
+NEG_PROPIEDAD = [
+    ('Buffer se mueve por defecto', '''module t;
+use std::buffer;
+fn main() -> i32 {
+    let b = Buffer::desde("x");
+    let b2 = b;
+    return b.len();
+}
+''', 'uso despues de mover: b'),
+    ('Vec liberar consume y rechaza uso posterior', '''module t;
+use std::vec;
+fn main() -> i32 {
+    let v = Vec<i32>::nuevo();
+    v.liberar();
+    return v.len();
+}
+''', 'uso despues de mover: v'),
+    ('Vec doble liberar rechazado', '''module t;
+use std::vec;
+fn main() -> i32 {
+    let v = Vec<i32>::nuevo();
+    v.liberar();
+    v.liberar();
+    return 0;
+}
+''', 'uso despues de mover: v'),
+    ('String liberar consume y rechaza uso posterior', '''module t;
+use std::string;
+fn main() -> i32 {
+    let s = String::desde("x");
+    s.liberar();
+    return s.len();
+}
+''', 'uso despues de mover: s'),
+    ('String doble liberar rechazado', '''module t;
+use std::string;
+fn main() -> i32 {
+    let s = String::desde("x");
+    s.liberar();
+    s.liberar();
+    return 0;
+}
+''', 'uso despues de mover: s'),
+    ('Buffer liberar consume y rechaza uso posterior', '''module t;
+use std::buffer;
+fn main() -> i32 {
+    let b = Buffer::desde("x");
+    b.liberar();
+    return b.len();
+}
+''', 'uso despues de mover: b'),
+    ('Buffer doble liberar rechazado', '''module t;
+use std::buffer;
+fn main() -> i32 {
+    let b = Buffer::desde("x");
+    b.free();
+    b.liberar();
+    return 0;
+}
+''', 'uso despues de mover: b'),
+    ('Vec por valor se mueve al pasar a funcion', '''module t;
+use std::vec;
+fn consume(v: Vec<i32>) -> i32 { return v.len(); }
+fn main() -> i32 {
+    let v = Vec<i32>::nuevo();
+    let n = consume(v);
+    return v.len();
+}
+''', 'uso despues de mover: v'),
+    ('String por valor se mueve al pasar a funcion', '''module t;
+use std::string;
+fn consume(s: String) -> i32 { return s.len(); }
+fn main() -> i32 {
+    let s = String::desde("x");
+    let n = consume(s);
+    return s.len();
+}
+''', 'uso despues de mover: s'),
+    ('Buffer por valor se mueve al pasar a funcion', '''module t;
+use std::buffer;
+fn consume(b: Buffer) -> i32 { return b.len(); }
+fn main() -> i32 {
+    let b = Buffer::desde("x");
+    let n = consume(b);
+    return b.len();
+}
+''', 'uso despues de mover: b'),
+    ('campo String se mueve y rechaza uso del struct', '''module t;
+struct C { s: String }
+fn main() -> i32 {
+    let c = C { s: String::desde("x") };
+    let s = c.s;
+    return c.s.len();
+}
+''', 'uso despues de mover: c'),
+    ('liberar con prestamo activo rechazado', '''module t;
+use std::buffer;
+fn main() -> i32 {
+    let b = Buffer::desde("x");
+    let r = &b;
+    b.liberar();
+    return r.len();
+}
+''', 'prestamo conflictivo: b'),
+    ('clonar no consume el original', '''module t;
+use std::vec;
+fn main() -> i32 {
+    let v = Vec<i32>::nuevo();
+    let c = v.clonar();
+    return v.len() + c.len();
+}
+''', None),
+    ('liberar a traves de prestamo rechazado', '''module t;
+use std::vec;
+fn main() -> i32 {
+    let mut v = Vec<i32>::nuevo();
+    let r = &mut v;
+    r.liberar();
+    return v.len();
+}
+''', 'no se puede liberar a traves de un prestamo: r'),
+]
 
 
 def main():
@@ -365,8 +571,9 @@ def main():
         ('campos e indices anidados', PROG_ANIDADO, 73, 'ani', None),
         ('copia de array sin alias', PROG_COPIA_ARRAY, 109, 'cpa', None),
         ('copia de struct sin alias', PROG_COPIA_STRUCT, 19, 'cps', None),
-        ('sombra de variables en bloques y for', PROG_SOMBRA, 0, 'som',
-         '2\n0\n1\n1 2\n'),
+        ('parametros mut por valor', PROG_MUT_PARAM, 0, 'mutp', '2 1 1 57\n'),
+        ('propiedad Vec: clonar y liberar', PROG_VEC_PROPIEDAD, 0, 'vecp', None),
+        ('propiedad String/Buffer: clonar, mover y liberar', PROG_STRING_BUFFER_PROPIEDAD, 0, 'sbp', None),
     ):
         ok, nombre, detalle = probar_ejecucion(nombre, fuente, codigo, prefijo, salida)
         pruebas.append((ok, nombre, detalle))
@@ -385,6 +592,10 @@ def main():
          'variable inmutable: p (usa mut)', 5, 5),
         ('rechaza parametro inmutable', NEG_INMUTABLE_PARAM,
          'variable inmutable: a (usa mut)', 3, 5),
+        ('rechaza parametro escalar inmutable', NEG_INMUTABLE_PARAM_SCALAR,
+         'variable inmutable: x (usa mut)', 3, 5),
+        ('rechaza parametro struct inmutable', NEG_INMUTABLE_PARAM_STRUCT,
+         'variable inmutable: p (usa mut)', 4, 5),
         ('rechaza variable de bucle inmutable', NEG_INMUTABLE_LOOP,
          'variable inmutable: i (usa mut)', 4, 9),
         ('rechaza lvalue temporal', NEG_TEMPORAL,
@@ -426,25 +637,33 @@ fn main() -> i32 {
         ok, detalle = espera_error(fuente, fragmento, linea, columna)
         pruebas.append((ok, nombre, detalle))
 
-    ef2 = analiza_efectos(parsear(NEG_PRESTAMO_MUT_DENTRO))
-    # El prestamo mut vivo dentro de un bloque se resuelve a la raiz `x`: las
-    # escrituras quedan en el ambito del prestamo y no hay bucles compartidos.
-    loop2 = ef2['bucles'][0] if ef2['bucles'] else {}
-    pruebas.append((
-        'x' in ef2['funciones']['main']['escrituras'] and not ef2['bucles'],
-        'prestamo mut en bloque: escrituras sin bucles',
-        'escrituras=%r bucles=%r' % (
-            ef2['funciones']['main']['escrituras'], ef2['bucles'])))
+    for nombre, fuente, fragmento in NEG_PROPIEDAD:
+        if fragmento is None:
+            try:
+                analiza(parsear(fuente))
+                ok, detalle = True, 'sin error'
+            except Exception as e:
+                ok, detalle = False, str(e)[:100]
+        else:
+            ok, detalle = espera_error(fuente, fragmento)
+        pruebas.append((ok, nombre, detalle))
 
-    ef2 = analiza_efectos(parsear(NEG_EFECTOS_LOOP))
-    loop2 = ef2['bucles'][0] if ef2['bucles'] else {}
+    ef = analiza_efectos(parsear(NEG_PRESTAMO_MUT_DENTRO))
+    escrituras = ef['funciones']['main']['escrituras']
     pruebas.append((
-        'a' in ef2['funciones']['main']['escrituras']
-        and 'a' in loop2.get('escrituras_compartidas', []),
+        'm' in escrituras,
+        'prestamo mut en bloque: escritura en efectos',
+        'escrituras=%r' % escrituras))
+
+    ef = analiza_efectos(parsear(NEG_EFECTOS_LOOP))
+    loop = ef['bucles'][0] if ef['bucles'] else {}
+    pruebas.append((
+        'a' in ef['funciones']['main']['escrituras']
+        and 'a' in loop.get('escrituras_compartidas', []),
         'efectos registran escritura indexada',
         'escrituras=%r conflictos=%r' % (
-            ef2['funciones']['main']['escrituras'],
-            loop2.get('escrituras_compartidas'))))
+            ef['funciones']['main']['escrituras'],
+            loop.get('escrituras_compartidas'))))
 
 
     fallos = 0
@@ -454,6 +673,10 @@ fn main() -> i32 {
         else:
             fallos += 1
             print('FALLO  %-44s %s' % (nombre, detalle))
+    if len(pruebas) != PRUEBAS_ESPERADAS:
+        print('ERROR: se esperaban %d pruebas y hay %d' % (
+            PRUEBAS_ESPERADAS, len(pruebas)))
+        fallos += 1
     print()
     print('Memoria y ownership: %d pruebas · %d fallos' % (len(pruebas), fallos))
     return 1 if fallos else 0

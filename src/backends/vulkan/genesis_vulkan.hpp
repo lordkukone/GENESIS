@@ -435,19 +435,40 @@ public:
         out_ns = rec.queue_end; return true;
     }
 
+    bool has_input_focus() const {
+        return hwnd_ && GetForegroundWindow() == hwnd_ && GetFocus() == hwnd_;
+    }
+
     void focus_for_input() {
-        if (!hwnd_) return;
+        if (!hwnd_ || has_input_focus()) return;
         HWND fg = GetForegroundWindow();
         DWORD fg_tid = fg ? GetWindowThreadProcessId(fg, nullptr) : 0;
         DWORD cur_tid = GetCurrentThreadId();
         bool adjunto = fg_tid && fg_tid != cur_tid &&
                        AttachThreadInput(cur_tid, fg_tid, TRUE);
-        ShowWindow(hwnd_, SW_SHOW);
+        if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
+        else ShowWindow(hwnd_, SW_SHOW);
         BringWindowToTop(hwnd_);
         SetForegroundWindow(hwnd_);
         SetFocus(hwnd_);
         SetActiveWindow(hwnd_);
         if (adjunto) AttachThreadInput(cur_tid, fg_tid, FALSE);
+    }
+
+    bool wait_for_input_focus(int timeout_ms) {
+        if (!hwnd_) return false;
+        const uint64_t start = qpc_now();
+        const uint64_t freq = []() {
+            LARGE_INTEGER f; QueryPerformanceFrequency(&f); return (uint64_t)f.QuadPart;
+        }();
+        const uint64_t limit = (uint64_t)timeout_ms * freq / 1000ull;
+        for (;;) {
+            pump_events();
+            if (has_input_focus()) return true;
+            if (qpc_now() - start >= limit) return false;
+            focus_for_input();
+            Sleep(1);
+        }
     }
 
     bool send_synthetic_key(uint64_t& inject_qpc) {

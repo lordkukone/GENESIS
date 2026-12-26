@@ -29,7 +29,7 @@ from gen_tipos_ir import (  # noqa: E402
     desplazamiento_valido as _desplazamiento_valido,
     valor_desplazamiento as _valor_desplazamiento,
     div_entera as _div_entera, elem_array, info_array_tipo, longitud_array)
-from gen_stdlib_rt import RT_FIRMAS  # noqa: E402
+from gen_stdlib_rt import RT_FIRMAS_TODAS  # noqa: E402
 from gen_gpu_ir import parse_linea_gpu, es_prefijo_gpu  # noqa: E402
 
 CONST_INT = re.compile(r'^-?\d+$')
@@ -196,6 +196,9 @@ def _clasificar(s):
     if m:
         return {'op': 'deref_store', 'ptr': m.group(1),
                 'args': [m.group(2).strip()]}
+    m = re.match(r'^liberar (%\w+)$', s)
+    if m:
+        return {'op': 'liberar', 'ptr': m.group(1), 'args': []}
     m = re.match(r'^(%\w+) = (.+)$', s)
     if not m:
         return None
@@ -337,9 +340,9 @@ _OPS_ENTORNO = {'argv', 'loadarg', 'lee'}
 _OPS_PANICO = {'panic', 'assert'}
 _OPS_ARIT_PANICO_BIN = {'+', '-', '*', '/', '%', '<<', '>>'}
 _CAMPOS_TRANSITIVOS = ('io', 'entorno', 'panico', 'panico_aritmetico',
-                       'gpu', 'llamada_indirecta')
-_RT_PURAS = {'__rt_str_concat', '__rt_i32_a_str', '__rt_str_len',
-             '__rt_memoria_viva', '__rt_memoria_liberar'}
+                       'gpu', 'memoria', 'llamada_indirecta')
+_RT_PURAS = {'__rt_str_concat', '__rt_i32_a_str', '__rt_str_len'}
+_RT_MEMORIA_PRUEBAS = {'__rt_memoria_viva', '__rt_memoria_liberar'}
 
 
 def _mapa_funciones_efectos(efectos):
@@ -379,7 +382,7 @@ def _resumen_efectos_programa(programa, funciones_con_for=None):
         if nombre in directo:
             continue
         info = {'io': False, 'entorno': False, 'panico': False,
-                'panico_aritmetico': False, 'gpu': False,
+                'panico_aritmetico': False, 'gpu': False, 'memoria': False,
                 'llamada_indirecta': False, 'llamadas': set()}
         for _, linea in f['cuerpo']:
             c = _clasificar(linea)
@@ -411,6 +414,9 @@ def _resumen_efectos_programa(programa, funciones_con_for=None):
                 info['panico_aritmetico'] = True
             elif op == 'call':
                 fn = c['fn']
+                if fn in _RT_MEMORIA_PRUEBAS:
+                    info['memoria'] = True
+                    continue
                 if fn in _RT_PURAS or fn.startswith('__rt_vec_'):
                     continue
                 if fn.startswith('%') or fn not in declaradas:
@@ -437,6 +443,7 @@ def _resumen_efectos_ast(efectos):
             'panico': bool(info.get('panico')),
             'panico_aritmetico': bool(info.get('panico_aritmetico')),
             'gpu': bool(info.get('gpu')),
+            'memoria': bool(info.get('memoria')),
             'llamada_indirecta': bool(info.get('llamada_indirecta')),
             'llamadas': set(info.get('llamadas') or ()),
         }
@@ -445,7 +452,7 @@ def _resumen_efectos_ast(efectos):
 
 def _pureza_efectos_ir(resumen):
     return {n: not (d['io'] or d['entorno'] or d['panico']
-                    or d['gpu'] or d['llamada_indirecta'])
+                    or d['gpu'] or d['memoria'] or d['llamada_indirecta'])
             for n, d in resumen.items()}
 
 
@@ -468,7 +475,8 @@ def _verifica_efectos_ir(programa, diagnosticos, efectos):
         a, r = esperado[nombre], real[nombre]
         nro = lineas_fn.get(nombre, 1)
         presentes = presencia.get(nombre, set())
-        for campo in ('io', 'entorno', 'panico', 'llamada_indirecta', 'gpu'):
+        for campo in ('io', 'entorno', 'panico', 'llamada_indirecta', 'gpu',
+                      'memoria'):
             if campo in presentes and bool(a[campo]) != bool(r[campo]):
                 diagnosticos.append(Diagnostico(
                     nro, 'IR108',
@@ -529,7 +537,7 @@ def verificar_ir(texto, exigir_ssa=False, efectos=None):
 
     # definiciones de funciones: primero recoger genericos (tipos no conocidos en la firma)
     firmas = {}
-    for nombre_rt, (ret_rt, params_rt) in RT_FIRMAS.items():
+    for nombre_rt, (ret_rt, params_rt) in RT_FIRMAS_TODAS.items():
         firmas[nombre_rt] = {'ret': ret_rt, 'params': list(params_rt),
                              'gen': set(), 'firma': (ret_rt, tuple(params_rt))}
     def _array_malformado(t):
@@ -550,16 +558,6 @@ def verificar_ir(texto, exigir_ssa=False, efectos=None):
             gen.add(f['ret'])
         firmas[f['nombre']] = {'ret': f['ret'], 'params': [pt for _, pt in f['params']],
                                'gen': gen}
-
-    reservados_globales = set()
-    for f2 in programa['funcs']:
-        for pn, pt in f2['params']:
-            if re.match(r'^t\d+$', pn):
-                reservados_globales.add(pn)
-        for nro2, s2 in f2['cuerpo']:
-            c2 = _clasificar(s2)
-            if c2 and c2.get('op') == 'slot' and re.match(r'^t\d+$', c2['nombre']):
-                reservados_globales.add(c2['nombre'])
 
     for f in programa['funcs']:
         nombre = f['nombre']
@@ -663,11 +661,6 @@ def verificar_ir(texto, exigir_ssa=False, efectos=None):
                 dest = c.get('dest')
                 if dest and not re.match(r'^%t\d+$', dest):
                     diagnosticos.append(Diagnostico(nro, 'IR043', 'temporal con nombre reservado o invalido: %s' % dest))
-                if dest and re.match(r'^%t\d+$', dest):
-                    sufijo = dest[1:]
-                    if sufijo in reservados_globales:
-                        diagnosticos.append(Diagnostico(nro, 'IR043',
-                            'temporal con nombre reservado por variable de usuario: %s' % dest))
                 if dest:
                     colision_slot = dest not in defs and dest[1:] in slots
                     if dest in defs or colision_slot:
@@ -1004,6 +997,9 @@ def verificar_ir(texto, exigir_ssa=False, efectos=None):
                     if tp is not None and not tp.startswith('ref__'):
                         diagnosticos.append(Diagnostico(nro, 'IR114',
                             'deref %s: no es una referencia (%s)' % (c['ptr'], tp)))
+                    continue
+                if op == 'liberar':
+                    comprueba_arg(c['ptr'], None, 'liberar')
                     continue
                 if op == 'deref_store':
                     comprueba_arg(c['ptr'], None, 'deref_store')

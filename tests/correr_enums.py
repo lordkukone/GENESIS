@@ -479,6 +479,95 @@ SALIDA_PATRONES_ANIDADOS = (
     'p 3 k 1\nt 1 2 9 4 z\no 6 o\nr 7 8\ne 5 q 10 11\nec 12 13 v\nsu u\n'
 )
 
+PROG_PATRONES_ANIDADOS_MIXTOS = '''module t;
+enum I { U, V(i32), W { x: i32, y: i32 } }
+enum A { P(I), Q { i: I, t: (i32, I) } }
+enum G<T> { C(T), N }
+fn f(a: A) -> i32 {
+    match a {
+        A::P(I::U) => return 0,
+        A::P(I::V(v)) => return v,
+        A::P(I::W { x, .. }) => return x,
+        A::Q { i: I::U, t: (n, I::U) } => return n,
+        A::Q { i: I::U, t: (n, I::V(v)) } => return n + v,
+        A::Q { i: I::U, t: (n, I::W { x, .. }) } => return n + x,
+        A::Q { i: I::V(v), .. } => return v,
+        A::Q { i: I::W { x, .. }, .. } => return x,
+    }
+}
+fn main() -> i32 {
+    println("{} {} {} {}", f(A::P(I::U)), f(A::P(I::W { x: 1, y: 2 })),
+            f(A::Q { i: I::U, t: (3, I::V(4)) }),
+            f(A::Q { i: I::W { x: 5, y: 6 }, t: (7, I::U) }));
+    let g: G<A> = G::C(A::Q { i: I::U, t: (8, I::V(9)) });
+    match g {
+        G::C(A::Q { i: I::U, t: (n, I::V(v)) }) => println("g {} {}", n, v),
+        G::C(_) => println("g otro"),
+        G::N => println("g n"),
+    }
+    match g {
+        G::C(A::Q { i: I::U, .. }) => println("g2 u"),
+        G::C(A::Q { i: I::V(v), .. }) => println("g2 v {}", v),
+        G::C(A::P(I::W { y, .. })) => println("g2 w {}", y),
+        G::C(_) => println("g2 otro"),
+        G::N => println("g2 n"),
+    }
+    return 0;
+}
+'''
+
+SALIDA_PATRONES_ANIDADOS_MIXTOS = '0 1 7 5\ng 8 9\ng2 u\n'
+
+PROG_PATRONES_VARIANTES_CONTENEDORES = '''module t;
+enum E { A(i32), B { x: i32, y: i32 }, U }
+struct S { e: E, n: i32 }
+struct C { o: Option<E>, r: Result<E, i32> }
+fn main() -> i32 {
+    let s = S { e: E::B { x: 1, y: 2 }, n: 3 };
+    match s {
+        S { e: E::B { x, .. }, n } => println("s {} {}", x, n),
+        _ => println("s otro"),
+    }
+    let t: (E, Option<E>) = (E::A(4), Some(E::U));
+    match t {
+        (E::A(v), Some(E::U)) => println("t {} u", v),
+        _ => println("t otro"),
+    }
+    let o: Option<E> = Some(E::A(5));
+    match o {
+        Some(E::A(v)) => println("o {}", v),
+        Some(E::B { x, .. }) => println("o b {}", x),
+        Some(E::U) => println("o u"),
+        None => println("o none"),
+    }
+    let r: Result<E, E> = Ok(E::B { x: 6, y: 7 });
+    match r {
+        Ok(E::B { y, .. }) => println("r ok {}", y),
+        Ok(E::A(v)) => println("r a {}", v),
+        Ok(E::U) => println("r u"),
+        Err(E::A(v)) => println("r err a {}", v),
+        Err(E::B { .. }) => println("r err b"),
+        Err(E::U) => println("r err u"),
+    }
+    let r2: Result<E, E> = Err(E::A(8));
+    match r2 {
+        Ok(_) => println("r2 ok"),
+        Err(E::A(v)) => println("r2 err {}", v),
+        Err(_) => println("r2 err otro"),
+    }
+    let c = C { o: Some(E::B { x: 9, y: 10 }), r: Err(11) };
+    match c {
+        C { o: Some(E::B { y, .. }), r: Err(v) } => println("c {} {}", y, v),
+        _ => println("c otro"),
+    }
+    return 0;
+}
+'''
+
+SALIDA_PATRONES_VARIANTES_CONTENEDORES = (
+    's 1 3\nt 4 u\no 5\nr ok 7\nr2 err 8\nc 10 11\n'
+)
+
 
 PROG_PATRONES_VARIANTES_ANIDADAS = '''module t;
 struct Q { y: i32, z: i32 }
@@ -1042,6 +1131,28 @@ fn main() -> i32 {
     return 0;
 }
 ''', 'el patron Luz::Apagada no liga variables'),
+    ('match unitario con parentesis vacios',
+     '''module t;
+enum Luz { Apagada }
+fn main() -> i32 {
+    let l = Luz::Apagada;
+    match l {
+        Luz::Apagada() => println("apagada"),
+    }
+    return 0;
+}
+''', 'el patron Luz::Apagada no usa argumentos posicionales'),
+    ('match unitario con ..',
+     '''module t;
+enum Luz { Apagada }
+fn main() -> i32 {
+    let l = Luz::Apagada;
+    match l {
+        Luz::Apagada(..) => println("apagada"),
+    }
+    return 0;
+}
+''', 'el patron Luz::Apagada no usa argumentos posicionales'),
     ('match rama tras comodin',
      '''module t;
 enum Luz { Sol, Punto }
@@ -1612,6 +1723,48 @@ fn main() -> i32 {
     return 0;
 }
 ''', 'match no exhaustivo sobre S'),
+    ('struct con variante anidada campo desconocido',
+     '''module t;
+enum E { B { x: i32, y: i32 } }
+struct S { e: E }
+fn main() -> i32 {
+    let s = S { e: E::B { x: 1, y: 2 } };
+    match s { S { e: E::B { x, z, .. } } => println("{} {}", x, z) }
+    return 0;
+}
+''', 'E::B no tiene el campo z'),
+    ('tupla con variante de otro enum',
+     '''module t;
+enum A { X(i32) }
+enum B { Y(i32) }
+fn main() -> i32 {
+    let t = (A::X(1), 2);
+    match t { (B::Y(x), n) => println("{} {}", x, n) }
+    return 0;
+}
+''', 'patron B::Y no corresponde a A'),
+    ('Option con variante de otro enum',
+     '''module t;
+enum A { X(i32) }
+enum B { Y(i32) }
+fn main() -> i32 {
+    let o: Option<A> = Some(A::X(1));
+    match o { Some(B::Y(x)) => println("{}", x), None => println("n") }
+    return 0;
+}
+''', 'patron B::Y no corresponde a A'),
+    ('match Result con variante anidada no exhaustivo',
+     '''module t;
+enum A { X, Y }
+fn main() -> i32 {
+    let r: Result<A, i32> = Ok(A::X);
+    match r {
+        Ok(A::X) => println("x"),
+        Err(e) => println("e {}", e),
+    }
+    return 0;
+}
+''', 'match no exhaustivo sobre Result'),
     ('patron variante anidada posicion incorrecta',
      '''module t;
 enum E { Par(i32, (i32, i32)) }
@@ -1856,8 +2009,18 @@ def main():
                     and '$T' not in ir_anid,
                     'subpatrones anidados sin marcadores en IR'))
     pruebas.append(('ejecucion patrones anidados exhaustivos',
-                    not probar_triple(PROG_PATRONES_ANIDADOS, 0, SALIDA_PATRONES_ANIDADOS),
+                    not probar_triple(PROG_PATRONES_ANIDADOS, 0,
+                                      SALIDA_PATRONES_ANIDADOS),
                     'C/LLVM/SSA structs y tuplas anidados exhaustivos'))
+    pruebas.append(('ejecucion patrones anidados mixtos',
+                    not probar_triple(PROG_PATRONES_ANIDADOS_MIXTOS, 0,
+                                      SALIDA_PATRONES_ANIDADOS_MIXTOS),
+                    'C/LLVM/SSA variantes tupla/struct y genericos anidados'))
+    pruebas.append(('ejecucion variantes anidadas en contenedores',
+                    not probar_triple(PROG_PATRONES_VARIANTES_CONTENEDORES, 0,
+                                      SALIDA_PATRONES_VARIANTES_CONTENEDORES),
+                    'C/LLVM/SSA variantes en struct, tupla, Option y Result'))
+
     _, ir_var = prepara(PROG_PATRONES_VARIANTES_ANIDADAS)
     pruebas.append(('IR patrones de variante anidados',
                     'struct Caja {' in ir_var and 'struct E {' in ir_var

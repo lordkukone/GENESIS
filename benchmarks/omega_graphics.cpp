@@ -164,6 +164,8 @@ int main(int argc, char** argv) {
     }
     if (o.input_test) {
         backend.focus_for_input();
+        if (!backend.wait_for_input_focus(1000))
+            std::fprintf(stderr, "aviso: ventana sin foco para entrada sintetica\n");
         backend.pump_events();
         Sleep(30);
     }
@@ -201,7 +203,10 @@ int main(int argc, char** argv) {
 
     std::vector<FrameHost> host;
     host.reserve((size_t)o.frames);
-    if (o.input_test) backend.focus_for_input();
+    if (o.input_test) {
+        if (!backend.wait_for_input_focus(1000))
+            std::fprintf(stderr, "aviso: ventana sin foco antes de medir entrada\n");
+    }
     uint64_t inicio_medida = qpc_now();
     for (int i = 0; i < o.frames; ++i) {
         backend.pump_events();
@@ -210,12 +215,20 @@ int main(int argc, char** argv) {
 
         FrameHost fh;
         if (o.input_test) {
+            if (!backend.has_input_focus()) {
+                backend.focus_for_input();
+                backend.wait_for_input_focus(200);
+            }
             uint64_t antes = backend.input_count();
             uint64_t inj = 0;
             bool enviado = backend.send_synthetic_key(inj);
             backend.pump_events();
-            if (backend.input_count() == antes) {
-                for (int k = 0; k < 3 && backend.input_count() == antes; ++k) {
+            if (enviado && backend.input_count() == antes) {
+                // La entrega del mensaje puede retrasarse si la ventana acaba
+                // de activarse o el sistema esta ocupado. Espera acotada para
+                // no confundir ese retraso con una entrada perdida.
+                const uint64_t limite = qpc_now() + freq / 20;  // 50 ms
+                while (backend.input_count() == antes && qpc_now() < limite) {
                     Sleep(1);
                     backend.pump_events();
                 }

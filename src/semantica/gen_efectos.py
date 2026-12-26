@@ -19,6 +19,7 @@ Efectos de funcion:
   panico_indice    acceso indexado dinamico o no demostrable en rango
   gpu             bloque gpu(...) o rt { ... }; el cuerpo de un rt valido se
                   analiza como host y suma sus efectos
+  memoria         liberacion/consulta de memoria interna (solo pruebas)
   llamada_indirecta  llamada a variable fn o a funcion desconocida
   llamadas        nombres de funciones llamadas directamente
   lecturas        variables raiz leidas
@@ -52,12 +53,15 @@ from gen_parser import parsear, parsear_archivo, nombres_patron  # noqa: E402
 from gen_tipos import analiza, _eval_constante_i32  # noqa: E402
 
 BUILTINS = ('println', 'lee', 'argv', 'leer_fichero', 'escribir_fichero', 'to_str',
-            'len', '__rt_str_len', '__rt_memoria_viva', '__rt_memoria_liberar')
+            'len', '__rt_str_len')
+# Helpers de memoria interna: no son parte del lenguaje, solo pruebas.
+BUILTINS_PRUEBAS = ('__rt_memoria_viva', '__rt_memoria_liberar')
 BUILTINS_METODOS = ('Vec_',)
 
 
 def _es_builtin(nombre):
-    return nombre in BUILTINS or nombre.startswith(BUILTINS_METODOS)
+    return (nombre in BUILTINS or nombre in BUILTINS_PRUEBAS
+            or nombre.startswith(BUILTINS_METODOS))
 
 
 def _indice_en_rango(nodo):
@@ -79,6 +83,7 @@ class _Ef(object):
         self.entorno = False
         self.panico = False
         self.gpu = False
+        self.memoria = False
         self.panico_aritmetico = False
         self.panico_indice = False
         self.retorno_temprano = False
@@ -93,6 +98,7 @@ class _Ef(object):
         self.entorno = self.entorno or otro.entorno
         self.panico = self.panico or otro.panico
         self.gpu = self.gpu or otro.gpu
+        self.memoria = self.memoria or otro.memoria
         self.panico_aritmetico = self.panico_aritmetico or otro.panico_aritmetico
         self.panico_indice = self.panico_indice or otro.panico_indice
         self.retorno_temprano = self.retorno_temprano or otro.retorno_temprano
@@ -262,7 +268,10 @@ class _Analizador(object):
                     ef.llamadas.add(nombre)
                 elif nombre == 'len':
                     ef.llamadas.add(nombre)
-                elif nombre in ('__rt_str_len', '__rt_memoria_viva', '__rt_memoria_liberar'):
+                elif nombre == '__rt_str_len':
+                    ef.llamadas.add(nombre)
+                elif nombre in BUILTINS_PRUEBAS:
+                    ef.memoria = True
                     ef.llamadas.add(nombre)
                 elif nombre in self.defs:
                     ef.llamadas.add(nombre)
@@ -501,7 +510,7 @@ def analiza_efectos(ast):
     puras = {}
     for nombre, ef in crudos.items():
         puras[nombre] = not (
-            ef.io or ef.entorno or ef.panico or ef.gpu
+            ef.io or ef.entorno or ef.panico or ef.gpu or ef.memoria
             or ef.llamadas_indirectas)
     cambiado = True
     while cambiado:
@@ -528,6 +537,7 @@ def analiza_efectos(ast):
             'panico_aritmetico': ef.panico_aritmetico,
             'panico_indice': ef.panico_indice,
             'gpu': ef.gpu,
+            'memoria': ef.memoria,
             'retorno_temprano': ef.retorno_temprano,
             'bucle_while': ef.bucle_while,
             'llamada_indirecta': bool(ef.llamadas_indirectas),
@@ -548,7 +558,8 @@ def analiza_efectos(ast):
         elif not ef_l.limpio(puras):
             motivos.add('limites_con_efectos')
         for flag, nombre_flag in (('io', 'io'), ('entorno', 'entorno'),
-                                  ('panico', 'panico'), ('gpu', 'gpu')):
+                                  ('panico', 'panico'), ('gpu', 'gpu'),
+                                  ('memoria', 'memoria')):
             if getattr(ef_c, flag):
                 motivos.add(nombre_flag)
         for flag in ('break', 'continue', 'return', 'propagar'):
@@ -592,15 +603,15 @@ def analiza_efectos(ast):
     return {'funciones': funciones, 'bucles': bucles, 'resumen': resumen}
 
 
-def analiza_texto(texto):
+def analiza_texto(texto, pruebas_internas=False):
     ast = parsear(texto)
-    analiza(ast)
+    analiza(ast, pruebas_internas=pruebas_internas)
     return analiza_efectos(ast)
 
 
-def analiza_archivo(ruta):
+def analiza_archivo(ruta, pruebas_internas=False):
     ast = parsear_archivo(ruta)
-    analiza(ast)
+    analiza(ast, pruebas_internas=pruebas_internas)
     return analiza_efectos(ast)
 
 

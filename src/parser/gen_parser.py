@@ -331,6 +331,22 @@ class Parser:
                     else:
                         raise ErrorSintaxis('en parametros de metodo: tras & solo se admite self o mut self',
                                             linea=tok_p[2], columna=tok_p[3])
+                elif self.es('mut'):
+                    tok_p = self.mira()
+                    self.come('mut')
+                    if self.es('('):
+                        patron = self._patron_tupla()
+                        self.come(':')
+                        pt = self.tipo()
+                        params.append(self._nodo('param', tok_p, nombre=None,
+                                                 patron=patron, mutable=True,
+                                                 tipo=pt))
+                    else:
+                        pn = self.come(tipo='ID')[1]
+                        self.come(':')
+                        pt = self.tipo()
+                        params.append(self._nodo('param', tok_p, nombre=pn,
+                                                 mutable=True, tipo=pt))
                 elif self.es('('):
                     tok_p = self.mira()
                     patron = self._patron_tupla()
@@ -1100,10 +1116,16 @@ class Parser:
             if not self.es('|'):
                 while True:
                     tok_p = self.mira()
+                    pmut = False
+                    if self.es('mut'):
+                        self.come('mut')
+                        pmut = True
                     pn = self.come(tipo='ID')[1]
                     self.come(':')
                     pt = self.tipo()
-                    params.append(self._nodo('param', tok_p, nombre=pn, tipo=pt))
+                    extra = {'mutable': True} if pmut else {}
+                    params.append(self._nodo('param', tok_p, nombre=pn,
+                                             tipo=pt, **extra))
                     if not self.es(','):
                         break
                     self.come(',')

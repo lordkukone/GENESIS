@@ -199,6 +199,7 @@ class Ambito:
 FUNCIONES = {}
 CONSTANTES = {}
 _PRESTAMOS_CAPTURA = {}
+_PRESTAMOS_CAMPO = {}
 MATH_FN = {
     'abs': [(('i32',), 'i32', '__rt_math_abs_i32'),
             (('f32',), 'f32', '__rt_math_abs_f32'),
@@ -260,12 +261,23 @@ def _raiz_expr(expr):
 
 
 def _marca_movida_expr(expr, tipo, amb):
-    """Marca la variable de origen como movida si el valor es afin y se transfiere."""
+    """Marca la variable de origen como movida si el valor es afin y se transfiere.
+
+    No se puede mover una variable con un prestamo activo (&T o &mut T).
+    """
     if not _es_tipo_move(tipo):
         return
     raiz = _raiz_expr(expr)
     if raiz is not None:
-        amb.marca_movido(raiz.attrs['nombre'])
+        nombre = raiz.attrs['nombre']
+        try:
+            amb_d, _tp, rf = amb.resuelve(nombre)
+        except ErrorTipos:
+            amb_d, rf = None, None
+        if amb_d is not None and rf is None:
+            if amb.prestamos_activos(amb_d, nombre):
+                raise ErrorTipos('no se puede mover una variable prestada: %s' % nombre, nodo=expr)
+        amb.marca_movido(nombre)
 
 
 def _marca_consumido_expr(expr, amb, nodo=None):
@@ -513,7 +525,7 @@ def _es_tipo_move(t):
             return True
         if t in ESTRUCTURAS:
             for _cn, ct in ESTRUCTURAS[t].items():
-                if _es_tipo_move(ct):
+                if _es_ref(ct) or _es_tipo_move(ct):
                     return True
             return False
         return False
@@ -534,7 +546,7 @@ def _es_tipo_move(t):
                 return False
             if clave in ESTRUCTURAS:
                 for _cn, ct in ESTRUCTURAS[clave].items():
-                    if _es_tipo_move(ct):
+                    if _es_ref(ct) or _es_tipo_move(ct):
                         return True
             return False
         if t[0] == 'option':
@@ -607,11 +619,114 @@ def _proyecciones_disjuntas(pa, pb):
     return False
 
 
-def _valida_pasos_lvalue(tipo, pasos, amb):
-    """Valida el tipo a lo largo de una cadena de campos/indices."""
+def _tipo_tiene_refs(t, visto=None):
+    """True si el tipo concreto guarda referencias (campo &T o struct con ellas)."""
+    if isinstance(t, str):
+        if t in ESTRUCTURAS:
+            if visto is None:
+                visto = set()
+            if t in visto:
+                return False
+            visto.add(t)
+            return any(_es_ref(ct) or _tipo_tiene_refs(ct, visto)
+                       for ct in ESTRUCTURAS[t].values())
+        return False
+    if _es_ref(t):
+        return True
+    if isinstance(t, dict):
+        return any(_tipo_tiene_refs(v, visto) for v in t.values())
+    if isinstance(t, tuple) and t:
+        if t[0] == 'struct':
+            return any(_tipo_tiene_refs(a, visto) for a in (t[2] or ()))
+        if t[0] in ('option', 'result'):
+            return any(_tipo_tiene_refs(a, visto) for a in t[1:])
+        if t[0] == 'tuple':
+            return any(_tipo_tiene_refs(a, visto) for a in (t[1] or ()))
+        if t[0] == 'fn':
+            return _tipo_tiene_refs(t[1], visto) or any(
+                _tipo_tiene_refs(a, visto) for a in t[2])
+    return False
+
+
+def _marca_celda_decl(amb_destino, nombre):
+    """Marca la declaracion de la variable para que la IR la guarde en celda (puntero)."""
+    nodo_decl = amb_destino.decl_nodos.get(nombre)
+    if nodo_decl is not None:
+        nodo_decl.attrs['celda_mut'] = True
+
+
+def _ambito_es_ancestro(amb_ancestro, amb):
+    a = amb
+    while a:
+        if a is amb_ancestro:
+            return True
+        a = a.padre
+    return False
+
+
+def _prestamos_pendientes(valor):
+    """Prestamos que un valor (literal struct con campos &T) liga a su variable."""
+    if isinstance(valor, Nodo):
+        return list(_PRESTAMOS_CAMPO.get(id(valor)) or [])
+    return []
+
+
+def _toma_prestamos_pendientes(valor):
+    """Como _prestamos_pendientes pero los consume (el valor ya tiene dueno)."""
+    if isinstance(valor, Nodo):
+        return _PRESTAMOS_CAMPO.pop(id(valor), [])
+    return []
+
+
+def _liga_prestamos_a_var(s, amb_h, nombre, valor):
+    """Liga a `nombre` (declarada en amb_h) los prestamos pendientes de `valor`.
+
+    Lifetime: el lugar prestado debe vivir al menos tanto como la variable
+    que guarda la referencia (su ambito debe ser amb_h o un ancestro).
+    """
+    pend = _toma_prestamos_pendientes(valor)
+    if not pend:
+        return
+    for pc in pend:
+        amb_destino = pc[0]
+        if not _ambito_es_ancestro(amb_destino, amb_h):
+            raise ErrorTipos('lifetime no verificable: el valor prestado no vive tanto como %s' % nombre, nodo=s)
+        amb_h.prestamos.append((amb_destino, pc[1], pc[2], nombre, pc[3]))
+
+
+def _transfiere_prestamos(amb, origen, destino):
+    """Al mover un valor con referencias, sus prestamos pasan al nuevo dueno."""
+    a = amb
+    while a:
+        a.prestamos = [(ad, nm, mu, (destino if nr == origen else nr), pr)
+                       for (ad, nm, mu, nr, pr) in a.prestamos]
+        a = a.padre
+
+
+def _quita_prestamos_var(amb, nombre):
+    a = amb
+    while a:
+        a.prestamos = [pr for pr in a.prestamos if pr[3] != nombre]
+        a = a.padre
+
+
+def _valida_pasos_lvalue(tipo, pasos, amb, permitir_ref=False):
+    """Valida el tipo a lo largo de una cadena de campos/indices.
+
+    Un campo de tipo referencia (&T / &mut T) se auto-desreferencia: el tipo
+    pasa a ser el referenciado. `permitir_ref=True` solo para leer o escribir
+    directamente el campo; prestar un campo que ya es una referencia se rechaza.
+    """
     for k, valor, nodo in pasos:
         if k == 'campo':
-            tipo = _tipo_campo_lvalue(tipo, valor, nodo)
+            ft = _tipo_campo_lvalue(tipo, valor, nodo)
+            if _es_ref(ft):
+                if not permitir_ref:
+                    raise ErrorTipos('no se puede prestar ni tomar direccion de un campo que ya es una referencia: %s' % valor, nodo=nodo)
+                nodo.attrs['campo_ref'] = ft
+                tipo = ft[2]
+                continue
+            tipo = ft
             continue
         ti = comprueba_expr(valor, amb)
         if ti != 'i32':
@@ -651,11 +766,14 @@ def _comprueba_lectura_cadena(n, amb):
         amb_d, tipo_base, ref = amb.resuelve(nombre)
     except ErrorTipos:
         return None
+    if amb.esta_movido(nombre):
+        raise ErrorTipos('uso despues de mover: %s' % nombre, nodo=n)
     try:
-        tipo = _valida_pasos_lvalue(tipo_base, pasos, amb)
+        tipo = _valida_pasos_lvalue(tipo_base, pasos, amb, permitir_ref=True)
     except ErrorTipos as e:
         msg = str(e)
-        if 'no tiene el campo' in msg or 'acceso a campo de algo que no es struct' in msg:
+        if ('no tiene el campo' in msg or 'acceso a campo' in msg
+                or 'struct desconocido' in msg):
             return None
         raise
     proy = _proyeccion_lvalue(pasos)
@@ -2487,6 +2605,8 @@ def _comprueba_lambda(n, amb, esperado=None):
             continue
         if ref is not None:
             raise ErrorTipos('no se puede capturar un prestamo en una closure: %s' % nombre, nodo=n)
+        if _tipo_tiene_refs(tp) and not _es_ref(tp):
+            raise ErrorTipos('no se puede capturar un struct con referencias en una closure: %s (lifetime no verificable)' % nombre, nodo=n)
         nodo_decl = _amb_dest.decl_nodos.get(nombre)
         celda_mut = bool(nodo_decl is not None and nodo_decl.attrs.get('celda_mut'))
         asigna = nombre in asignados
@@ -3726,11 +3846,15 @@ def _comprueba_expr(n, amb, esperado=None):
             for cn, ce in n.attrs['campos']:
                 if cn not in definidos:
                     raise ErrorTipos('%s no tiene el campo %s' % (display, cn), nodo=n)
-                tc = comprueba_expr(ce, amb, definidos[cn])
-                if tc != definidos[cn]:
+                ft_c = definidos[cn]
+                if _es_ref(ft_c):
+                    _comprueba_campo_ref(n, cn, ce, ft_c, amb)
+                    continue
+                tc = comprueba_expr(ce, amb, ft_c)
+                if tc != ft_c:
                     raise ErrorTipos('%s.%s es %s, das %s' % (
-                        display, cn, _nombre_tipo(definidos[cn]), _nombre_tipo(tc)), nodo=n)
-                _marca_movida_expr(ce, definidos[cn], amb)
+                        display, cn, _nombre_tipo(ft_c), _nombre_tipo(tc)), nodo=n)
+                _marca_movida_expr(ce, ft_c, amb)
             for cn in definidos:
                 if cn not in [c for c, _ in n.attrs['campos']]:
                     raise ErrorTipos('falta el campo %s en %s' % (cn, display), nodo=n)
@@ -3811,7 +3935,11 @@ def _comprueba_expr(n, amb, esperado=None):
                 raise ErrorTipos('struct desconocido: %s' % _nombre_tipo(tb), nodo=n)
             if nombre not in ESTRUCTURAS[clave_tb]:
                 raise ErrorTipos('%s no tiene el campo %s' % (_nombre_tipo(tb), nombre), nodo=n)
-            return ESTRUCTURAS[clave_tb][nombre]
+            ft_d = ESTRUCTURAS[clave_tb][nombre]
+            if _es_ref(ft_d):
+                n.attrs['campo_ref'] = ft_d
+                return ft_d[2]
+            return ft_d
         if not isinstance(tb, str):
             raise ErrorTipos('acceso a campo de algo que no es struct: %s' % _nombre_tipo(tb), nodo=n)
         if (tb + '_' + nombre) in PLANTILLAS:
@@ -3832,7 +3960,11 @@ def _comprueba_expr(n, amb, esperado=None):
             raise ErrorTipos('acceso a campo de algo que no es struct: ' + tb)
         if nombre not in ESTRUCTURAS[tb]:
             raise ErrorTipos('%s no tiene el campo %s' % (tb, nombre))
-        return ESTRUCTURAS[tb][nombre]
+        ft_d = ESTRUCTURAS[tb][nombre]
+        if _es_ref(ft_d):
+            n.attrs['campo_ref'] = ft_d
+            return ft_d[2]
+        return ft_d
     if k == 'propagar':
         if n.attrs.get('tipo') is not None and n.attrs.get('tipo_operando') is not None:
             return n.attrs['tipo']
@@ -3856,6 +3988,72 @@ def _comprueba_expr(n, amb, esperado=None):
         n.attrs['tipo_retorno'] = ret_actual
         return res_t
     raise ErrorTipos('nodo desconocido: ' + k)
+
+
+def _comprueba_campo_ref(n, cn, ce, ft, amb):
+    """Valida la inicializacion de un campo &T / &mut T de un literal struct.
+
+    El prestamo queda pendiente en el literal (attrs['prestamos_campo']) y se
+    liga a la variable que recibe el struct en let/asignacion.
+    """
+    esp_mut = bool(ft[1])
+    base_t = ft[2]
+    if ce.kind == 'ref':
+        interno = ce.attrs['valor']
+        cadena = _raiz_y_pasos_lvalue(interno)
+        if cadena is None:
+            raise ErrorTipos('campo %s: un campo %s se inicializa con &variable, &campo o &indice' % (
+                cn, _nombre_tipo(ft)), nodo=ce)
+        raiz_nodo, pasos = cadena
+        objetivo = raiz_nodo.attrs['nombre']
+        try:
+            amb_destino, tipo_base, ref_destino = amb.resuelve(objetivo)
+        except ErrorTipos:
+            raise ErrorTipos('no declarado: %s' % objetivo, nodo=interno)
+        if ref_destino is not None:
+            raise ErrorTipos('no se puede prestar un prestamo: %s' % objetivo, nodo=ce)
+        tipo_destino = _valida_pasos_lvalue(tipo_base, pasos, amb)
+        proyeccion = _proyeccion_lvalue(pasos)
+        es_mut = bool(ce.attrs.get('mutable'))
+        if es_mut != esp_mut:
+            raise ErrorTipos('campo %s: esperaba %s, das %s' % (
+                cn, '&mut' if esp_mut else '&', '&mut' if es_mut else '&'), nodo=ce)
+        if not _compatible(base_t, tipo_destino):
+            raise ErrorTipos('campo %s: esperaba %s, das &%s' % (
+                cn, _nombre_tipo(ft), _nombre_tipo(tipo_destino)), nodo=ce)
+        if _fuera_de_lambda(amb, amb_destino):
+            raise ErrorTipos('no se puede prestar una variable capturada en una closure: %s' % objetivo, nodo=ce)
+        if es_mut and not amb.es_mutable(objetivo):
+            raise ErrorTipos('prestamo mutable de variable inmutable: %s (usa mut)' % objetivo, nodo=ce)
+        _comprueba_conflicto_prestamo(amb, amb_destino, objetivo, es_mut, ce, proyeccion=proyeccion)
+        _marca_celda_decl(amb_destino, objetivo)
+        _PRESTAMOS_CAMPO.setdefault(id(n), []).append(
+            (amb_destino, objetivo, es_mut, proyeccion))
+        ce.attrs['alias_de'] = objetivo
+        return
+    if ce.kind == 'id':
+        try:
+            _ad, t_var, ref = amb.resuelve(ce.attrs['nombre'])
+        except ErrorTipos:
+            ref = None
+        if ref is not None:
+            dest_amb, dest_nombre, ref_mut, proy_ref = ref
+            if dest_nombre == ce.attrs['nombre'] and dest_amb is _ad:
+                raise ErrorTipos('campo %s: no se puede guardar un parametro prestamo en un struct (lifetime no verificable)' % cn, nodo=ce)
+            if esp_mut and not ref_mut:
+                raise ErrorTipos('campo %s: esperaba &mut, das un prestamo inmutable' % cn, nodo=ce)
+            if not _compatible(base_t, t_var):
+                raise ErrorTipos('campo %s: esperaba %s, das &%s' % (
+                    cn, _nombre_tipo(ft), _nombre_tipo(t_var)), nodo=ce)
+            _comprueba_conflicto_prestamo(amb, dest_amb, dest_nombre, esp_mut, ce,
+                                          ignorar=ce.attrs['nombre'], proyeccion=proy_ref)
+            _marca_celda_decl(dest_amb, dest_nombre)
+            ce.attrs['alias_de'] = dest_nombre
+            _PRESTAMOS_CAMPO.setdefault(id(n), []).append(
+                (dest_amb, dest_nombre, esp_mut, proy_ref))
+            return
+    raise ErrorTipos('campo %s: un campo %s se inicializa con &variable, &campo, &indice o una variable prestamo' % (
+        cn, _nombre_tipo(ft)), nodo=ce)
 
 
 def comprueba_expr(n, amb, esperado=None):
@@ -3933,6 +4131,8 @@ def _tipo_campo_lvalue(tb, nombre, nodo):
         raise ErrorTipos('acceso a campo o metodo de %s no soportado' % _nombre_tipo(tb), nodo=nodo)
     if _es_struct_generico(tb):
         _asegura_tipo(tb, nodo)
+        if tb[1] in ENUM_PLANTILLAS:
+            raise ErrorTipos('acceso a campo o metodo de %s no soportado' % _nombre_tipo(tb), nodo=nodo)
         clave = _clave_estructura(tb)
         if clave not in ESTRUCTURAS:
             raise ErrorTipos('struct desconocido: %s' % _nombre_tipo(tb), nodo=nodo)
@@ -3978,6 +4178,8 @@ def _comprueba_let_prestamo(s, amb, anot=None):
     if ref_destino is not None:
         raise ErrorTipos('no se puede prestar un prestamo: %s' % objetivo, nodo=ref)
     tipo_destino = _valida_pasos_lvalue(tipo_base, pasos, amb)
+    if _tipo_tiene_refs(tipo_destino):
+        raise ErrorTipos('no se puede prestar una variable que guarda referencias: %s (lifetime no verificable)' % objetivo, nodo=ref)
     proyeccion = _proyeccion_lvalue(pasos)
     if _fuera_de_lambda(amb, amb_destino):
         raise ErrorTipos('no se puede prestar una variable capturada en una closure: %s' % objetivo, nodo=ref)
@@ -4021,6 +4223,8 @@ def _comprueba_lvalue(target, amb):
             raise ErrorTipos('no se puede modificar la constante global: %s' % nombre,
                              nodo=target)
         raise
+    if pasos and amb.esta_movido(nombre):
+        raise ErrorTipos('uso despues de mover: %s' % nombre, nodo=target)
     if ref is not None:
         dest_amb, dest_nombre, es_mut, proy_ref = ref
         if not es_mut:
@@ -4032,7 +4236,18 @@ def _comprueba_lvalue(target, amb):
             raise ErrorTipos('prestamo mutable conflictivo: %s ya esta prestada' % dest_nombre, nodo=target)
         raiz_nodo.attrs['alias_de'] = dest_nombre
         return tipo, dest_nombre
-    tipo = _valida_pasos_lvalue(tipo_base, pasos, amb)
+    tipo = _valida_pasos_lvalue(tipo_base, pasos, amb, permitir_ref=True)
+    ref_fin = None
+    if pasos and pasos[-1][0] == 'campo':
+        ref_fin = pasos[-1][2].attrs.get('campo_ref')
+    for _k, _v, _nd in (pasos[:-1] if ref_fin is not None else pasos):
+        if _nd.attrs.get('campo_ref') is not None:
+            raise ErrorTipos('solo se puede escribir en el campo referenciado directamente: %s' % _v, nodo=target)
+    if ref_fin is not None:
+        if not ref_fin[1]:
+            raise ErrorTipos('no se puede escribir a traves de un campo de referencia inmutable: %s' % pasos[-1][1], nodo=target)
+        target.attrs['escritura_ref_campo'] = ref_fin
+        return tipo, nombre
     proy = _proyeccion_lvalue(pasos)
     activos = amb.prestamos_activos(amb_destino, nombre)
     if any(not _proyecciones_disjuntas(pr, proy) for _m, _nr, pr in activos):
@@ -4083,6 +4298,9 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
             raise ErrorTipos('un prestamo se inicializa con &variable', nodo=s)
         if anot is not None:
             _asegura_tipo(anot, s)
+            if not isinstance(anot, str) and not _es_ref(anot) and _tipo_tiene_refs(anot):
+                raise ErrorTipos('let %s: %s contiene referencias y no se puede guardar en un tipo compuesto (lifetime no verificable)' % (
+                    s.attrs['nombre'], _nombre_tipo(anot)), nodo=s)
         t = comprueba_expr(valor, amb, anot)
         if anot is not None and not _compatible(anot, t):
             raise ErrorTipos('let %s: anotado %s, recibe %s' % (s.attrs['nombre'], _nombre_tipo(anot), _nombre_tipo(t)))
@@ -4111,11 +4329,16 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
         for amb_d_cap, nom_cap, mut_cap in _PRESTAMOS_CAPTURA.get(id(valor), []):
             amb.prestamos_closure.append((amb_d_cap, nom_cap, mut_cap,
                                           s.attrs['nombre'], ()))
+        _liga_prestamos_a_var(s, amb, s.attrs['nombre'], valor)
+        if (isinstance(valor, Nodo) and valor.kind == 'id'
+                and valor.attrs['nombre'] != s.attrs['nombre']
+                and _tipo_tiene_refs(t) and not _es_ref(t)):
+            _transfiere_prestamos(amb, valor.attrs['nombre'], s.attrs['nombre'])
         return False
     if k == 'assign':
         target = s.attrs['target']
         t, nombre = _comprueba_lvalue(target, amb)
-        if not amb.es_mutable(nombre):
+        if not target.attrs.get('escritura_ref_campo') and not amb.es_mutable(nombre):
             _amb_r, _t_r, _ref_r = amb.resuelve(nombre)
             if not (_ref_r is not None and _ref_r[2]):
                 raise ErrorTipos('variable inmutable: %s (usa mut)' % nombre)
@@ -4126,6 +4349,15 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
         if op == '=':
             _marca_movida_expr(s.attrs['valor'], t, amb)
             amb.desmarca_movido(nombre)
+            if (not target.attrs.get('escritura_ref_campo')
+                    and _tipo_tiene_refs(t) and not _es_ref(t)):
+                _quita_prestamos_var(amb, nombre)
+                _amb_h, _tp_h, _rf_h = amb.resuelve(nombre)
+                _liga_prestamos_a_var(s, _amb_h, nombre, s.attrs['valor'])
+                _val_a = s.attrs['valor']
+                if (isinstance(_val_a, Nodo) and _val_a.kind == 'id'
+                        and _val_a.attrs['nombre'] != nombre):
+                    _transfiere_prestamos(amb, _val_a.attrs['nombre'], nombre)
         if op != '=':
             op_bin = op[0]
             if not (t == v and (t == 'i32' or (
@@ -4245,6 +4477,8 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
         return True
     if k == 'match':
         tv = comprueba_expr(s.attrs['valor'], amb)
+        if _tipo_tiene_refs(tv) and not _es_ref(tv):
+            raise ErrorTipos('match sobre un struct con referencias no soportado (lifetime no verificable)', nodo=s)
         s.attrs['tipo_valor'] = tv
         enum_tv = _info_enum_tipo(tv, s)
         if enum_tv is not None:
@@ -4502,23 +4736,31 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
                 t = comprueba_expr(valor, amb, tipo_ret)
                 if not _compatible(tipo_ret, t):
                     raise ErrorTipos('return %s en funcion %s' % (_nombre_tipo(t), _nombre_tipo(tipo_ret)))
+                if _tipo_tiene_refs(t) and not _es_ref(t):
+                    raise ErrorTipos('no se puede devolver un struct con referencias: lifetime no verificable', nodo=valor)
                 _marca_movida_expr(valor, t, amb)
         return True
     raise ErrorTipos('sentencia desconocida: ' + k)
 
 
 def comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
+    antes = len(_PRESTAMOS_CAMPO)
     try:
-        return _comprueba_sentencia(s, amb, tipo_ret, en_bucle, futuro)
+        r = _comprueba_sentencia(s, amb, tipo_ret, en_bucle, futuro)
     except ErrorTipos as e:
         if e.linea is None:
             e.ubicar(s)
         raise
+    if len(_PRESTAMOS_CAMPO) > antes:
+        raise ErrorTipos('un struct con referencias solo puede inicializarse en let o asignacion (lifetime no verificable)', nodo=s)
+    return r
 
 
 def _comprueba_fn_especializada(d, ret_conc):
     amb = Ambito()
     _asegura_tipo(ret_conc, d)
+    if ret_conc is not None and not _es_ref(ret_conc) and _tipo_tiene_refs(ret_conc):
+        raise ErrorTipos('%s: no se puede devolver un struct con referencias: lifetime no verificable' % d.attrs['nombre'], nodo=d)
     for p in d.attrs['params']:
         tipo_p = p.attrs['tipo']
         _asegura_tipo(tipo_p, p)
@@ -4529,6 +4771,8 @@ def _comprueba_fn_especializada(d, ret_conc):
                 raise ErrorTipos('%s: la firma del parametro fn %s no es concreta' % (
                     d.attrs['nombre'], p.attrs['nombre']), nodo=p)
         if _es_ref(tipo_p):
+            if _tipo_tiene_refs(tipo_p[2]):
+                raise ErrorTipos('parametro %s: referencia a un struct con referencias no soportada (lifetime no verificable)' % p.attrs['nombre'], nodo=p)
             _valida_tipo_concreto(tipo_p[2], p, 'parametro %s' % p.attrs['nombre'])
             tipo_p = tipo_p[2]
         try:
@@ -4671,6 +4915,9 @@ def _valida_tipo_plantilla_enum(t, genericos, nodo, contexto):
             raise ErrorTipos('%s: tipo generico sin concretar: %s' % (contexto, t), nodo=nodo)
         if t in STRUCT_PLANTILLAS or t in ENUM_PLANTILLAS:
             raise ErrorTipos('%s necesita argumentos de tipo' % t, nodo=nodo)
+        if t in ESTRUCTURAS and _tipo_tiene_refs(t):
+            raise ErrorTipos('%s: %s contiene referencias y no puede guardarse en un enum/plantilla (lifetime no verificable)' % (
+                contexto, t), nodo=nodo)
         if (t in _TIPOS_ESCALARES or t == 'fn' or t in ESTRUCTURAS
                 or t in ENUMS):
             return
@@ -4727,12 +4974,17 @@ def _valida_tipo_concreto(t, nodo, contexto):
         raise ErrorTipos('%s: tipo desconocido %s' % (contexto, t), nodo=nodo)
     if _es_option(t) or _es_result(t):
         for x in t[1:]:
+            if _tipo_tiene_refs(x):
+                raise ErrorTipos('%s: %s contiene referencias y no puede ir dentro de %s (lifetime no verificable)' % (
+                    contexto, _nombre_tipo(x), _nombre_tipo(t)), nodo=nodo)
             _valida_tipo_concreto(x, nodo, contexto)
         return
     if _es_array(t):
         n = t.get('n')
         if n is not None and (not isinstance(n, int) or isinstance(n, bool) or n <= 0):
             raise ErrorTipos('%s: longitud de array invalida: %r' % (contexto, n), nodo=nodo)
+        if _tipo_tiene_refs(t.get('array')):
+            raise ErrorTipos('%s: un array de un tipo con referencias no se soporta (lifetime no verificable)' % contexto, nodo=nodo)
         _valida_tipo_concreto(t.get('array'), nodo, contexto)
         return
     if _es_tipo_fn(t):
@@ -4774,6 +5026,9 @@ def _instancia_struct(tipo, nodo=None):
         raise ErrorTipos('struct recursivo sin indireccion: %s' % _nombre_tipo(tipo),
                          nodo=plantilla)
     for a in args:
+        if _tipo_tiene_refs(a):
+            raise ErrorTipos('%s: %s contiene referencias y no puede ir dentro de %s (lifetime no verificable)' % (
+                'struct ' + base, _nombre_tipo(a), base), nodo=nodo or plantilla)
         _valida_tipo_concreto(a, nodo or plantilla, 'struct ' + base)
     sust = {g: args[i] for i, g in enumerate(genericos)}
     campos = [(c, _sustituir_tipo(t, sust)) for c, t in plantilla.attrs['campos']]
@@ -5046,6 +5301,7 @@ def analiza(ast, pruebas_internas=False):
     FUNCIONES.clear()
     CONSTANTES.clear()
     _PRESTAMOS_CAPTURA.clear()
+    _PRESTAMOS_CAMPO.clear()
     PRESTAMO_CAMPO.clear()
     ORIGEN_REF_FN.clear()
     ESTRUCTURAS.clear()
@@ -5200,16 +5456,20 @@ def analiza(ast, pruebas_internas=False):
                 _TIPOS_STRUCT.pop(nombre, None)
                 _NODOS_STRUCT.pop(nombre, None)
                 stdlib_sombreados.add(nombre)
-            elif (nombre == 'Vec' and 'Vec' in STRUCT_PLANTILLAS
-                    and STRUCT_PLANTILLAS['Vec'].attrs.get('builtin_stdlib')):
-                del STRUCT_PLANTILLAS['Vec']
-                stdlib_sombreados.add('Vec')
+            elif (nombre in ('Vec', 'Mapa') and nombre in STRUCT_PLANTILLAS
+                    and STRUCT_PLANTILLAS[nombre].attrs.get('builtin_stdlib')):
+                del STRUCT_PLANTILLAS[nombre]
+                stdlib_sombreados.add(nombre)
             if (nombre in ESTRUCTURAS or nombre in STRUCT_PLANTILLAS
                     or nombre in ENUMS or nombre in ENUM_PLANTILLAS):
                 raise ErrorTipos('struct duplicado: %s' % nombre, nodo=d)
             if genericos_s:
                 if len(set(genericos_s)) != len(genericos_s):
                     raise ErrorTipos('struct %s: parametro de tipo duplicado' % nombre, nodo=d)
+                for cn, ct in d.attrs['campos']:
+                    if _es_ref(ct):
+                        raise ErrorTipos('struct %s.%s: campo referencia en un struct generico no soportado (lifetime no verificable)' % (
+                            nombre, cn), nodo=d)
                 STRUCT_PLANTILLAS[nombre] = d
             else:
                 ESTRUCTURAS[nombre] = {c: t for c, t in d.attrs['campos']}
@@ -5223,10 +5483,10 @@ def analiza(ast, pruebas_internas=False):
                 _TIPOS_STRUCT.pop(nombre, None)
                 _NODOS_STRUCT.pop(nombre, None)
                 stdlib_sombreados.add(nombre)
-            elif (nombre == 'Vec' and 'Vec' in STRUCT_PLANTILLAS
-                    and STRUCT_PLANTILLAS['Vec'].attrs.get('builtin_stdlib')):
-                del STRUCT_PLANTILLAS['Vec']
-                stdlib_sombreados.add('Vec')
+            elif (nombre in ('Vec', 'Mapa') and nombre in STRUCT_PLANTILLAS
+                    and STRUCT_PLANTILLAS[nombre].attrs.get('builtin_stdlib')):
+                del STRUCT_PLANTILLAS[nombre]
+                stdlib_sombreados.add(nombre)
             if (nombre in ESTRUCTURAS or nombre in STRUCT_PLANTILLAS
                     or nombre in ENUMS or nombre in ENUM_PLANTILLAS):
                 raise ErrorTipos('enum duplicado: %s' % nombre, nodo=d)
@@ -5268,12 +5528,18 @@ def analiza(ast, pruebas_internas=False):
     _valida_recursividad_plantillas()
     for d in ast.attrs['decls']:
         if d.kind == 'struct' and not d.attrs.get('genericos'):
+            nombre_s = d.attrs['nombre']
             for cn, ct in d.attrs['campos']:
                 if _es_ref(ct):
-                    raise ErrorTipos('struct %s.%s: una referencia no puede ser campo (lifetime no verificable)' % (
-                        d.attrs['nombre'], cn), nodo=d)
-                _rechaza_array_abierto_campo(ct, 'struct %s.%s' % (
-                    d.attrs['nombre'], cn), d)
+                    if _tipo_tiene_refs(ct[2]):
+                        raise ErrorTipos('struct %s.%s: no se puede guardar una referencia a un tipo con referencias (lifetime no verificable)' % (
+                            nombre_s, cn), nodo=d)
+                    _valida_tipo_concreto(ct[2], d, 'struct %s.%s' % (nombre_s, cn))
+                    continue
+                if _tipo_tiene_refs(ct):
+                    raise ErrorTipos('struct %s.%s: %s contiene referencias y no puede anidarse (lifetime no verificable)' % (
+                        nombre_s, cn, _nombre_tipo(ct)), nodo=d)
+                _rechaza_array_abierto_campo(ct, 'struct %s.%s' % (nombre_s, cn), d)
                 _asegura_tipo(ct, d)
     for d in ast.attrs['decls']:
         if d.kind == 'enum':
@@ -5293,6 +5559,9 @@ def analiza(ast, pruebas_internas=False):
                     else:
                         _rechaza_array_abierto_campo(ct, contexto, v)
                         _asegura_tipo(ct, v)
+                        if _tipo_tiene_refs(ct):
+                            raise ErrorTipos('%s: %s contiene referencias y no puede guardarse en un enum (lifetime no verificable)' % (
+                                contexto, _nombre_tipo(ct)), nodo=v)
                         _valida_tipo_concreto(ct, v, contexto)
     _valida_recursividad_structs()
     # 1) recoger firmas (genericos -> marcadores $T0, $T1...)
@@ -5354,6 +5623,8 @@ def analiza(ast, pruebas_internas=False):
             tipo_p = p.attrs['tipo']
             _asegura_tipo(tipo_p, p)
             if _es_ref(tipo_p):
+                if _tipo_tiene_refs(tipo_p[2]):
+                    raise ErrorTipos('parametro %s: referencia a un struct con referencias no soportada (lifetime no verificable)' % p.attrs['nombre'], nodo=p)
                 _valida_tipo_concreto(tipo_p[2], p, 'parametro %s' % p.attrs['nombre'])
                 es_ref_param[p.attrs['nombre']] = bool(tipo_p[1])
                 tipo_p = tipo_p[2]
@@ -5377,6 +5648,8 @@ def analiza(ast, pruebas_internas=False):
             _liga_patron_parametro(p, tipo_p, amb)
         ret = d.attrs['ret']
         _asegura_tipo(ret, d)
+        if ret is not None and not _es_ref(ret) and _tipo_tiene_refs(ret):
+            raise ErrorTipos('%s: no se puede devolver un struct con referencias: lifetime no verificable' % fn_nombre, nodo=d)
         oref = None
         if _es_ref(ret):
             if 'self' in es_ref_param:

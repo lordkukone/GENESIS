@@ -32,7 +32,7 @@ from gen_llvm import llvm_de_ir  # noqa: E402
 from gen_opt import optimiza  # noqa: E402
 from gen_opt_ssa import (  # noqa: E402
     sccp_ssa, propaga_constantes_ssa, cse_ssa, optimiza_ssa,
-    propaga_alias_ssa, resumen_ssa)
+    propaga_alias_ssa, aplica_egraph_ssa, resumen_ssa)
 from gen_verificador import verificar_ir  # noqa: E402
 
 GCC = r'C:\msys64\mingw64\bin\gcc.exe'
@@ -186,6 +186,87 @@ fn main() -> i32 {
             and verificar_ir(opt, exigir_ssa=True, efectos=efectos) == [])
     yield ('SCCP conserva llamada con panico en rama constante muerta', ok_r,
            opt)
+
+    ssa_lit = '''fn f(x: i32) -> f32 {
+    %t1 = const 0
+    %t2 = boolconst 0
+    brfalse %t2, .L2
+.L1:
+    jump .L3
+.L2:
+    jump .L3
+.L3:
+    %t4 = phi f32 .L1: 1.5, .L2: 1.5
+    ret %t4
+}'''
+    salida_l, cambios_l = sccp_ssa(ssa_lit)
+    ok_l = (cambios_l > 0 and '= phi' not in salida_l
+            and '%t4 = fconst 1.5' in salida_l
+            and verificar_ir(salida_l, exigir_ssa=True) == [])
+    yield ('SCCP limpia phi de literal con predecesor muerto', ok_l,
+           'cambios=%d salida=%r' % (cambios_l, salida_l))
+
+
+def prueba_phi_constantes_equivalentes():
+    ssa = '''fn f(x: i32) -> i32 {
+    %t1 = const 7
+    %t2 = const 7
+    %t3 = > %x, %t1
+    brfalse %t3, .L2
+.L1:
+    jump .L3
+.L2:
+    jump .L3
+.L3:
+    %t4 = phi i32 .L1: %t1, .L2: %t2
+    ret %t4
+}'''
+    salida, cambios = propaga_alias_ssa(ssa)
+    ok = (cambios == 1 and '%t4 = const 7' in salida
+          and '= phi' not in salida
+          and verificar_ir(salida, exigir_ssa=True) == [])
+    yield ('SSA colapsa phi de constantes equivalentes en temporales distintos',
+           ok, 'cambios=%d salida=%r' % (cambios, salida))
+
+    ssa_f = '''fn f(x: i32) -> f32 {
+    %t1 = fconst 1.0
+    %t2 = fconst 1.00
+    %t3 = > %x, %x
+    brfalse %t3, .L2
+.L1:
+    jump .L3
+.L2:
+    jump .L3
+.L3:
+    %t4 = phi f32 .L1: %t1, .L2: %t2
+    ret %t4
+}'''
+    salida_f, cambios_f = propaga_alias_ssa(ssa_f)
+    ok_f = (cambios_f == 1 and '%t4 = fconst 1.0' in salida_f
+            and '= phi' not in salida_f
+            and verificar_ir(salida_f, exigir_ssa=True) == [])
+    yield ('SSA colapsa phi de fconst equivalentes en temporales distintos',
+           ok_f, 'cambios=%d salida=%r' % (cambios_f, salida_f))
+
+    ssa_neg = '''fn f(x: i32) -> i32 {
+    %t1 = const 7
+    %t2 = const 8
+    %t3 = > %x, %t1
+    brfalse %t3, .L2
+.L1:
+    jump .L3
+.L2:
+    jump .L3
+.L3:
+    %t4 = phi i32 .L1: %t1, .L2: %t2
+    ret %t4
+}'''
+    salida_n, cambios_n = propaga_alias_ssa(ssa_neg)
+    ok_n = (cambios_n == 0
+            and '%t4 = phi i32 .L1: %t1, .L2: %t2' in salida_n
+            and verificar_ir(salida_n, exigir_ssa=True) == [])
+    yield ('SSA conserva phi con constantes distintas en temporales',
+           ok_n, 'cambios=%d salida=%r' % (cambios_n, salida_n))
 
 
 def prueba_cse():
@@ -401,11 +482,23 @@ def prueba_api():
           and '= alias' not in opt)
     yield ('optimiza_ssa combina SCCP, CSE y alias en punto fijo', ok,
            opt)
+    ssa_eg = '''fn f(x: i32) -> i32 {
+    %t1 = const 0
+    %t2 = + 5, %t1
+    ret %t2
+}'''
+    salida_eg, cambios_eg = aplica_egraph_ssa(ssa_eg)
+    ok_eg = (cambios_eg == 1 and '%t2 = const 5' in salida_eg
+             and 'alias 5' not in salida_eg
+             and verificar_ir(salida_eg, exigir_ssa=True) == [])
+    yield ('SSA e-graph simplifica sin aliasar literales', ok_eg,
+           'cambios=%d salida=%r' % (cambios_eg, salida_eg))
 
 
 def main():
     pruebas = []
-    for fn in (prueba_sccp, prueba_cse, prueba_integracion_ramas,
+    for fn in (prueba_sccp, prueba_phi_constantes_equivalentes, prueba_cse,
+               prueba_integracion_ramas,
                prueba_integracion_cse, prueba_integracion_corpus, prueba_api):
         pruebas.extend(fn())
     fallos = 0

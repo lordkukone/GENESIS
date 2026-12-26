@@ -24,7 +24,7 @@ from gen_tipos_ir import (  # noqa: E402
     TIPO_C, info_array_ir, registra_array_ir, registra_arrays_ir, tipo_a_c)
 from gen_ir import a_ir  # noqa: E402
 from gen_opt import optimiza  # noqa: E402
-from gen_stdlib_rt import RT_FIRMAS, usa_runtime, rt_c_code, mem_c_code  # noqa: E402
+from gen_stdlib_rt import RT_FIRMAS_TODAS, usa_runtime, rt_c_code, mem_c_code  # noqa: E402
 
 CMP_OPS = ('==', '!=', '<', '>', '<=', '>=', '&&', '||')
 
@@ -59,7 +59,8 @@ def c_de_ir(ir_texto):
     sin_cadenas = re.sub(r'"(?:\\.|[^"\\])*"', '""', ir_texto)
     reservados_c = set(re.findall(r'%([A-Za-z_]\w*)', sin_cadenas))
     modo_closures = _usa_closures(ir_texto)
-    usa_mem = bool(modo_closures or ' = alloc ' in ir_texto or '__rt_memoria_' in ir_texto)
+    usa_mem = bool('make_closure ' in ir_texto or ' = alloc ' in ir_texto
+                   or 'liberar ' in ir_texto or '__rt_memoria_' in ir_texto)
     structs = {}
     orden_structs = []
     fns = []
@@ -102,7 +103,7 @@ def c_de_ir(ir_texto):
     firmas_c = {n: (tc(r), [tc(pt) for _, pt in ps]) for n, r, ps in fns}
     usa_rt = usa_runtime(ir_texto)
     if usa_rt:
-        for n_rt, (r_rt, ps_rt) in RT_FIRMAS.items():
+        for n_rt, (r_rt, ps_rt) in RT_FIRMAS_TODAS.items():
             firmas_c[n_rt] = (tc(r_rt), [tc(pt) for pt in ps_rt])
     firmas_fn = {}
     actual = None
@@ -473,7 +474,11 @@ def c_de_ir(ir_texto):
         if m:
             fuente = m.group(2).strip()
             v = _ref(fuente)
-            tipo = tipos_temp.get(fuente, 'int32_t')
+            tipo = tipos_temp.get(fuente)
+            if tipo is None and fuente.startswith('%'):
+                clave = fuente[1:]
+                tipo = tipos_slot.get(clave) or tipos_param.get(clave)
+            tipo = tipo or 'int32_t'
             destino = _ref(m.group(1))
             out.append('    %s %s = %s;' % (tipo, destino, v))
             tipos_temp[m.group(1)] = tipo
@@ -482,6 +487,15 @@ def c_de_ir(ir_texto):
             continue
 
         # --- referencias a celdas
+        m = re.match(r'liberar (%\w+)$', s)
+        if m:
+            fuente = m.group(1)
+            ref = _ref(fuente)
+            if tipos_temp.get(fuente) == 'fn':
+                out.append('    __gen_mem_free_ptr(%s.env);' % ref)
+            else:
+                out.append('    __gen_mem_free_ptr(%s);' % ref)
+            continue
         m = re.match(r'(%t\d+) = alloc (\w+)$', s)
         if m:
             destino, base = _ref(m.group(1)), m.group(2)

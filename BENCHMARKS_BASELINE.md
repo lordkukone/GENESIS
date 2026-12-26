@@ -225,7 +225,7 @@ Lectura medida, sin afirmar mejora de rendimiento:
   triviales, DCE a punto fijo y reducción de llamadas por inlining (73/73 en
   `tests/correr_optimizador.py`).
 
-## 8. Pases SSA reales SCCP y CSE/GVN (24/12/2026)
+## 8. Pases SSA reales SCCP y CSE/GVN (25/12/2026)
 
 Comando reproducible:
 
@@ -233,31 +233,31 @@ Comando reproducible:
 PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_optimizador_ssa.py --runs 3
 ```
 
-Entorno: Windows-11-10.0.26300-SP0, Python 3.12.9. Corpus: 65 programas
+Entorno: Windows-11-10.0.26300-SP0, Python 3.12.9. Corpus: 84 programas
 validos con `main` en `tests/programas`; 3 ejecuciones de `optimiza_ssa`.
 
 ### 8.1 Tamano del codigo
 
 | Magnitud | Antes | Despues | Cambio |
 |---|---:|---:|---:|
-| Lineas SSA | 1103 | 885 | -218 (-19,8%) |
-| Bloques | 136 | 111 | -25 (-18,4%) |
-| Nodos `phi` | 30 | 19 | -11 (-36,7%) |
-| Ramas `brfalse` | 51 | 30 | -21 (-41,2%) |
-| Llamadas | 43 | 20 | -23 (-53,5%) |
-| Lineas LLVM | 12830 | 12580 | -250 (-1,9%) |
+| Lineas SSA | 1387 | 1164 | -223 (-16,1%) |
+| Bloques | 168 | 143 | -25 (-14,9%) |
+| Nodos `phi` | 39 | 26 | -13 (-33,3%) |
+| Ramas `brfalse` | 62 | 41 | -21 (-33,9%) |
+| Llamadas | 86 | 63 | -23 (-26,7%) |
+| Lineas LLVM | 47441 | 47189 | -252 (-0,5%) |
 
-44/65 programas tienen menos lineas SSA. En una pasada aislada sobre la SSA
-sin optimizar, SCCP reduce 1103 → 1072 lineas SSA y 51 → 39 `brfalse`; CSE
-crea 57 `alias` (cada uno elimina una expresion repetida).
+56/84 programas tienen menos lineas SSA. En una pasada aislada sobre la SSA
+sin optimizar, SCCP reduce 1387 → 1356 lineas SSA y 62 → 50 `brfalse`; CSE
+crea 80 `alias` (cada uno elimina una expresion repetida).
 
 ### 8.2 Tiempo del optimizador
 
 | Medicion | Mediana (min-max) | Coste medio |
 |---|---:|---:|
-| `optimiza_ssa` sobre el corpus | 246,95 ms (241,64-268,79 ms) | 3,80 ms/programa |
-| SCCP aislado | 20,72 ms (20,42-21,15 ms) | - |
-| CSE aislado | 10,31 ms (8,57-10,81 ms) | - |
+| `optimiza_ssa` sobre el corpus | 363,73 ms (319,41-376,22 ms) | 4,33 ms/programa |
+| SCCP aislado | 28,07 ms (24,44-30,02 ms) | - |
+| CSE aislado | 13,89 ms (11,11-16,43 ms) | - |
 
 ### 8.3 Coste de compilacion actual
 

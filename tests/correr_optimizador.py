@@ -584,6 +584,26 @@ fn main() -> i32 {
            '= + %a, %b' not in quitada and '= / %a, %b' not in quitada,
            quitada)
 
+    ssa_float = '''fn flot(a: f32, b: f32) -> i32 {
+    %t1 = fadd %a, %b
+    %t2 = fdiv %a, %b
+    %t3 = const 0
+    ret %t3
+}'''
+    ef_fl_si = {'funciones': {'flot': {
+        'pura': True, 'escrituras': [], 'panico_aritmetico': True,
+        'llamadas': []}}}
+    ef_fl_no = {'funciones': {'flot': {
+        'pura': True, 'escrituras': [], 'panico_aritmetico': False,
+        'llamadas': []}}}
+    fl_conservada, _ = elimina_muertos_ssa(ssa_float, efectos=ef_fl_si)
+    fl_quitada, _ = elimina_muertos_ssa(ssa_float, efectos=ef_fl_no)
+    yield ('DCE SSA conserva aritmetica flotante con panico potencial',
+           '= fadd %a, %b' in fl_conservada
+           and '= fdiv %a, %b' in fl_conservada
+           and '= fadd' not in fl_quitada and '= fdiv' not in fl_quitada,
+           'si=%r no=%r' % (fl_conservada, fl_quitada))
+
 
 def prueba_ssa_cadenas_y_alcance():
     ssa = '''fn main() -> i32 {
@@ -944,6 +964,21 @@ fn main() -> i32 {
            cambios_no == 0 and 'call decide(%t3)' in salida_no
            and 'call rec(%t3)' in salida_no,
            'cambios=%d salida=%r' % (cambios_no, salida_no))
+
+    ssa_t1 = '''fn id(t1: i32) -> i32 {
+    ret %t1
+}
+fn main() -> i32 {
+    %t5 = const 5
+    %t6 = call id(%t5)
+    ret %t6
+}'''
+    salida_t1, cambios_t1 = inline_ssa(ssa_t1)
+    yield ('inlining SSA sustituye parametros llamados tN',
+           cambios_t1 == 1 and 'call id' not in salida_t1
+           and '%t6 = alias %t5' in salida_t1
+           and verificar_ir(salida_t1, exigir_ssa=True) == [],
+           'cambios=%d salida=%r' % (cambios_t1, salida_t1))
 
     fuente = '''module t;
 fn ident(x: i32) -> i32 = x
