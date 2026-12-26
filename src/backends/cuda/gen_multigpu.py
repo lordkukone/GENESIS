@@ -22,7 +22,7 @@ __global__ void llena(float* x, int n, float v) {
 }
 __global__ void suma(float* c, const float* a, const float* b, int n) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n) c[i] = a[i] + b[i];
+    if (i < n) c[i] = @OPBODY@;
 }
 
 int main() {
@@ -52,7 +52,7 @@ int main() {
             float h0 = 0, h1 = 0;
             cudaMemcpy(&h0, c, sizeof(float), cudaMemcpyDeviceToHost);
             cudaMemcpy(&h1, c + (per - 1), sizeof(float), cudaMemcpyDeviceToHost);
-            okv[d] = (h0 == 3.0f && h1 == 3.0f) ? 1 : 0;
+            okv[d] = (h0 == @ESP@ && h1 == @ESP@) ? 1 : 0;
             msv[d] = (long)(ms * 1000.0f);
             cudaFree(a); cudaFree(b); cudaFree(c);
         });
@@ -66,11 +66,22 @@ int main() {
 """
 
 
+_MG_OPS = {
+    '+': ('a[i] + b[i]', '3.0f'),      # 1 + 2
+    '-': ('a[i] - b[i]', '-1.0f'),     # 1 - 2
+    '*': ('a[i] * b[i]', '2.0f'),      # 1 * 2
+    '/': ('a[i] / b[i]', '0.5f'),      # 1 / 2
+}
+
+
 def genera_multigpu(desc):
-    if desc.get('kind') != 'map' or (desc.get('op') or '+') != '+':
-        raise ValueError('multigpu v0 solo soporta gpu map con op + (c[i]=a[i]+b[i])')
+    op = desc.get('op') or '+'
+    if desc.get('kind') != 'map' or op not in _MG_OPS:
+        raise ValueError('multigpu: solo gpu map con op + - * / (c[i] = a[i] op b[i])')
     n = int(desc.get('n') or 16777216)
-    return CUERPO.replace("@N@", str(n))
+    cuerpo, esp = _MG_OPS[op]
+    return (CUERPO.replace("@N@", str(n)).replace("@OPBODY@", cuerpo)
+            .replace("@ESP@", esp))
 
 
 def main(argv):
