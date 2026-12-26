@@ -1,0 +1,1105 @@
+module parser7;
+
+// DIA 2 - parser GENESIS v7: tokenizador completo + precedencia entera + literales.
+// Sin tocar src/ (territorio de Buffy): vive en el workspace.
+
+struct R { e: str, p: i32 }
+
+fn es_digito(c: str) -> bool {
+    mut s: String = String::nuevo(); s.push_str("0123456789"); return s.contains(c);
+}
+fn es_letra(c: str) -> bool {
+    mut s: String = String::nuevo(); s.push_str("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"); return s.contains(c);
+}
+fn es_alnum(c: str) -> bool { return es_letra(c) || es_digito(c); }
+
+fn ch_com() -> str { mut s: String = String::nuevo(); s.push(34); return s.to_str(); }
+fn ch_apo() -> str { mut s: String = String::nuevo(); s.push(39); return s.to_str(); }
+fn ch_nl() -> str { mut s: String = String::nuevo(); s.push(10); return s.to_str(); }
+fn ch_tab() -> str { mut s: String = String::nuevo(); s.push(9); return s.to_str(); }
+fn ch_cr() -> str { mut s: String = String::nuevo(); s.push(13); return s.to_str(); }
+
+fn es_doble(a: str, b: str) -> bool {
+    if a == ":" && b == ":" { return true; }
+    if a == "=" && (b == "=" || b == ">") { return true; }
+    if a == "." && b == "." { return true; }
+    if a == "!" && b == "=" { return true; }
+    if a == "<" && b == "=" { return true; }
+    if a == ">" && b == "=" { return true; }
+    if a == "-" && (b == ">" || b == "=") { return true; }
+    if a == "&" && (b == "&" || b == "=") { return true; }
+    if a == "|" && (b == "|" || b == "=") { return true; }
+    if a == "+" && b == "=" { return true; }
+    if a == "*" && b == "=" { return true; }
+    if a == "/" && b == "=" { return true; }
+    if a == "%" && b == "=" { return true; }
+    if a == "?" && b == "?" { return true; }
+    return false;
+}
+
+fn tokenizar(src: String) -> Vec<str> {
+    let NL = ch_nl();
+    let TAB = ch_tab();
+    let CR = ch_cr();
+    let COM = ch_com();
+    let APO = ch_apo();
+    mut toks: Vec<str> = Vec<str>::nuevo();
+    let n = src.len();
+    mut i = 0;
+    while i < n {
+        let c = src.char_at(i);
+        if c == " " || c == TAB || c == NL || c == CR {
+            i = i + 1;
+        } else if c == "/" && i + 1 < n && src.char_at(i + 1) == "/" {
+            while i < n && src.char_at(i) != NL { i = i + 1; }
+        } else if es_digito(c) {
+            mut v: String = String::nuevo();
+            while i < n && es_digito(src.char_at(i)) { v.push_str(src.char_at(i)); i = i + 1; }
+            if i + 1 < n && src.char_at(i) == "." && es_digito(src.char_at(i + 1)) {
+                v.push_str(".");
+                i = i + 1;
+                while i < n && es_digito(src.char_at(i)) { v.push_str(src.char_at(i)); i = i + 1; }
+                if i + 2 < n && src.char_at(i) == "f" && src.char_at(i + 1) == "6" && src.char_at(i + 2) == "4" {
+                    v.push_str("#f64");
+                    i = i + 3;
+                } else if i + 2 < n && src.char_at(i) == "f" && src.char_at(i + 1) == "3" && src.char_at(i + 2) == "2" {
+                    i = i + 3;
+                }
+                mut w: String = String::nuevo();
+                w.push_str("~"); w.push_str(v.to_str());
+                toks.push(w.to_str());
+            } else {
+                toks.push(v.to_str());
+            }
+        } else if es_letra(c) {
+            mut v2: String = String::nuevo();
+            while i < n && es_alnum(src.char_at(i)) { v2.push_str(src.char_at(i)); i = i + 1; }
+            toks.push(v2.to_str());
+        } else if c == COM {
+            mut v3: String = String::nuevo();
+            v3.push_str(COM);
+            i = i + 1;
+            while i < n && src.char_at(i) != COM { v3.push_str(src.char_at(i)); i = i + 1; }
+            if i < n { v3.push_str(COM); i = i + 1; }
+            toks.push(v3.to_str());
+        } else if c == APO {
+            mut v4: String = String::nuevo();
+            v4.push_str(APO);
+            i = i + 1;
+            while i < n && src.char_at(i) != APO { v4.push_str(src.char_at(i)); i = i + 1; }
+            if i < n { v4.push_str(APO); i = i + 1; }
+            toks.push(v4.to_str());
+        } else if i + 1 < n && es_doble(c, src.char_at(i + 1)) {
+            mut v5: String = String::nuevo();
+            v5.push_str(c); v5.push_str(src.char_at(i + 1));
+            toks.push(v5.to_str());
+            i = i + 2;
+        } else {
+            toks.push(c); i = i + 1;
+        }
+    }
+    return toks;
+}
+
+fn digito_texto(d: i32) -> str {
+    mut s: String = String::nuevo(); s.push_str("0123456789"); return s.char_at(d);
+}
+
+fn entero_a_texto(v: i32) -> str {
+    mut out: String = String::nuevo();
+    mut neg = false;
+    mut x = v;
+    if x < 0 { neg = true; x = -x; }
+    mut digs: Vec<str> = Vec<str>::nuevo();
+    if x == 0 { digs.push("0"); }
+    while x > 0 { digs.push(digito_texto(x % 10)); x = x / 10; }
+    if neg { out.push_str("-"); }
+    mut i = digs.len() - 1;
+    while i >= 0 { out.push_str(digs[i]); i = i - 1; }
+    return out.to_str();
+}
+
+fn ord_ascii(c: str) -> i32 {
+    mut s: String = String::nuevo();
+    mut i = 32;
+    while i < 127 { s.push(i); i = i + 1; }
+    mut k = 0;
+    while k < s.len() {
+        if s.char_at(k) == c { return k + 32; }
+        k = k + 1;
+    }
+    return 0;
+}
+
+fn prim(tok: &Vec<str>, n: i32, pos: i32) -> R {
+    let t = tok[pos];
+    mut ts: String = String::nuevo();
+    ts.push_str(t);
+    let c0 = ts.char_at(0);
+    if c0 == "~" {
+        mut v: String = String::nuevo();
+        mut i = 1;
+        mut es64 = false;
+        while i < ts.len() {
+            let ch = ts.char_at(i);
+            if ch == "#" { es64 = true; } else if !es64 { v.push_str(ch); }
+            i = i + 1;
+        }
+        if es64 { v.push_str("f64"); }
+        return R { e: v.to_str(), p: pos + 1 };
+    }
+    if es_digito(c0) { return R { e: t, p: pos + 1 }; }
+    if c0 == ch_com() { return R { e: t, p: pos + 1 }; }
+    if c0 == ch_apo() {
+        let ov = ord_ascii(ts.char_at(1));
+        return R { e: entero_a_texto(ov), p: pos + 1 };
+    }
+    if t == "true" { return R { e: "true", p: pos + 1 }; }
+    if t == "false" { return R { e: "false", p: pos + 1 }; }
+    if t == "if" {
+        let rci = coalesce(tok, n, pos + 1);
+        let rsi = coalesce(tok, n, rci.p + 1);
+        mut pqi = rsi.p + 2;
+        mut noei = "";
+        if tok[pqi] == "if" {
+            let rni = prim(tok, n, pqi);
+            noei = rni.e;
+            pqi = rni.p;
+        } else {
+            let rnoi = coalesce(tok, n, pqi + 1);
+            noei = rnoi.e;
+            pqi = rnoi.p + 1;
+        }
+        mut si: String = String::nuevo();
+        si.push_str("(ifexpr "); si.push_str(rci.e); si.push_str(" "); si.push_str(rsi.e); si.push_str(" "); si.push_str(noei); si.push_str(")");
+        return R { e: si.to_str(), p: pqi };
+    }
+    if t == "spawn" {
+        let rsp1 = postfijo(tok, n, pos + 1);
+        return R { e: rsp1.e, p: rsp1.p };
+    }
+    if t == "await" {
+        let raw1 = postfijo(tok, n, pos + 1);
+        return R { e: raw1.e, p: raw1.p };
+    }
+    if t == "|" {
+        mut p = pos + 1;
+        mut s: String = String::nuevo();
+        s.push_str("(lambda (");
+        mut primero = true;
+        while p < n && tok[p] != "|" {
+            let pn = tok[p];
+            let rt = leer_tipo(tok, n, p + 2);
+            if !primero { s.push_str(" "); }
+            s.push_str("("); s.push_str(pn); s.push_str(" "); s.push_str(rt.e); s.push_str(")");
+            primero = false;
+            p = rt.p;
+            if tok[p] == "," { p = p + 1; }
+        }
+        p = p + 1;
+        s.push_str(") ");
+        if tok[p] == "{" {
+            let rb = bloque(tok, n, p);
+            s.push_str(rb.e);
+            p = rb.p;
+        } else {
+            let re = coalesce(tok, n, p);
+            s.push_str(re.e);
+            p = re.p;
+        }
+        s.push_str(")");
+        return R { e: s.to_str(), p: p };
+    }
+    if t == "[" {
+        mut s2: String = String::nuevo();
+        s2.push_str("(arraylit");
+        mut p2 = pos + 1;
+        while tok[p2] != "]" {
+            let ri = coalesce(tok, n, p2);
+            s2.push_str(" "); s2.push_str(ri.e);
+            p2 = ri.p;
+            if tok[p2] == "," { p2 = p2 + 1; }
+        }
+        s2.push_str(")");
+        return R { e: s2.to_str(), p: p2 + 1 };
+    }
+    if t == "(" {
+        let re0 = coalesce(tok, n, pos + 1);
+        if tok[re0.p] == "," {
+            mut s3: String = String::nuevo();
+            s3.push_str("(tuplelit "); s3.push_str(re0.e);
+            mut p3 = re0.p;
+            while tok[p3] == "," {
+                p3 = p3 + 1;
+                if tok[p3] == ")" { break; }
+                let r2 = coalesce(tok, n, p3);
+                s3.push_str(" "); s3.push_str(r2.e);
+                p3 = r2.p;
+            }
+            s3.push_str(")");
+            return R { e: s3.to_str(), p: p3 + 1 };
+        }
+        return R { e: re0.e, p: re0.p + 1 };
+    }
+    return R { e: t, p: pos + 1 };
+}
+
+fn intenta_genericos(tok: &Vec<str>, n: i32, pos: i32) -> R {
+    mut p = pos + 1;
+    if p >= n { return R { e: "", p: -1 }; }
+    let r1 = leer_tipo(tok, n, p);
+    p = r1.p;
+    while p < n && tok[p] == "," {
+        p = p + 1;
+        let r2 = leer_tipo(tok, n, p);
+        p = r2.p;
+    }
+    if p >= n || tok[p] != ">" { return R { e: "", p: -1 }; }
+    p = p + 1;
+    if p >= n { return R { e: "", p: -1 }; }
+    if tok[p] == "::" { return R { e: "", p: p }; }
+    if tok[p] == "{" && p + 2 < n && tok[p + 2] == ":" { return R { e: "", p: p }; }
+    return R { e: "", p: -1 };
+}
+
+fn postfijo(tok: &Vec<str>, n: i32, pos: i32) -> R {
+    let r0 = prim(tok, n, pos);
+    mut e = r0.e;
+    mut p = r0.p;
+    while p < n {
+        if tok[p] == "." {
+            let nombre = tok[p + 1];
+            mut s: String = String::nuevo();
+            s.push_str("(campo "); s.push_str(e); s.push_str(" "); s.push_str(nombre); s.push_str(")");
+            e = s.to_str(); p = p + 2;
+        } else if tok[p] == "(" {
+            mut s2: String = String::nuevo();
+            s2.push_str("(call "); s2.push_str(e);
+            mut p2 = p + 1;
+            while tok[p2] != ")" {
+                let ra = coalesce(tok, n, p2);
+                s2.push_str(" "); s2.push_str(ra.e);
+                p2 = ra.p;
+                if tok[p2] == "," { p2 = p2 + 1; }
+            }
+            s2.push_str(")");
+            e = s2.to_str(); p = p2 + 1;
+        } else if tok[p] == "[" {
+            let ri = coalesce(tok, n, p + 1);
+            mut s3: String = String::nuevo();
+            s3.push_str("(index "); s3.push_str(e); s3.push_str(" "); s3.push_str(ri.e); s3.push_str(")");
+            e = s3.to_str(); p = ri.p + 1;
+        } else if tok[p] == "?" {
+            mut s4: String = String::nuevo();
+            s4.push_str("(propagar "); s4.push_str(e); s4.push_str(")");
+            e = s4.to_str(); p = p + 1;
+        } else if tok[p] == "<" {
+            let rg = intenta_genericos(tok, n, p);
+            if rg.p < 0 { return R { e: e, p: p }; }
+            if tok[rg.p] == "::" {
+                let gc = tok[rg.p + 1];
+                if rg.p + 2 < n && tok[rg.p + 2] == "(" {
+                    mut gs: String = String::nuevo();
+                    gs.push_str("(enumvar "); gs.push_str(e); gs.push_str(" "); gs.push_str(gc);
+                    mut gp = rg.p + 3;
+                    while tok[gp] != ")" {
+                        let gra = coalesce(tok, n, gp);
+                        gs.push_str(" "); gs.push_str(gra.e);
+                        gp = gra.p;
+                        if tok[gp] == "," { gp = gp + 1; }
+                    }
+                    gs.push_str(")");
+                    e = gs.to_str(); p = gp + 1;
+                } else {
+                    mut gs2: String = String::nuevo();
+                    gs2.push_str("(enumvar "); gs2.push_str(e); gs2.push_str(" "); gs2.push_str(gc); gs2.push_str(")");
+                    e = gs2.to_str(); p = rg.p + 2;
+                }
+            } else if tok[rg.p] == "{" {
+                mut gs3: String = String::nuevo();
+                gs3.push_str("(structlit "); gs3.push_str(e);
+                mut gp3 = rg.p + 1;
+                while tok[gp3] != "}" {
+                    let gc3 = tok[gp3];
+                    let grv3 = coalesce(tok, n, gp3 + 2);
+                    gs3.push_str(" ("); gs3.push_str(gc3); gs3.push_str(" "); gs3.push_str(grv3.e); gs3.push_str(")");
+                    gp3 = grv3.p;
+                    if tok[gp3] == "," { gp3 = gp3 + 1; }
+                }
+                gs3.push_str(")");
+                e = gs3.to_str(); p = gp3 + 1;
+            } else { return R { e: e, p: p }; }
+        } else if tok[p] == "::" {
+            let cual = tok[p + 1];
+            if p + 2 < n && tok[p + 2] == "(" {
+                mut s5: String = String::nuevo();
+                s5.push_str("(enumvar "); s5.push_str(e); s5.push_str(" "); s5.push_str(cual);
+                mut p5 = p + 3;
+                while tok[p5] != ")" {
+                    let ra2 = coalesce(tok, n, p5);
+                    s5.push_str(" "); s5.push_str(ra2.e);
+                    p5 = ra2.p;
+                    if tok[p5] == "," { p5 = p5 + 1; }
+                }
+                s5.push_str(")");
+                e = s5.to_str(); p = p5 + 1;
+            } else {
+                mut s7: String = String::nuevo();
+                s7.push_str("(enumvar "); s7.push_str(e); s7.push_str(" "); s7.push_str(cual); s7.push_str(")");
+                e = s7.to_str(); p = p + 2;
+            }
+        } else if tok[p] == "{" && p + 2 < n && tok[p + 2] == ":" {
+            mut s8: String = String::nuevo();
+            s8.push_str("(structlit "); s8.push_str(e);
+            mut p8 = p + 1;
+            while tok[p8] != "}" {
+                let cn2 = tok[p8];
+                let rv2 = coalesce(tok, n, p8 + 2);
+                s8.push_str(" ("); s8.push_str(cn2); s8.push_str(" "); s8.push_str(rv2.e); s8.push_str(")");
+                p8 = rv2.p;
+                if tok[p8] == "," { p8 = p8 + 1; }
+            }
+            s8.push_str(")");
+            e = s8.to_str(); p = p8 + 1;
+        } else {
+            return R { e: e, p: p };
+        }
+    }
+    return R { e: e, p: p };
+}
+
+fn unario(tok: &Vec<str>, n: i32, pos: i32) -> R {
+    let t = tok[pos];
+    if t == "&" {
+        mut muta = false;
+        mut p = pos + 1;
+        if tok[p] == "mut" { muta = true; p = p + 1; }
+        let r = unario(tok, n, p);
+        mut s: String = String::nuevo();
+        s.push_str("(ref ");
+        if muta { s.push_str("mut "); }
+        s.push_str(r.e); s.push_str(")");
+        return R { e: s.to_str(), p: r.p };
+    }
+    if t == "-" || t == "!" || t == "~" {
+        let r2 = unario(tok, n, pos + 1);
+        mut s2: String = String::nuevo();
+        s2.push_str("("); s2.push_str(t); s2.push_str(" "); s2.push_str(r2.e); s2.push_str(")");
+        return R { e: s2.to_str(), p: r2.p };
+    }
+    let r3 = postfijo(tok, n, pos);
+    mut e = r3.e;
+    mut p3 = r3.p;
+    while p3 < n && tok[p3] == "as" {
+        let rt = leer_tipo(tok, n, p3 + 1);
+        mut s3: String = String::nuevo();
+        s3.push_str("(as "); s3.push_str(e); s3.push_str(" "); s3.push_str(rt.e); s3.push_str(")");
+        e = s3.to_str(); p3 = rt.p;
+    }
+    return R { e: e, p: p3 };
+}
+fn desplazamiento(tok: &Vec<str>, n: i32, pos: i32) -> R {
+    let r0 = producto(tok, n, pos);
+    mut p = r0.p;
+    mut e = r0.e;
+    while p < n {
+        let op1 = tok[p];
+        if (op1 == "<" || op1 == ">") && p + 1 < n && tok[p + 1] == op1 {
+            mut op = "<<";
+            if op1 == ">" { op = ">>"; }
+            let r2 = producto(tok, n, p + 2);
+            mut s: String = String::nuevo();
+            s.push_str("("); s.push_str(op); s.push_str(" "); s.push_str(e); s.push_str(" "); s.push_str(r2.e); s.push_str(")");
+            e = s.to_str(); p = r2.p;
+        } else { return R { e: e, p: p }; }
+    }
+    return R { e: e, p: p };
+}
+
+fn producto(tok: &Vec<str>, n: i32, pos: i32) -> R {
+    let r0 = unario(tok, n, pos);
+    mut p = r0.p;
+    mut e = r0.e;
+    while p < n {
+        let op = tok[p];
+        if op == "*" || op == "/" || op == "%" || op == "@" {
+            let r2 = unario(tok, n, p + 1);
+            mut s: String = String::nuevo();
+            s.push_str("("); s.push_str(op); s.push_str(" "); s.push_str(e); s.push_str(" "); s.push_str(r2.e); s.push_str(")");
+            e = s.to_str(); p = r2.p;
+        } else { return R { e: e, p: p }; }
+    }
+    return R { e: e, p: p };
+}
+
+fn suma(tok: &Vec<str>, n: i32, pos: i32) -> R {
+    let r0 = desplazamiento(tok, n, pos);
+    mut p = r0.p;
+    mut e = r0.e;
+    while p < n {
+        let op = tok[p];
+        if op == "+" || op == "-" {
+            let r2 = desplazamiento(tok, n, p + 1);
+            mut s: String = String::nuevo();
+            s.push_str("("); s.push_str(op); s.push_str(" "); s.push_str(e); s.push_str(" "); s.push_str(r2.e); s.push_str(")");
+            e = s.to_str(); p = r2.p;
+        } else { return R { e: e, p: p }; }
+    }
+    return R { e: e, p: p };
+}
+
+fn comparacion(tok: &Vec<str>, n: i32, pos: i32) -> R {
+    let r0 = suma(tok, n, pos);
+    mut p = r0.p;
+    mut e = r0.e;
+    while p < n {
+        let op = tok[p];
+        if op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">=" {
+            let r2 = suma(tok, n, p + 1);
+            mut s: String = String::nuevo();
+            s.push_str("("); s.push_str(op); s.push_str(" "); s.push_str(e); s.push_str(" "); s.push_str(r2.e); s.push_str(")");
+            e = s.to_str(); p = r2.p;
+        } else { return R { e: e, p: p }; }
+    }
+    return R { e: e, p: p };
+}
+
+fn y_bits(tok: &Vec<str>, n: i32, pos: i32) -> R {
+    let r0 = comparacion(tok, n, pos);
+    mut p = r0.p;
+    mut e = r0.e;
+    while p < n {
+        let op = tok[p];
+        if op == "&" {
+            let r2 = comparacion(tok, n, p + 1);
+            mut s: String = String::nuevo();
+            s.push_str("("); s.push_str(op); s.push_str(" "); s.push_str(e); s.push_str(" "); s.push_str(r2.e); s.push_str(")");
+            e = s.to_str(); p = r2.p;
+        } else { return R { e: e, p: p }; }
+    }
+    return R { e: e, p: p };
+}
+
+fn xor_bits(tok: &Vec<str>, n: i32, pos: i32) -> R {
+    let r0 = y_bits(tok, n, pos);
+    mut p = r0.p;
+    mut e = r0.e;
+    while p < n {
+        let op = tok[p];
+        if op == "^" {
+            let r2 = y_bits(tok, n, p + 1);
+            mut s: String = String::nuevo();
+            s.push_str("("); s.push_str(op); s.push_str(" "); s.push_str(e); s.push_str(" "); s.push_str(r2.e); s.push_str(")");
+            e = s.to_str(); p = r2.p;
+        } else { return R { e: e, p: p }; }
+    }
+    return R { e: e, p: p };
+}
+
+fn o_bits(tok: &Vec<str>, n: i32, pos: i32) -> R {
+    let r0 = xor_bits(tok, n, pos);
+    mut p = r0.p;
+    mut e = r0.e;
+    while p < n {
+        let op = tok[p];
+        if op == "|" {
+            let r2 = xor_bits(tok, n, p + 1);
+            mut s: String = String::nuevo();
+            s.push_str("("); s.push_str(op); s.push_str(" "); s.push_str(e); s.push_str(" "); s.push_str(r2.e); s.push_str(")");
+            e = s.to_str(); p = r2.p;
+        } else { return R { e: e, p: p }; }
+    }
+    return R { e: e, p: p };
+}
+
+fn y_logico(tok: &Vec<str>, n: i32, pos: i32) -> R {
+    let r0 = o_bits(tok, n, pos);
+    mut p = r0.p;
+    mut e = r0.e;
+    while p < n {
+        let op = tok[p];
+        if op == "&&" {
+            let r2 = o_bits(tok, n, p + 1);
+            mut s: String = String::nuevo();
+            s.push_str("("); s.push_str(op); s.push_str(" "); s.push_str(e); s.push_str(" "); s.push_str(r2.e); s.push_str(")");
+            e = s.to_str(); p = r2.p;
+        } else { return R { e: e, p: p }; }
+    }
+    return R { e: e, p: p };
+}
+
+fn o_logico(tok: &Vec<str>, n: i32, pos: i32) -> R {
+    let r0 = y_logico(tok, n, pos);
+    mut p = r0.p;
+    mut e = r0.e;
+    while p < n {
+        let op = tok[p];
+        if op == "||" {
+            let r2 = y_logico(tok, n, p + 1);
+            mut s: String = String::nuevo();
+            s.push_str("("); s.push_str(op); s.push_str(" "); s.push_str(e); s.push_str(" "); s.push_str(r2.e); s.push_str(")");
+            e = s.to_str(); p = r2.p;
+        } else { return R { e: e, p: p }; }
+    }
+    return R { e: e, p: p };
+}
+
+fn coalesce(tok: &Vec<str>, n: i32, pos: i32) -> R {
+    let r0 = o_logico(tok, n, pos);
+    mut p = r0.p;
+    mut e = r0.e;
+    while p < n {
+        let op = tok[p];
+        if op == "??" {
+            let r2 = o_logico(tok, n, p + 1);
+            mut s: String = String::nuevo();
+            s.push_str("("); s.push_str(op); s.push_str(" "); s.push_str(e); s.push_str(" "); s.push_str(r2.e); s.push_str(")");
+            e = s.to_str(); p = r2.p;
+        } else { return R { e: e, p: p }; }
+    }
+    return R { e: e, p: p };
+}
+
+fn leer_tipo(tok: &Vec<str>, n: i32, pos: i32) -> R {
+    let t = tok[pos];
+    if t == "&" {
+        mut muta = false;
+        mut pa = pos + 1;
+        if tok[pa] == "mut" { muta = true; pa = pa + 1; }
+        let ra = leer_tipo(tok, n, pa);
+        mut sa: String = String::nuevo();
+        sa.push_str("&");
+        if muta { sa.push_str("mut "); }
+        sa.push_str(ra.e);
+        return R { e: sa.to_str(), p: ra.p };
+    }
+    if t == "[" {
+        let rb = leer_tipo(tok, n, pos + 1);
+        mut pb = rb.p;
+        mut sb: String = String::nuevo();
+        sb.push_str("[");
+        sb.push_str(rb.e);
+        if tok[pb] == ";" {
+            pb = pb + 1;
+            sb.push_str("; ");
+            sb.push_str(tok[pb]);
+            pb = pb + 1;
+        }
+        sb.push_str("]");
+        return R { e: sb.to_str(), p: pb + 1 };
+    }
+    if t == "(" {
+        let rc = leer_tipo(tok, n, pos + 1);
+        mut sc: String = String::nuevo();
+        sc.push_str("(");
+        sc.push_str(rc.e);
+        mut pc = rc.p;
+        mut tupla = false;
+        while tok[pc] == "," {
+            tupla = true;
+            pc = pc + 1;
+            if tok[pc] == ")" { break; }
+            let rc2 = leer_tipo(tok, n, pc);
+            sc.push_str(", ");
+            sc.push_str(rc2.e);
+            pc = rc2.p;
+        }
+        if !tupla { return R { e: rc.e, p: pc + 1 }; }
+        sc.push_str(")");
+        return R { e: sc.to_str(), p: pc + 1 };
+    }
+    if t == "fn" && pos + 1 < n && tok[pos + 1] == "(" {
+        mut pf = pos + 2;
+        mut sf: String = String::nuevo();
+        sf.push_str("fn(");
+        if tok[pf] != ")" {
+            let rf1 = leer_tipo(tok, n, pf);
+            sf.push_str(rf1.e);
+            pf = rf1.p;
+            while tok[pf] == "," {
+                pf = pf + 1;
+                let rf2 = leer_tipo(tok, n, pf);
+                sf.push_str(", ");
+                sf.push_str(rf2.e);
+                pf = rf2.p;
+            }
+        }
+        sf.push_str(")");
+        pf = pf + 1;
+        mut ret = "void";
+        if tok[pf] == "->" {
+            let rr = leer_tipo(tok, n, pf + 1);
+            ret = rr.e;
+            pf = rr.p;
+        }
+        sf.push_str(" -> ");
+        sf.push_str(ret);
+        return R { e: sf.to_str(), p: pf };
+    }
+    mut pg = pos + 1;
+    if pg < n && tok[pg] == "<" {
+        mut sg: String = String::nuevo();
+        sg.push_str(t); sg.push_str("<");
+        let rg = leer_tipo(tok, n, pg + 1);
+        sg.push_str(rg.e);
+        mut pg2 = rg.p;
+        while tok[pg2] == "," {
+            pg2 = pg2 + 1;
+            let rg2 = leer_tipo(tok, n, pg2);
+            sg.push_str(", ");
+            sg.push_str(rg2.e);
+            pg2 = rg2.p;
+        }
+        pg2 = pg2 + 1;
+        sg.push_str(">");
+        return R { e: sg.to_str(), p: pg2 };
+    }
+    return R { e: t, p: pg };
+}
+
+fn bloque(tok: &Vec<str>, n: i32, pos: i32) -> R {
+    mut p = pos + 1;
+    mut s: String = String::nuevo();
+    s.push_str("(bloque");
+    while tok[p] != "}" {
+        let rs = sentencia(tok, n, p);
+        s.push_str(" "); s.push_str(rs.e);
+        p = rs.p;
+    }
+    s.push_str(")");
+    return R { e: s.to_str(), p: p + 1 };
+}
+
+fn leer_patron(tok: &Vec<str>, n: i32, pos: i32) -> R {
+    let t = tok[pos];
+    mut ts: String = String::nuevo();
+    ts.push_str(t);
+    if es_digito(ts.char_at(0)) { return R { e: t, p: pos + 1 }; }
+    if t == "None" { return R { e: "None", p: pos + 1 }; }
+    if t == "(" {
+        mut st: String = String::nuevo();
+        st.push_str("(");
+        mut pt = pos + 1;
+        mut pr_t = true;
+        while tok[pt] != ")" {
+            let subt = leer_patron(tok, n, pt);
+            if !pr_t { st.push_str(", "); }
+            st.push_str(subt.e);
+            pr_t = false;
+            pt = subt.p;
+            if tok[pt] == "," { pt = pt + 1; }
+        }
+        st.push_str(")");
+        return R { e: st.to_str(), p: pt + 1 };
+    }
+    if pos + 1 < n && tok[pos + 1] == "::" {
+        let vn = tok[pos + 2];
+        mut pv = pos + 3;
+        mut sv: String = String::nuevo();
+        sv.push_str(t); sv.push_str(" "); sv.push_str(vn); sv.push_str(" (");
+        if tok[pv] == "(" {
+            pv = pv + 1;
+            mut pr_v = true;
+            while tok[pv] != ")" {
+                let subv = leer_patron(tok, n, pv);
+                if !pr_v { sv.push_str(" "); }
+                sv.push_str(subv.e);
+                pr_v = false;
+                pv = subv.p;
+                if tok[pv] == "," { pv = pv + 1; }
+            }
+            pv = pv + 1;
+        }
+        sv.push_str(")");
+        return R { e: sv.to_str(), p: pv };
+    }
+    if pos + 1 < n && tok[pos + 1] == "(" {
+        let sub2 = leer_patron(tok, n, pos + 2);
+        mut sv2: String = String::nuevo();
+        sv2.push_str(t); sv2.push_str("("); sv2.push_str(sub2.e); sv2.push_str(")");
+        return R { e: sv2.to_str(), p: sub2.p + 1 };
+    }
+    return R { e: t, p: pos + 1 };
+}
+
+fn sentencia(tok: &Vec<str>, n: i32, pos: i32) -> R {
+    let t = tok[pos];
+    if t == "let" || t == "mut" {
+        mut pl = pos;
+        mut muta = false;
+        if t == "let" {
+            pl = pl + 1;
+            if tok[pl] == "mut" { muta = true; pl = pl + 1; }
+        } else {
+            muta = true; pl = pl + 1;
+        }
+        let nombre = tok[pl];
+        pl = pl + 1;
+        mut hay_tipo = false;
+        mut tipo_txt = "";
+        if tok[pl] == ":" {
+            let rtl = leer_tipo(tok, n, pl + 1);
+            tipo_txt = rtl.e; hay_tipo = true; pl = rtl.p;
+        }
+        let rvl = coalesce(tok, n, pl + 1);
+        mut sl: String = String::nuevo();
+        if muta { sl.push_str("(mut "); } else { sl.push_str("(let "); }
+        sl.push_str(nombre); sl.push_str(" ");
+        if hay_tipo { sl.push_str("(t "); sl.push_str(tipo_txt); sl.push_str(") "); }
+        sl.push_str(rvl.e); sl.push_str(")");
+        return R { e: sl.to_str(), p: rvl.p + 1 };
+    }
+    if t == "return" {
+        if tok[pos + 1] == ";" { return R { e: "(return ())", p: pos + 2 }; }
+        let re3 = coalesce(tok, n, pos + 1);
+        mut s3: String = String::nuevo();
+        s3.push_str("(return "); s3.push_str(re3.e); s3.push_str(")");
+        return R { e: s3.to_str(), p: re3.p + 1 };
+    }
+    if t == "break" { return R { e: "(break)", p: pos + 2 }; }
+    if t == "continue" { return R { e: "(continue)", p: pos + 2 }; }
+    if t == "assert" {
+        let rcA = coalesce(tok, n, pos + 1);
+        mut sA: String = String::nuevo();
+        sA.push_str("(assert "); sA.push_str(rcA.e); sA.push_str(")");
+        return R { e: sA.to_str(), p: rcA.p + 1 };
+    }
+    if t == "panic" {
+        let rcP = coalesce(tok, n, pos + 2);
+        mut sP: String = String::nuevo();
+        sP.push_str("(panic "); sP.push_str(rcP.e); sP.push_str(")");
+        return R { e: sP.to_str(), p: rcP.p + 2 };
+    }
+    if t == "if" {
+        let rcI = coalesce(tok, n, pos + 1);
+        let rbI = bloque(tok, n, rcI.p);
+        mut pif = rbI.p;
+        mut no = "()";
+        if pif < n && tok[pif] == "else" {
+            if tok[pif + 1] == "if" {
+                let re4 = sentencia(tok, n, pif + 1);
+                mut w: String = String::nuevo();
+                w.push_str("(bloque "); w.push_str(re4.e); w.push_str(")");
+                no = w.to_str();
+                pif = re4.p;
+            } else {
+                let rbI2 = bloque(tok, n, pif + 1);
+                no = rbI2.e;
+                pif = rbI2.p;
+            }
+        }
+        mut s4: String = String::nuevo();
+        s4.push_str("(if "); s4.push_str(rcI.e); s4.push_str(" "); s4.push_str(rbI.e); s4.push_str(" "); s4.push_str(no); s4.push_str(")");
+        return R { e: s4.to_str(), p: pif };
+    }
+    if t == "while" {
+        let rcW = coalesce(tok, n, pos + 1);
+        let rbW = bloque(tok, n, rcW.p);
+        mut s5: String = String::nuevo();
+        s5.push_str("(while "); s5.push_str(rcW.e); s5.push_str(" "); s5.push_str(rbW.e); s5.push_str(")");
+        return R { e: s5.to_str(), p: rbW.p };
+    }
+    if t == "for" {
+        let variable = tok[pos + 1];
+        let ri = coalesce(tok, n, pos + 3);
+        let rf = coalesce(tok, n, ri.p + 1);
+        let rb4 = bloque(tok, n, rf.p);
+        mut s6: String = String::nuevo();
+        s6.push_str("(for "); s6.push_str(variable); s6.push_str(" "); s6.push_str(ri.e); s6.push_str(" "); s6.push_str(rf.e); s6.push_str(" "); s6.push_str(rb4.e); s6.push_str(")");
+        return R { e: s6.to_str(), p: rb4.p };
+    }
+    if t == "match" {
+        let rvm = coalesce(tok, n, pos + 1);
+        mut sm: String = String::nuevo();
+        sm.push_str("(match "); sm.push_str(rvm.e);
+        mut qm = rvm.p + 1;
+        while tok[qm] != "}" {
+            let rp = leer_patron(tok, n, qm);
+            sm.push_str(" (brazo (pat "); sm.push_str(rp.e); sm.push_str(") ");
+            let q2 = rp.p + 1;
+            if tok[q2] == "{" {
+                let rbM = bloque(tok, n, q2);
+                sm.push_str(rbM.e);
+                qm = rbM.p;
+            } else if tok[q2] == "return" {
+                let rr = coalesce(tok, n, q2 + 1);
+                mut sr: String = String::nuevo();
+                sr.push_str("(return "); sr.push_str(rr.e); sr.push_str(")");
+                sm.push_str(sr.to_str());
+                qm = rr.p;
+                if tok[qm] == "," || tok[qm] == ";" { qm = qm + 1; }
+            } else if tok[q2] == "break" || tok[q2] == "continue" {
+                let rs = sentencia(tok, n, q2);
+                sm.push_str(rs.e);
+                qm = rs.p;
+            } else {
+                let rex = coalesce(tok, n, q2);
+                mut sx: String = String::nuevo();
+                sx.push_str("(exprstmt "); sx.push_str(rex.e); sx.push_str(")");
+                sm.push_str(sx.to_str());
+                qm = rex.p;
+            }
+            sm.push_str(")");
+            if tok[qm] == "," { qm = qm + 1; }
+        }
+        sm.push_str(")");
+        return R { e: sm.to_str(), p: qm + 1 };
+    }
+    if t == "gpu" || t == "rt" {
+        mut uni = "rt";
+        mut pg = pos + 1;
+        if t == "gpu" {
+            uni = tok[pos + 2];
+            pg = pos + 4;
+        }
+        let rbG = bloque(tok, n, pg);
+        mut s7: String = String::nuevo();
+        s7.push_str("(gpu "); s7.push_str(uni); s7.push_str(" "); s7.push_str(rbG.e); s7.push_str(")");
+        return R { e: s7.to_str(), p: rbG.p };
+    }
+    let re = coalesce(tok, n, pos);
+    let op = tok[re.p];
+    if op == "=" || op == "+=" || op == "-=" || op == "*=" || op == "/=" || op == "%=" {
+        let rvD = coalesce(tok, n, re.p + 1);
+        mut s8: String = String::nuevo();
+        s8.push_str("(assign "); s8.push_str(re.e); s8.push_str(" ");
+        if op == "=" { s8.push_str(rvD.e); }
+        else { s8.push_str(op); s8.push_str(" "); s8.push_str(rvD.e); }
+        s8.push_str(")");
+        return R { e: s8.to_str(), p: rvD.p + 1 };
+    }
+    mut z: String = String::nuevo();
+    z.push_str("(exprstmt "); z.push_str(re.e); z.push_str(")");
+    return R { e: z.to_str(), p: re.p + 1 };
+}
+
+fn fn_decl(tok: &Vec<str>, n: i32, pos: i32, es_async: bool) -> R {
+    let nombre0 = tok[pos + 1];
+    mut q = pos + 2;
+    mut nombre = nombre0;
+    mut es_rec = false;
+    if q < n && tok[q] == "." {
+        es_rec = true;
+        nombre = tok[q + 1];
+        q = q + 2;
+    }
+    mut gen = "";
+    if q < n && tok[q] == "<" {
+        mut gg: String = String::nuevo();
+        q = q + 1;
+        gg.push_str(tok[q]);
+        q = q + 1;
+        while tok[q] == "," {
+            gg.push_str(",");
+            q = q + 1;
+            gg.push_str(tok[q]);
+            q = q + 1;
+        }
+        q = q + 1;
+        gen = gg.to_str();
+    }
+    mut par: String = String::nuevo();
+    q = q + 1;
+    while tok[q] != ")" {
+        if tok[q] == "self" && (tok[q + 1] == "," || tok[q + 1] == ")") {
+            par.push_str("(self ");
+            if es_rec { par.push_str(nombre0); } else { par.push_str("None"); }
+            par.push_str(")");
+            q = q + 1;
+        } else {
+            let pn = tok[q];
+            let rt = leer_tipo(tok, n, q + 2);
+            par.push_str("("); par.push_str(pn); par.push_str(" "); par.push_str(rt.e); par.push_str(")");
+            q = rt.p;
+        }
+        if tok[q] == "," { q = q + 1; }
+    }
+    q = q + 1;
+    mut ret = "void";
+    if q < n && tok[q] == "->" {
+        let rtr = leer_tipo(tok, n, q + 1);
+        ret = rtr.e;
+        q = rtr.p;
+    }
+    mut cuerpo = "()";
+    if q < n && tok[q] == ";" {
+        q = q + 1;
+    } else if q < n && tok[q] == "=" {
+        let rex = coalesce(tok, n, q + 1);
+        cuerpo = rex.e;
+        q = rex.p;
+    } else {
+        let rb = bloque(tok, n, q);
+        cuerpo = rb.e;
+        q = rb.p;
+    }
+    mut s: String = String::nuevo();
+    s.push_str("(fn ");
+    if es_async { s.push_str("async "); }
+    if es_rec { s.push_str(nombre0); s.push_str("."); }
+    s.push_str(nombre);
+    if gen != "" { s.push_str("<"); s.push_str(gen); s.push_str(">"); }
+    s.push_str(" ("); s.push_str(par.to_str()); s.push_str(") ");
+    s.push_str(ret); s.push_str(" "); s.push_str(cuerpo); s.push_str(")");
+    return R { e: s.to_str(), p: q };
+}
+
+fn main() -> i32 {
+    mut src: String = String::nuevo();
+    mut qS: String = String::nuevo(); qS.push(34);
+    let q = qS.to_str();
+    src.push_str("module t; use io::fs; const DIEZ: i32 = 10; struct P { x: i32, y: i32 } struct Caja<T> { valor: T } enum Forma { Circulo(i32), Rect(i32, i32), Vacio } enum Opt<T> { Nada, Algo(T) } trait Sonar { fn sonar(self) -> i32; } impl Sonar for P { fn sonar(self) -> i32 { return 1; } } impl P { fn get(self) -> i32 { return self.x; } } fn doble(x: i32) -> i32 = x * 2 async fn trabajo() -> i32 { return 42; } fn suma(a: i32) -> i32 { return a + 1; } fn area(f: Forma) -> i32 { match f { Forma::Circulo(r) => return r, Forma::Rect(a, b) => return a * b, Forma::Vacio => return 0, } } fn main() -> i32 { let o = ");
+    src.push_str(q); src.push_str("hola"); src.push_str(q);
+    src.push_str("; let c = 'a'; let f = 1.5; let d = 2.5f64; let b = true; let z: i32 = 5; mut x = 0; let p = P { x: 3, y: 4 }; let v = [1, 2, 3]; if x < 5 { x = x + 1; } else if x < 9 { x = 7; } else { x = 2; } while x < 10 { if x == 5 { break; } x += 1; } for i in 0..3 { if i == 2 { continue; } x = x + i; } let r = -x + v[0] * 2 - 1; let q = !b || (x >= 5 && x != 7); let w = x % 3 << 1 | 1; let y = x as i64; assert x > 0; if x == 3 { panic(");
+    src.push_str(q); src.push_str("no"); src.push_str(q);
+    src.push_str("); } gpu(cuda) { x = 1; } x *= 2; let tt = spawn trabajo(); let rr = await tt; return suma(p.x) + r + v[1] + area(Forma::Circulo(3)); }");
+    let tok = tokenizar(src);
+    let tot = tok.len();
+    mut out: String = String::nuevo();
+    mut p = 0;
+    while p < tot {
+        if tok[p] == "module" {
+            out.push_str("(module "); out.push_str(tok[p + 1]); out.push_str(")");
+            p = p + 3;
+        } else if tok[p] == "use" {
+            mut us: String = String::nuevo();
+            us.push_str("(use "); us.push_str(tok[p + 1]);
+            mut pu = p + 2;
+            while tok[pu] == "::" || tok[pu] == "." {
+                us.push_str("::");
+                pu = pu + 1;
+                us.push_str(tok[pu]);
+                pu = pu + 1;
+            }
+            us.push_str(")");
+            out.push_str(us.to_str());
+            p = pu + 1;
+        } else if tok[p] == "const" {
+            out.push_str("(const "); out.push_str(tok[p + 1]);
+            out.push_str(" (t ");
+            let rtc = leer_tipo(&tok, tot, p + 3);
+            out.push_str(rtc.e); out.push_str(") ");
+            let rvc = coalesce(&tok, tot, rtc.p + 1);
+            out.push_str(rvc.e); out.push_str(")");
+            p = rvc.p + 1;
+        } else if tok[p] == "async" {
+            let ra = fn_decl(&tok, tot, p + 1, true);
+            out.push_str(ra.e);
+            p = ra.p;
+        } else if tok[p] == "fn" {
+            let rf = fn_decl(&tok, tot, p, false);
+            out.push_str(rf.e);
+            p = rf.p;
+        } else if tok[p] == "trait" {
+            out.push_str("(trait "); out.push_str(tok[p + 1]);
+            mut qt = p + 3;
+            while tok[qt] != "}" {
+                let rm = fn_decl(&tok, tot, qt, false);
+                out.push_str(" "); out.push_str(rm.e);
+                qt = rm.p;
+            }
+            out.push_str(")");
+            p = qt + 1;
+        } else if tok[p] == "impl" {
+            mut qi = p + 1;
+            let primero = tok[qi];
+            qi = qi + 1;
+            mut geni = "";
+            if tok[qi] == "<" {
+                mut ggi: String = String::nuevo();
+                qi = qi + 1;
+                ggi.push_str(tok[qi]);
+                qi = qi + 1;
+                while tok[qi] == "," {
+                    ggi.push_str(",");
+                    qi = qi + 1;
+                    ggi.push_str(tok[qi]);
+                    qi = qi + 1;
+                }
+                qi = qi + 1;
+                geni = ggi.to_str();
+            }
+            mut rasgo = "";
+            mut tipo = primero;
+            if tok[qi] == "for" {
+                rasgo = primero;
+                tipo = tok[qi + 1];
+                qi = qi + 2;
+            }
+            out.push_str("(impl ");
+            if rasgo != "" { out.push_str(rasgo); out.push_str(" for "); }
+            out.push_str(tipo);
+            if geni != "" { out.push_str("<"); out.push_str(geni); out.push_str(">"); }
+            qi = qi + 1;
+            while tok[qi] != "}" {
+                let rmi = fn_decl(&tok, tot, qi, false);
+                out.push_str(" "); out.push_str(rmi.e);
+                qi = rmi.p;
+            }
+            out.push_str(")");
+            p = qi + 1;
+        } else if tok[p] == "struct" {
+            out.push_str("(struct "); out.push_str(tok[p + 1]);
+            mut qs = p + 2;
+            if tok[qs] == "<" {
+                out.push_str("<");
+                qs = qs + 1;
+                out.push_str(tok[qs]);
+                qs = qs + 1;
+                while tok[qs] == "," { out.push_str(","); qs = qs + 1; out.push_str(tok[qs]); qs = qs + 1; }
+                out.push_str(">");
+                qs = qs + 1;
+            }
+            qs = qs + 1;
+            while tok[qs] != "}" {
+                out.push_str(" ("); out.push_str(tok[qs]); out.push_str(" ");
+                let rts = leer_tipo(&tok, tot, qs + 2);
+                out.push_str(rts.e); out.push_str(")");
+                qs = rts.p;
+                if tok[qs] == "," { qs = qs + 1; }
+            }
+            out.push_str(")");
+            p = qs + 1;
+        } else if tok[p] == "enum" {
+            out.push_str("(enum "); out.push_str(tok[p + 1]);
+            mut qe = p + 2;
+            if tok[qe] == "<" {
+                out.push_str("<");
+                qe = qe + 1;
+                out.push_str(tok[qe]);
+                qe = qe + 1;
+                while tok[qe] == "," { out.push_str(","); qe = qe + 1; out.push_str(tok[qe]); qe = qe + 1; }
+                out.push_str(">");
+                qe = qe + 1;
+            }
+            qe = qe + 1;
+            while tok[qe] != "}" {
+                out.push_str(" ("); out.push_str(tok[qe]);
+                qe = qe + 1;
+                if tok[qe] == "(" {
+                    out.push_str(" (");
+                    qe = qe + 1;
+                    mut pren = true;
+                    while tok[qe] != ")" {
+                        let rte = leer_tipo(&tok, tot, qe);
+                        if !pren { out.push_str(" "); }
+                        out.push_str(rte.e);
+                        pren = false;
+                        qe = rte.p;
+                        if tok[qe] == "," { qe = qe + 1; }
+                    }
+                    out.push_str(")");
+                    qe = qe + 1;
+                }
+                out.push_str(")");
+                if tok[qe] == "," { qe = qe + 1; }
+            }
+            out.push_str(")");
+            p = qe + 1;
+        } else {
+            p = p + 1;
+        }
+    }
+    println("{}", out.to_str());
+    return 0;
+}
