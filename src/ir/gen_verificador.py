@@ -629,6 +629,9 @@ def verificar_ir(texto, exigir_ssa=False, efectos=None):
         mapa_bloques = cfg.mapa
 
         # ---- slots y definiciones (pasada de recogida)
+        # La reserva de tN es por funcion: slots y defs se reinician en cada
+        # funcion; un parametro, slot, temporal o funcion tN de otra funcion
+        # no bloquea %tN local (IR043/IR044 se comprueban dentro de cada una).
         slots = {}
         defs = {}   # nombre valor -> (bloque, tipo, indice, linea)
         for pn, pt in f['params']:
