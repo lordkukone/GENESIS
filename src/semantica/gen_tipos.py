@@ -101,6 +101,7 @@ class Ambito:
         self.decl_nodos = {}
         self.referencias = {}
         self.prestamos = []
+        self.prestamos_closure = []
         self.movidos = set()
         self.limite_lambda = padre.limite_lambda if padre else None
 
@@ -139,14 +140,17 @@ class Ambito:
         self.referencias[nombre] = (amb_destino, nombre_destino, mutable)
         self.prestamos.append((amb_destino, nombre_destino, mutable, nombre))
 
-    def prestamos_activos(self, amb_destino, nombre_destino, ignorar=None):
+    def prestamos_activos(self, amb_destino, nombre_destino, ignorar=None,
+                          incluir_closure=True):
         activos = []
         a = self
         while a:
-            for amb_d, nom_d, mutable, nom_ref in a.prestamos:
-                if (amb_d is amb_destino and nom_d == nombre_destino
-                        and nom_ref != ignorar):
-                    activos.append((mutable, nom_ref))
+            listas = (a.prestamos, a.prestamos_closure) if incluir_closure else (a.prestamos,)
+            for lista in listas:
+                for amb_d, nom_d, mutable, nom_ref in lista:
+                    if (amb_d is amb_destino and nom_d == nombre_destino
+                            and nom_ref != ignorar):
+                        activos.append((mutable, nom_ref))
             a = a.padre
         return activos
 
@@ -241,10 +245,38 @@ PRESTAMO_CAMPO = {}
 _METODOS_MUTANTES = frozenset((
     'push_str', 'append', 'agregar', 'push', 'push_char', 'clear', 'limpiar',
     'set_str', 'poner', 'asignar', 'set', 'pop', 'sacar', 'enviar', 'sumar',
-    'guardar'))
+    'guardar', 'liberar', 'libre', 'free'))
+_METODOS_CONSUMEN = frozenset(('liberar', 'libre', 'free'))
 RETORNO_INFERIDO = []
 _LAMBDAS = []
 _LAMBDA_N = [0]
+
+
+def _raiz_expr(expr):
+    while isinstance(expr, Nodo) and expr.kind in ('campo', 'index'):
+        expr = expr.attrs['base']
+    return expr if isinstance(expr, Nodo) and expr.kind == 'id' else None
+
+
+def _marca_movida_expr(expr, tipo, amb):
+    """Marca la variable de origen como movida si el valor es afin y se transfiere."""
+    if not _es_tipo_move(tipo):
+        return
+    raiz = _raiz_expr(expr)
+    if raiz is not None:
+        amb.marca_movido(raiz.attrs['nombre'])
+
+
+def _marca_consumido_expr(expr, amb, nodo=None):
+    """Marca la variable raiz como consumida por liberar/free."""
+    raiz = _raiz_expr(expr)
+    if raiz is not None:
+        nombre = raiz.attrs['nombre']
+        _ad, _tp, _rf = amb.resuelve(nombre)
+        if _rf is not None:
+            raise ErrorTipos('no se puede liberar a traves de un prestamo: %s' % nombre,
+                             nodo=nodo)
+        amb.marca_movido(nombre)
 
 
 def _marcadores(genericos):
@@ -298,7 +330,8 @@ def _registra_builtins_stdlib(pruebas_internas=False):
             FUNCIONES[nombre] = (ret, list(params))
     for base in ('String', 'Buffer'):
         for alias, (_canon, ret, args) in BUF_METODOS.items():
-            FUNCIONES[base + '_' + alias] = (ret, [base] + list(args))
+            ret_real = base if ret == 'B' else ret
+            FUNCIONES[base + '_' + alias] = (ret_real, [base] + list(args))
 
 
 def _es_buf_builtin(tb):
@@ -389,7 +422,7 @@ def _es_tipo_move(t):
     if isinstance(t, str):
         if t in ('i32', 'f32', 'f64', 'bool', 'str', 'char', 'void'):
             return False
-        if t in ('String', '__tarea'):
+        if t in ('String', 'Buffer', '__tarea'):
             return True
         if t in ESTRUCTURAS:
             for _cn, ct in ESTRUCTURAS[t].items():
@@ -1407,9 +1440,10 @@ def _tipo_lvalue_ref(target, amb):
 
 
 def _comprueba_conflicto_prestamo(amb, amb_d, nombre, efectivo_mut, nodo,
-                                    ignorar=None):
+                                    ignorar=None, incluir_closure=True):
     """Rechaza un prestamo que choca con prestamos activos sobre la raiz."""
-    activos = amb.prestamos_activos(amb_d, nombre, ignorar=ignorar)
+    activos = amb.prestamos_activos(amb_d, nombre, ignorar=ignorar,
+                                    incluir_closure=incluir_closure)
     if efectivo_mut:
         if activos:
             raise ErrorTipos('prestamo mutable conflictivo: %s ya esta prestada' %
@@ -1488,7 +1522,9 @@ def _comprueba_args_genericos_ref(nombre, args, params, amb, nodo, tmp_agregados
         if _es_ref(pat):
             tipos.append(_comprueba_arg_ref(nombre, i, a, pat, amb, nodo, tmp_agregados))
         else:
-            tipos.append(comprueba_expr(a, amb))
+            t_arg = comprueba_expr(a, amb)
+            tipos.append(t_arg)
+            _marca_movida_expr(a, t_arg, amb)
     return tipos
 
 
@@ -1518,8 +1554,7 @@ def _comprueba_args_concretos(nombre, args, params, amb, nodo):
             if ta != esp:
                 raise ErrorTipos('%s arg %d: esperaba %s, das %s' % (
                     nombre, i, _nombre_tipo(esp), _nombre_tipo(ta)))
-            if a.kind == 'id' and _es_tipo_move(esp):
-                amb.marca_movido(a.attrs['nombre'])
+            _marca_movida_expr(a, esp, amb)
     finally:
         for amb_tmp in reversed(tmp_agregados):
             amb_tmp.prestamos.pop()
@@ -1541,6 +1576,7 @@ def _comprueba_constructor(n, amb, variante, esperado):
         if inner_esp is not None and targ != inner_esp:
             raise ErrorTipos('Some: esperaba %s, das %s' % (
                 _nombre_tipo(inner_esp), _nombre_tipo(targ)), nodo=n)
+        _marca_movida_expr(arg, targ, amb)
         tipo = ('option', targ)
         _valida_payload_op('Option', tipo[1], n)
     else:
@@ -1562,6 +1598,7 @@ def _comprueba_constructor(n, amb, variante, esperado):
             if targ != t_err:
                 raise ErrorTipos('Err: esperaba %s, das %s' % (
                     _nombre_tipo(t_err), _nombre_tipo(targ)), nodo=n)
+        _marca_movida_expr(arg, targ, amb)
         tipo = esperado
     n.kind = 'constructor'
     n.attrs['variante'] = variante
@@ -2024,6 +2061,7 @@ def _prepara_enumctor(n, amb, enum_nombre, variante, valores, via,
                 raise ErrorTipos('%s::%s arg %d: esperaba %s, das %s' % (
                     nombre_err, variante, i,
                     _nombre_tipo(ct), _nombre_tipo(te)), nodo=expr)
+            _marca_movida_expr(expr, ct, amb)
             norm.append((cn, expr))
     else:
         if via != 'struct':
@@ -2043,6 +2081,7 @@ def _prepara_enumctor(n, amb, enum_nombre, variante, valores, via,
                 raise ErrorTipos('%s::%s.%s es %s, das %s' % (
                     nombre_err, variante, cn,
                     _nombre_tipo(defs[cn]), _nombre_tipo(te)), nodo=expr)
+            _marca_movida_expr(expr, defs[cn], amb)
             dados[cn] = expr
         for cn, _ in campos:
             if cn not in dados:
@@ -2183,6 +2222,7 @@ def _comprueba_lambda(n, amb, esperado=None):
         tipos_p.append(tp)
     usos, asignados = _vars_lambda(n.attrs['cuerpo'], params)
     capturas = []
+    prestamos_captura = []
     for nombre in usos:
         try:
             _amb_dest, tp, ref = amb.resuelve(nombre)
@@ -2192,8 +2232,9 @@ def _comprueba_lambda(n, amb, esperado=None):
             raise ErrorTipos('no se puede capturar un prestamo en una closure: %s' % nombre, nodo=n)
         nodo_decl = _amb_dest.decl_nodos.get(nombre)
         celda_mut = bool(nodo_decl is not None and nodo_decl.attrs.get('celda_mut'))
-        por_ref = (nombre in asignados) or celda_mut
-        if nombre in asignados:
+        asigna = nombre in asignados
+        por_ref = asigna or celda_mut
+        if asigna:
             if not _amb_dest.es_mutable(nombre):
                 raise ErrorTipos('no se puede mutar una variable capturada inmutable: %s (usa mut)' % nombre, nodo=n)
             if not celda_mut and nodo_decl is not None:
@@ -2203,9 +2244,14 @@ def _comprueba_lambda(n, amb, esperado=None):
                         if cap_prev[0] == nombre:
                             caps_prev[idx_cap] = (cap_prev[0], cap_prev[1], True)
             por_ref = True
+        if por_ref:
+            _comprueba_conflicto_prestamo(amb, _amb_dest, nombre, asigna, n,
+                                          incluir_closure=False)
+            prestamos_captura.append((_amb_dest, nombre, asigna))
         capturas.append((nombre, tp, por_ref))
         if nodo_decl is not None:
             nodo_decl.attrs.setdefault('lambdas_captura', []).append(capturas)
+    n.attrs['prestamos_captura'] = prestamos_captura
     amb_lam = Ambito(amb)
     amb_lam.limite_lambda = amb_lam
     for p, tp in zip(params, tipos_p):
@@ -2803,7 +2849,9 @@ def _comprueba_metodo_vec(n, amb, tb, nombre_m):
             raise ErrorTipos('Vec<%s>.%s arg %d: esperaba %s, das %s' % (
                 _nombre_tipo(elem), nombre_m, i,
                 _nombre_tipo(esperado), _nombre_tipo(t)), nodo=a)
-    ret = elem if ret_kind == 'T' else ret_kind
+    ret = elem if ret_kind == 'T' else (tb if ret_kind == 'V' else ret_kind)
+    if canon == 'free':
+        _marca_consumido_expr(n.attrs['fn'].attrs['base'], amb, n)
     n.attrs['builtin_metodo'] = {'kind': 'vec', 'tipo': tb,
                                  'metodo': canon, 'elem': elem}
     fn = n.attrs['fn']
@@ -2961,11 +3009,31 @@ def _comprueba_expr(n, amb, esperado=None):
         if tc != 'bool':
             raise ErrorTipos('if de expresion: condicion debe ser bool, das %s' %
                              _nombre_tipo(tc), nodo=n.attrs['cond'])
+        def _snap_mov():
+            r = {}
+            aa = amb
+            while aa:
+                r[aa] = set(aa.movidos)
+                aa = aa.padre
+            return r
+
+        def _rest_mov(sn):
+            for aa, ss in sn.items():
+                aa.movidos.clear()
+                aa.movidos.update(ss)
+
+        s0 = _snap_mov()
         ts = comprueba_expr(n.attrs['si'], amb, esperado)
+        _marca_movida_expr(n.attrs['si'], ts, amb)
+        s1 = _snap_mov()
+        _rest_mov(s0)
         tn = comprueba_expr(n.attrs['no'], amb, esperado)
+        _marca_movida_expr(n.attrs['no'], tn, amb)
+        s2 = _snap_mov()
         if ts != tn:
             raise ErrorTipos('if de expresion: ramas de tipos distintos (%s y %s)' % (
                 _nombre_tipo(ts), _nombre_tipo(tn)), nodo=n)
+        _rest_mov({aa: s1.get(aa, set()) | s2.get(aa, set()) for aa in s0})
         n.attrs['tipo'] = ts
         return ts
     if k == 'interp':
@@ -3212,6 +3280,8 @@ def _comprueba_expr(n, amb, esperado=None):
                     if _prestado:
                         _ad.prestamos.pop()
                 fn.attrs['nombre'] = clave
+                if _es_buf_builtin(tb) and nombre_m in _METODOS_CONSUMEN:
+                    _marca_consumido_expr(base, amb, n)
                 n.attrs['tipo_ret'] = ret or 'void'
                 return ret or 'void'
             if isinstance(tb, str) and tb in ESTRUCTURAS:
@@ -3333,6 +3403,7 @@ def _comprueba_expr(n, amb, esperado=None):
             if esp is not None and not _compatible(esp, t):
                 raise ErrorTipos('tupla elemento %d: esperaba %s, das %s' % (
                     i + 1, _nombre_tipo(esp), _nombre_tipo(t)), nodo=it)
+            _marca_movida_expr(it, t, amb)
             tipos.append(t)
         tipo = ('struct', '__tupla%d' % len(items), tuple(tipos))
         _instancia_struct(tipo, n)
@@ -3369,6 +3440,7 @@ def _comprueba_expr(n, amb, esperado=None):
                     exp_ce = None if _tiene_marcador(patron) else normaliza_tipo(patron)
                     tc = comprueba_expr(ce, amb, exp_ce)
                     _unifica_tipo(patron, tc, enlaces, '%s.%s' % (base, cn), ce)
+                    _marca_movida_expr(ce, tc, amb)
                 for cn in campos_tpl:
                     if cn not in [c for c, _ in n.attrs['campos']]:
                         raise ErrorTipos('falta el campo %s en %s' % (cn, base), nodo=n)
@@ -3394,6 +3466,7 @@ def _comprueba_expr(n, amb, esperado=None):
                 if tc != definidos[cn]:
                     raise ErrorTipos('%s.%s es %s, das %s' % (
                         display, cn, _nombre_tipo(definidos[cn]), _nombre_tipo(tc)), nodo=n)
+                _marca_movida_expr(ce, definidos[cn], amb)
             for cn in definidos:
                 if cn not in [c for c, _ in n.attrs['campos']]:
                     raise ErrorTipos('falta el campo %s en %s' % (cn, display), nodo=n)
@@ -3404,9 +3477,12 @@ def _comprueba_expr(n, amb, esperado=None):
             raise ErrorTipos('array vacio')
         esp_elem = esperado['array'] if isinstance(esperado, dict) and 'array' in esperado else None
         t0 = comprueba_expr(n.attrs['items'][0], amb, esp_elem)
+        _marca_movida_expr(n.attrs['items'][0], t0, amb)
         for it in n.attrs['items'][1:]:
-            if comprueba_expr(it, amb, esp_elem or t0) != t0:
+            t_it = comprueba_expr(it, amb, esp_elem or t0)
+            if t_it != t0:
                 raise ErrorTipos('array con elementos de distinto tipo')
+            _marca_movida_expr(it, t_it, amb)
         return {'array': t0, 'n': len(n.attrs['items'])}
     if k == 'index':
         tb = comprueba_expr(n.attrs['base'], amb)
@@ -3535,12 +3611,27 @@ def _recolecta_ids(x, out):
             _recolecta_ids(_v, out)
 
 
+def _recolecta_declarados(x, out):
+    if isinstance(x, Nodo):
+        if x.kind == 'let':
+            _n = x.attrs.get('nombre')
+            if _n:
+                out.add(_n)
+        for _v in x.attrs.values():
+            _recolecta_declarados(_v, out)
+    elif isinstance(x, (list, tuple)):
+        for _v in x:
+            _recolecta_declarados(_v, out)
+
+
 def _filtra_prestamos_nll(amb, usados):
     """Caduca prestamos cuyo nombre de referencia ya no se usa en ningun ambito."""
     a = amb
     while a:
         a.prestamos = [pr for pr in a.prestamos
                        if pr[3] == pr[1] or pr[3] in usados]
+        a.prestamos_closure = [pr for pr in a.prestamos_closure
+                               if pr[3] == pr[1] or pr[3] in usados]
         a = a.padre
 
 
@@ -3720,6 +3811,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
                     _nombre_tipo(anot), _nombre_tipo(t)), nodo=s)
             if _patron_tiene_variante(s.attrs['patron'], True):
                 raise ErrorTipos('patron refutable no permitido en let', nodo=s)
+            _marca_movida_expr(valor, t, amb)
             for nombre in nombres_patron(s.attrs['patron']):
                 amb.comprueba_sin_sombra_prestada(nombre)
             _liga_subpatron(s.attrs['patron'], t, amb, s,
@@ -3745,8 +3837,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
         t = comprueba_expr(valor, amb, anot)
         if anot is not None and not _compatible(anot, t):
             raise ErrorTipos('let %s: anotado %s, recibe %s' % (s.attrs['nombre'], _nombre_tipo(anot), _nombre_tipo(t)))
-        if valor.kind == 'id' and _es_tipo_move(t):
-            amb.marca_movido(valor.attrs['nombre'])
+        _marca_movida_expr(valor, t, amb)
         if _es_ref(t) and valor.kind == 'llamada':
             fn_l = valor.attrs['fn']
             if fn_l.kind == 'id' and fn_l.attrs['nombre'] in ORIGEN_REF_FN:
@@ -3768,6 +3859,9 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
             s.attrs['firma_fn'] = firma
         amb.comprueba_sin_sombra_prestada(s.attrs['nombre'])
         amb.declara(s.attrs['nombre'], t, s.attrs.get('mutable', False), nodo=s)
+        for amb_d_cap, nom_cap, mut_cap in valor.attrs.get('prestamos_captura', []):
+            amb.prestamos_closure.append((amb_d_cap, nom_cap, mut_cap,
+                                          s.attrs['nombre']))
         return False
     if k == 'assign':
         target = s.attrs['target']
@@ -3781,8 +3875,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
             raise ErrorTipos('asigno %s a %s' % (_nombre_tipo(v), _nombre_tipo(t)))
         op = s.attrs.get('op')
         if op == '=':
-            if s.attrs['valor'].kind == 'id' and _es_tipo_move(t):
-                amb.marca_movido(s.attrs['valor'].attrs['nombre'])
+            _marca_movida_expr(s.attrs['valor'], t, amb)
             amb.desmarca_movido(nombre)
         if op != '=':
             op_bin = op[0]
@@ -3844,6 +3937,9 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
         fut_loop = set(futuro or ())
         _recolecta_ids(s.attrs['cond'], fut_loop)
         _recolecta_ids(s.attrs['cuerpo'], fut_loop)
+        _dl = set()
+        _recolecta_declarados(s.attrs['cuerpo'], _dl)
+        fut_loop -= _dl
         comprueba_bloque(s.attrs['cuerpo'], amb, tipo_ret, True, fut_loop)
         return False
     if k == 'for':
@@ -3856,6 +3952,10 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
         amb2.declara(s.attrs['var'], 'i32')
         fut_loop = set(futuro or ())
         _recolecta_ids(s.attrs['cuerpo'], fut_loop)
+        _dl = set()
+        _recolecta_declarados(s.attrs['cuerpo'], _dl)
+        _dl.add(s.attrs['var'])
+        fut_loop -= _dl
         comprueba_bloque(s.attrs['cuerpo'], amb2, tipo_ret, True, fut_loop)
         return False
     if k == 'gpu':
@@ -4111,6 +4211,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
                 t_ret = 'void'
             else:
                 t_ret = comprueba_expr(valor, amb)
+                _marca_movida_expr(valor, t_ret, amb)
             if RETORNO_INFERIDO:
                 prev = RETORNO_INFERIDO[-1]
                 if prev is None:
@@ -4152,6 +4253,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
                 t = comprueba_expr(valor, amb, tipo_ret)
                 if not _compatible(tipo_ret, t):
                     raise ErrorTipos('return %s en funcion %s' % (_nombre_tipo(t), _nombre_tipo(tipo_ret)))
+                _marca_movida_expr(valor, t, amb)
         return True
     raise ErrorTipos('sentencia desconocida: ' + k)
 
