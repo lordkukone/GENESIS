@@ -1026,6 +1026,9 @@ fn firmas(txt: &mut Vec<str>, hij: &mut Vec<i32>, her: &mut Vec<i32>, root: i32)
         if txt[nk] == "fn" {
             mut nn = her[nk];
             if txt[nn] == "async" { nn = her[nn]; }
+            mut nm = txt[nn];
+            let partes = nm.split("<");
+            nm = partes[0];
             let pars = her[nn];
             let rini = her[pars];
             let body = ultimo_hijo(hij, her, x);
@@ -1044,7 +1047,7 @@ fn firmas(txt: &mut Vec<str>, hij: &mut Vec<i32>, her: &mut Vec<i32>, root: i32)
             }
             let rtt = texto_nodos(txt, hij, her, rini, body);
             mut linea: String = String::nuevo();
-            linea.push_str("FRS "); linea.push_str(txt[nn]);
+            linea.push_str("FRS "); linea.push_str(nm);
             linea.push_str(" | "); linea.push_str(ps.to_str());
             linea.push_str(" | "); linea.push_str(rtt);
             println("{}", linea.to_str());
