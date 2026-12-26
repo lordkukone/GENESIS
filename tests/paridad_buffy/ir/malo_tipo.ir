@@ -1,0 +1,5 @@
+fn main() -> i32 {
+    %t1 = const 1
+    %t2 = + %t1, %t99
+    ret %t2
+}

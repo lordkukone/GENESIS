@@ -1,0 +1,373 @@
+{
+  "base.gen": {
+    "bucles": [
+      {
+        "columna": 5,
+        "escrituras_compartidas": [
+          "s"
+        ],
+        "funcion": "puro_bucle",
+        "gpu": false,
+        "id": 1,
+        "io": false,
+        "lecturas": [
+          "i",
+          "s"
+        ],
+        "linea": 10,
+        "llamadas": [],
+        "motivos": [
+          "escritura_compartida:s"
+        ],
+        "panico": false,
+        "paralelizable": false,
+        "reducciones": [
+          {
+            "asociativa": true,
+            "columna": 9,
+            "linea": 11,
+            "op": "+=",
+            "variable": "s"
+          }
+        ],
+        "tipo": "for",
+        "variable": "i"
+      }
+    ],
+    "funciones": {
+      "con_panico": {
+        "bucle_while": false,
+        "entorno": false,
+        "escrituras": [],
+        "gpu": false,
+        "io": false,
+        "lecturas": [],
+        "llamada_indirecta": false,
+        "llamadas": [],
+        "llamadas_indirectas": [],
+        "memoria": false,
+        "panico": true,
+        "panico_aritmetico": false,
+        "panico_indice": false,
+        "pura": false,
+        "retorno_temprano": false
+      },
+      "divisor": {
+        "bucle_while": false,
+        "entorno": false,
+        "escrituras": [],
+        "gpu": false,
+        "io": false,
+        "lecturas": [
+          "a",
+          "b"
+        ],
+        "llamada_indirecta": false,
+        "llamadas": [],
+        "llamadas_indirectas": [],
+        "memoria": false,
+        "panico": false,
+        "panico_aritmetico": true,
+        "panico_indice": false,
+        "pura": true,
+        "retorno_temprano": false
+      },
+      "doble": {
+        "bucle_while": false,
+        "entorno": false,
+        "escrituras": [],
+        "gpu": false,
+        "io": false,
+        "lecturas": [
+          "x"
+        ],
+        "llamada_indirecta": false,
+        "llamadas": [],
+        "llamadas_indirectas": [],
+        "memoria": false,
+        "panico": false,
+        "panico_aritmetico": true,
+        "panico_indice": false,
+        "pura": true,
+        "retorno_temprano": false
+      },
+      "imprime": {
+        "bucle_while": false,
+        "entorno": false,
+        "escrituras": [],
+        "gpu": false,
+        "io": true,
+        "lecturas": [
+          "x"
+        ],
+        "llamada_indirecta": false,
+        "llamadas": [
+          "println"
+        ],
+        "llamadas_indirectas": [],
+        "memoria": false,
+        "panico": false,
+        "panico_aritmetico": false,
+        "panico_indice": false,
+        "pura": false,
+        "retorno_temprano": false
+      },
+      "llama": {
+        "bucle_while": false,
+        "entorno": false,
+        "escrituras": [],
+        "gpu": false,
+        "io": false,
+        "lecturas": [
+          "x"
+        ],
+        "llamada_indirecta": false,
+        "llamadas": [
+          "imprime"
+        ],
+        "llamadas_indirectas": [],
+        "memoria": false,
+        "panico": false,
+        "panico_aritmetico": false,
+        "panico_indice": false,
+        "pura": false,
+        "retorno_temprano": false
+      },
+      "main": {
+        "bucle_while": false,
+        "entorno": false,
+        "escrituras": [],
+        "gpu": false,
+        "io": false,
+        "lecturas": [
+          "a"
+        ],
+        "llamada_indirecta": false,
+        "llamadas": [
+          "divisor",
+          "doble",
+          "llama",
+          "puro_bucle"
+        ],
+        "llamadas_indirectas": [],
+        "memoria": false,
+        "panico": false,
+        "panico_aritmetico": true,
+        "panico_indice": false,
+        "pura": false,
+        "retorno_temprano": false
+      },
+      "puro_bucle": {
+        "bucle_while": false,
+        "entorno": false,
+        "escrituras": [
+          "s"
+        ],
+        "gpu": false,
+        "io": false,
+        "lecturas": [
+          "i",
+          "n",
+          "s"
+        ],
+        "llamada_indirecta": false,
+        "llamadas": [],
+        "llamadas_indirectas": [],
+        "memoria": false,
+        "panico": false,
+        "panico_aritmetico": true,
+        "panico_indice": false,
+        "pura": true,
+        "retorno_temprano": false
+      }
+    },
+    "resumen": {
+      "bucles": 1,
+      "bucles_paralelizables": 0,
+      "funciones": 7,
+      "funciones_puras": 3
+    }
+  },
+  "indice.gen": {
+    "bucles": [],
+    "funciones": {
+      "dinamico": {
+        "bucle_while": false,
+        "entorno": false,
+        "escrituras": [],
+        "gpu": false,
+        "io": false,
+        "lecturas": [
+          "a",
+          "i"
+        ],
+        "llamada_indirecta": false,
+        "llamadas": [],
+        "llamadas_indirectas": [],
+        "memoria": false,
+        "panico": false,
+        "panico_aritmetico": false,
+        "panico_indice": true,
+        "pura": true,
+        "retorno_temprano": false
+      },
+      "f": {
+        "bucle_while": false,
+        "entorno": false,
+        "escrituras": [],
+        "gpu": false,
+        "io": false,
+        "lecturas": [
+          "x"
+        ],
+        "llamada_indirecta": false,
+        "llamadas": [],
+        "llamadas_indirectas": [],
+        "memoria": false,
+        "panico": false,
+        "panico_aritmetico": true,
+        "panico_indice": false,
+        "pura": true,
+        "retorno_temprano": false
+      },
+      "main": {
+        "bucle_while": false,
+        "entorno": false,
+        "escrituras": [],
+        "gpu": false,
+        "io": false,
+        "lecturas": [],
+        "llamada_indirecta": false,
+        "llamadas": [
+          "dinamico",
+          "f",
+          "seguro"
+        ],
+        "llamadas_indirectas": [],
+        "memoria": false,
+        "panico": false,
+        "panico_aritmetico": true,
+        "panico_indice": false,
+        "pura": true,
+        "retorno_temprano": false
+      },
+      "seguro": {
+        "bucle_while": false,
+        "entorno": false,
+        "escrituras": [],
+        "gpu": false,
+        "io": false,
+        "lecturas": [
+          "a"
+        ],
+        "llamada_indirecta": false,
+        "llamadas": [],
+        "llamadas_indirectas": [],
+        "memoria": false,
+        "panico": false,
+        "panico_aritmetico": false,
+        "panico_indice": false,
+        "pura": true,
+        "retorno_temprano": false
+      }
+    },
+    "resumen": {
+      "bucles": 0,
+      "bucles_paralelizables": 0,
+      "funciones": 4,
+      "funciones_puras": 4
+    }
+  },
+  "metodos.gen": {
+    "bucles": [],
+    "funciones": {
+      "P_imp": {
+        "bucle_while": false,
+        "entorno": false,
+        "escrituras": [],
+        "gpu": false,
+        "io": true,
+        "lecturas": [],
+        "llamada_indirecta": false,
+        "llamadas": [
+          "println"
+        ],
+        "llamadas_indirectas": [],
+        "memoria": false,
+        "panico": false,
+        "panico_aritmetico": false,
+        "panico_indice": false,
+        "pura": false,
+        "retorno_temprano": false
+      },
+      "P_puro": {
+        "bucle_while": false,
+        "entorno": false,
+        "escrituras": [],
+        "gpu": false,
+        "io": false,
+        "lecturas": [
+          "self"
+        ],
+        "llamada_indirecta": false,
+        "llamadas": [],
+        "llamadas_indirectas": [],
+        "memoria": false,
+        "panico": false,
+        "panico_aritmetico": false,
+        "panico_indice": false,
+        "pura": true,
+        "retorno_temprano": false
+      },
+      "id__i32": {
+        "bucle_while": false,
+        "entorno": false,
+        "escrituras": [],
+        "gpu": false,
+        "io": false,
+        "lecturas": [
+          "x"
+        ],
+        "llamada_indirecta": false,
+        "llamadas": [],
+        "llamadas_indirectas": [],
+        "memoria": false,
+        "panico": false,
+        "panico_aritmetico": false,
+        "panico_indice": false,
+        "pura": true,
+        "retorno_temprano": false
+      },
+      "main": {
+        "bucle_while": false,
+        "entorno": false,
+        "escrituras": [],
+        "gpu": false,
+        "io": false,
+        "lecturas": [
+          "a",
+          "p"
+        ],
+        "llamada_indirecta": false,
+        "llamadas": [
+          "P_imp",
+          "P_puro",
+          "id__i32"
+        ],
+        "llamadas_indirectas": [],
+        "memoria": false,
+        "panico": false,
+        "panico_aritmetico": true,
+        "panico_indice": false,
+        "pura": false,
+        "retorno_temprano": false
+      }
+    },
+    "resumen": {
+      "bucles": 0,
+      "bucles_paralelizables": 0,
+      "funciones": 4,
+      "funciones_puras": 2
+    }
+  }
+}

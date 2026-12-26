@@ -1,0 +1,4 @@
+{
+  "cfg_basico.ir": "fn main() -> i32 {\n    %t1 = const 2\n    %t3 = const 3\n    %t4 = < %t1, %t3\n    brfalse %t4, .L2\n.L1:\n    %t6 = const 1\n    %t7 = + %t1, %t6\n    jump .L2\n.L2:\n    %t9 = phi i32 entry: %t1, .L1: %t7\n    ret %t9\n}\n",
+  "cfg_bucle.ir": "fn suma(n: i32) -> i32 {\n    %t1 = const 0\n.L1:\n    %t11 = phi i32 entry: %t1, .B1: %t9\n    %t12 = phi i32 entry: %t1, .B1: %t6\n    %t3 = < %t11, n\n    brfalse %t3, .L2\n.B1:\n    %t6 = + %t12, %t11\n    %t8 = const 1\n    %t9 = + %t11, %t8\n    jump .L1\n.L2:\n    ret %t12\n}\n\nfn main() -> i32 {\n    %t1 = call suma(4)\n    ret %t1\n}\n"
+}

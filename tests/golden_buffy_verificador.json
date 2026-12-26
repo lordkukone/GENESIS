@@ -1,0 +1,468 @@
+{
+  "ir/cfg_basico.ir": {
+    "normal": [],
+    "ssa": [
+      {
+        "codigo": "IR105",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "slot %x prohibido en modo SSA"
+      },
+      {
+        "codigo": "IR106",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 4,
+        "mensaje": "store %x prohibido en modo SSA"
+      },
+      {
+        "codigo": "IR078",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 5,
+        "mensaje": "load %x prohibido en modo SSA"
+      },
+      {
+        "codigo": "IR078",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 10,
+        "mensaje": "load %x prohibido en modo SSA"
+      },
+      {
+        "codigo": "IR106",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 13,
+        "mensaje": "store %x prohibido en modo SSA"
+      },
+      {
+        "codigo": "IR078",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 16,
+        "mensaje": "load %x prohibido en modo SSA"
+      }
+    ]
+  },
+  "ir/cfg_bucle.ir": {
+    "normal": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 9,
+        "mensaje": "comparacion <: operando invalido 'n'"
+      }
+    ],
+    "ssa": [
+      {
+        "codigo": "IR105",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "slot %i prohibido en modo SSA"
+      },
+      {
+        "codigo": "IR105",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "slot %s prohibido en modo SSA"
+      },
+      {
+        "codigo": "IR106",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 5,
+        "mensaje": "store %i prohibido en modo SSA"
+      },
+      {
+        "codigo": "IR106",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 6,
+        "mensaje": "store %s prohibido en modo SSA"
+      },
+      {
+        "codigo": "IR078",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 8,
+        "mensaje": "load %i prohibido en modo SSA"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 9,
+        "mensaje": "comparacion <: operando invalido 'n'"
+      },
+      {
+        "codigo": "IR078",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 11,
+        "mensaje": "load %s prohibido en modo SSA"
+      },
+      {
+        "codigo": "IR078",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 12,
+        "mensaje": "load %i prohibido en modo SSA"
+      },
+      {
+        "codigo": "IR106",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 14,
+        "mensaje": "store %s prohibido en modo SSA"
+      },
+      {
+        "codigo": "IR078",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 15,
+        "mensaje": "load %i prohibido en modo SSA"
+      },
+      {
+        "codigo": "IR106",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 18,
+        "mensaje": "store %i prohibido en modo SSA"
+      },
+      {
+        "codigo": "IR078",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 21,
+        "mensaje": "load %s prohibido en modo SSA"
+      }
+    ]
+  },
+  "ir/malo_cierre.ir": {
+    "normal": [
+      {
+        "codigo": "IR004",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 1,
+        "mensaje": "funcion sin cerrar: main"
+      }
+    ],
+    "ssa": [
+      {
+        "codigo": "IR004",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 1,
+        "mensaje": "funcion sin cerrar: main"
+      }
+    ]
+  },
+  "ir/malo_etiqueta.ir": {
+    "normal": [
+      {
+        "codigo": "IR064",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "salto a etiqueta inexistente: .L9"
+      },
+      {
+        "codigo": "IR085",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 1,
+        "mensaje": "funcion main -> i32 sin ningun ret"
+      },
+      {
+        "codigo": "IR086",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "sucesor inexistente .L9"
+      }
+    ],
+    "ssa": [
+      {
+        "codigo": "IR064",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "salto a etiqueta inexistente: .L9"
+      },
+      {
+        "codigo": "IR085",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 1,
+        "mensaje": "funcion main -> i32 sin ningun ret"
+      },
+      {
+        "codigo": "IR086",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "sucesor inexistente .L9"
+      }
+    ]
+  },
+  "ir/malo_tipo.ir": {
+    "normal": [
+      {
+        "codigo": "IR051",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "operacion +: valor no definido %t99"
+      }
+    ],
+    "ssa": [
+      {
+        "codigo": "IR051",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "operacion +: valor no definido %t99"
+      }
+    ]
+  },
+  "ssa/malo_phi.ssa": {
+    "normal": [],
+    "ssa": [
+      {
+        "codigo": "IR070",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 5,
+        "mensaje": "phi con predecesor inexistente: .NoExiste"
+      },
+      {
+        "codigo": "IR072",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 5,
+        "mensaje": "phi %t2: predecesores [] no coinciden con el CFG ['entry']"
+      }
+    ]
+  },
+  "ssa/malo_slot_ssa.ssa": {
+    "normal": [],
+    "ssa": [
+      {
+        "codigo": "IR105",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "slot %x prohibido en modo SSA"
+      },
+      {
+        "codigo": "IR106",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 4,
+        "mensaje": "store %x prohibido en modo SSA"
+      }
+    ]
+  },
+  "ssa/opt_basico.ssa": {
+    "normal": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "operacion *: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 11,
+        "mensaje": "operacion *: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 14,
+        "mensaje": "call doble: operando invalido 'x'"
+      }
+    ],
+    "ssa": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "operacion *: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 11,
+        "mensaje": "operacion *: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 14,
+        "mensaje": "call doble: operando invalido 'x'"
+      }
+    ]
+  },
+  "ssa/opt_flotantes.ssa": {
+    "normal": [],
+    "ssa": []
+  },
+  "ssa/pass_cse.ssa": {
+    "normal": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "operacion +: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "operacion +: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "operacion +: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "operacion +: operando invalido 'x'"
+      }
+    ],
+    "ssa": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "operacion +: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "operacion +: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "operacion +: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "operacion +: operando invalido 'x'"
+      }
+    ]
+  },
+  "ssa/pass_phi.ssa": {
+    "normal": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "brfalse: operando invalido 'c'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 9,
+        "mensaje": "phi %t1: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 9,
+        "mensaje": "phi %t1: operando invalido 'x'"
+      }
+    ],
+    "ssa": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "brfalse: operando invalido 'c'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 9,
+        "mensaje": "phi %t1: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 9,
+        "mensaje": "phi %t1: operando invalido 'x'"
+      }
+    ]
+  },
+  "ssa/pass_sccp.ssa": {
+    "normal": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 8,
+        "mensaje": "operacion +: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 12,
+        "mensaje": "operacion +: operando invalido 'x'"
+      }
+    ],
+    "ssa": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 8,
+        "mensaje": "operacion +: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 12,
+        "mensaje": "operacion +: operando invalido 'x'"
+      }
+    ]
+  }
+}

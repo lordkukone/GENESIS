@@ -1,0 +1,14 @@
+module paridad;
+
+fn seguro() -> i32 {
+    let a = [10, 20, 30];
+    return a[1];
+}
+fn dinamico(i: i32) -> i32 {
+    let a = [10, 20, 30];
+    return a[i];
+}
+fn main() -> i32 {
+    let f = |x: i32| x + 1;
+    return seguro() + dinamico(f(0));
+}

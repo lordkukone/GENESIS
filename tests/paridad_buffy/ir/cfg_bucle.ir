@@ -1,0 +1,27 @@
+fn suma(n: i32) -> i32 {
+    slot i32 %i
+    slot i32 %s
+    %t1 = const 0
+    store %i, %t1
+    store %s, %t1
+.L1:
+    %t2 = load %i
+    %t3 = < %t2, n
+    brfalse %t3, .L2
+    %t4 = load %s
+    %t5 = load %i
+    %t6 = + %t4, %t5
+    store %s, %t6
+    %t7 = load %i
+    %t8 = const 1
+    %t9 = + %t7, %t8
+    store %i, %t9
+    jump .L1
+.L2:
+    %t10 = load %s
+    ret %t10
+}
+fn main() -> i32 {
+    %t1 = call suma(4)
+    ret %t1
+}

@@ -1,0 +1,243 @@
+{
+  "cfg_basico.ir": {
+    "main": {
+      "alcanzables": [
+        "entry",
+        ".L1",
+        ".L2"
+      ],
+      "arbol": {
+        ".L1": [],
+        ".L2": [],
+        "entry": [
+          ".L1",
+          ".L2"
+        ]
+      },
+      "bloques": [
+        {
+          "lineas": [
+            "slot i32 %x",
+            "%t1 = const 2",
+            "store %x, %t1",
+            "%t2 = load %x",
+            "%t3 = const 3",
+            "%t4 = < %t2, %t3",
+            "brfalse %t4, .L2"
+          ],
+          "nombre": "entry",
+          "pred": [],
+          "succ": [
+            ".L2",
+            ".L1"
+          ]
+        },
+        {
+          "lineas": [
+            "%t5 = load %x",
+            "%t6 = const 1",
+            "%t7 = + %t5, %t6",
+            "store %x, %t7",
+            "jump .L2"
+          ],
+          "nombre": ".L1",
+          "pred": [
+            "entry"
+          ],
+          "succ": [
+            ".L2"
+          ]
+        },
+        {
+          "lineas": [
+            "%t8 = load %x",
+            "ret %t8"
+          ],
+          "nombre": ".L2",
+          "pred": [
+            "entry",
+            ".L1"
+          ],
+          "succ": []
+        }
+      ],
+      "dom": {
+        ".L1": [
+          ".L1",
+          "entry"
+        ],
+        ".L2": [
+          ".L2",
+          "entry"
+        ],
+        "entry": [
+          "entry"
+        ]
+      },
+      "entrada": "entry",
+      "fronteras": {
+        ".L1": [
+          ".L2"
+        ],
+        ".L2": [],
+        "entry": []
+      },
+      "idom": {
+        ".L1": "entry",
+        ".L2": "entry",
+        "entry": null
+      }
+    }
+  },
+  "cfg_bucle.ir": {
+    "main": {
+      "alcanzables": [
+        "entry"
+      ],
+      "arbol": {
+        "entry": []
+      },
+      "bloques": [
+        {
+          "lineas": [
+            "%t1 = call suma(4)",
+            "ret %t1"
+          ],
+          "nombre": "entry",
+          "pred": [],
+          "succ": []
+        }
+      ],
+      "dom": {
+        "entry": [
+          "entry"
+        ]
+      },
+      "entrada": "entry",
+      "fronteras": {
+        "entry": []
+      },
+      "idom": {
+        "entry": null
+      }
+    },
+    "suma": {
+      "alcanzables": [
+        "entry",
+        ".L1",
+        ".B1",
+        ".L2"
+      ],
+      "arbol": {
+        ".B1": [],
+        ".L1": [
+          ".B1",
+          ".L2"
+        ],
+        ".L2": [],
+        "entry": [
+          ".L1"
+        ]
+      },
+      "bloques": [
+        {
+          "lineas": [
+            "slot i32 %i",
+            "slot i32 %s",
+            "%t1 = const 0",
+            "store %i, %t1",
+            "store %s, %t1"
+          ],
+          "nombre": "entry",
+          "pred": [],
+          "succ": [
+            ".L1"
+          ]
+        },
+        {
+          "lineas": [
+            "%t2 = load %i",
+            "%t3 = < %t2, n",
+            "brfalse %t3, .L2"
+          ],
+          "nombre": ".L1",
+          "pred": [
+            "entry",
+            ".B1"
+          ],
+          "succ": [
+            ".L2",
+            ".B1"
+          ]
+        },
+        {
+          "lineas": [
+            "%t4 = load %s",
+            "%t5 = load %i",
+            "%t6 = + %t4, %t5",
+            "store %s, %t6",
+            "%t7 = load %i",
+            "%t8 = const 1",
+            "%t9 = + %t7, %t8",
+            "store %i, %t9",
+            "jump .L1"
+          ],
+          "nombre": ".B1",
+          "pred": [
+            ".L1"
+          ],
+          "succ": [
+            ".L1"
+          ]
+        },
+        {
+          "lineas": [
+            "%t10 = load %s",
+            "ret %t10"
+          ],
+          "nombre": ".L2",
+          "pred": [
+            ".L1"
+          ],
+          "succ": []
+        }
+      ],
+      "dom": {
+        ".B1": [
+          ".B1",
+          ".L1",
+          "entry"
+        ],
+        ".L1": [
+          ".L1",
+          "entry"
+        ],
+        ".L2": [
+          ".L1",
+          ".L2",
+          "entry"
+        ],
+        "entry": [
+          "entry"
+        ]
+      },
+      "entrada": "entry",
+      "fronteras": {
+        ".B1": [
+          ".L1"
+        ],
+        ".L1": [
+          ".L1"
+        ],
+        ".L2": [],
+        "entry": []
+      },
+      "idom": {
+        ".B1": ".L1",
+        ".L1": "entry",
+        ".L2": ".L1",
+        "entry": null
+      }
+    }
+  }
+}

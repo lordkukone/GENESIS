@@ -1,0 +1,6 @@
+fn f() -> f32 {
+    %t1 = fconst 1.5
+    %t2 = fconst 2.0
+    %t3 = fadd %t1, %t2
+    ret %t3
+}
