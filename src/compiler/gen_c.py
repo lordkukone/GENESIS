@@ -101,6 +101,7 @@ def c_de_ir(ir_texto):
         return tipo_a_c(tipo, structs, arrays)
 
     firmas_c = {n: (tc(r), [tc(pt) for _, pt in ps]) for n, r, ps in fns}
+    ret_ref_ir = {n: r[5:] for n, r, _ps in fns if r.startswith('ref__')}
     usa_rt = usa_runtime(ir_texto)
     if usa_rt:
         for n_rt, (r_rt, ps_rt) in RT_FIRMAS_TODAS.items():
@@ -331,6 +332,7 @@ def c_de_ir(ir_texto):
     tipos_temp = {}       # '%tN' -> tipo C
     tipos_ref = {}        # '%tN' -> tipo IR base de referencia
     tipos_slot = {}       # slot -> tipo C
+    tipos_ref_slot = {}   # slot ref__T -> tipo IR base T
     tipos_param = {}      # parametro -> tipo C
     fn_actual = None
 
@@ -350,6 +352,7 @@ def c_de_ir(ir_texto):
             tipos_temp.clear()
             tipos_ref.clear()
             tipos_slot.clear()
+            tipos_ref_slot.clear()
             if params.strip():
                 for p in params.split(','):
                     pn, pt = [x.strip() for x in p.split(':', 1)]
@@ -611,7 +614,10 @@ def c_de_ir(ir_texto):
                 continue
             ctype = tc(tipo)
             tipos_slot[nombre] = ctype
-            if tipo in TIPO_C:
+            if tipo.startswith('ref__'):
+                tipos_ref_slot[nombre] = tipo[5:]
+                out.append('    %s %s = 0;' % (ctype, nombre))
+            elif tipo in TIPO_C:
                 out.append('    %s %s = 0;' % (ctype, nombre))
             else:
                 out.append('    %s %s = {0};' % (ctype, nombre))
@@ -635,6 +641,8 @@ def c_de_ir(ir_texto):
                 continue
             out.append('    %s %s = %s;' % (ctype, destino, nombre))
             tipos_temp[m.group(1)] = ctype
+            if nombre in tipos_ref_slot:
+                tipos_ref[m.group(1)] = tipos_ref_slot[nombre]
             continue
 
         # --- unarios y binarios enteros
@@ -690,6 +698,8 @@ def c_de_ir(ir_texto):
                 ret = firmas_c[nombre][0]
                 out.append('    %s %s = %s(%s);' % (ret, _ref(m.group(1)), nombre, args))
                 tipos_temp[m.group(1)] = 'fn' if ret == '__gen_fn' else ret
+                if nombre in ret_ref_ir:
+                    tipos_ref[m.group(1)] = ret_ref_ir[nombre]
                 continue
             sig_actual = firma_local(nombre.lstrip('%'))
             if sig_actual is None:

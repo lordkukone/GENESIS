@@ -100,9 +100,11 @@ class Ambito:
         self.mutables = set()
         self.decl_nodos = {}
         self.referencias = {}
+        self.indirectas = set()
         self.prestamos = []
         self.prestamos_closure = []
         self.movidos = set()
+        self.closure_vars = set()
         self.limite_lambda = padre.limite_lambda if padre else None
 
     def declara(self, nombre, tipo, mutable=False, nodo=None):
@@ -123,6 +125,14 @@ class Ambito:
 
     def busca(self, nombre):
         return self.resuelve(nombre)[1]
+
+    def es_ref_indirecta(self, nombre):
+        a = self
+        while a:
+            if nombre in a.vars:
+                return nombre in a.indirectas
+            a = a.padre
+        return False
 
     def es_mutable(self, nombre):
         a = self
@@ -196,6 +206,30 @@ class Ambito:
                 return
             a = a.padre
 
+    def marca_closure(self, nombre):
+        a = self
+        while a:
+            if nombre in a.vars:
+                a.closure_vars.add(nombre)
+                return
+            a = a.padre
+
+    def borra_closure(self, nombre):
+        a = self
+        while a:
+            if nombre in a.vars:
+                a.closure_vars.discard(nombre)
+                return
+            a = a.padre
+
+    def es_closure(self, nombre):
+        a = self
+        while a:
+            if nombre in a.vars:
+                return nombre in a.closure_vars
+            a = a.padre
+        return False
+
 
 FUNCIONES = {}
 CONSTANTES = {}
@@ -261,12 +295,31 @@ def _raiz_expr(expr):
     return expr if isinstance(expr, Nodo) and expr.kind == 'id' else None
 
 
+def _es_cierre_expr(expr, amb):
+    """True si la expresion produce una closure con entorno capturado (Move)."""
+    if not isinstance(expr, Nodo):
+        return False
+    if expr.kind == 'lambda':
+        return bool(expr.attrs.get('capturas'))
+    if expr.kind == 'id':
+        nombre = expr.attrs.get('nombre')
+        try:
+            amb_d, _tp, rf = amb.resuelve(nombre)
+        except ErrorTipos:
+            return False
+        if rf is not None:
+            return False
+        return amb_d.es_closure(nombre)
+    return False
+
+
 def _marca_movida_expr(expr, tipo, amb):
     """Marca la variable de origen como movida si el valor es afin y se transfiere.
 
+    Las closures con entorno capturado son Move aunque su tipo de firma sea fn.
     No se puede mover una variable con un prestamo activo (&T o &mut T).
     """
-    if not _es_tipo_move(tipo):
+    if not (_es_tipo_move(tipo) or _es_cierre_expr(expr, amb)):
         return
     raiz = _raiz_expr(expr)
     if raiz is not None:
@@ -800,7 +853,10 @@ def _comprueba_lectura_cadena(n, amb):
                       if not _proyecciones_disjuntas(pr, proy_full)]
         if conflictos and (es_mut or any(m for m, _ in conflictos)):
             raise ErrorTipos('prestamo conflictivo: %s' % dest_nombre, nodo=n)
-        raiz_nodo.attrs['alias_de'] = dest_nombre
+        if amb.es_ref_indirecta(nombre):
+            raiz_nodo.attrs['ref_indirect'] = True
+        else:
+            raiz_nodo.attrs['alias_de'] = dest_nombre
         return tipo
     activos = amb.prestamos_activos(amb_d, nombre)
     if any(m for m, _nr, pr in activos
@@ -1768,7 +1824,8 @@ def _comprueba_conflicto_prestamo(amb, amb_d, nombre, efectivo_mut, nodo,
                          nombre, nodo=nodo)
 
 
-def _comprueba_arg_ref(nombre, i, a, esp, amb, nodo, tmp_agregados):
+def _comprueba_arg_ref(nombre, i, a, esp, amb, nodo, tmp_agregados,
+                       marca_celda=False):
     """Valida un argumento para un parametro &T o &mut T y anota la llamada."""
     esp_mut = bool(esp[1])
     base = esp[2]
@@ -1795,6 +1852,8 @@ def _comprueba_arg_ref(nombre, i, a, esp, amb, nodo, tmp_agregados):
         nom_tmp = '__arg%d' % i
         amb_d.prestamos.append((amb_d, raiz, efectivo_mut, nom_tmp, proy_obj))
         tmp_agregados.append(amb_d)
+        if marca_celda:
+            _marca_celda_decl(amb_d, raiz)
         a.attrs['alias_de'] = raiz
         info['target'] = obj
         info['origen'] = 'ref'
@@ -1817,9 +1876,17 @@ def _comprueba_arg_ref(nombre, i, a, esp, amb, nodo, tmp_agregados):
         nom_tmp = '__arg%d' % i
         dest_amb.prestamos.append((dest_amb, dest_nombre, efectivo_mut, nom_tmp, proy_ref))
         tmp_agregados.append(dest_amb)
-        a.attrs['alias_de'] = dest_nombre
-        info['target'] = a if proy_ref else Nodo('id', span=a.span, nombre=dest_nombre)
-        info['origen'] = 'id'
+        indirecta = amb.es_ref_indirecta(a.attrs['nombre'])
+        if indirecta:
+            info['target'] = Nodo('id', span=a.span, nombre=a.attrs['nombre'])
+            info['origen'] = 'id'
+            info['indirect'] = True
+        else:
+            if marca_celda:
+                _marca_celda_decl(dest_amb, dest_nombre)
+            a.attrs['alias_de'] = dest_nombre
+            info['target'] = a if proy_ref else Nodo('id', span=a.span, nombre=dest_nombre)
+            info['origen'] = 'id'
     else:
         ta = comprueba_expr(a, amb)
         raise ErrorTipos('%s arg %d: esperaba %s, das %s' % (
@@ -1828,7 +1895,8 @@ def _comprueba_arg_ref(nombre, i, a, esp, amb, nodo, tmp_agregados):
     return ('ref', esp_mut, t_obj if a.kind == 'ref' else t_var)
 
 
-def _comprueba_args_genericos_ref(nombre, args, params, amb, nodo, tmp_agregados):
+def _comprueba_args_genericos_ref(nombre, args, params, amb, nodo, tmp_agregados,
+                                  marca_celda=False):
     """Comprueba argumentos de una funcion generica con parametros ref."""
     genericos = nodo.attrs.get('_genericos_plantilla') or []
     mapa = _marcadores(genericos)
@@ -1836,7 +1904,8 @@ def _comprueba_args_genericos_ref(nombre, args, params, amb, nodo, tmp_agregados
     for i, (a, p) in enumerate(zip(args, params), 1):
         pat = _sustituir_tipo(p.attrs['tipo'], mapa)
         if _es_ref(pat):
-            tipos.append(_comprueba_arg_ref(nombre, i, a, pat, amb, nodo, tmp_agregados))
+            tipos.append(_comprueba_arg_ref(nombre, i, a, pat, amb, nodo, tmp_agregados,
+                                            marca_celda=marca_celda))
         else:
             t_arg = comprueba_expr(a, amb)
             tipos.append(t_arg)
@@ -1844,7 +1913,7 @@ def _comprueba_args_genericos_ref(nombre, args, params, amb, nodo, tmp_agregados
     return tipos
 
 
-def _comprueba_args_concretos(nombre, args, params, amb, nodo):
+def _comprueba_args_concretos(nombre, args, params, amb, nodo, marca_celda=False):
     """Comprueba aridad y tipos de una llamada con firma concreta."""
     if len(args) != len(params):
         raise ErrorTipos('%s espera %d argumentos, le das %d' % (
@@ -1853,7 +1922,8 @@ def _comprueba_args_concretos(nombre, args, params, amb, nodo):
     try:
         for i, (a, esp) in enumerate(zip(args, params), 1):
             if _es_ref(esp):
-                _comprueba_arg_ref(nombre, i, a, esp, amb, nodo, tmp_agregados)
+                _comprueba_arg_ref(nombre, i, a, esp, amb, nodo, tmp_agregados,
+                                   marca_celda=marca_celda)
                 continue
             if _es_tipo_fn(esp):
                 ta = comprueba_expr(a, amb)
@@ -1864,6 +1934,7 @@ def _comprueba_args_concretos(nombre, args, params, amb, nodo):
                 elif ta != esp:
                     raise ErrorTipos('%s arg %d: esperaba %s, das %s' % (
                         nombre, i, _nombre_tipo(esp), _nombre_tipo(ta)))
+                _marca_movida_expr(a, esp, amb)
                 continue
             esp_concreto = None if (isinstance(esp, str) and esp.startswith('$')) else esp
             ta = comprueba_expr(a, amb, esp_concreto)
@@ -2461,13 +2532,18 @@ def _metodo_presta_mut(fn, locales):
         entrada = VEC_METODOS.get(nombre)
         if entrada is not None and entrada[0] in _VEC_MUTANTES:
             return 'builtin'
-    if _es_buf_builtin(tb) or tb == 'str':
+    if _es_buf_builtin(tb):
         entrada = BUF_METODOS.get(nombre)
         if entrada is not None and entrada[0] in _BUF_MUTANTES:
             return 'builtin'
     if _es_mapa_builtin(tb) and nombre in _MAPA_MUTANTES:
         return 'builtin'
-    if nombre in _METODOS_MUTANTES:
+    if _es_canal_builtin(tb) and nombre == 'enviar':
+        return 'builtin'
+    if _es_atomico_builtin(tb) and nombre in ('sumar', 'sumar_relajado',
+                                               'guardar', 'guardar_liberar'):
+        return 'builtin'
+    if _es_mutex_builtin(tb) and nombre == 'guardar':
         return 'builtin'
     return None
 
@@ -2501,17 +2577,17 @@ def _vars_lambda(cuerpo, params, amb):
         if nombre in ligados:
             return
         tipo_mut = _metodo_presta_mut(fn, locales)
-        if tipo_mut == 'propio':
-            anota(nombre, ligados, usos)
-            anota(nombre, ligados, asignados)
-        elif tipo_mut == 'builtin':
+        if tipo_mut == 'builtin':
             try:
                 ad_m, _tp_m, ref_m = amb.resuelve(nombre)
             except ErrorTipos:
                 return
-            if ref_m is None and ad_m.es_mutable(nombre):
-                anota(nombre, ligados, usos)
-                anota(nombre, ligados, asignados)
+            if ref_m is not None or not ad_m.es_mutable(nombre):
+                return
+        elif tipo_mut != 'propio':
+            return
+        anota(nombre, ligados, usos)
+        anota(nombre, ligados, asignados)
 
     def recorre_expr(n, ligados):
         if not isinstance(n, Nodo):
@@ -3489,7 +3565,10 @@ def _comprueba_expr(n, amb, esperado=None):
                           if not _proyecciones_disjuntas(pr, proy_ref)]
             if conflictos and (es_mut or any(m for m, _ in conflictos)):
                 raise ErrorTipos('prestamo conflictivo: %s' % dest_nombre, nodo=n)
-            n.attrs['alias_de'] = dest_nombre
+            if amb.es_ref_indirecta(nombre):
+                n.attrs['ref_indirect'] = True
+            else:
+                n.attrs['alias_de'] = dest_nombre
             return tipo
         if any(m for m, _nr, _pr in amb.prestamos_activos(amb_dest, nombre)):
             raise ErrorTipos('no se puede leer una variable con prestamo mutable activo: %s' % nombre, nodo=n)
@@ -3659,9 +3738,17 @@ def _comprueba_expr(n, amb, esperado=None):
                     if params_m[0][1] and _b.kind == 'id' and not amb.es_mutable(_b.attrs['nombre']):
                         raise ErrorTipos('%s.%s: prestamo mutable de variable inmutable: %s (usa mut)' % (
                             _nombre_tipo(tb), nombre_m, _b.attrs['nombre']), nodo=fn)
-                    if params_m[0][1] and _b.kind in ('id', 'campo', 'index'):
-                        n.attrs.setdefault('ref_args', []).append(
-                            {'idx': -1, 'param_mut': True, 'target': _b, 'origen': 'self'})
+                    if _b.kind in ('id', 'campo', 'index'):
+                        if _es_ref(ret or 'void'):
+                            try:
+                                _ad_b, _raiz_b, _tb_b, _proy_b = _tipo_lvalue_ref(_b, amb)
+                                _marca_celda_decl(_ad_b, _raiz_b)
+                            except ErrorTipos:
+                                pass
+                        elif params_m[0][1]:
+                            n.attrs.setdefault('ref_args', []).append(
+                                {'idx': -1, 'param_mut': True,
+                                 'target': _b, 'origen': 'self'})
                     if _b.kind == 'id':
                         try:
                             _ad, _tpb, _rfb = amb.resuelve(_b.attrs['nombre'])
@@ -3674,7 +3761,9 @@ def _comprueba_expr(n, amb, esperado=None):
                             _ad.prestamos.append((_ad, _b.attrs['nombre'], bool(params_m[0][1]), '__self', ()))
                             _prestado = True
                 try:
-                    _comprueba_args_concretos('%s.%s' % (_nombre_tipo(tb), nombre_m), args, params_m[1:], amb, n)
+                    _comprueba_args_concretos('%s.%s' % (_nombre_tipo(tb), nombre_m), args,
+                                              params_m[1:], amb, n,
+                                              marca_celda=_es_ref(ret or 'void'))
                 finally:
                     if _prestado:
                         _ad.prestamos.pop()
@@ -3707,6 +3796,8 @@ def _comprueba_expr(n, amb, esperado=None):
         except ErrorTipos:
             t_var = None
         if t_var is not None:
+            if amb.esta_movido(nombre):
+                raise ErrorTipos('uso despues de mover: %s' % nombre, nodo=fn)
             if not _es_tipo_fn(t_var):
                 raise ErrorTipos('%s no es una funcion' % nombre, nodo=fn)
             if not isinstance(t_var, tuple):
@@ -3781,7 +3872,8 @@ def _comprueba_expr(n, amb, esperado=None):
             n.attrs['tipo_ret'] = 'void'
             return 'void'
         ret, params = FUNCIONES[nombre]
-        _comprueba_args_concretos(nombre, n.attrs['args'], params, amb, n)
+        _comprueba_args_concretos(nombre, n.attrs['args'], params, amb, n,
+                                  marca_celda=_es_ref(ret or 'void'))
         ret_final = ret or 'void'
         n.attrs['tipo_ret'] = ret_final
         return ret_final
@@ -4176,6 +4268,49 @@ def _fuera_de_lambda(amb, destino):
     return False
 
 
+def _origen_ref_llamada(valor, amb):
+    """Devuelve (ambito, raiz, proyeccion) del lvalue que origina una referencia devuelta."""
+    fn_l = valor.attrs.get('fn')
+    if fn_l is None:
+        return None
+    args = valor.attrs.get('args') or []
+
+    def desde(a):
+        if a is None:
+            return None
+        if a.kind == 'ref':
+            ad, raiz, _t, proy = _tipo_lvalue_ref(a.attrs['valor'], amb)
+            return ad, raiz, proy
+        if a.kind == 'id':
+            try:
+                ad, _tv, ref = amb.resuelve(a.attrs['nombre'])
+            except ErrorTipos:
+                return None
+            if ref is None:
+                return ad, a.attrs['nombre'], ()
+            da, dn, _mr, pr = ref
+            return da, dn, pr
+        if a.kind in ('campo', 'index'):
+            ad, raiz, _t, proy = _tipo_lvalue_ref(a, amb)
+            return ad, raiz, proy
+        return None
+
+    if fn_l.kind == 'id':
+        oi = ORIGEN_REF_FN.get(fn_l.attrs['nombre'])
+        if oi is None or not (0 <= oi < len(args)):
+            return None
+        return desde(args[oi])
+    if fn_l.kind == 'campo':
+        oi = ORIGEN_REF_FN.get(fn_l.attrs.get('nombre'))
+        if oi is None:
+            return None
+        if oi == 0:
+            return desde(fn_l.attrs['base'])
+        if 0 < oi <= len(args):
+            return desde(args[oi - 1])
+    return None
+
+
 def _comprueba_let_prestamo(s, amb, anot=None):
     """Valida un prestamo local `let r = &x`, `&mut p.x` o `&mut a[i]`."""
     ref = s.attrs['valor']
@@ -4341,7 +4476,10 @@ def _comprueba_lvalue(target, amb):
         otros = amb.prestamos_activos(dest_amb, dest_nombre, ignorar=nombre)
         if any(not _proyecciones_disjuntas(pr, proy_full) for _m, _nr, pr in otros):
             raise ErrorTipos('prestamo mutable conflictivo: %s ya esta prestada' % dest_nombre, nodo=target)
-        raiz_nodo.attrs['alias_de'] = dest_nombre
+        if amb.es_ref_indirecta(nombre):
+            raiz_nodo.attrs['ref_indirect'] = True
+        else:
+            raiz_nodo.attrs['alias_de'] = dest_nombre
         return tipo, dest_nombre
     tipo = _valida_pasos_lvalue(tipo_base, pasos, amb, permitir_ref=True)
     ref_fin = None
@@ -4435,7 +4573,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
                 _valida_tipo_concreto(anot[2], s, 'let %s' % s.attrs['nombre'])
             _comprueba_let_prestamo(s, amb, anot)
             return False
-        if anot is not None and _es_ref(anot):
+        if anot is not None and _es_ref(anot) and valor.kind != 'llamada':
             _asegura_tipo(anot, s)
             raise ErrorTipos('un prestamo se inicializa con &variable', nodo=s)
         if anot is not None:
@@ -4446,21 +4584,26 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
         t = comprueba_expr(valor, amb, anot)
         if anot is not None and not _compatible(anot, t):
             raise ErrorTipos('let %s: anotado %s, recibe %s' % (s.attrs['nombre'], _nombre_tipo(anot), _nombre_tipo(t)))
-        _marca_movida_expr(valor, t, amb)
         if _es_ref(t) and valor.kind == 'llamada':
-            fn_l = valor.attrs['fn']
-            if fn_l.kind == 'id' and fn_l.attrs['nombre'] in ORIGEN_REF_FN:
-                _oi = ORIGEN_REF_FN[fn_l.attrs['nombre']]
-                args_l = valor.attrs['args']
-                if 0 <= _oi < len(args_l):
-                    base_n = _base_de_ref(args_l[_oi])
-                    if base_n:
-                        try:
-                            _ad_p, _tp_p, _rf_p = amb.resuelve(base_n)
-                            if _rf_p is None:
-                                amb.prestamos.append((_ad_p, base_n, bool(t[1]), s.attrs['nombre'], ()))
-                        except ErrorTipos:
-                            pass
+            if anot is not None and not _es_ref(anot) and not _compatible(anot, t):
+                raise ErrorTipos('let %s: anotado %s, recibe %s' % (
+                    s.attrs['nombre'], _nombre_tipo(anot), _nombre_tipo(t)), nodo=s)
+            origen = _origen_ref_llamada(valor, amb)
+            if origen is None:
+                raise ErrorTipos('no se puede devolver una referencia: lifetime no verificable', nodo=valor)
+            _ad_o, _raiz_o, _proy_o = origen
+            if s.attrs.get('mutable'):
+                raise ErrorTipos('un prestamo se declara con let, no mut', nodo=s)
+            _marca_celda_decl(_ad_o, _raiz_o)
+            amb.comprueba_sin_sombra_prestada(s.attrs['nombre'])
+            amb.declara_prestamo(s.attrs['nombre'], t[2], _ad_o, _raiz_o,
+                                 bool(t[1]), _proy_o)
+            amb.indirectas.add(s.attrs['nombre'])
+            s.attrs['es_ref_retorno'] = True
+            s.attrs['tipo_ref'] = t
+            return False
+        _es_cierre_dest = _es_cierre_expr(valor, amb)
+        _marca_movida_expr(valor, t, amb)
         if anot is not None and _es_array(anot) and _array_tiene_largo_abierto(anot):
             s.attrs['tipo'] = t
         firma = _firma_concreta(t)
@@ -4468,6 +4611,8 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
             s.attrs['firma_fn'] = firma
         amb.comprueba_sin_sombra_prestada(s.attrs['nombre'])
         amb.declara(s.attrs['nombre'], t, s.attrs.get('mutable', False), nodo=s)
+        if _es_cierre_dest and _es_tipo_fn(t):
+            amb.marca_closure(s.attrs['nombre'])
         for amb_d_cap, nom_cap, mut_cap in _PRESTAMOS_CAPTURA.get(id(valor), []):
             amb.prestamos_closure.append((amb_d_cap, nom_cap, mut_cap,
                                           s.attrs['nombre'], ()))
@@ -4491,8 +4636,14 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
             raise ErrorTipos('asigno %s a %s' % (_nombre_tipo(v), _nombre_tipo(t)))
         op = s.attrs.get('op')
         if op == '=':
+            _es_cierre_val = _es_cierre_expr(s.attrs['valor'], amb)
             _marca_movida_expr(s.attrs['valor'], t, amb)
             amb.desmarca_movido(nombre)
+            if target.kind == 'id' and _es_tipo_fn(t):
+                if _es_cierre_val:
+                    amb.marca_closure(nombre)
+                else:
+                    amb.borra_closure(nombre)
             if (not target.attrs.get('escritura_ref_campo')
                     and _tipo_tiene_refs(t) and not _es_ref(t)):
                 _quita_prestamos_var(amb, nombre)

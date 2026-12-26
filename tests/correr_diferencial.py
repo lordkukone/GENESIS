@@ -23,6 +23,7 @@ from gen_ir import a_ir  # noqa: E402
 from gen_ssa import a_ssa  # noqa: E402
 from gen_c import c_de_ir  # noqa: E402
 from gen_llvm import llvm_de_ir  # noqa: E402
+from gen_opt_ssa import optimiza_ssa  # noqa: E402
 from arnes import argumentos, esperado, panico_correcto, ubicacion_correcta  # noqa: E402
 
 GCC = r'C:\msys64\mingw64\bin\gcc.exe'
@@ -59,6 +60,17 @@ def compara_vias(ir, d, env, prefijo, args=()):
         compila_y_ejecuta(GCC, c_de_ir(ir), prefijo + '_c', '.c', d, env, args),
         compila_y_ejecuta(CLANG, llvm_de_ir(ir), prefijo + '_ll', '.ll', d, env, args),
         compila_y_ejecuta(CLANG, llvm_de_ir(a_ssa(ir)), prefijo + '_ssa', '.ll', d, env, args),
+    )
+
+
+def compara_vias_opt(ir, efectos, d, env, prefijo, args=()):
+    """Diferencial en 4 vias: C, LLVM, SSA+LLVM y SSA-opt+LLVM."""
+    ssa_opt = optimiza_ssa(a_ssa(ir), efectos=efectos)
+    return (
+        compila_y_ejecuta(GCC, c_de_ir(ir), prefijo + '_c', '.c', d, env, args),
+        compila_y_ejecuta(CLANG, llvm_de_ir(ir), prefijo + '_ll', '.ll', d, env, args),
+        compila_y_ejecuta(CLANG, llvm_de_ir(a_ssa(ir)), prefijo + '_ssa', '.ll', d, env, args),
+        compila_y_ejecuta(CLANG, llvm_de_ir(ssa_opt), prefijo + '_ssaopt', '.ll', d, env, args),
     )
 
 

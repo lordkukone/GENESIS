@@ -553,16 +553,23 @@ def verificar_ir(texto, exigir_ssa=False, efectos=None,
         return (isinstance(base, str) and base.startswith('array__')
                 and not _info_array_tipo(base))
 
+    def _base_ref(t):
+        return t[5:] if isinstance(t, str) and t.startswith('ref__') else t
+
+    def _conocido_firma(t):
+        b = _base_ref(t)
+        return b in PRIMITIVOS or b in structs or bool(_info_array_tipo(b))
+
     for f in programa['funcs']:
         gen = set()
         for pn, pt in f['params']:
             if _array_malformado(pt):
                 continue
-            if pt not in PRIMITIVOS and pt not in structs and not _info_array_tipo(pt):
+            if not _conocido_firma(pt):
                 gen.add(pt)
         if _array_malformado(f['ret']):
             pass
-        elif f['ret'] not in PRIMITIVOS and f['ret'] not in structs and not _info_array_tipo(f['ret']):
+        elif not _conocido_firma(f['ret']):
             gen.add(f['ret'])
         firmas[f['nombre']] = {'ret': f['ret'], 'params': [pt for _, pt in f['params']],
                                'gen': gen}

@@ -56,6 +56,7 @@ class Baja:
         self.celdas = {}
         self.capturas = {}
         self.refs_proy = {}
+        self.refs_indirect = {}
         self.ref_rebind = {}
         self.firmas_patron = {}
         self.ref_fns = {}
@@ -170,10 +171,14 @@ class Baja:
                              'slot': p.attrs['nombre'],
                              'mut': bool(tp[1]), 'tipo': self._tipo_ast(tp[2])})
         ret_ast = normaliza_tipo(fn.attrs['ret'] or 'void')
-        ret_ir = self._tipo_ast(ret_ast)
+        ret_ref = _es_ref(ret_ast)
+        ret_base_ir = self._tipo_ast(ret_ast[2]) if ret_ref else self._tipo_ast(ret_ast)
+        ret_ir = ('ref__' + ret_base_ir) if ret_ref else ret_base_ir
+        for r in refs:
+            r['tipo_ref'] = 'ref__' + r['tipo']
         mut_refs = [r for r in refs if r['mut']]
         abi = None
-        if mut_refs:
+        if mut_refs and not ret_ref:
             abi = '__refret_' + nombre
             base = abi
             n = 2
@@ -190,7 +195,8 @@ class Baja:
             self.orden_structs.append(abi)
         meta = {'nombre': nombre, 'refs': {r['idx']: r for r in refs},
                 'mut_refs': mut_refs, 'abi_ret': abi,
-                'ret_ir': ret_ir, 'ret_ast': ret_ast}
+                'ret_ir': ret_ir, 'ret_ast': ret_ast,
+                'ret_ref': ret_ref, 'ret_base_ir': ret_base_ir}
         self.ref_fns[nombre] = meta
         return meta
 
@@ -235,7 +241,18 @@ class Baja:
             return
         self.emite('ret void')
 
+    def _carga_ptr_indirect(self, clave):
+        info = self.refs_indirect[clave]
+        slot = info['slot']
+        t = self.temp()
+        self.emite('%s = load %%%s' % (t, slot))
+        self.tipos[t] = 'ref__' + info['base']
+        return t
+
     def _raiz_ref_lvalue(self, root_slot, span):
+        info_ind = self.refs_indirect.get(root_slot)
+        if info_ind is not None:
+            return self._carga_ptr_indirect(root_slot), info_ind['base']
         celda = self.celdas.get(root_slot)
         if celda is not None:
             return celda[0], celda[1]
@@ -244,6 +261,56 @@ class Baja:
             if cap is not None and cap[3]:
                 return self._ptr_captura(root_slot, span), cap[2]
         return None, None
+
+    def _ptr_ref_arg(self, info, fallback):
+        target = info.get('target') if info else None
+        obj = target if target is not None else fallback
+        if info and info.get('indirect'):
+            nombre = obj.attrs.get('nombre')
+            slot = self._slot_visible(nombre)
+            if slot in self.refs_indirect:
+                return self._carga_ptr_indirect(slot)
+        if obj.kind == 'ref':
+            return self._ptr_de_lvalue(obj.attrs['valor'])
+        if obj.kind == 'id':
+            slot = self._slot_visible(self._nombre_id(obj))
+            if slot in self.refs_indirect:
+                return self._carga_ptr_indirect(slot)
+            if obj.attrs.get('nombre') in self.refs_proy:
+                return self._ptr_de_lvalue(Nodo('id', span=obj.span, nombre=obj.attrs['nombre']))
+        return self._ptr_de_lvalue(obj)
+
+    def _temps_llamada(self, args, ref_args):
+        refs = {}
+        for info in ref_args or []:
+            idx = info.get('idx', -2)
+            if idx >= 0:
+                refs[idx] = info
+        temps = []
+        for i, a in enumerate(args):
+            info = refs.get(i)
+            if info is not None:
+                temps.append(self._ptr_ref_arg(info, a))
+            else:
+                temps.append(self.baja_expr(a))
+        return temps
+
+    def _baja_expr_ref(self, n):
+        if n.kind == 'llamada':
+            return self.baja_expr(n)
+        if n.kind == 'id':
+            nombre = n.attrs['nombre']
+            if n.attrs.get('alias_de'):
+                slot = self._slot_visible(n.attrs['alias_de'])
+                if slot in self.refs_indirect:
+                    return self._carga_ptr_indirect(slot)
+            slot = self._slot_visible(self._nombre_id(n))
+            if slot in self.refs_indirect:
+                return self._carga_ptr_indirect(slot)
+            return self._ptr_de_lvalue(n)
+        if n.kind == 'ref':
+            return self._ptr_de_lvalue(n.attrs['valor'])
+        return self._ptr_de_lvalue(n)
 
     def _escribe_target_ref(self, target, valor):
         if target.kind == 'id' and target.attrs.get('nombre') in self.refs_proy:
@@ -308,7 +375,7 @@ class Baja:
         meta_ref = self._prepara_ref_fn(fn)
         self.fn_ref_meta = meta_ref
         ret = fn.attrs['ret'] or 'void'
-        ret = self._tipo_ast(ret)
+        ret = meta_ref['ret_ir'] if meta_ref.get('ret_ref') else self._tipo_ast(ret)
         ret_hdr = meta_ref['abi_ret'] or ret
         params = fn.attrs['params']
         self.tipos = {}
@@ -322,6 +389,7 @@ class Baja:
         self.celdas = {}
         self.capturas = {}
         self.refs_proy = {}
+        self.refs_indirect = {}
         self.firmas_patron = {}
         self.contador_ocultos = 0
         plist = []
@@ -346,7 +414,9 @@ class Baja:
                 pn = pn_vis
             params_vis.append(pn)
             rinfo = meta_ref['refs'].get(i)
-            if rinfo is not None and rinfo['mut']:
+            if rinfo is not None and meta_ref.get('ret_ref'):
+                plist.append('%s: %s' % (pn, rinfo['tipo_ref']))
+            elif rinfo is not None and rinfo['mut']:
                 plist.append('%s: %s' % ('__in_' + pn, pt))
             else:
                 plist.append('%s: %s' % (pn, pt))
@@ -356,6 +426,17 @@ class Baja:
             original = p.attrs['nombre']
             pt = self._tipo_ast(p.attrs['tipo'])
             rinfo = meta_ref['refs'].get(i)
+            if rinfo is not None and meta_ref.get('ret_ref'):
+                tipo_ref = rinfo['tipo_ref']
+                slot = self._reserva_slot_visible('p_' + pn, tipo_ref)
+                self.renombres[original] = slot
+                self.slots.append(slot)
+                self.tipos_slot[slot] = tipo_ref
+                self.tipos['%' + slot] = tipo_ref
+                self.emite('slot %s %%%s' % (tipo_ref, slot))
+                self.emite('store %%%s, %%%s' % (slot, pn))
+                self.refs_indirect[slot] = {'slot': slot, 'base': rinfo['tipo']}
+                continue
             if rinfo is not None and rinfo['mut']:
                 self.slots.append(pn)
                 self.tipos_slot[pn] = pt
@@ -394,7 +475,7 @@ class Baja:
             self.baja_bloque(cuerpo)
         else:
             amb = self._abre_ambito_mem()
-            v = self.baja_expr(cuerpo)
+            v = self._baja_expr_ref(cuerpo) if meta_ref.get('ret_ref') else self.baja_expr(cuerpo)
             self._cierra_ambito_mem(amb)
             self._emite_ret(v)
         ultimo = ''
@@ -602,6 +683,9 @@ class Baja:
         return self._slot_visible(self._nombre_id(target)), pasos
 
     def _tipo_raiz_storage(self, root_slot):
+        ind = self.refs_indirect.get(root_slot)
+        if ind is not None:
+            return ind['base']
         celda = self.celdas.get(root_slot)
         if celda is not None:
             return celda[1]
@@ -971,6 +1055,16 @@ class Baja:
                 if _interno.kind != 'id':
                     self._registra_ref_proy(nombre, _interno)
                 return
+            if s.attrs.get('es_ref_retorno'):
+                v = self.baja_expr(valor)
+                tr = normaliza_tipo(s.attrs.get('tipo_ref') or s.attrs.get('tipo'))
+                base_ir = self._tipo_ast(tr[2])
+                ref_t = 'ref__' + base_ir
+                slot = self._declara_slot_visible(nombre, ref_t)
+                self.emite('slot %s %%%s' % (ref_t, slot))
+                self.emite('store %%%s, %s' % (slot, v))
+                self.refs_indirect[slot] = {'slot': slot, 'base': base_ir}
+                return
             if s.attrs.get('celda_mut'):
                 v = self.baja_expr(valor)
                 tipo = self._tipo_ast(s.attrs.get('tipo')) if s.attrs.get('tipo') else self.tip(v)
@@ -1054,7 +1148,9 @@ class Baja:
                 destino = self._slot_visible(nombre_t)
                 celda = self.celdas.get(destino)
                 ptr_raiz = None
-                if celda is None and not self.busca_slot(destino):
+                if destino in self.refs_indirect:
+                    ptr_raiz = self._carga_ptr_indirect(destino)
+                elif celda is None and not self.busca_slot(destino):
                     cap_t = self.capturas.get(nombre_t)
                     if cap_t is not None and cap_t[3]:
                         ptr_raiz = self._ptr_captura(nombre_t, target.span)
@@ -1241,7 +1337,13 @@ class Baja:
             self.pila_bucles.pop()
             self.renombres = previos
         elif k == 'return':
-            v = self.baja_expr(s.attrs['valor']) if s.attrs['valor'] is not None else None
+            if s.attrs['valor'] is not None:
+                if self.fn_ref_meta is not None and self.fn_ref_meta.get('ret_ref'):
+                    v = self._baja_expr_ref(s.attrs['valor'])
+                else:
+                    v = self.baja_expr(s.attrs['valor'])
+            else:
+                v = None
             self._emite_liberacion(self.mem_pila)
             self._emite_ret(v)
         elif k == 'gpu':
@@ -1929,6 +2031,12 @@ class Baja:
         if k == 'id':
             nombre = self._nombre_id(n)
             slot = self._slot_visible(nombre)
+            if slot in self.refs_indirect:
+                ptr = self._carga_ptr_indirect(slot)
+                t = self.temp()
+                self.emite('%s = deref %s' % (t, ptr))
+                self.tipos[t] = self.refs_indirect[slot]['base']
+                return t
             celda = self.celdas.get(slot)
             if celda is not None:
                 t = self.temp()
@@ -2123,6 +2231,7 @@ class Baja:
             visible = self._slot_visible(base_nombre) if base.kind == 'id' else None
             base_ref_proy = base.kind == 'id' and base.attrs.get('nombre') in self.refs_proy
             if (base.kind == 'id' and not base_ref_proy and visible not in self.celdas
+                    and visible not in self.refs_indirect
                     and not (base_nombre in self.capturas
                              and not self.busca_slot(visible))):
                 nombre = visible
@@ -2144,6 +2253,7 @@ class Baja:
             visible = self._slot_visible(base_nombre) if base.kind == 'id' else None
             base_ref_proy = base.kind == 'id' and base.attrs.get('nombre') in self.refs_proy
             if (base.kind == 'id' and not base_ref_proy and visible not in self.celdas
+                    and visible not in self.refs_indirect
                     and not (base_nombre in self.capturas
                              and not self.busca_slot(visible))):
                 nombre = visible
@@ -2222,12 +2332,16 @@ class Baja:
                 nombre = fn.attrs['nombre']
                 if nombre.startswith('String_') or nombre.startswith('Buffer_'):
                     return self._baja_metodo_buf(n, fn, nombre)
+                ret = n.attrs['tipo_ret']
+                meta_m = self.ref_fns.get(nombre)
+                if meta_m and meta_m.get('ret_ref'):
+                    base_t = self._ptr_ref_arg(None, base)
+                    temps = [base_t] + self._temps_llamada(n.attrs['args'], n.attrs.get('ref_args'))
+                    return self._llama_con_refs(nombre, temps, ret, n.attrs.get('ref_args'), 1, meta_m['ret_ir'])
                 base_t = self.baja_expr(base)
                 temps = [base_t]
                 for a in n.attrs['args']:
                     temps.append(self.baja_expr(a))
-                ret = n.attrs['tipo_ret']
-                meta_m = self.ref_fns.get(nombre)
                 if meta_m and meta_m['abi_ret']:
                     ret_ir_m = self._tipo_ast(ret)
                     return self._llama_con_refs(nombre, temps, ret, n.attrs.get('ref_args'), 1, ret_ir_m)
@@ -2314,11 +2428,14 @@ class Baja:
             if nombre == 'ord':
                 argo = self.baja_expr(n.attrs['args'][0])
                 return self._llama_rt('__rt_ord', [argo], 'i32')
+            ret = n.attrs['tipo_ret']
+            meta_d = self.ref_fns.get(nombre)
+            if meta_d and meta_d.get('ret_ref'):
+                temps = self._temps_llamada(n.attrs['args'], n.attrs.get('ref_args'))
+                return self._llama_con_refs(nombre, temps, ret, n.attrs.get('ref_args'), 0, meta_d['ret_ir'])
             temps = []
             for a in n.attrs['args']:
                 temps.append(self.baja_expr(a))
-            ret = n.attrs['tipo_ret']
-            meta_d = self.ref_fns.get(nombre)
             if meta_d and meta_d['abi_ret']:
                 ret_ir_d = self._tipo_ast(ret)
                 return self._llama_con_refs(nombre, temps, ret, n.attrs.get('ref_args'), 0, ret_ir_d)

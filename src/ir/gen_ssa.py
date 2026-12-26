@@ -45,6 +45,8 @@ def _valor_cero(tipo):
         return 'null'
     if tipo == 'bool':
         return 'false'
+    if tipo.startswith('ref__'):
+        return 'null'
     return '0'
 
 

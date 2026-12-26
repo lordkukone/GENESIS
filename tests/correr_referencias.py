@@ -32,7 +32,7 @@ from gen_ssa import a_ssa  # noqa: E402
 from gen_verificador import exige_ir_valida  # noqa: E402
 from gen_c import c_de_ir  # noqa: E402
 from gen_llvm import llvm_de_ir  # noqa: E402
-from correr_diferencial import compara_vias  # noqa: E402
+from correr_diferencial import compara_vias, compara_vias_opt  # noqa: E402
 
 ENV = dict(os.environ)
 ENV['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
@@ -53,14 +53,25 @@ def prepara(fuente):
 
 def proba(nombre, fuente, salida):
     try:
-        ir = prepara(fuente)
+        ast = parsear(fuente)
+        internas = '__rt_memoria_' in fuente
+        analiza(ast, pruebas_internas=internas)
+        ef = analiza_efectos(ast, pruebas_internas=internas)
+        ir = a_ir(ast)
+        exige_ir_valida(ir, pruebas_internas=internas)
+        ir_ssa = a_ssa(ir)
+        exige_ir_valida(ir_ssa, exigir_ssa=True, pruebas_internas=internas)
         d = tempfile.mkdtemp(prefix='genesis_ref_')
         try:
-            r_c, r_ll, r_ssa = compara_vias(ir, d, ENV, nombre)
+            if internas:
+                r_c, r_ll, r_ssa = compara_vias(ir, d, ENV, nombre)
+                r_opt = r_ssa
+            else:
+                r_c, r_ll, r_ssa, r_opt = compara_vias_opt(ir, ef, d, ENV, nombre)
         finally:
             shutil.rmtree(d, ignore_errors=True)
-        ok = r_c == r_ll == r_ssa == (0, salida)
-        detalle = 'C=%r LLVM=%r SSA=%r' % (r_c, r_ll, r_ssa)
+        ok = r_c == r_ll == r_ssa == r_opt == (0, salida)
+        detalle = 'C=%r LLVM=%r SSA=%r SSA-opt=%r' % (r_c, r_ll, r_ssa, r_opt)
         return ok, nombre, detalle
     except Exception as e:  # noqa: BLE001
         return False, nombre, str(e)[:220]
@@ -1134,6 +1145,72 @@ fn main() -> i32 {
     return 0;
 }
 ''', '3\n'),
+    ('ret_ref_fn', r'''
+module refs;
+fn id(x: &i32) -> &i32 {
+    return x;
+}
+fn main() -> i32 {
+    let a = 7;
+    let r = id(&a);
+    println("{}", r);
+    return 0;
+}
+''', '7\n'),
+    ('ret_ref_mut', r'''
+module refs;
+fn inc_id(x: &mut i32) -> &mut i32 {
+    x += 1;
+    return x;
+}
+fn main() -> i32 {
+    mut a = 7;
+    let r = inc_id(&mut a);
+    r += 1;
+    println("{}", r);
+    return 0;
+}
+''', '9\n'),
+    ('ret_ref_metodo', r'''
+module refs;
+struct P { x: i32 }
+impl P {
+    fn get(&self) -> &i32 { return &self.x; }
+    fn setv(&mut self) -> &mut i32 { return &mut self.x; }
+}
+fn main() -> i32 {
+    mut p = P { x: 5 };
+    let r = p.get();
+    println("{}", r);
+    let s = p.setv();
+    s += 2;
+    println("{}", s);
+    return 0;
+}
+''', '5\n7\n'),
+    ('ret_ref_campo_fn', r'''
+module refs;
+struct P { x: i32, y: i32 }
+fn primero(p: &P) -> &i32 {
+    return &p.x;
+}
+fn main() -> i32 {
+    let p = P { x: 3, y: 4 };
+    let r = primero(&p);
+    println("{}", r);
+    return 0;
+}
+''', '3\n'),
+    ('ret_ref_let_anotada', r'''
+module refs;
+fn id(x: &i32) -> &i32 { return x; }
+fn main() -> i32 {
+    let a = 11;
+    let r: &i32 = id(&a);
+    println("{}", r);
+    return 0;
+}
+''', '11\n'),
 ]
 
 NEGATIVOS = [
@@ -1514,6 +1591,31 @@ fn mal(x: &i32) -> &i32 {
 }
 fn main() -> i32 { return 0; }
 ''', 'linea 4'),
+    ('ret_ref_mut_inmutable', r'''
+module refs;
+fn mal(x: &i32) -> &mut i32 { return x; }
+fn main() -> i32 { return 0; }
+''', 'devuelve &mut pero el origen x no es &mut'),
+    ('ret_ref_prestamo_mut_vivo', r'''
+module refs;
+fn inc_id(x: &mut i32) -> &mut i32 { x += 1; return x; }
+fn main() -> i32 {
+    mut a = 7;
+    let r = inc_id(&mut a);
+    let v = a;
+    return v + r;
+}
+''', 'no se puede leer una variable con prestamo mutable activo: a'),
+    ('ret_ref_prestamo_inmutable_conflicto', r'''
+module refs;
+fn id(x: &i32) -> &i32 { return x; }
+fn main() -> i32 {
+    mut a = 7;
+    let r = id(&a);
+    a = 9;
+    return r;
+}
+''', 'no se puede modificar una variable prestada: a'),
 ]
 
 

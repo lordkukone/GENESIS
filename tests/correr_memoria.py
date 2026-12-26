@@ -29,13 +29,13 @@ from gen_ssa import a_ssa  # noqa: E402
 from gen_verificador import exige_ir_valida  # noqa: E402
 from gen_c import c_de_ir  # noqa: E402
 from gen_llvm import llvm_de_ir  # noqa: E402
-from correr_diferencial import compara_vias  # noqa: E402
+from correr_diferencial import compara_vias, compara_vias_opt  # noqa: E402
 from arnes import panico_correcto  # noqa: E402
 
 ENV = dict(os.environ)
 ENV['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
                + ENV.get('PATH', ''))
-PRUEBAS_ESPERADAS = 48
+PRUEBAS_ESPERADAS = 59
 
 
 def prepara(fuente):
@@ -51,17 +51,23 @@ def prepara(fuente):
 
 def probar_ejecucion(nombre, fuente, codigo, prefijo, salida=None):
     try:
-        ir, _ = prepara(fuente)
+        ast = parsear(fuente)
+        analiza(ast)
+        ef = analiza_efectos(ast)
+        ir = a_ir(ast)
+        exige_ir_valida(ir)
+        ir_ssa = a_ssa(ir)
+        exige_ir_valida(ir_ssa, exigir_ssa=True)
         d = tempfile.mkdtemp(prefix='genesis_mem_')
         try:
-            r_c, r_ll, r_ssa = compara_vias(ir, d, ENV, prefijo)
+            r_c, r_ll, r_ssa, r_opt = compara_vias_opt(ir, ef, d, ENV, prefijo)
         finally:
             shutil.rmtree(d, ignore_errors=True)
         esperado = (codigo, salida) if salida is not None else None
-        ok = r_c == r_ll == r_ssa and r_c[0] == codigo
+        ok = r_c == r_ll == r_ssa == r_opt and r_c[0] == codigo
         if esperado is not None:
             ok = ok and r_c == esperado
-        detalle = 'C=%r LLVM=%r SSA=%r' % (r_c, r_ll, r_ssa)
+        detalle = 'C=%r LLVM=%r SSA=%r SSA-opt=%r' % (r_c, r_ll, r_ssa, r_opt)
         return (ok, nombre, detalle)
     except Exception as e:
         return (False, nombre, str(e)[:180])
@@ -659,6 +665,61 @@ fn main() -> i32 {
     return v.len();
 }
 ''', 'no se puede liberar a traves de un prestamo: r'),
+    ('closure con captura se mueve en let', '''module t;
+fn main() -> i32 {
+    let x = 5;
+    let f = |y: i32| y + x;
+    let g = f;
+    return f(1);
+}
+''', 'uso despues de mover: f'),
+    ('closure con captura se mueve al pasar a funcion', '''module t;
+fn aplica(cb: fn(i32) -> i32, y: i32) -> i32 { return cb(y); }
+fn main() -> i32 {
+    let x = 5;
+    let f = |y: i32| y + x;
+    let n = aplica(f, 3);
+    return f(1);
+}
+''', 'uso despues de mover: f'),
+    ('closure con captura se mueve en asignacion', '''module t;
+fn main() -> i32 {
+    let x = 5;
+    let f = |y: i32| y + x;
+    mut g = |y: i32| y + x;
+    g = f;
+    return f(1);
+}
+''', 'uso despues de mover: f'),
+    ('closure movida en rama rechaza uso posterior', '''module t;
+fn main() -> i32 {
+    let x = 5;
+    let f = |y: i32| y + x;
+    if true {
+        let g = f;
+    }
+    return f(1);
+}
+''', 'uso despues de mover: f'),
+    ('closure movida en bucle rechaza uso posterior', '''module t;
+fn main() -> i32 {
+    let x = 5;
+    let f = |y: i32| y + x;
+    for i in 0..2 {
+        let g = f;
+    }
+    return f(1);
+}
+''', 'uso despues de mover: f'),
+    ('closure prestada no se puede mover', '''module t;
+fn main() -> i32 {
+    let x = 5;
+    let f = |y: i32| y + x;
+    let r = &f;
+    let g = f;
+    return r(1);
+}
+''', 'no se puede mover una variable prestada: f'),
 ]
 
 
@@ -674,6 +735,49 @@ def main():
         ('parametros mut por valor', PROG_MUT_PARAM, 0, 'mutp', '2 1 1 57\n'),
         ('propiedad Vec: clonar y liberar', PROG_VEC_PROPIEDAD, 0, 'vecp', None),
         ('propiedad String/Buffer: clonar, mover y liberar', PROG_STRING_BUFFER_PROPIEDAD, 0, 'sbp', None),
+        ('copia fn sin captura (Copy)', '''module t;
+fn doble(x: i32) -> i32 { return x * 2; }
+fn main() -> i32 {
+    let f: fn(i32) -> i32 = doble;
+    let g = f;
+    return f(3) + g(4);
+}
+''', 14, 'fncopy', None),
+        ('move closure con captura en let', '''module t;
+fn main() -> i32 {
+    let x = 5;
+    let f = |y: i32| y + x;
+    let g = f;
+    return g(2);
+}
+''', 7, 'clmove1', None),
+        ('move closure con captura a funcion', '''module t;
+fn aplica(cb: fn(i32) -> i32, y: i32) -> i32 { return cb(y); }
+fn main() -> i32 {
+    let x = 5;
+    let f = |y: i32| y + x;
+    return aplica(f, 3);
+}
+''', 8, 'clmove2', None),
+        ('move closure con captura en retorno', '''module t;
+fn fabrica(x: i32) -> fn(i32) -> i32 {
+    let f = |y: i32| y + x;
+    return f;
+}
+fn main() -> i32 {
+    let g = fabrica(10);
+    return g(4);
+}
+''', 14, 'clmove3', None),
+        ('move closure y reasignar variable', '''module t;
+fn main() -> i32 {
+    let x = 5;
+    mut f = |y: i32| y + x;
+    let g = f;
+    f = |y: i32| y + 10;
+    return g(2) + f(3);
+}
+''', 20, 'clmove4', None),
     ):
         ok, nombre, detalle = probar_ejecucion(nombre, fuente, codigo, prefijo, salida)
         pruebas.append((ok, nombre, detalle))

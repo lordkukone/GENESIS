@@ -514,6 +514,8 @@ def llvm_de_ir(ir_texto):
             params_fn = set()
             tipos_temp = {}
             tipos_ref = {}
+            tipos_ref_slot = {}
+            params_ref = {}
             terminado = False
             allocas = []
             punto_allocas = 0
@@ -526,6 +528,9 @@ def llvm_de_ir(ir_texto):
                     pn, pt = [x.strip() for x in p.split(':', 1)]
                     params_fn.add(pn)
                     params_tipo[pn] = tipo_llvm(pt)
+                    if pt.startswith('ref__'):
+                        params_ref[pn] = pt[5:]
+                        tipos_ref['%' + pn] = pt[5:]
                     plist.append('%s %%%s' % (tipo_llvm(pt), pn))
             es_main = nombre_fn == 'main' and not plist
             if es_main:
@@ -657,6 +662,8 @@ def llvm_de_ir(ir_texto):
             tipo_ir, nombre = m.group(1), m.group(2)
             tipo = tipo_llvm(tipo_ir)
             slots[nombre] = tipo
+            if tipo_ir.startswith('ref__'):
+                tipos_ref_slot[nombre] = tipo_ir[5:]
             allocas.append('  %%%s = alloca %s' % (nombre, tipo))
             continue
 
@@ -679,12 +686,16 @@ def llvm_de_ir(ir_texto):
                 out.append('  store %s %%%s, ptr %%%s' % (tipo, nombre, tmp))
                 out.append('  %s = load %s, ptr %%%s' % (destino, tipo, tmp))
                 tipos_temp[destino] = tipo
+                if nombre in params_ref:
+                    tipos_ref[destino] = params_ref[nombre]
                 continue
             else:
                 ref = '%' + nombre
                 tipo = slots.get(nombre) or params_tipo.get(nombre, 'i32')
             out.append('  %s = load %s, ptr %s' % (destino, tipo, ref))
             tipos_temp[destino] = tipo
+            if nombre in tipos_ref_slot:
+                tipos_ref[destino] = tipos_ref_slot[nombre]
             continue
 
         m = re.match(r'setindex %(\w+), (\d+), (.+)', s)
@@ -1092,6 +1103,8 @@ def llvm_de_ir(ir_texto):
                 else:
                     out.append('  %s = call %s @%s(%s)' % (destino, tipo_llvm(tipo_ret), nombre, ', '.join(piezas)))
                     tipos_temp[destino] = tipo_llvm(tipo_ret)
+                    if tipo_ret.startswith('ref__'):
+                        tipos_ref[destino] = tipo_ret[5:]
             else:
                 clave = nombre.lstrip('%') if nombre.startswith('%') else nombre
                 sig = firmas_fn.get((nombre_fn, clave))
