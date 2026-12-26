@@ -4275,6 +4275,41 @@ def _comprueba_brazo_match(cuerpo, amb, tipo_ret, en_bucle, futuro=None):
     return comprueba_sentencia(cuerpo, amb, tipo_ret, en_bucle, futuro)
 
 
+def _snap_movidos(amb):
+    r = {}
+    a = amb
+    while a:
+        r[a] = set(a.movidos)
+        a = a.padre
+    return r
+
+
+def _rest_movidos(sn):
+    for a, ss in sn.items():
+        a.movidos.clear()
+        a.movidos.update(ss)
+
+
+def _merge_movidos(s0, snaps):
+    if not snaps:
+        _rest_movidos(s0)
+        return
+    m = {a: set() for a in s0}
+    for sn in snaps:
+        for a in s0:
+            m[a].update(sn.get(a, set()))
+    _rest_movidos(m)
+
+
+def _comprueba_brazo_match_rama(cuerpo, amb, amb_arm, tipo_ret, en_bucle,
+                                 futuro, s0, snaps):
+    _rest_movidos(s0)
+    termina = _comprueba_brazo_match(cuerpo, amb_arm, tipo_ret, en_bucle, futuro)
+    if not termina:
+        snaps.append(_snap_movidos(amb))
+    return termina
+
+
 def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
     k = s.kind
     if k == 'let':
@@ -4503,6 +4538,8 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
             patrones = []
             hay_comodin = False
             todos_terminan = True
+            _s0 = _snap_movidos(amb)
+            _snaps = []
             for patron, cuerpo in s.attrs['brazos']:
                 amb_arm = Ambito(amb)
                 if hay_comodin:
@@ -4533,7 +4570,8 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
                     raise ErrorTipos('patron de variante no corresponde a %s' % tv_nombre, nodo=s)
                 else:
                     raise ErrorTipos('patron %r no corresponde a %s' % (patron, tv_nombre), nodo=s)
-                if not _comprueba_brazo_match(cuerpo, amb_arm, tipo_ret, en_bucle, futuro):
+                if not _comprueba_brazo_match_rama(cuerpo, amb, amb_arm, tipo_ret,
+                                                   en_bucle, futuro, _s0, _snaps):
                     todos_terminan = False
             if not hay_comodin:
                 faltan = [v for v in info['orden'] if v not in vistos]
@@ -4542,6 +4580,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
                         tv_nombre, ', '.join(faltan)), nodo=s)
                 if not _cubre_patrones(tv, patrones):
                     raise ErrorTipos('match no exhaustivo sobre %s' % tv_nombre, nodo=s)
+            _merge_movidos(_s0, _snaps)
             return todos_terminan
         if _es_option(tv) or _es_result(tv):
             es_opt = _es_option(tv)
@@ -4550,6 +4589,8 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
             patrones = []
             hay_comodin = False
             todos_terminan = True
+            _s0 = _snap_movidos(amb)
+            _snaps = []
             for patron, cuerpo in s.attrs['brazos']:
                 amb_arm = Ambito(amb)
                 if hay_comodin:
@@ -4586,7 +4627,8 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
                     patrones.append(patron)
                 else:
                     raise ErrorTipos('patron %r no corresponde a %s' % (patron, _nombre_tipo(tv)), nodo=s)
-                if not _comprueba_brazo_match(cuerpo, amb_arm, tipo_ret, en_bucle, futuro):
+                if not _comprueba_brazo_match_rama(cuerpo, amb, amb_arm, tipo_ret,
+                                                   en_bucle, futuro, _s0, _snaps):
                     todos_terminan = False
             if not hay_comodin:
                 faltan = []
@@ -4603,6 +4645,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
                         _nombre_tipo(tv), ', '.join(faltan)), nodo=s)
                 if not _cubre_patrones(tv, patrones):
                     raise ErrorTipos('match no exhaustivo sobre %s' % _nombre_tipo(tv), nodo=s)
+            _merge_movidos(_s0, _snaps)
             return todos_terminan
         if es_tupla(tv):
             tv_nombre = _nombre_tipo(tv)
@@ -4610,6 +4653,8 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
             hay_exhaustivo = False
             patrones = []
             todos_terminan = True
+            _s0 = _snap_movidos(amb)
+            _snaps = []
             for patron, cuerpo in s.attrs['brazos']:
                 amb_arm = Ambito(amb)
                 if hay_exhaustivo:
@@ -4631,13 +4676,15 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
                     raise ErrorTipos('patron de variante no corresponde a %s' % tv_nombre, nodo=s)
                 else:
                     raise ErrorTipos('patron %r no corresponde a %s' % (patron, tv_nombre), nodo=s)
-                if not _comprueba_brazo_match(cuerpo, amb_arm, tipo_ret, en_bucle, futuro):
+                if not _comprueba_brazo_match_rama(cuerpo, amb, amb_arm, tipo_ret,
+                                                   en_bucle, futuro, _s0, _snaps):
                     todos_terminan = False
             if not hay_exhaustivo:
                 if not patrones:
                     raise ErrorTipos('match sobre %s requiere comodin _ o patron de tupla' % tv_nombre, nodo=s)
                 if not _cubre_patrones(tv, patrones):
                     raise ErrorTipos('match no exhaustivo sobre %s' % tv_nombre, nodo=s)
+            _merge_movidos(_s0, _snaps)
             return todos_terminan
         struct_tv = _info_struct_match(tv, s)
         if struct_tv is not None:
@@ -4645,6 +4692,8 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
             hay_exhaustivo = False
             patrones = []
             todos_terminan = True
+            _s0 = _snap_movidos(amb)
+            _snaps = []
             for patron, cuerpo in s.attrs['brazos']:
                 amb_arm = Ambito(amb)
                 if hay_exhaustivo:
@@ -4664,19 +4713,23 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
                     raise ErrorTipos('patron de variante no corresponde a %s' % tv_nombre, nodo=s)
                 else:
                     raise ErrorTipos('patron %r no corresponde a %s' % (patron, tv_nombre), nodo=s)
-                if not _comprueba_brazo_match(cuerpo, amb_arm, tipo_ret, en_bucle, futuro):
+                if not _comprueba_brazo_match_rama(cuerpo, amb, amb_arm, tipo_ret,
+                                                   en_bucle, futuro, _s0, _snaps):
                     todos_terminan = False
             if not hay_exhaustivo:
                 if not patrones:
                     raise ErrorTipos('match sobre %s requiere comodin _ o patron de struct' % tv_nombre, nodo=s)
                 if not _cubre_patrones(tv, patrones):
                     raise ErrorTipos('match no exhaustivo sobre %s' % tv_nombre, nodo=s)
+            _merge_movidos(_s0, _snaps)
             return todos_terminan
         if tv != 'i32':
             raise ErrorTipos('match sobre %s no soportado' % _nombre_tipo(tv), nodo=s)
         todos_terminan = True
         hay_comodin = False
         vistos = set()
+        _s0 = _snap_movidos(amb)
+        _snaps = []
         for patron, cuerpo in s.attrs['brazos']:
             if hay_comodin:
                 raise ErrorTipos('rama despues del comodin _ en match', nodo=s)
@@ -4692,10 +4745,12 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
                 raise ErrorTipos('patron %s duplicado en match' % patron, nodo=s)
             else:
                 vistos.add(patron)
-            if not _comprueba_brazo_match(cuerpo, amb, tipo_ret, en_bucle, futuro):
+            if not _comprueba_brazo_match_rama(cuerpo, amb, amb, tipo_ret,
+                                               en_bucle, futuro, _s0, _snaps):
                 todos_terminan = False
         if not hay_comodin:
             raise ErrorTipos('match sobre %s requiere comodin _' % _nombre_tipo(tv), nodo=s)
+        _merge_movidos(_s0, _snaps)
         return todos_terminan
     if k == 'break' or k == 'continue':
         if not en_bucle:

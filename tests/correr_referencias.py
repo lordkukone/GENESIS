@@ -985,6 +985,22 @@ fn main() -> i32 {
     return 0;
 }
 ''', '3 2 3\n'),
+    ('mover_en_brazos_match', r'''
+module refs;
+use std::vec;
+enum E { A, B }
+fn main() -> i32 {
+    let v = Vec<i32>::nuevo();
+    let mut w = Vec<i32>::nuevo();
+    match E::A {
+        E::A => { let x = v; w.push(x.len()); },
+        E::B => { let y = v; w.push(y.len()); },
+    }
+    w.push(7);
+    println("{} {}", w.len(), w[0]);
+    return 0;
+}
+''', '2 0\n'),
 ]
 
 NEGATIVOS = [
@@ -1494,6 +1510,20 @@ fn main() -> i32 {
     }
     v.push(2);
     return moved.len();
+}
+""", 'uso despues de mover: v'),
+    ('move_match_otra_rama_reasigna', r"""
+module refs;
+use std::vec;
+enum E { A, B }
+fn main() -> i32 {
+    let mut v = Vec<i32>::nuevo();
+    v.push(1);
+    match E::A {
+        E::A => { let w = v; },
+        E::B => { v = Vec<i32>::nuevo(); },
+    }
+    return v.len();
 }
 """, 'uso despues de mover: v'),
     ('doble_await', r"""
