@@ -18,7 +18,7 @@ def main():
     r = ia.bucle_ia_verificado()
     acc = len(r['aceptadas']); rec = len(r['rechazadas'])
     ap = sum(1 for x in r['aceptadas'] if x['aplicable'])
-    ok = (acc == 25 and rec == 10 and ap == 21)
+    ok = (acc == 25 and rec == 10 and ap == 23)
     print(('[OK]' if ok else '[FALLA]') + ' reglas: aceptadas=%d rechazadas=%d aplicables=%d' % (acc, rec, ap))
     if not ok: fallos.append('reglas')
 
@@ -40,6 +40,8 @@ def main():
         ('fn f() -> i32 {\n    %t1 = * %t2, 4\n    ret %t1\n}\n', '%t1 = + %t3, %t3', 'x*4->(x+x)+(x+x)'),
         ('fn f() -> i32 {\n    %t1 = * %t2, -1\n    ret %t1\n}\n', '%t1 = - 0, %t2', 'x*-1->0-x'),
         ('fn f() -> i32 {\n    %t1 = / %t2, -1\n    ret %t1\n}\n', '%t1 = - 0, %t2', 'x/-1->0-x'),
+        ('fn f() -> i32 {\n    %t1 = + %t2, %t2\n    ret %t1\n}\n', '%t1 = * %t2, 2', 'x+x->x*2'),
+        ('fn f() -> i32 {\n    %t1 = - 0, %t2\n    ret %t1\n}\n', '%t1 = * %t2, -1', '0-x->x*-1'),
     ]
     for fuente, esperado, nom in casos:
         out, n = ia.aplica_ia_ssa(fuente)

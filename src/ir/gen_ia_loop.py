@@ -100,6 +100,8 @@ def es_aplicable_simple(regla):
             return True
         if opc == '*' and c == -1 and propuesta == _dest_menos_de_cero():
             return True
+        if opc == '-' and c == 0 and propuesta == ('*', ('x',), ('num', -1)):
+            return True
         return False
     if original[1] != ('x',):
         return False
@@ -108,7 +110,9 @@ def es_aplicable_simple(regla):
         return False
     seg = original[2]
     if seg == ('x',):
-        return op == '-' and propuesta == ('num', 0)
+        if op == '-' and propuesta == ('num', 0):
+            return True
+        return op == '+' and propuesta == ('*', ('x',), ('num', 2))
     if not isinstance(seg, tuple) or seg[0] != 'num':
         return False
     c = seg[1]
@@ -157,6 +161,10 @@ def _destino_ssa(d, a, dest, contador):
         return ['    %s = + %s, %s' % (t, a, a), '    %s = + %s, %s' % (d, t, t)], contador + 1
     if dest == _dest_menos_de_cero():
         return ['    %s = - 0, %s' % (d, a)], contador
+    if dest == ('*', xx, ('num', -1)):
+        return ['    %s = * %s, -1' % (d, a)], contador
+    if dest == ('*', xx, ('num', 2)):
+        return ['    %s = * %s, 2' % (d, a)], contador
     return None, contador
 
 
@@ -237,6 +245,16 @@ def aplica_ia_ssa(texto, reglas=None, contar=None):
                     if contar is not None:
                         contar.append((d, dest))
                     continue
+            if re.match(r'^%\w+$', a) and a == b and op == '+':
+                dest = _aplica_regla(('+', ('x',), ('x',)), reglas)
+                if dest is not None:
+                    lineas, contador = _destino_ssa(d, a, dest, contador)
+                    if lineas:
+                        salida.extend(lineas)
+                        cambios += 1
+                        if contar is not None:
+                            contar.append((d, dest))
+                        continue
             if re.match(r'^%\w+$', a) and vb is not None:
                 expr = (op, ('x',), ('num', vb))
                 dest = _aplica_regla(expr, reglas)
