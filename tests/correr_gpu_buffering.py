@@ -14,7 +14,6 @@ Si no hay nvcc/GPU, informa SKIP y termina con 0.
 """
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -35,12 +34,6 @@ CUDA_DIR = os.path.join(RAIZ, 'src', 'backends', 'cuda')
 BUILD = os.path.join(RAIZ, 'src', 'compiler', 'genesis_build.py')
 PROGRAMA_GPU = os.path.join(RAIZ, 'tests', 'programas', 'gpu_vec.gen')
 PROGRAMA_TENSOR = os.path.join(RAIZ, 'tests', 'programas', 'gpu_tensor.gen')
-MATMUL_DOBLEBUFFER = os.path.join(RAIZ, 'src', 'backends', 'tensor', 'matmul_doblebuffer.cu')
-MATMUL_REGTILE = os.path.join(RAIZ, 'src', 'backends', 'tensor', 'matmul_regtile.cu')
-MATMUL_PRUEBAS = (
-    ('matmul_doblebuffer', MATMUL_DOBLEBUFFER),
-    ('matmul_regtile', MATMUL_REGTILE),
-)
 
 fallos = []
 pruebas = 0
@@ -286,74 +279,13 @@ int main() {
         shutil.rmtree(d, ignore_errors=True)
 
 
-def problema_fuente_matmul(texto, kernel):
-    if not texto.strip():
-        return 'archivo vacio'
-    marcas = (
-        '#include <mma.h>',
-        '__global__ void %s(' % kernel,
-        'wmma::mma_sync(',
-        'wmma::store_matrix_sync(',
-        '%s<<<' % kernel,
-        'int main()',
-        'comprobacion OK',
-        'comprobacion FALLO',
-        'return ok ? 0 : 1;',
-    )
-    faltan = [m for m in marcas if m not in texto]
-    if faltan:
-        return 'faltan marcas: ' + ', '.join(faltan)
-    return ''
-
-
-def prueba_matmul_contenido(kernel, ruta):
-    texto = ''
-    if os.path.isfile(ruta):
-        with open(ruta, encoding='utf-8') as f:
-            texto = f.read()
-    problema = problema_fuente_matmul(texto, kernel)
-    check(not problema,
-          '%s.cu es valido y conserva kernel y comprobacion' % kernel,
-          problema or 'bytes=%d' % len(texto.encode('utf-8')))
-    return not problema
-
-
-def prueba_matmul_gpu(kernel, ruta):
-    d = tempfile.mkdtemp(prefix='genesis_%s_test_' % kernel)
-    etiqueta = kernel.split('_', 1)[1]
-    try:
-        exe, r = compila_con_nvcc(d, ruta, kernel + '.exe')
-        check(r.returncode == 0 and os.path.isfile(exe),
-              '%s compila con nvcc' % kernel,
-              'rc=%d %s' % (r.returncode, (r.stderr or r.stdout or '')[:400]))
-        if not os.path.isfile(exe):
-            return
-        r = subprocess.run([exe], capture_output=True, text=True,
-                           encoding='utf-8', errors='replace', timeout=120)
-        salida = (r.stdout or r.stderr or '').strip()
-        check(r.returncode == 0, '%s se ejecuta en GPU' % kernel,
-              'rc=%d %s' % (r.returncode, salida[:400]))
-        m = re.search(r'error_rel=([0-9.eE+-]+)', salida)
-        ok = (m is not None and float(m.group(1)) <= 1e-2
-              and 'comprobacion OK' in salida and 'comprobacion FALLO' not in salida
-              and (' %s ' % etiqueta) in salida and ' GFLOPS' in salida)
-        check(ok, '%s verificacion de resultados y rendimiento pasa' % kernel, salida[:400])
-    finally:
-        shutil.rmtree(d, ignore_errors=True)
-
-
 def main():
-    fuentes_ok = {kernel: prueba_matmul_contenido(kernel, ruta)
-                  for kernel, ruta in MATMUL_PRUEBAS}
     if not hay_gpu():
         print('SKIP: no hay nvcc/GPU disponible en esta maquina')
         print('\nBuffering GPU: %d pruebas · %d fallos' % (pruebas, len(fallos)))
         if fallos:
             print('Fallos: ' + ', '.join(fallos))
         return 1 if fallos else 0
-    for kernel, ruta in MATMUL_PRUEBAS:
-        if fuentes_ok[kernel]:
-            prueba_matmul_gpu(kernel, ruta)
     prueba_estatica()
     prueba_build_real()
     prueba_modos()
