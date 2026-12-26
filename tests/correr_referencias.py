@@ -701,6 +701,78 @@ fn main() -> i32 {
     return 0;
 }
 ''', '0 500500 0\n'),
+    ('closure_memoria_control_largo', r'''
+module refs;
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    mut t = 0;
+    for i in 0..20000 {
+        let f = |x: i32| x + i;
+        if i % 2 == 0 { t += f(1); continue; }
+        let g = |x: i32| x + i + 1;
+        t += g(1);
+    }
+    mut u = 0;
+    for i in 0..20000 {
+        let f = |x: i32| x + i;
+        u += f(1);
+        if i == 15000 { break; }
+    }
+    mut w = 0;
+    mut k = 0;
+    while k < 20000 {
+        let f = |x: i32| x + k;
+        k += 1;
+        w += f(1);
+        if k % 2 == 0 { continue; }
+        if k == 15001 { break; }
+    }
+    let z = __rt_memoria_viva();
+    println("{} {} {} {} {}", a, t, u, w, z);
+    return 0;
+}
+''', '0 200020000 112522501 112522501 0\n'),
+    ('closure_memoria_celdas_control_largo', r'''
+module refs;
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    mut total = 0;
+    for i in 0..10000 {
+        let mut x = i;
+        let inc = || { x += 1; };
+        inc();
+        if i % 3 == 0 { total += x; continue; }
+        let y = i * 2;
+        let get = || { return y + 1; };
+        total += get();
+        if i == 9998 { break; }
+    }
+    let z = __rt_memoria_viva();
+    println("{} {} {}", a, total, z);
+    return 0;
+}
+''', '0 83321667 0\n'),
+    ('closure_memoria_anidado_control_largo', r'''
+module refs;
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    mut total = 0;
+    for i in 0..200 {
+        let f = |x: i32| x + i;
+        for j in 0..1000 {
+            let g = |x: i32| x + j;
+            total += g(1);
+            if j == 500 { break; }
+            if j % 2 == 0 { continue; }
+            total += g(2);
+        }
+        total += f(1);
+    }
+    let z = __rt_memoria_viva();
+    println("{} {} {}", a, total, z);
+    return 0;
+}
+''', '0 37770300 0\n'),
     ('closure_memoria_helper', r'''
 module refs;
 fn aplicar(f: fn(i32) -> i32, x: i32) -> i32 { return f(x); }
@@ -731,7 +803,46 @@ fn main() -> i32 {
     println("{} {} {}", a, total, z);
     return 0;
 }
-''', '0 5050 100\n'),
+''', '0 5050 0\n'),
+    ('closure_memoria_retorna_param_escape', r'''
+module refs;
+fn guardar(f: fn(i32) -> i32) -> fn(i32) -> i32 { return f; }
+fn crear() -> fn(i32) -> i32 {
+    let n = 5;
+    let f = |x: i32| x + n;
+    return guardar(f);
+}
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    let c = crear();
+    let b = __rt_memoria_viva();
+    let r = c(1);
+    __rt_memoria_liberar();
+    let z = __rt_memoria_viva();
+    println("{} {} {} {}", a, b, r, z);
+    return 0;
+}
+''', '0 1 6 0\n'),
+    ('closure_memoria_anidada_valor_celda', r'''
+module refs;
+fn crear() -> fn() -> i32 {
+    let mut n = 0;
+    let f = || { n += 1; return n; };
+    let outer = || { return f(); };
+    return outer;
+}
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    let c = crear();
+    let b = __rt_memoria_viva();
+    let r1 = c();
+    let r2 = c();
+    __rt_memoria_liberar();
+    let z = __rt_memoria_viva();
+    println("{} {} {} {} {}", a, b, r1, r2, z);
+    return 0;
+}
+''', '0 3 1 2 0\n'),
     ('closure_memoria_anidada_escape', r'''
 module refs;
 fn crear() -> fn() -> i32 {

@@ -63,9 +63,8 @@ class Baja:
         self.mem_registros = []
         self.mem_marcas = {}
         self.mem_pila = []
-        self.mem_por_celda = {}
-        self.mem_next_id = 0
         self.fn_no_escapa = {}
+        self.fn_retorna_param = {}
 
     # ------------------------------------------------------------ utilidades
     def temp(self):
@@ -319,7 +318,6 @@ class Baja:
         self.mem_registros = []
         self.mem_marcas = {}
         self.mem_pila = []
-        self.mem_por_celda = {}
         base_mem = len(self.lineas)
         self.celdas = {}
         self.capturas = {}
@@ -466,6 +464,7 @@ class Baja:
         if not fn_idx:
             return
         escapados = set()
+        retornados = set()
 
         def visita(x, es_calle=False, llama_segura=True):
             if isinstance(x, Nodo):
@@ -474,6 +473,13 @@ class Baja:
                     if nom in fn_idx and not es_calle:
                         escapados.add(nom)
                     return
+                if x.kind == 'return':
+                    v = x.attrs.get('valor')
+                    if isinstance(v, Nodo) and v.kind == 'id':
+                        nom = v.attrs.get('alias_de') or v.attrs.get('nombre')
+                        if nom in fn_idx:
+                            retornados.add(fn_idx[nom])
+                            return
                 if x.kind == 'spawn':
                     for v in x.attrs.values():
                         visita(v, False, False)
@@ -502,13 +508,22 @@ class Baja:
                 for v in x:
                     visita(v, False, llama_segura)
 
-        visita(fn.attrs.get('cuerpo'))
+        cuerpo = fn.attrs.get('cuerpo')
+        if isinstance(cuerpo, Nodo) and cuerpo.kind == 'id':
+            nom = cuerpo.attrs.get('alias_de') or cuerpo.attrs.get('nombre')
+            if nom in fn_idx:
+                retornados.add(fn_idx[nom])
+                cuerpo = None
+        if cuerpo is not None:
+            visita(cuerpo)
         seguros = {i for nom, i in fn_idx.items() if nom not in escapados}
         nombre = fn.attrs['nombre']
         if nombre in self.fn_no_escapa:
             self.fn_no_escapa[nombre] &= seguros
         else:
             self.fn_no_escapa[nombre] = seguros
+        if retornados:
+            self.fn_retorna_param.setdefault(nombre, set()).update(retornados)
 
     def _tipo_structlit(self, n):
         return self._tipo_ast(n.attrs.get('tipo_struct') or n.attrs['tipo'].attrs['nombre'])
@@ -766,20 +781,13 @@ class Baja:
                 self.mem_marcas[idx] = rec
 
     def _cierra_ambito_mem(self, amb):
-        if self.mem_pila and self.mem_pila[-1] is amb:
-            self.mem_pila.pop()
-        elif amb in self.mem_pila:
-            self.mem_pila.remove(amb)
+        self.mem_pila.pop()
         amb['fin'] = len(self.lineas) - 1
         self._emite_liberacion([amb])
 
     def _registra_mem(self, temp, tipo):
-        if not self.mem_pila:
-            self._abre_ambito_mem()
-        self.mem_next_id += 1
-        rec = {'id': self.mem_next_id, 'tipo': tipo, 'temp': temp,
-               'celdas': set(), 'escapada': False,
-               'ambito': self.mem_pila[-1]}
+        rec = {'id': len(self.mem_registros), 'tipo': tipo, 'temp': temp,
+               'escapada': False, 'ambito': self.mem_pila[-1]}
         self.mem_pila[-1]['registros'].append(rec)
         self.mem_registros.append(rec)
         return rec
@@ -788,160 +796,134 @@ class Baja:
         if not self.mem_registros or not self.mem_marcas:
             return
         recs = self.mem_registros
-        byid = {r['id']: r for r in recs}
-        owners_temp = {r['temp']: {r['id']} for r in recs}
-        owners_slot = {}
-        usos = {r['id']: [] for r in recs}
+        owners = {r['temp']: {r['id']} for r in recs}
 
-        def own_of(val):
-            val = val.strip()
-            if not val.startswith('%'):
-                return set()
-            if re.match(r'^%t\d+$', val):
-                return set(owners_temp.get(val, ()))
-            return set(owners_slot.get(val[1:], ()))
-
-        def propaga_base(base, ids):
-            if re.match(r'^t\d+$', base):
-                owners_temp.setdefault('%' + base, set()).update(ids)
-            else:
-                owners_slot.setdefault(base, set()).update(ids)
-
-        def marca_uso(ids, idx):
-            for rid in ids:
-                usos[rid].append(idx)
-
-        def escapa(ids):
-            for rid in ids:
-                byid[rid]['escapada'] = True
-
-        def tokens_owner(line, excl=None):
+        def ids_de(txt):
             ids = set()
-            for mt in re.finditer(r'%t\d+', line):
-                tok = mt.group(0)
-                if tok == excl:
-                    continue
-                ids |= owners_temp.get(tok, set())
+            for tok in re.findall(r'%[A-Za-z_]\w*', txt):
+                ids.update(owners.get(tok, ()))
             return ids
+
+        def propaga(dest, ids):
+            owners.setdefault(dest, set()).update(ids)
+
+        def marca_uso(txt, gi):
+            for rid in ids_de(txt):
+                rec = recs[rid]
+                amb = rec['ambito']
+                fin = amb['fin']
+                if gi < amb['inicio'] or (fin is not None and gi > fin):
+                    rec['escapada'] = True
+
+        def marca_escape(ids):
+            for rid in ids:
+                recs[rid]['escapada'] = True
 
         for gi in range(base_linea, len(self.lineas)):
             if gi in self.mem_marcas:
                 continue
             raw = self.lineas[gi].strip()
-            if not raw or raw.endswith(':') or raw.startswith('slot '):
+            if (not raw or raw.endswith(':')
+                    or raw.startswith(('slot ', 'firma_fn ', '#', ';'))):
                 continue
-            m_dest = re.match(r'^(%t\d+)\s*=\s*(.*)$', raw)
-            dest = m_dest.group(1) if m_dest else None
-            if raw.startswith('store '):
-                mst = re.match(r'^store\s+%(\w+),\s*(.+)$', raw)
-                if mst:
-                    slot = mst.group(1)
-                    val = mst.group(2).strip()
-                    own = own_of(val)
-                    if own:
-                        owners_slot.setdefault(slot, set()).update(own)
-                        marca_uso(own, gi)
-                    continue
-            mload = re.match(r'^%t\d+\s*=\s*load\s+%(\w+)$', raw)
-            if mload:
-                own = set(owners_slot.get(mload.group(1), ()))
-                if own:
-                    owners_temp[dest] = own
-                    marca_uso(own, gi)
-                continue
-            mfield = re.match(r'^setfield\s+%(\w+),\s*\w+,\s*(.+)$', raw)
-            if mfield:
-                base, val = mfield.group(1), mfield.group(2).strip()
-                own_val = own_of(val)
-                if own_val:
-                    marca_uso(own_val, gi)
-                    propaga_base(base, own_val)
-                own_base = own_of('%' + base)
-                if own_base:
-                    marca_uso(own_base, gi)
-                continue
-            mindex = re.match(r'^setindex\s+%(\w+),\s*[^,]+,\s*(.+)$', raw)
-            if mindex:
-                base, val = mindex.group(1), mindex.group(2).strip()
-                own_val = own_of(val)
-                if own_val:
-                    marca_uso(own_val, gi)
-                    propaga_base(base, own_val)
-                own_base = own_of('%' + base)
-                if own_base:
-                    marca_uso(own_base, gi)
-                continue
-            mget = re.match(r'^%t\d+\s*=\s*get(?:field|index)\s+%(\w+)(?:,.*)?$', raw)
-            if mget:
-                own = own_of('%' + mget.group(1))
-                if own:
-                    owners_temp[dest] = own
-                    marca_uso(own, gi)
-                continue
-            mclose = re.match(r'^%t\d+\s*=\s*make_closure\s+\w+,\s*(%\w+)$', raw)
-            if mclose:
-                own_env = own_of(mclose.group(1))
-                if own_env:
-                    owners_temp.setdefault(dest, set()).update(own_env)
-                    marca_uso(own_env, gi)
-                continue
-            mcall = re.match(r'^(?:(%t\d+)\s*=\s*)?call\s+([%\w]+)\((.*)\)$', raw)
-            if mcall:
-                target = mcall.group(2)
-                if target.startswith('%'):
-                    callee_ids = own_of(target)
+            md = re.match(r'^(%[A-Za-z_]\w*)\s*=\s*(.*)$', raw)
+            dest = md.group(1) if md else None
+            resto = md.group(2) if md else raw
+            if resto.startswith('store '):
+                m = re.match(r'^store\s+(%[A-Za-z_]\w*),\s*(.+)$', resto)
+                if m:
+                    marca_uso(m.group(2), gi)
+                    propaga(m.group(1), ids_de(m.group(2)))
                 else:
-                    callee_ids = set(owners_slot.get(target, ()))
-                marca_uso(callee_ids, gi)
+                    marca_uso(resto, gi)
+            elif resto.startswith('call '):
+                m = re.match(r'^call\s+([%\w]+)\((.*)\)$', resto)
+                if not m:
+                    marca_uso(resto, gi)
+                    continue
+                target, args_txt = m.group(1), m.group(2)
+                target_tok = target if target.startswith('%') else '%' + target
+                marca_uso(resto, gi)
+                marca_uso(target_tok, gi)
                 seguros = set()
-                if (not target.startswith('%')
-                        and target not in self.tipos_slot):
+                retornados = set()
+                if not target.startswith('%') and target not in self.tipos_slot:
                     seguros = self.fn_no_escapa.get(target, set())
-                for i, a in enumerate(mcall.group(3).split(',')):
-                    oa = own_of(a)
-                    if oa:
-                        marca_uso(oa, gi)
-                        if i not in seguros:
-                            escapa(oa)
-                if mcall.group(1) and self.tipos.get(mcall.group(1)) == 'fn':
+                    retornados = self.fn_retorna_param.get(target, set())
+                for i, arg in enumerate(args_txt.split(',')):
+                    if not args_txt.strip():
+                        break
+                    if i not in seguros:
+                        marca_escape(ids_de(arg))
+                    if dest and i in retornados:
+                        propaga(dest, ids_de(arg))
+                if dest and self.tipos.get(dest) == 'fn':
+                    callee_ids = ids_de(target_tok)
                     for rid in callee_ids:
-                        rec = byid[rid]
-                        if rec['tipo'] == 'closure':
-                            for cid in rec['celdas']:
-                                crec = byid.get(cid)
-                                if crec is not None:
-                                    crec['escapada'] = True
-                continue
-            if raw.startswith('ret'):
-                mret = re.match(r'^ret\s+(.+)$', raw)
-                val = mret.group(1).strip() if mret else ''
-                o = own_of(val)
-                if o:
-                    escapa(o)
-                    marca_uso(o, gi)
-                continue
-            ids = tokens_owner(raw, dest)
-            if ids:
-                marca_uso(ids, gi)
-                if raw.startswith('deref_store '):
-                    cerr = [rid for rid in ids if byid[rid]['tipo'] == 'closure']
-                    if cerr:
-                        escapa(cerr)
+                        if recs[rid]['tipo'] == 'closure':
+                            contenido = set(callee_ids)
+                            contenido.discard(rid)
+                            marca_escape(contenido)
+            elif resto.startswith('deref_store '):
+                m = re.match(r'^deref_store\s+(%[A-Za-z_]\w*),\s*(.+)$', resto)
+                if m:
+                    marca_uso(m.group(1), gi)
+                    marca_uso(m.group(2), gi)
+                    ids_val = ids_de(m.group(2))
+                    marca_escape({rid for rid in ids_val
+                                  if recs[rid]['tipo'] == 'closure'})
+                else:
+                    marca_uso(resto, gi)
+            elif dest is None and resto.startswith('ret'):
+                marca_uso(resto[3:], gi)
+                marca_escape(ids_de(resto[3:]))
+            elif dest and resto.startswith('load '):
+                m = re.match(r'^load\s+(%[A-Za-z_]\w*)$', resto)
+                if m:
+                    marca_uso(m.group(1), gi)
+                    propaga(dest, ids_de(m.group(1)))
+                else:
+                    marca_uso(resto, gi)
+            elif dest and resto.startswith('alias '):
+                src = resto[6:].strip()
+                marca_uso(src, gi)
+                propaga(dest, ids_de(src))
+            elif dest and resto.startswith(('getfield ', 'getindex ')):
+                m = re.match(r'^get(?:field|index)\s+(%[A-Za-z_]\w*)', resto)
+                if m:
+                    marca_uso(resto, gi)
+                    propaga(dest, ids_de(m.group(1)))
+                else:
+                    marca_uso(resto, gi)
+            elif resto.startswith(('setfield ', 'setindex ')):
+                m = re.match(r'^set(?:field|index)\s+(%[A-Za-z_]\w*),\s*(.+)$', resto)
+                if m:
+                    base, datos = m.group(1), m.group(2)
+                    m2 = re.match(r'^[^,]+,\s*(.+)$', datos)
+                    val = m2.group(1) if m2 else datos
+                    marca_uso(base, gi)
+                    marca_uso(datos, gi)
+                    propaga(base, ids_de(val))
+                    if dest:
+                        propaga(dest, ids_de(base) | ids_de(val))
+                else:
+                    marca_uso(resto, gi)
+            elif dest and resto.startswith('make_closure '):
+                m = re.match(r'^make_closure\s+%\w+,\s*(%[A-Za-z_]\w*)$', resto)
+                if m:
+                    marca_uso(m.group(1), gi)
+                    propaga(dest, ids_de(m.group(1)))
+                else:
+                    marca_uso(resto, gi)
+            elif dest and resto.startswith('deref '):
+                m = re.match(r'^deref\s+(%[A-Za-z_]\w*)$', resto)
+                if m:
+                    marca_uso(m.group(1), gi)
+                else:
+                    marca_uso(resto, gi)
+            else:
+                marca_uso(resto, gi)
 
-        for rec in recs:
-            rid = rec['id']
-            amb = rec['ambito']
-            ini, fin = amb['inicio'], amb['fin']
-            for u in usos[rid]:
-                if u < ini or (fin is not None and u > fin):
-                    rec['escapada'] = True
-                    break
-        for rec in recs:
-            if rec['tipo'] == 'closure' and rec['escapada']:
-                for cid in rec['celdas']:
-                    crec = byid.get(cid)
-                    if crec is not None:
-                        crec['escapada'] = True
         quitar = {idx for idx, rec in self.mem_marcas.items()
                   if rec['escapada']}
         if quitar:
@@ -967,7 +949,7 @@ class Baja:
         self.emite('deref_store %s, %s' % (celda, valor))
         self.renombres[nombre] = clave
         self.celdas[clave] = (celda, tipo)
-        self.mem_por_celda[clave] = self._registra_mem(celda, 'celda')
+        self._registra_mem(celda, 'celda')
 
     # ------------------------------------------------------------ sentencias
     def baja_sentencia(self, s):
@@ -1919,15 +1901,11 @@ class Baja:
                 return t
             env_tipo = n.attrs['env_tipo']
             slot = self._crea_slot_oculto(env_tipo, 'env')
-            celdas_cap = set()
             for i, cap in enumerate(capturas):
                 orig = cap[0]
                 por_ref = bool(cap[2]) if len(cap) > 2 else False
                 if por_ref:
                     vo = self._ptr_captura(orig, n.span)
-                    crec = self.mem_por_celda.get(self._slot_visible(orig))
-                    if crec is not None:
-                        celdas_cap.add(crec['id'])
                 else:
                     vo = self.baja_expr(Nodo('id', span=n.span, nombre=orig))
                 self.emite('setfield %%%s, c%d, %s' % (slot, i, vo))
@@ -1937,8 +1915,7 @@ class Baja:
             t = self.temp()
             self.emite('%s = make_closure %%%s, %s' % (t, nombre, ev))
             self.tipos[t] = 'fn'
-            rec = self._registra_mem(t, 'closure')
-            rec['celdas'].update(celdas_cap)
+            self._registra_mem(t, 'closure')
             return t
         if k == 'id' and n.attrs.get('nombre') in self.refs_proy:
             return self._lee_ref_proy(n.attrs['nombre'])
