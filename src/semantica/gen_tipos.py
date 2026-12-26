@@ -149,7 +149,8 @@ class Ambito:
             for lista in listas:
                 for amb_d, nom_d, mutable, nom_ref, proyeccion in lista:
                     if (amb_d is amb_destino and nom_d == nombre_destino
-                            and nom_ref != ignorar):
+                            and nom_ref != ignorar
+                            and nom_ref != nombre_destino):
                         activos.append((mutable, nom_ref, proyeccion))
             a = a.padre
         return activos
@@ -4217,6 +4218,98 @@ def _comprueba_let_prestamo(s, amb, anot=None):
     ref.attrs['alias_de'] = objetivo
 
 
+def _quita_prestamos_ref(amb, nombre):
+    """Elimina los prestamos vivos asociados al binding de referencia `nombre`."""
+    a = amb
+    while a:
+        a.prestamos = [pr for pr in a.prestamos if pr[3] != nombre]
+        a = a.padre
+
+
+def _comprueba_rebinde_ref(s, target, amb):
+    """Reasigna el binding de un parametro de referencia si es mutable.
+
+    Distingue el rebinde (`r = &mut y` o `r = otro_ref`) de la escritura a
+    traves del referente (`r = valor`, `r += 1`). Devuelve True si la
+    asignacion era un rebinde (valido o con error); False si debe seguir el
+    camino normal de escritura a traves del prestamo.
+    """
+    valor = s.attrs['valor']
+    if target.kind != 'id' or s.attrs.get('op') != '=':
+        return False
+    nombre = target.attrs['nombre']
+    try:
+        amb_decl, tipo_base, ref = amb.resuelve(nombre)
+    except ErrorTipos:
+        return False
+    if ref is None:
+        return False
+    _dest_amb, _dest_nombre, ref_mut, _dest_proy = ref
+    binding_mut = amb.es_mutable(nombre)
+    prestar = True
+    if valor.kind == 'ref':
+        if not binding_mut:
+            raise ErrorTipos('variable inmutable: %s (usa mut)' % nombre, nodo=target)
+        src_mut = bool(valor.attrs.get('mutable'))
+        if src_mut != bool(ref_mut):
+            esperado = '&mut' if ref_mut else '&'
+            dado = '&mut' if src_mut else '&'
+            raise ErrorTipos('rebinde de referencia %s: esperaba %s, das %s' % (
+                nombre, esperado, dado), nodo=valor)
+        src_amb, raiz, tipo_src, proy = _tipo_lvalue_ref(valor.attrs['valor'], amb)
+        if not _compatible(tipo_base, tipo_src):
+            raise ErrorTipos('rebinde de referencia %s: esperaba %s, das %s' % (
+                nombre, _nombre_tipo(tipo_base), _nombre_tipo(tipo_src)), nodo=valor)
+        if _fuera_de_lambda(amb, src_amb):
+            raise ErrorTipos('no se puede prestar una variable capturada en una closure: %s' % raiz,
+                             nodo=valor)
+        if src_mut and not amb.es_mutable(raiz):
+            raise ErrorTipos('prestamo mutable de variable inmutable: %s (usa mut)' % raiz,
+                             nodo=valor)
+        _comprueba_conflicto_prestamo(amb, src_amb, raiz, src_mut, valor,
+                                      ignorar=nombre, proyeccion=proy)
+        valor.attrs['alias_de'] = raiz
+        src_dnom = raiz
+    elif valor.kind == 'id':
+        idn = valor.attrs['nombre']
+        try:
+            src_amb, tipo_src, src_ref = amb.resuelve(idn)
+        except ErrorTipos:
+            return False
+        if src_ref is None:
+            return False
+        if not binding_mut:
+            # Se conserva la copia de valor a traves de prestamos (&mut -> &mut).
+            return False
+        src_amb, src_dnom, src_mut, proy = src_ref
+        if bool(src_mut) != bool(ref_mut):
+            esperado = '&mut' if ref_mut else '&'
+            dado = '&mut' if src_mut else '&'
+            raise ErrorTipos('rebinde de referencia %s: esperaba %s, das %s' % (
+                nombre, esperado, dado), nodo=valor)
+        if not _compatible(tipo_base, tipo_src):
+            raise ErrorTipos('rebinde de referencia %s: esperaba %s, das %s' % (
+                nombre, _nombre_tipo(tipo_base), _nombre_tipo(tipo_src)), nodo=valor)
+        if amb.esta_movido(idn):
+            raise ErrorTipos('uso despues de mover: %s' % idn, nodo=valor)
+        otros = amb.prestamos_activos(src_amb, src_dnom, ignorar=idn)
+        conflictos = [(m, nr) for m, nr, pr in otros
+                      if not _proyecciones_disjuntas(proy, pr)]
+        if conflictos and (src_mut or any(m for m, _ in conflictos)):
+            raise ErrorTipos('prestamo conflictivo: %s' % src_dnom, nodo=valor)
+        prestar = not (src_amb is amb and src_dnom == idn and not proy)
+        valor.attrs['alias_de'] = src_dnom
+    else:
+        return False
+    _quita_prestamos_ref(amb_decl, nombre)
+    if prestar:
+        src_amb.prestamos.append((src_amb, src_dnom, src_mut, nombre, proy))
+    amb_decl.referencias[nombre] = origen
+    s.attrs['rebind_ref'] = True
+    target.attrs['rebind_ref'] = True
+    return True
+
+
 def _comprueba_lvalue(target, amb):
     """Valida un destino asignable y devuelve (tipo, variable raiz).
 
@@ -4386,6 +4479,8 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
         return False
     if k == 'assign':
         target = s.attrs['target']
+        if _comprueba_rebinde_ref(s, target, amb):
+            return False
         t, nombre = _comprueba_lvalue(target, amb)
         if not target.attrs.get('escritura_ref_campo') and not amb.es_mutable(nombre):
             _amb_r, _t_r, _ref_r = amb.resuelve(nombre)
@@ -4461,16 +4556,26 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
             _rest_mov(_m)
         return a and b
     if k == 'while':
+        _cond2 = copy.deepcopy(s.attrs['cond'])
         c = comprueba_expr(s.attrs['cond'], amb)
         if c != 'bool':
             raise ErrorTipos('la condicion del while es ' + _nombre_tipo(c))
+        _s_exit1 = _snap_movidos(amb)
         fut_loop = set(futuro or ())
         _recolecta_ids(s.attrs['cond'], fut_loop)
         _recolecta_ids(s.attrs['cuerpo'], fut_loop)
         _dl = set()
         _recolecta_declarados(s.attrs['cuerpo'], _dl)
         fut_loop -= _dl
+        _cuerpo2 = copy.deepcopy(s.attrs['cuerpo'])
         comprueba_bloque(s.attrs['cuerpo'], amb, tipo_ret, True, fut_loop)
+        _s_after1 = _snap_movidos(amb)
+        _rest_movidos(_s_after1)
+        comprueba_expr(_cond2, amb)
+        _s_exit2 = _snap_movidos(amb)
+        comprueba_bloque(_cuerpo2, amb, tipo_ret, True, fut_loop)
+        _s_after2 = _snap_movidos(amb)
+        _merge_movidos(_s_exit1, [_s_exit1, _s_after1, _s_exit2, _s_after2])
         return False
     if k == 'for':
         ti = comprueba_expr(s.attrs['ini'], amb)
@@ -4486,7 +4591,14 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
         _recolecta_declarados(s.attrs['cuerpo'], _dl)
         _dl.add(s.attrs['var'])
         fut_loop -= _dl
+        _s0 = _snap_movidos(amb2)
+        _cuerpo2 = copy.deepcopy(s.attrs['cuerpo'])
         comprueba_bloque(s.attrs['cuerpo'], amb2, tipo_ret, True, fut_loop)
+        _s1 = _snap_movidos(amb2)
+        _rest_movidos(_s1)
+        comprueba_bloque(_cuerpo2, amb2, tipo_ret, True, fut_loop)
+        _s2 = _snap_movidos(amb2)
+        _merge_movidos(_s0, [_s0, _s1, _s2])
         return False
     if k == 'gpu':
         # gpu(cuda)/gpu(tensor): los buffers (a, b, c) son simbolicos del kernel

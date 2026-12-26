@@ -422,6 +422,12 @@ def prueba_cli():
                rc1 == 0 and rc2 == 0 and 'cache' in out1 + out2
                and rce == 3 and oute == 'hola\n',
                '%d %d %r %r' % (rc1, rc2, out1, out2))
+        exe_lto = os.path.join(d, 'lto_llvm.exe')
+        rclto, outlto = _cli('build', ok, '-o', exe_lto, '--via', 'llvm', '--lto')
+        rce_lto, oute_lto = _corre(exe_lto) if os.path.isfile(exe_lto) else (None, '')
+        yield ('CLI build LLVM con LTO enlaza con lld y ejecuta',
+               rclto == 0 and rce_lto == 3 and oute_lto == 'hola\n',
+               '%d %r %r' % (rclto, outlto[:300], oute_lto))
         rc, out = _cli('profile', ok)
         datos = json.loads(out)
         yield ('CLI profile mide fases y ejecucion',

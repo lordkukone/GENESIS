@@ -201,7 +201,7 @@ def prueba_explicaciones():
 def prueba_bucle_ia():
     datos = bucle_ia_verificado()
     yield ('bucle IA acepta reglas equivalentes y rechaza malas',
-           len(datos['aceptadas']) == 6 and len(datos['rechazadas']) == 3
+           len(datos['aceptadas']) == 10 and len(datos['rechazadas']) == 4
            and all(r['verificada'] for r in datos['aceptadas'])
            and all('motivo' in r and 'contraejemplo' in r['motivo'] for r in datos['rechazadas']),
            (len(datos['aceptadas']), len(datos['rechazadas'])))
@@ -707,11 +707,11 @@ def prueba_mcp_directo():
     opt = json.loads(MCP.ejecuta('genesis_optimize', {'texto': CODIGO}))
     yield ('MCP genesis_optimize integra el bucle IA',
            opt['ok'] and opt['cambios'] >= 1 and 'const 5' in opt['ssa_optimizada']
-           and opt['ia']['aceptadas'] == 6, (opt.get('cambios'), opt.get('ia')))
+           and opt['ia']['aceptadas'] == 10, (opt.get('cambios'), opt.get('ia')))
     ia = json.loads(MCP.ejecuta('genesis_ai_loop', {}))
     yield ('MCP genesis_ai_loop devuelve reglas verificadas',
-           ia['resumen']['aceptadas'] == 6 and ia['resumen']['rechazadas'] == 3
-           and len(ia['aceptadas']) == 6, ia['resumen'])
+           ia['resumen']['aceptadas'] == 10 and ia['resumen']['rechazadas'] == 4
+           and len(ia['aceptadas']) == 10, ia['resumen'])
     ag = json.loads(MCP.ejecuta('genesis_agent', {
         'texto': MAL, 'pruebas': [{'nombre': 'tres', 'rc': 3}], 'max_intentos': 3}))
     yield ('MCP genesis_agent completa el ciclo con reparacion y pruebas',
@@ -796,7 +796,7 @@ def prueba_mcp_protocolo():
     ia = json.loads(t6) if t6 else {}
     yield ('MCP protocolo: tools/call ai_loop con optimizacion',
            not r6.get('isError') and ia.get('optimizacion', {}).get('ok')
-           and ia['resumen']['aceptadas'] == 6, t6[:120])
+           and ia['resumen']['aceptadas'] == 10, t6[:120])
     r7, t7 = contenido(7)
     yield ('MCP protocolo: herramienta desconocida devuelve isError',
            r7.get('isError') and 'desconocida' in t7, t7)
@@ -853,7 +853,7 @@ def prueba_cli_agentes():
         rc, out, err = _cli('profile', valido)
         pj = json.loads(out) if out.strip().startswith('{') else {}
         yield ('CLI profile informa reglas IA verificadas',
-               rc == 0 and pj.get('ia_verificada', {}).get('reglas_aceptadas') == 6
+               rc == 0 and pj.get('ia_verificada', {}).get('reglas_aceptadas') == 10
                and pj.get('rc') == 5, (rc, pj.get('ia_verificada'), pj.get('rc'), err[:120]))
         rc, out, err = _cli('fmt', feo)
         yield ('CLI fmt formatea', rc == 0 and '    return 0;' in out, (rc, out[:80], err[:80]))

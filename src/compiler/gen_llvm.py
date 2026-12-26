@@ -31,19 +31,18 @@ CMP_FLT = {'lt': 'olt', 'gt': 'ogt', 'eq': 'oeq', 'ne': 'une', 'le': 'ole', 'ge'
 
 
 def _fmt_float(v, es_float=False):
+    import math
     import struct
     texto = str(v)
     try:
         x = float(texto)
     except (ValueError, TypeError):
         return texto
-    if 'e' in texto.lower():
-        mant, exp = re.split('[eE]', texto, 1)
-        if '.' not in mant:
-            mant += '.0'
-        return mant + 'e' + exp
     if es_float:
-        x = struct.unpack('<f', struct.pack('<f', x))[0]
+        try:
+            x = struct.unpack('<f', struct.pack('<f', x))[0]
+        except OverflowError:
+            x = math.copysign(float('inf'), x)
     return '0x%016X' % struct.unpack('<Q', struct.pack('<d', x))[0]
 
 
@@ -84,7 +83,7 @@ def llvm_de_ir(ir_texto):
     reservados_llvm.update(('__r', '__env', '__envp', '__envcopy'))
     modo_closures = _usa_closures(ir_texto)
     usa_mem = bool('make_closure ' in ir_texto or ' = alloc ' in ir_texto
-                   or 'liberar ' in ir_texto or '__rt_memoria_' in ir_texto)
+                   or '__rt_memoria_' in ir_texto)
     structs = {}       # nombre -> [(campo, tipo genesis)]
     orden_structs = []
     firmas = {}        # nombre -> tipo llvm retorno

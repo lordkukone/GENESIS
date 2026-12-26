@@ -41,12 +41,13 @@ ENV['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
 
 def prepara(fuente):
     ast = parsear(fuente)
-    analiza(ast, pruebas_internas=True)
+    internas = '__rt_memoria_' in fuente
+    analiza(ast, pruebas_internas=internas)
     ir = a_ir(ast)
-    exige_ir_valida(ir)
+    exige_ir_valida(ir, pruebas_internas=internas)
     ir_ssa = a_ssa(ir)
-    exige_ir_valida(ir_ssa, exigir_ssa=True)
-    analiza_efectos(ast)
+    exige_ir_valida(ir_ssa, exigir_ssa=True, pruebas_internas=internas)
+    analiza_efectos(ast, pruebas_internas=internas)
     return ir
 
 
@@ -1001,6 +1002,27 @@ fn main() -> i32 {
     return 0;
 }
 ''', '2 0\n'),
+    ('mover_y_reasignar_en_bucle', r'''
+module refs;
+use std::vec;
+fn main() -> i32 {
+    let mut v = Vec<i32>::nuevo();
+    mut i = 0;
+    while i < 3 {
+        v = Vec<i32>::nuevo();
+        v.push(i + 1);
+        let w = v;
+        i += 1;
+    }
+    for j in 0..2 {
+        v = Vec<i32>::nuevo();
+        v.push(j + 1);
+        let w = v;
+    }
+    println("{}", i);
+    return 0;
+}
+''', '3\n'),
 ]
 
 NEGATIVOS = [
@@ -1524,6 +1546,53 @@ fn main() -> i32 {
         E::B => { v = Vec<i32>::nuevo(); },
     }
     return v.len();
+}
+""", 'uso despues de mover: v'),
+    ('move_while_siguiente_iteracion', r"""
+module refs;
+use std::vec;
+fn main() -> i32 {
+    let v = Vec<i32>::nuevo();
+    mut i = 0;
+    while i < 2 {
+        let w = v;
+        i += 1;
+    }
+    return 0;
+}
+""", 'uso despues de mover: v'),
+    ('move_for_siguiente_iteracion', r"""
+module refs;
+use std::vec;
+fn main() -> i32 {
+    let v = Vec<i32>::nuevo();
+    for i in 0..2 {
+        let w = v;
+    }
+    return 0;
+}
+""", 'uso despues de mover: v'),
+    ('move_antes_de_bucle_reasigna_en_cuerpo', r"""
+module refs;
+use std::vec;
+fn main() -> i32 {
+    let mut v = Vec<i32>::nuevo();
+    let w = v;
+    while argv(1) > 0 {
+        v = Vec<i32>::nuevo();
+    }
+    return v.len();
+}
+""", 'uso despues de mover: v'),
+    ('move_en_bucle_uso_en_condicion', r"""
+module refs;
+use std::vec;
+fn main() -> i32 {
+    let v = Vec<i32>::nuevo();
+    while v.len() < 2 {
+        let w = v;
+    }
+    return 0;
 }
 """, 'uso despues de mover: v'),
     ('doble_await', r"""

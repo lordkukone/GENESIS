@@ -225,9 +225,9 @@ Lectura medida, sin afirmar mejora de rendimiento:
   triviales, DCE a punto fijo y reducción de llamadas por inlining (73/73 en
   `tests/correr_optimizador.py`).
 
-## 8. Pases SSA reales SCCP y CSE/GVN (25/12/2026)
+## 8. Pases SSA reales SCCP y CSE/GVN (25/12/2026; §8.3 y §8.4 del 24/12/2026; §8.5 del 26/12/2026)
 
-Comando reproducible:
+Comando reproducible para §8.1 y §8.2 (medidos el 25/12/2026):
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_optimizador_ssa.py --runs 3
@@ -235,8 +235,9 @@ PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_optimizador_ssa.py --runs 3
 
 Entorno: Windows-11-10.0.26300-SP0, Python 3.12.9. Corpus: 84 programas
 validos con `main` en `tests/programas`; 3 ejecuciones de `optimiza_ssa`.
+Estos datos de entorno y corpus corresponden a §8.1 y §8.2 (25/12/2026).
 
-### 8.1 Tamano del codigo
+### 8.1 Tamano del codigo (25/12/2026)
 
 | Magnitud | Antes | Despues | Cambio |
 |---|---:|---:|---:|
@@ -251,7 +252,7 @@ validos con `main` en `tests/programas`; 3 ejecuciones de `optimiza_ssa`.
 sin optimizar, SCCP reduce 1387 → 1356 lineas SSA y 62 → 50 `brfalse`; CSE
 crea 80 `alias` (cada uno elimina una expresion repetida).
 
-### 8.2 Tiempo del optimizador
+### 8.2 Tiempo del optimizador (25/12/2026)
 
 | Medicion | Mediana (min-max) | Coste medio |
 |---|---:|---:|
@@ -259,7 +260,10 @@ crea 80 `alias` (cada uno elimina una expresion repetida).
 | SCCP aislado | 28,07 ms (24,44-30,02 ms) | - |
 | CSE aislado | 13,89 ms (11,11-16,43 ms) | - |
 
-### 8.3 Coste de compilacion actual
+### 8.3 Coste de compilacion actual (24/12/2026)
+
+Esta subseccion conserva la medicion del 24/12/2026: no se volvio a medir el
+25/12/2026 y usa un corpus anterior, distinto del de §8.1 y §8.2.
 
 `PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_compilador.py 3` imprime
 103 `.gen` totales, 73 validos compilados y 817 lineas; el conjunto no es
@@ -276,7 +280,10 @@ La via optimizada añade ~170,5 ms de mediana sobre el corpus actual (incluye
 SCCP, CSE, alias, IA verificada, e-graph, inline y DCE). No es una mejora de
 velocidad de compilacion; es el coste medido de los pases.
 
-### 8.4 Ejecucion
+### 8.4 Ejecucion (24/12/2026)
+
+Esta subseccion conserva la medicion del 24/12/2026: no se volvio a medir el
+25/12/2026.
 
 `PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_ejecucion.py --runs 3
 --warmup 1` (2 workloads, 2.000.000 iteraciones, `-O2`, salidas validadas:
@@ -291,6 +298,29 @@ Working set pico ~3,65-3,85 MiB en todas las vias. Las diferencias entre
 SSA+LLVM y SSA+LLVM optimizada quedan dentro del ruido (y el rango de SSA+LLVM
 en `bucle_entero` es 24,45-47,84 ms); no se afirma mejora ni regresion de
 tiempo de ejecucion.
+
+### 8.5 Ahorro del precalculo de mascaras en ramas constantes (26/12/2026)
+
+`PYTHONDONTWRITEBYTECODE=1 python benchmarks/bench_optimizador_ssa.py --runs 3`
+incluye un caso sintetico con una cadena anidada de 300 ramas constantes,
+900 bloques y efectos I/O y panico (`println`/`assert`) en ambos brazos. SCCP
+pliega las 300 ramas y aplica 1500 cambios. La columna "sin precalculo" mide
+el recorrido del subgrafo por rama de la version anterior, solo como
+referencia dentro del mismo benchmark:
+
+| Medicion | Mediana (min-max) |
+|---|---:|
+| SCCP completo con precalculo | 27,02 ms (26,82-27,41 ms) |
+| Fase de mascaras con precalculo | 2,33 ms (2,32-2,46 ms) |
+| Fase de mascaras sin precalculo (referencia) | 864,71 ms (863,55-870,42 ms) |
+
+La fase de mascaras pasa de 864,71 ms a 2,33 ms: ~371,8 veces menos tiempo.
+En una comparacion ejecutada contra la version anterior completa del modulo
+(`4e2fe67^`), SCCP completo paso de 873,34 ms a 27,24 ms (~32 veces menos).
+El corpus actual no muestra este efecto porque sus funciones tienen pocas
+ramas constantes con efectos; esta prueba sintetica aisla el motivo del
+precalculo y confirma que el coste crece de forma lineal con las ramas en
+lugar de cuadratica.
 
 ## 9. Lo que no está medido
 

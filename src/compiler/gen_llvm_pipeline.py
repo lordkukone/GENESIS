@@ -6,8 +6,9 @@ Incluye:
     dentro de funciones `define`);
   - uso opcional de `opt`/`llc`/`llvm-as` si existen en el entorno;
   - compilacion con clang a `.ll`, `.s`, `.o` o ejecutable, con nivel -O0..-O3,
-    info de depuracion `-g`, y soporte PGO (`-fprofile-generate`/`-fprofile-use`)
-    cuando el backend lo permite.
+    info de depuracion `-g`, soporte PGO (`-fprofile-generate`/`-fprofile-use`)
+    cuando el backend lo permite y LTO con `-flto -fuse-ld=lld` usando el lld
+    de LLVM si esta instalado.
 
 No requiere que `opt`/`llc`/`mlir-opt` existan: si faltan, lo informa y usa
 clang directamente. `herramientas()` devuelve el estado medido del entorno.
@@ -48,6 +49,14 @@ _MLIR_CANDIDATOS = [
     r'C:\Program Files\LLVM\bin\mlir-opt.exe',
     '/usr/bin/mlir-opt', '/usr/local/bin/mlir-opt',
 ]
+_LLD_CANDIDATOS = [
+    r'C:\Program Files\LLVM\bin\ld.lld.exe',
+    r'C:\Program Files\LLVM\bin\lld-link.exe',
+    r'C:\Program Files\LLVM\bin\lld.exe',
+    '/usr/bin/ld.lld', '/usr/local/bin/ld.lld',
+    '/usr/bin/lld', '/usr/local/bin/lld',
+    '/usr/lib/llvm/bin/ld.lld',
+]
 
 
 def _busca(nombres, candidatos):
@@ -70,6 +79,7 @@ def herramientas():
         'llvm-as': _busca(['llvm-as'], []),
         'llvm-config': _busca(['llvm-config'], []),
         'mlir-opt': _busca(['mlir-opt'], _MLIR_CANDIDATOS),
+        'lld': _busca(['ld.lld', 'lld-link', 'lld'], _LLD_CANDIDATOS),
         'gdb': _busca(['gdb'], []),
         'lldb': _busca(['lldb'], []),
     }
@@ -300,7 +310,20 @@ def compila_llvm(ir_texto, salida, opt=2, ssa=False, optimizar_ssa=False,
             cmd.insert(2, '-fprofile-use')
         if lto:
             cmd.insert(2, '-flto')
-        _ejecuta(cmd)
+            if formato == 'exe':
+                cmd.insert(2, '-fuse-ld=lld')
+        env = None
+        if lto:
+            env = dict(os.environ)
+            dirs = []
+            for ruta_tool in (clang, tools.get('lld')):
+                if ruta_tool:
+                    d_bin = os.path.dirname(ruta_tool)
+                    if d_bin not in dirs:
+                        dirs.append(d_bin)
+            if dirs:
+                env['PATH'] = os.pathsep.join(dirs) + os.pathsep + env.get('PATH', '')
+        _ejecuta(cmd, env=env)
         return informe
     finally:
         shutil.rmtree(d, ignore_errors=True)

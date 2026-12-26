@@ -46,7 +46,7 @@ ENV['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
 
 def prepara(fuente):
     ast = parsear(fuente)
-    analiza(ast, pruebas_internas=True)
+    analiza(ast)
     ir = a_ir(ast)
     exige_ir_valida(ir)
     ir_ssa = a_ssa(ir)

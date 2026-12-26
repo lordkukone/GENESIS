@@ -54,15 +54,15 @@ Orden decidido con Kuki para hacer GENESIS "el mejor":
 5. Polyhedral (Polly) .............. optimizar bucles anidados
 6. IA verificada (autopilot) ....... la IA propone, el compilador verifica
 
-## P1 - estado real (23/12/2026, rama buffy/p0-ssa-completa, base feat/genesis-arquitectura-10)
-Medido en 19 suites, todas en verde: 83 ficheros `.gen` (61 validos, incl. `lib.gen` saltado,
-+ 22 tests de error) = 83/83 en C y 83/83 en LLVM con 8/8 regresiones LLVM; 83/83 por
-SSA+LLVM con 30 nodos phi, 5/5 regresiones SSA y 11/11 regresiones SSA de valores (structs, arrays y fn; sin `slot`/`load`/`store`); 83/83 en diferencial C vs LLVM vs SSA;
-verificador 66/66 IR validas, 41 casos invalidos rechazados, 4 regresiones CFG y 9 regresiones de efectos;
-optimizador 73/73 (plegado entero/bool/flotante/casts en SSA, alias y `phi` triviales, DCE a punto fijo con `phi`, inlining encadenado de un bloque, DCE con efectos en slots y SSA, verificación de efectos, compatible sin efectos); constantes 85/85;
-genericos y structs genericos 111/111;
-`Option`/`Result` 53/53; enums y patrones 127/127 (con métodos en `impl` de enums genéricos, acceso/destructuring de tuplas y variantes anidadas en variantes/structs/tuplas/Option/Result); efectos 59/59; memoria y ownership 24/24; buffering GPU 48/48; Vulkan 20/20 en la corrida del 23/12/2026;
-verificador AST 17/17; fuzzing 24/24 (con enums/match generados y negativos); tipos comunes 32/32; tipos IR 9/9 (golden 60/60);
+## P1 - estado real (actualizado 26/12/2026, rama buffy/p0-ssa-completa, base feat/genesis-arquitectura-10)
+Medido el 26/12/2026 en 30 suites, todas en verde: 108 ficheros `.gen` de prueba en `tests/programas`
+(85 válidos: 84 con `main` y `lib.gen` saltado, + 23 tests de error; 111 `.gen` en `tests/`) = 108/108 en C y 108/108 en LLVM con 9/9 regresiones LLVM; 108/108 por
+SSA+LLVM con 39 nodos phi, 5/5 regresiones SSA y 22/22 regresiones SSA de valores (structs, arrays, closures y fn; sin `slot`/`load`/`store`); 108/108 en diferencial C vs LLVM vs SSA;
+verificador 85/85 IR validas, 45 casos invalidos rechazados, 5 regresiones CFG, 10 regresiones de efectos y 4 temporales;
+optimizador 76/76 (plegado entero/bool/flotante/casts en SSA, alias y `phi` triviales, DCE a punto fijo con `phi`, inlining encadenado de un bloque, DCE con efectos en slots y SSA, verificación de efectos, compatible sin efectos); constantes 100/100;
+genericos y structs genericos 119/119;
+`Option`/`Result` 53/53; enums y patrones 147/147 (con métodos en `impl` de enums genéricos, acceso/destructuring de tuplas y variantes anidadas en variantes/structs/tuplas/Option/Result); efectos 69/69; memoria y ownership 48/48; buffering GPU 56/56; Vulkan 21/21 en la corrida del 26/12/2026;
+verificador AST 17/17; fuzzing 29/29 (con enums/match generados, negativos y fuzzer diferencial C/LLVM/SSA/SSA-opt de SSA crudo vs SSA-opt); tipos comunes 32/32; tipos IR 10/10 (golden 84/84); referencias 141/141 y lifetimes 32/32;
 span OK. Constantes incluye IR104, desplazamientos sin UB y panicos de desplazamientos y
 casts flotante→i32 en C/LLVM/SSA.
 Implementado: IR tipada (i32/f32/f64/bool/str/struct/array), casts `as`, CFG,
@@ -77,7 +77,7 @@ alias por raiz con seguridad de bucles y DCE del optimizador asistida por efecto
 (pureza, escrituras y pánico aritmético en slots y SSA, conservando pánico potencial), verificador de IR con contraste de efectos IR108/IR109, verificador AST, fuzzing determinista, mapas de
 tipos unificados, buffering CUDA en backend directo, backend grafico Vulkan independiente,
 `argv(i)` y benchmark de ejecucion/memoria C vs LLVM vs SSA+LLVM (`benchmarks/bench_ejecucion.py`).
-Pendiente (no implementado): MLIR, prestamos/lifetimes completos y referencias (ownership minimo ya existe), async/await/hilos/canales,
+Pendiente (no implementado): MLIR, prestamos/lifetimes completos (referencias y NLL minimos ya existen), async/await/hilos/canales,
 paquetes/biblioteca estandar/enlazado general, closures con captura, retorno de tipo
 `fn`, tipos `fn` anidados o en arrays/structs, traits con despacho dinamico, associated
 types, const generics, funciones/metodos genericos como valor, GPU/Tensor/RT en la IR,

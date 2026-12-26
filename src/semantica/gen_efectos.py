@@ -49,19 +49,19 @@ import sys
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(RAIZ, '..', 'parser'))
+sys.path.insert(0, os.path.join(RAIZ, '..', 'ir'))
 from gen_parser import parsear, parsear_archivo, nombres_patron  # noqa: E402
 from gen_tipos import analiza, _eval_constante_i32  # noqa: E402
+from gen_stdlib_rt import RT_FIRMAS_PRUEBAS  # noqa: E402
 
 BUILTINS = ('println', 'lee', 'argv', 'leer_fichero', 'escribir_fichero', 'to_str',
             'len', '__rt_str_len')
-# Helpers de memoria interna: no son parte del lenguaje, solo pruebas.
-BUILTINS_PRUEBAS = ('__rt_memoria_viva', '__rt_memoria_liberar')
 BUILTINS_METODOS = ('Vec_',)
 
 
-def _es_builtin(nombre):
-    return (nombre in BUILTINS or nombre in BUILTINS_PRUEBAS
-            or nombre.startswith(BUILTINS_METODOS))
+def _es_builtin(nombre, pruebas_internas=False):
+    return (nombre in BUILTINS or nombre.startswith(BUILTINS_METODOS)
+            or (pruebas_internas and nombre in RT_FIRMAS_PRUEBAS))
 
 
 def _indice_en_rango(nodo):
@@ -124,8 +124,9 @@ class _Ef(object):
 
 
 class _Analizador(object):
-    def __init__(self, definiciones):
+    def __init__(self, definiciones, pruebas_internas=False):
         self.defs = definiciones
+        self.pruebas_internas = bool(pruebas_internas)
         self.id_loop = 0
         self.fn_actual = None
         self.ambitos = []
@@ -270,7 +271,7 @@ class _Analizador(object):
                     ef.llamadas.add(nombre)
                 elif nombre == '__rt_str_len':
                     ef.llamadas.add(nombre)
-                elif nombre in BUILTINS_PRUEBAS:
+                elif self.pruebas_internas and nombre in RT_FIRMAS_PRUEBAS:
                     ef.memoria = True
                     ef.llamadas.add(nombre)
                 elif nombre in self.defs:
@@ -283,7 +284,7 @@ class _Analizador(object):
                 ef.une(self._analiza_expr(fn.attrs['base']))
                 nombre = fn.attrs['nombre']
                 ef.llamadas.add(nombre)
-                if nombre not in self.defs and not _es_builtin(nombre):
+                if nombre not in self.defs and not _es_builtin(nombre, self.pruebas_internas):
                     ef.llamadas_indirectas.add(nombre)
             else:
                 ef.une(self._analiza_expr(fn))
@@ -494,14 +495,15 @@ def _recolecta_definiciones(ast):
     return defs, orden
 
 
-def analiza_efectos(ast):
+def analiza_efectos(ast, pruebas_internas=False):
     """Analiza efectos, alias por raiz y seguridad de bucles del AST tipado.
 
     Requiere que `gen_tipos.analiza(ast)` se haya ejecutado antes.
+    `pruebas_internas` habilita los helpers `__rt_memoria_*` de pruebas.
     Devuelve un dict serializable a JSON.
     """
     defs, orden = _recolecta_definiciones(ast)
-    analizador = _Analizador(defs)
+    analizador = _Analizador(defs, pruebas_internas=pruebas_internas)
     crudos = {}
     for nombre in orden:
         crudos[nombre] = analizador.analiza_fn(nombre, defs[nombre])
@@ -519,7 +521,7 @@ def analiza_efectos(ast):
             if not puras[nombre]:
                 continue
             for c in ef.llamadas:
-                if _es_builtin(c):
+                if _es_builtin(c, pruebas_internas):
                     continue
                 if c not in puras or not puras[c]:
                     puras[nombre] = False
@@ -568,7 +570,7 @@ def analiza_efectos(ast):
         for nombre in sorted(reg['conflictos']):
             motivos.add('escritura_compartida:' + nombre)
         for c in sorted(ef_c.llamadas):
-            if _es_builtin(c):
+            if _es_builtin(c, pruebas_internas):
                 continue
             if c not in puras:
                 motivos.add('llamada_desconocida:' + c)
@@ -606,13 +608,13 @@ def analiza_efectos(ast):
 def analiza_texto(texto, pruebas_internas=False):
     ast = parsear(texto)
     analiza(ast, pruebas_internas=pruebas_internas)
-    return analiza_efectos(ast)
+    return analiza_efectos(ast, pruebas_internas=pruebas_internas)
 
 
 def analiza_archivo(ruta, pruebas_internas=False):
     ast = parsear_archivo(ruta)
     analiza(ast, pruebas_internas=pruebas_internas)
-    return analiza_efectos(ast)
+    return analiza_efectos(ast, pruebas_internas=pruebas_internas)
 
 
 def main():

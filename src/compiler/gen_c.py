@@ -60,7 +60,7 @@ def c_de_ir(ir_texto):
     reservados_c = set(re.findall(r'%([A-Za-z_]\w*)', sin_cadenas))
     modo_closures = _usa_closures(ir_texto)
     usa_mem = bool('make_closure ' in ir_texto or ' = alloc ' in ir_texto
-                   or 'liberar ' in ir_texto or '__rt_memoria_' in ir_texto)
+                   or '__rt_memoria_' in ir_texto)
     structs = {}
     orden_structs = []
     fns = []

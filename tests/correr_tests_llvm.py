@@ -71,7 +71,7 @@ fn main() -> i32 {
     %t2 = const 0
     ret %t2
 }''',
-     'rc': 0, 'contiene': ['1.0e20']},
+     'rc': 0, 'contiene': ['0x4415AF1D80000000']},
     {'nombre': 'fcmp_ne_une',
      'ir': '''fn main() -> i32 {
     %t1 = fconst 1.0

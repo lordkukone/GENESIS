@@ -367,6 +367,16 @@ def regresiones_cfg():
     pruebas.append(('panic_como_terminador', not ds,
                     'panic cuenta como terminador en funcion no void'))
 
+    ir_mem = '''fn main() -> i32 {
+    %t1 = call __rt_memoria_viva()
+    %t2 = const 0
+    ret %t2
+}'''
+    oculto = bool(verificar_ir(ir_mem))
+    permitido = not verificar_ir(ir_mem, pruebas_internas=True)
+    pruebas.append(('helper_memoria_solo_pruebas', oculto and permitido,
+                    'oculto=%s permitido=%s' % (oculto, permitido)))
+
     ir_etiquetas = '''fn main() -> i32 {
     %t1 = boolconst 1
     brfalse %t1, .sino

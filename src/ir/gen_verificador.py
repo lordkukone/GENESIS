@@ -14,8 +14,10 @@ Comprueba, por funcion:
     aritmetico y pureza contra el resultado de `gen_efectos.analiza_efectos`
 
 API:
-    diagnosticos = verificar_ir(texto, exigir_ssa=False, efectos=None)
-    exige_ir_valida(texto, exigir_ssa=False, efectos=None)
+    diagnosticos = verificar_ir(texto, exigir_ssa=False, efectos=None,
+                                pruebas_internas=False)
+    exige_ir_valida(texto, exigir_ssa=False, efectos=None,
+                    pruebas_internas=False)
     programa = analizar_ir(texto)
 """
 import os
@@ -29,7 +31,7 @@ from gen_tipos_ir import (  # noqa: E402
     desplazamiento_valido as _desplazamiento_valido,
     valor_desplazamiento as _valor_desplazamiento,
     div_entera as _div_entera, elem_array, info_array_tipo, longitud_array)
-from gen_stdlib_rt import RT_FIRMAS_TODAS  # noqa: E402
+from gen_stdlib_rt import RT_FIRMAS, RT_FIRMAS_PRUEBAS  # noqa: E402
 from gen_gpu_ir import parse_linea_gpu, es_prefijo_gpu  # noqa: E402
 
 CONST_INT = re.compile(r'^-?\d+$')
@@ -342,7 +344,6 @@ _OPS_ARIT_PANICO_BIN = {'+', '-', '*', '/', '%', '<<', '>>'}
 _CAMPOS_TRANSITIVOS = ('io', 'entorno', 'panico', 'panico_aritmetico',
                        'gpu', 'memoria', 'llamada_indirecta')
 _RT_PURAS = {'__rt_str_concat', '__rt_i32_a_str', '__rt_str_len'}
-_RT_MEMORIA_PRUEBAS = {'__rt_memoria_viva', '__rt_memoria_liberar'}
 
 
 def _mapa_funciones_efectos(efectos):
@@ -374,7 +375,8 @@ def _cierra_efectos(directo):
     return cerrado
 
 
-def _resumen_efectos_programa(programa, funciones_con_for=None):
+def _resumen_efectos_programa(programa, funciones_con_for=None,
+                              pruebas_internas=False):
     declaradas = {f['nombre'] for f in programa['funcs']}
     directo = {}
     for f in programa['funcs']:
@@ -414,7 +416,7 @@ def _resumen_efectos_programa(programa, funciones_con_for=None):
                 info['panico_aritmetico'] = True
             elif op == 'call':
                 fn = c['fn']
-                if fn in _RT_MEMORIA_PRUEBAS:
+                if pruebas_internas and fn in RT_FIRMAS_PRUEBAS:
                     info['memoria'] = True
                     continue
                 if fn in _RT_PURAS or fn.startswith('__rt_vec_'):
@@ -456,7 +458,8 @@ def _pureza_efectos_ir(resumen):
             for n, d in resumen.items()}
 
 
-def _verifica_efectos_ir(programa, diagnosticos, efectos):
+def _verifica_efectos_ir(programa, diagnosticos, efectos,
+                         pruebas_internas=False):
     esperado, presencia = _resumen_efectos_ast(efectos)
     if not esperado:
         return
@@ -466,7 +469,8 @@ def _verifica_efectos_ir(programa, diagnosticos, efectos):
     if isinstance(bucles, list):
         con_for = {b.get('funcion') for b in bucles
                    if isinstance(b, dict) and b.get('tipo') == 'for'}
-    real = _resumen_efectos_programa(programa, con_for)
+    real = _resumen_efectos_programa(programa, con_for,
+                                     pruebas_internas=pruebas_internas)
     puras_ir = _pureza_efectos_ir(real)
     lineas_fn = {f['nombre']: f['linea'] for f in programa['funcs']}
     for nombre in sorted(esperado):
@@ -497,7 +501,8 @@ def _verifica_efectos_ir(programa, diagnosticos, efectos):
                         nombre, esperada, puras_ir.get(nombre, False))))
 
 
-def verificar_ir(texto, exigir_ssa=False, efectos=None):
+def verificar_ir(texto, exigir_ssa=False, efectos=None,
+                 pruebas_internas=False):
     try:
         programa = analizar_ir(texto)
     except ErrorIR as e:
@@ -537,7 +542,10 @@ def verificar_ir(texto, exigir_ssa=False, efectos=None):
 
     # definiciones de funciones: primero recoger genericos (tipos no conocidos en la firma)
     firmas = {}
-    for nombre_rt, (ret_rt, params_rt) in RT_FIRMAS_TODAS.items():
+    rt = dict(RT_FIRMAS)
+    if pruebas_internas:
+        rt.update(RT_FIRMAS_PRUEBAS)
+    for nombre_rt, (ret_rt, params_rt) in rt.items():
         firmas[nombre_rt] = {'ret': ret_rt, 'params': list(params_rt),
                              'gen': set(), 'firma': (ret_rt, tuple(params_rt))}
     def _array_malformado(t):
@@ -1461,12 +1469,15 @@ def verificar_ir(texto, exigir_ssa=False, efectos=None):
                     nro = b.numeros[-1] if b.numeros else f['linea']
                     diagnosticos.append(Diagnostico(nro, 'IR086', 'sucesor inexistente %s' % s))
     if efectos is not None:
-        _verifica_efectos_ir(programa, diagnosticos, efectos)
+        _verifica_efectos_ir(programa, diagnosticos, efectos,
+                             pruebas_internas=pruebas_internas)
     return diagnosticos
 
 
-def exige_ir_valida(texto, exigir_ssa=False, efectos=None):
-    diags = verificar_ir(texto, exigir_ssa=exigir_ssa, efectos=efectos)
+def exige_ir_valida(texto, exigir_ssa=False, efectos=None,
+                    pruebas_internas=False):
+    diags = verificar_ir(texto, exigir_ssa=exigir_ssa, efectos=efectos,
+                         pruebas_internas=pruebas_internas)
     if diags:
         raise ErrorIR(diags)
     return True

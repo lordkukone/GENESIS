@@ -56,6 +56,7 @@ class Baja:
         self.celdas = {}
         self.capturas = {}
         self.refs_proy = {}
+        self.ref_rebind = {}
         self.firmas_patron = {}
         self.ref_fns = {}
         self.fn_ref_meta = None
@@ -207,7 +208,11 @@ class Baja:
                 self.emite('setfield %%%s, ret, %s' % (slot, v))
             for r in meta['mut_refs']:
                 t = self.temp()
-                self.emite('%s = load %%%s' % (t, r.get('slot', r['nombre'])))
+                st = self.ref_rebind.get(r['nombre'])
+                if st is not None and st.get('snapshot_slot') is not None:
+                    self.emite('%s = load %%%s' % (t, st['snapshot_slot']))
+                else:
+                    self.emite('%s = load %%%s' % (t, r.get('slot', r['nombre'])))
                 self.tipos[t] = r['tipo']
                 self.emite('setfield %%%s, p_%s, %s' % (slot, r['nombre'], t))
             rt = self.temp()
@@ -350,6 +355,7 @@ class Baja:
         self.lineas.append('fn %s(%s) -> %s {' % (fn.attrs['nombre'], ', '.join(plist), ret_hdr))
         for i, p in enumerate(params):
             pn = params_vis[i]
+            original = p.attrs['nombre']
             pt = self._tipo_ast(p.attrs['tipo'])
             rinfo = meta_ref['refs'].get(i)
             if rinfo is not None and rinfo['mut']:
@@ -357,6 +363,7 @@ class Baja:
                 self.tipos_slot[pn] = pt
                 self.emite('slot %s %%%s' % (pt, pn))
                 self.emite('store %%%s, %%%s' % (pn, '__in_' + pn))
+                self.ref_rebind[original] = {'orig_slot': pn, 'snapshot_slot': None}
                 continue
             if pt == 'fn':
                 self.slots.append(pn)
@@ -372,7 +379,6 @@ class Baja:
                     self._liga_let_patron(p.attrs['patron'], '%' + pn, pt,
                                           p.attrs.get('firmas_patron') or {})
                 continue
-            original = p.attrs['nombre']
             slot = self._reserva_slot_visible('p_' + pn, pt)
             self.renombres[original] = slot
             self.slots.append(slot)
@@ -380,6 +386,8 @@ class Baja:
             self.tipos['%' + slot] = pt
             self.emite('slot %s %%%s' % (pt, slot))
             self.emite('store %%%s, %%%s' % (slot, pn))
+            if rinfo is not None:
+                self.ref_rebind[original] = {'orig_slot': slot, 'snapshot_slot': None}
             if p.attrs.get('patron') is not None:
                 self._liga_let_patron(p.attrs['patron'], '%' + pn, pt,
                                       p.attrs.get('firmas_patron') or {})
@@ -1008,6 +1016,19 @@ class Baja:
         elif k == 'assign':
             target = s.attrs['target']
             op = s.attrs['op']
+            if s.attrs.get('rebind_ref') or target.attrs.get('rebind_ref'):
+                nombre_rb = target.attrs.get('nombre')
+                st = self.ref_rebind.get(nombre_rb)
+                if st is not None and st.get('snapshot_slot') is None:
+                    orig = st['orig_slot']
+                    tipo = self.tipos_slot.get(orig, 'i32')
+                    snap = self._crea_slot_oculto(tipo, 'rbsnap')
+                    v_orig = self.temp()
+                    self.emite('%s = load %%%s' % (v_orig, orig))
+                    self.tipos[v_orig] = tipo
+                    self.emite('store %%%s, %s' % (snap, v_orig))
+                    st['snapshot_slot'] = snap
+                return
             if target.kind == 'id' and target.attrs.get('nombre') in self.refs_proy:
                 nombre_r = target.attrs['nombre']
                 if op != '=':

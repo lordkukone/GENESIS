@@ -206,6 +206,97 @@ fn main() -> i32 {
     yield ('SCCP limpia phi de literal con predecesor muerto', ok_l,
            'cambios=%d salida=%r' % (cambios_l, salida_l))
 
+    ssa_pan = '''fn f() -> i32 {
+    %t1 = boolconst 0
+    %t2 = boolconst 1
+    brfalse %t1, .D
+.L:
+    assert %t2
+    %t3 = const 1
+    ret %t3
+.D:
+    %t4 = const 2
+    ret %t4
+}'''
+    salida_pan, cambios_pan = sccp_ssa(ssa_pan)
+    ok_pan = (cambios_pan == 0 and 'brfalse %t1, .D' in salida_pan
+              and 'assert %t2' in salida_pan
+              and verificar_ir(salida_pan, exigir_ssa=True) == [])
+    yield ('SCCP conserva rama muerta con panico', ok_pan,
+           'cambios=%d salida=%r' % (cambios_pan, salida_pan))
+
+    ssa_io = '''fn f() -> i32 {
+    %t1 = boolconst 0
+    brfalse %t1, .D
+.L:
+    %t2 = const "muerto"
+    println %t2
+    %t3 = const 1
+    ret %t3
+.D:
+    %t4 = const 2
+    ret %t4
+}'''
+    salida_io, cambios_io = sccp_ssa(ssa_io)
+    ok_io = (cambios_io == 0 and 'brfalse %t1, .D' in salida_io
+             and 'println %t2' in salida_io
+             and verificar_ir(salida_io, exigir_ssa=True) == [])
+    yield ('SCCP conserva rama muerta con efecto IO no presente en la viva',
+           ok_io, 'cambios=%d salida=%r' % (cambios_io, salida_io))
+
+    ssa_igual = '''fn f() -> i32 {
+    %t1 = boolconst 1
+    brfalse %t1, .L
+.L:
+    %t2 = const 3
+    ret %t2
+}'''
+    salida_ig, cambios_ig = sccp_ssa(ssa_igual)
+    ok_ig = (cambios_ig == 1 and 'jump .L' in salida_ig
+             and 'brfalse' not in salida_ig
+             and verificar_ir(salida_ig, exigir_ssa=True) == [])
+    yield ('SCCP pliega brfalse cuyo destino es tambien la caida', ok_ig,
+           'cambios=%d salida=%r' % (cambios_ig, salida_ig))
+
+    import gen_pases_ssa as gp
+    ssa_sin_rama = '''fn f(x: i32) -> i32 {
+    %t1 = const 2
+    %t2 = + 2, 3
+    %t3 = > %x, %t1
+    brfalse %t3, .L2
+.L1:
+    jump .L3
+.L2:
+    jump .L3
+.L3:
+    %t4 = phi i32 .L1: %t1, .L2: %t2
+    ret %t4
+}'''
+    orig_cfg = gp.construir_cfg
+    llamadas = [0]
+
+    def cuenta_cfg(*args, **kwargs):
+        llamadas[0] += 1
+        return orig_cfg(*args, **kwargs)
+
+    gp.construir_cfg = cuenta_cfg
+    try:
+        llamadas[0] = 0
+        salida_sr, cambios_sr = sccp_ssa(ssa_sin_rama)
+        cfg_sin_rama = llamadas[0]
+        llamadas[0] = 0
+        sccp_ssa(ssa)
+        cfg_con_rama = llamadas[0]
+    finally:
+        gp.construir_cfg = orig_cfg
+    ok_cfg = (cambios_sr == 1 and cfg_sin_rama == 1 and cfg_con_rama == 2
+              and '%t2 = const 5' in salida_sr
+              and 'brfalse %t3, .L2' in salida_sr
+              and verificar_ir(salida_sr, exigir_ssa=True) == [])
+    yield ('SCCP reutiliza el CFG cuando ninguna rama cambia', ok_cfg,
+           'cambios=%d cfg_sin_rama=%d cfg_con_rama=%d salida=%r' % (
+               cambios_sr, cfg_sin_rama, cfg_con_rama, salida_sr))
+
 
 def prueba_phi_constantes_equivalentes():
     ssa = '''fn f(x: i32) -> i32 {

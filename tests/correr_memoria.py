@@ -27,13 +27,15 @@ from gen_efectos import analiza_efectos  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_ssa import a_ssa  # noqa: E402
 from gen_verificador import exige_ir_valida  # noqa: E402
+from gen_c import c_de_ir  # noqa: E402
+from gen_llvm import llvm_de_ir  # noqa: E402
 from correr_diferencial import compara_vias  # noqa: E402
 from arnes import panico_correcto  # noqa: E402
 
 ENV = dict(os.environ)
 ENV['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
                + ENV.get('PATH', ''))
-PRUEBAS_ESPERADAS = 47
+PRUEBAS_ESPERADAS = 48
 
 
 def prepara(fuente):
@@ -105,6 +107,59 @@ def probar_panico(nombre, fuente, prefijo):
         return (ok, nombre, 'C=%r LLVM=%r SSA=%r' % (r_c, r_ll, r_ssa))
     except Exception as e:
         return (False, nombre, str(e)[:180])
+
+
+PROG_FN_SIN_CLOSURE = '''module t;
+fn doble(x: i32) -> i32 { return x * 2; }
+fn aplica(f: fn(i32) -> i32, x: i32) -> i32 { return f(x); }
+fn main() -> i32 {
+    let g: fn(i32) -> i32 = doble;
+    return aplica(g, 21);
+}
+'''
+
+PROG_CLOSURE = '''module refs;
+fn main() -> i32 {
+    mut n = 0;
+    let f = || { n += 1; };
+    f();
+    return n;
+}
+'''
+
+
+def probar_gestor_memoria_condicional():
+    try:
+        ir_fn, ssa_fn = prepara(PROG_FN_SIN_CLOSURE)
+        ir_cl, ssa_cl = prepara(PROG_CLOSURE)
+        marcas = ('make_closure ', ' = alloc ', '__rt_memoria_')
+        sin_mem_ir = not any(m in ir_fn for m in marcas)
+        c_fn = c_de_ir(ir_fn)
+        ll_fn = llvm_de_ir(ir_fn)
+        ssa_ll_fn = llvm_de_ir(ssa_fn)
+        marcas_c = ('__gen_mem_', 'calloc(', 'atexit(')
+        marcas_ll = ('__gen_mem_', '@calloc', '@atexit')
+        sin_mem_c = not any(m in c_fn for m in marcas_c)
+        sin_mem_ll = (not any(m in ll_fn for m in marcas_ll)
+                      and not any(m in ssa_ll_fn for m in marcas_ll))
+        con_mem_ir = 'make_closure ' in ir_cl
+        c_cl = c_de_ir(ir_cl)
+        ll_cl = llvm_de_ir(ir_cl)
+        ssa_ll_cl = llvm_de_ir(ssa_cl)
+        con_mem_c = ('__gen_mem_alloc' in c_cl
+                     and '__gen_mem_liberar_todo' in c_cl)
+        con_mem_ll = ('@__gen_mem_alloc' in ll_cl
+                      and '@__gen_mem_liberar_todo' in ll_cl
+                      and '@__gen_mem_alloc' in ssa_ll_cl
+                      and '@__gen_mem_liberar_todo' in ssa_ll_cl)
+        ok = (sin_mem_ir and sin_mem_c and sin_mem_ll
+              and con_mem_ir and con_mem_c and con_mem_ll)
+        detalle = ('fn_ir=%s fn_c=%s fn_ll=%s closure_ir=%s closure_c=%s closure_ll=%s'
+                   % (sin_mem_ir, sin_mem_c, sin_mem_ll,
+                      con_mem_ir, con_mem_c, con_mem_ll))
+        return (ok, 'gestor memoria solo con closures', detalle)
+    except Exception as e:
+        return (False, 'gestor memoria solo con closures', str(e)[:180])
 
 
 NEG_PRESTAMO_MUT_DENTRO = '''module t;
@@ -628,6 +683,9 @@ def main():
         PROG_SLOTS_RESERVADOS, 'slots')
     pruebas.append((ok, nombre, detalle))
 
+    ok, nombre, detalle = probar_gestor_memoria_condicional()
+    pruebas.append((ok, nombre, detalle))
+
     for nombre, fuente, prefijo in (
         ('panico indice dinamico fuera de rango', PROG_PANICO_DINAMICO, 'pd'),
         ('panico indice dinamico negativo', PROG_PANICO_NEGATIVO, 'pn'),
@@ -698,14 +756,18 @@ fn main() -> i32 {
             ok, detalle = espera_error(fuente, fragmento)
         pruebas.append((ok, nombre, detalle))
 
-    ef = analiza_efectos(parsear(NEG_PRESTAMO_MUT_DENTRO))
+    ast_mut = parsear(NEG_PRESTAMO_MUT_DENTRO)
+    analiza(ast_mut)
+    ef = analiza_efectos(ast_mut)
     escrituras = ef['funciones']['main']['escrituras']
     pruebas.append((
-        'm' in escrituras,
+        escrituras == ['x'],
         'prestamo mut en bloque: escritura en efectos',
         'escrituras=%r' % escrituras))
 
-    ef = analiza_efectos(parsear(NEG_EFECTOS_LOOP))
+    ast_loop = parsear(NEG_EFECTOS_LOOP)
+    analiza(ast_loop)
+    ef = analiza_efectos(ast_loop)
     loop = ef['bucles'][0] if ef['bucles'] else {}
     pruebas.append((
         'a' in ef['funciones']['main']['escrituras']

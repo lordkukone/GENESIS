@@ -243,9 +243,6 @@ _CAT_PANICO = 2
 _CAT_IO = 4
 _CAT_ENTORNO = 8
 _CAT_GPU = 16
-_CATS_NOMBRES = (
-    ('call', _CAT_CALL), ('panico', _CAT_PANICO), ('io', _CAT_IO),
-    ('entorno', _CAT_ENTORNO), ('gpu', _CAT_GPU))
 _RE_CALL_EFECTO = re.compile(r'\bcall\s+')
 
 
@@ -292,10 +289,13 @@ def _mascaras_efecto(cfg):
     return mascaras
 
 
-def _categorias_efecto(cfg, inicio):
-    """Categorias de efectos presentes en el subgrafo alcanzable desde inicio."""
-    m = _mascaras_efecto(cfg).get(inicio, 0)
-    return {nombre for nombre, bit in _CATS_NOMBRES if m & bit}
+def _caida_brfalse(b, objetivo):
+    succ = b.succ
+    if len(succ) > 1:
+        return succ[1]
+    if succ and succ[0] == objetivo:
+        return succ[0]
+    return None
 
 
 def _transforma_sccp(header, cuerpo):
@@ -364,8 +364,7 @@ def _transforma_sccp(header, cuerpo):
                     cond = _operando(mb.group(1), valores)
                     objetivo = mb.group(2)
                     succ = list(b.succ)
-                    caida = succ[1] if len(succ) > 1 else (
-                        succ[0] if len(succ) == 1 and succ[0] == objetivo else None)
+                    caida = _caida_brfalse(b, objetivo)
                     if cond[0] == 'c':
                         if cond[1] != 0:
                             destinos = [caida] if caida else []
@@ -402,9 +401,7 @@ def _transforma_sccp(header, cuerpo):
                 cond = _operando(mb.group(1), valores)
                 objetivo = mb.group(2)
                 if cond[0] == 'c':
-                    succ = list(b.succ)
-                    caida = succ[1] if len(succ) > 1 else (
-                        succ[0] if len(succ) == 1 and succ[0] == objetivo else None)
+                    caida = _caida_brfalse(b, objetivo)
                     if cond[1] != 0:
                         destino = caida
                     else:

@@ -334,7 +334,11 @@ class Parser:
                 elif self.es('mut'):
                     tok_p = self.mira()
                     self.come('mut')
-                    if self.es('('):
+                    if self.mira()[0] == 'ID' and self.mira()[1] == 'self':
+                        self.come()
+                        params.append(self._nodo('param', tok_p, nombre='self',
+                                                 mutable=True, tipo=receptor))
+                    elif self.es('('):
                         patron = self._patron_tupla()
                         self.come(':')
                         pt = self.tipo()

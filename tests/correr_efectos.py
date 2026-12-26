@@ -554,6 +554,15 @@ fn main() -> i32 {
                         for nombre, datos in cierre['funciones'].items()),
                     'la funcion sintetica de la lambda conserva su IO'))
 
+    oculto = False
+    try:
+        analiza_texto('''module t;
+fn main() -> i32 = __rt_memoria_viva()
+''')
+    except Exception as e:  # noqa: BLE001
+        oculto = 'funcion no declarada: __rt_memoria_viva' in str(e)
+    pruebas.append((oculto, 'helpers memoria ocultos sin pruebas_internas'))
+
     memoria = analiza_texto('''module t;
 fn libera() -> void { __rt_memoria_liberar(); }
 fn contador() -> i32 = __rt_memoria_viva()
