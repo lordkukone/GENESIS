@@ -111,19 +111,30 @@ int main(int argc, char** argv) {
 DXC = r"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe"
 GXX = r"C:\msys64\mingw64\bin\g++.exe"
 
-def genera_dx12_de_fuente(texto):
-    m = re.search(r"for\s+\w+\s+in\s+0\.\.(\d+)", texto)
-    n = int(m.group(1)) if m else 16777216
+def genera_dx12_de_fuente(texto, desc=None):
+    n = 16777216
     op = '+'
-    mo = re.search(r"=\s*\w+\[i\]\s*([+\-*])\s*\w+\[i\]", texto)
-    if mo: op = mo.group(1)
+    if desc:
+        n = int(desc.get('n') or n)
+        op = desc.get('op') or op
+    else:
+        m = re.search(r"for\s+\w+\s+in\s+0\.\.(\d+)", texto)
+        n = int(m.group(1)) if m else 16777216
+        mo = re.search(r"=\s*\w+\[i\]\s*([+\-*])\s*\w+\[i\]", texto)
+        if mo: op = mo.group(1)
     return HLSL.replace("@OP@", op), HOST.replace("@N@", str(n))
 
 def main(argv):
     if len(argv) < 2:
         print("uso: gen_dx12.py prog.gen"); return 2
     texto = open(argv[1], encoding="utf-8").read()
-    hl, ho = genera_dx12_de_fuente(texto)
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+        import gpu_desc
+        desc = gpu_desc.desc_de_archivo(argv[1])
+    except Exception:
+        desc = None
+    hl, ho = genera_dx12_de_fuente(texto, desc)
     d = tempfile.mkdtemp(prefix="genesis_dx12_")
     hf = os.path.join(d, "k.hlsl"); cso = os.path.join(d, "k.cso"); cf = os.path.join(d, "host.cpp"); exe = os.path.join(d, "dx12.exe")
     open(hf, "w", encoding="utf-8").write(hl); open(cf, "w", encoding="utf-8").write(ho)

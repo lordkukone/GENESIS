@@ -47,19 +47,30 @@ out.textContent = 'WEBGL2 transform-feedback add N=' + N + ': ' + (t1 - t0).toFi
 
 CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 
-def genera_webgl_de_fuente(texto):
-    m = re.search(r"for\s+\w+\s+in\s+0\.\.(\d+)", texto)
-    n = int(m.group(1)) if m else 1048576
+def genera_webgl_de_fuente(texto, desc=None):
+    n = 1048576
     op = '+'
-    mo = re.search(r"=\s*\w+\[i\]\s*([+\-*])\s*\w+\[i\]", texto)
-    if mo: op = mo.group(1)
+    if desc:
+        n = int(desc.get('n') or n)
+        op = desc.get('op') or op
+    else:
+        m = re.search(r"for\s+\w+\s+in\s+0\.\.(\d+)", texto)
+        n = int(m.group(1)) if m else 1048576
+        mo = re.search(r"=\s*\w+\[i\]\s*([+\-*])\s*\w+\[i\]", texto)
+        if mo: op = mo.group(1)
     return HTML.replace("@N@", str(n)).replace("@OP@", op)
 
 def main(argv):
     if len(argv) < 2:
         print("uso: gen_webgl.py prog.gen"); return 2
     texto = open(argv[1], encoding="utf-8").read()
-    html = genera_webgl_de_fuente(texto)
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+        import gpu_desc
+        desc = gpu_desc.desc_de_archivo(argv[1])
+    except Exception:
+        desc = None
+    html = genera_webgl_de_fuente(texto, desc)
     d = tempfile.mkdtemp(prefix="genesis_webgl_")
     f = os.path.join(d, "prog.html")
     open(f, "w", encoding="utf-8").write(html)

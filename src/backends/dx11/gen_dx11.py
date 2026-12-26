@@ -65,21 +65,32 @@ int main() {
 
 GXX = r"C:\msys64\mingw64\bin\g++.exe"
 
-def genera_dx11_de_fuente(texto):
-    m = re.search(r"for\s+\w+\s+in\s+0\.\.(\d+)", texto)
-    n = int(m.group(1)) if m else 16777216
+def genera_dx11_de_fuente(texto, desc=None):
+    n = 16777216
     op = '+'
-    mo = re.search(r"=\s*\w+\[i\]\s*([+\-*])\s*\w+\[i\]", texto)
-    if mo: op = mo.group(1)
+    if desc:
+        n = int(desc.get('n') or n)
+        op = desc.get('op') or op
+    else:
+        m = re.search(r"for\s+\w+\s+in\s+0\.\.(\d+)", texto)
+        n = int(m.group(1)) if m else 16777216
+        mo = re.search(r"=\s*\w+\[i\]\s*([+\-*])\s*\w+\[i\]", texto)
+        if mo: op = mo.group(1)
     return HOST.replace("@N@", str(n)).replace("@OP@", op)
 
 def main(argv):
     if len(argv) < 2:
         print("uso: gen_dx11.py prog.gen"); return 2
     texto = open(argv[1], encoding="utf-8").read()
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+        import gpu_desc
+        desc = gpu_desc.desc_de_archivo(argv[1])
+    except Exception:
+        desc = None
     d = tempfile.mkdtemp(prefix="genesis_dx11_")
     cf = os.path.join(d, "host.cpp"); exe = os.path.join(d, "dx.exe")
-    open(cf, "w", encoding="utf-8").write(genera_dx11_de_fuente(texto))
+    open(cf, "w", encoding="utf-8").write(genera_dx11_de_fuente(texto, desc))
     env = dict(os.environ); env["PATH"] = r"C:\msys64\mingw64\bin;" + env.get("PATH", "")
     r = subprocess.run([GXX, "-O2", "-I" + r"C:\msys64\mingw64\include", cf, "-o", exe, "-ld3d11", "-ld3dcompiler"],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)

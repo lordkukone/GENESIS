@@ -123,19 +123,30 @@ int main(int argc, char** argv) {
 VC = r"C:\VulkanSDK\1.4.363.0"
 GXX = r"C:\msys64\mingw64\bin\g++.exe"
 
-def genera_vulkan_de_fuente(texto):
-    m = re.search(r"for\s+\w+\s+in\s+0\.\.(\d+)", texto)
-    n = int(m.group(1)) if m else 16777216
+def genera_vulkan_de_fuente(texto, desc=None):
+    n = 16777216
     op = '+'
-    mo = re.search(r"=\s*\w+\[i\]\s*([+\-*])\s*\w+\[i\]", texto)
-    if mo: op = mo.group(1)
+    if desc:
+        n = int(desc.get('n') or n)
+        op = desc.get('op') or op
+    else:
+        m = re.search(r"for\s+\w+\s+in\s+0\.\.(\d+)", texto)
+        n = int(m.group(1)) if m else 16777216
+        mo = re.search(r"=\s*\w+\[i\]\s*([+\-*])\s*\w+\[i\]", texto)
+        if mo: op = mo.group(1)
     return SHADER.replace("@OP@", op), HOST.replace("@N@", str(n))
 
 def main(argv):
     if len(argv) < 2:
         print("uso: gen_vulkan.py prog.gen"); return 2
     texto = open(argv[1], encoding="utf-8").read()
-    sh, ho = genera_vulkan_de_fuente(texto)
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+        import gpu_desc
+        desc = gpu_desc.desc_de_archivo(argv[1])
+    except Exception:
+        desc = None
+    sh, ho = genera_vulkan_de_fuente(texto, desc)
     d = tempfile.mkdtemp(prefix="genesis_vk_")
     sc = os.path.join(d, "k.comp"); spv = os.path.join(d, "k.spv")
     hc = os.path.join(d, "host.cpp"); exe = os.path.join(d, "vk.exe")

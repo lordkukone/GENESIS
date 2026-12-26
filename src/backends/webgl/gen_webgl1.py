@@ -34,24 +34,35 @@ out.textContent += 'fb='+(st===36053?'COMPLETE':'0x'+st.toString(16))+' WEBGL1 r
 
 CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 
-def genera_webgl1_de_fuente(texto):
-    m = re.search(r"for\s+\w+\s+in\s+0\.\.(\d+)", texto)
-    n = int(m.group(1)) if m else 1048576
+def genera_webgl1_de_fuente(texto, desc=None):
+    n = 1048576
+    op = '+'
+    if desc:
+        n = int(desc.get('n') or n)
+        op = desc.get('op') or op
+    else:
+        m = re.search(r"for\s+\w+\s+in\s+0\.\.(\d+)", texto)
+        n = int(m.group(1)) if m else 1048576
+        mo = re.search(r"=\s*\w+\[i\]\s*([+\-*])\s*\w+\[i\]", texto)
+        if mo: op = mo.group(1)
     side = int(round(n ** 0.5))
     if side * side != n:
         side = 1024
-    op = '+'
-    mo = re.search(r"=\s*\w+\[i\]\s*([+\-*])\s*\w+\[i\]", texto)
-    if mo: op = mo.group(1)
     return HTML.replace("@W@", str(side)).replace("@H@", str(side)).replace("@OP@", op)
 
 def main(argv):
     if len(argv) < 2:
         print("uso: gen_webgl1.py prog.gen"); return 2
     texto = open(argv[1], encoding="utf-8").read()
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+        import gpu_desc
+        desc = gpu_desc.desc_de_archivo(argv[1])
+    except Exception:
+        desc = None
     d = tempfile.mkdtemp(prefix="genesis_webgl1_")
     f = os.path.join(d, "prog.html")
-    open(f, "w", encoding="utf-8").write(genera_webgl1_de_fuente(texto))
+    open(f, "w", encoding="utf-8").write(genera_webgl1_de_fuente(texto, desc))
     url = "file:///" + f.replace("\\", "/")
     r = subprocess.run([CHROME, "--headless=new", "--enable-unsafe-swiftshader", "--virtual-time-budget=60000", "--dump-dom", url], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
     out = r.stdout or ""
