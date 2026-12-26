@@ -198,6 +198,7 @@ class Ambito:
 
 FUNCIONES = {}
 CONSTANTES = {}
+_PRESTAMOS_CAPTURA = {}
 MATH_FN = {
     'abs': [(('i32',), 'i32', '__rt_math_abs_i32'),
             (('f32',), 'f32', '__rt_math_abs_f32'),
@@ -2433,7 +2434,8 @@ def _comprueba_lambda(n, amb, esperado=None):
         capturas.append((nombre, tp, por_ref))
         if nodo_decl is not None:
             nodo_decl.attrs.setdefault('lambdas_captura', []).append(capturas)
-    n.attrs['prestamos_captura'] = prestamos_captura
+    _PRESTAMOS_CAPTURA[id(n)] = prestamos_captura
+    n.attrs.pop('prestamos_captura', None)
     amb_lam = Ambito(amb)
     amb_lam.limite_lambda = amb_lam
     for p, tp in zip(params, tipos_p):
@@ -4025,7 +4027,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
             s.attrs['firma_fn'] = firma
         amb.comprueba_sin_sombra_prestada(s.attrs['nombre'])
         amb.declara(s.attrs['nombre'], t, s.attrs.get('mutable', False), nodo=s)
-        for amb_d_cap, nom_cap, mut_cap in valor.attrs.get('prestamos_captura', []):
+        for amb_d_cap, nom_cap, mut_cap in _PRESTAMOS_CAPTURA.get(id(valor), []):
             amb.prestamos_closure.append((amb_d_cap, nom_cap, mut_cap,
                                           s.attrs['nombre'], ()))
         return False
@@ -4962,6 +4964,7 @@ def analiza(ast, pruebas_internas=False):
     # 0) estado limpio en cada compilacion + funciones nativas y structs
     FUNCIONES.clear()
     CONSTANTES.clear()
+    _PRESTAMOS_CAPTURA.clear()
     PRESTAMO_CAMPO.clear()
     ORIGEN_REF_FN.clear()
     ESTRUCTURAS.clear()

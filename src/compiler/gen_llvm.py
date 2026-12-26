@@ -20,7 +20,8 @@ from gen_tipos_ir import (  # noqa: E402
     DESPLAZAMIENTO_MAX, TIPO_LLVM as TIPO, info_array_ir, registra_array_ir,
     registra_arrays_ir, tipo_a_llvm)
 from gen_ir import a_ir  # noqa: E402
-from gen_stdlib_rt import RT_FIRMAS, usa_runtime, rt_llvm_code, mem_llvm_code  # noqa: E402
+from gen_stdlib_rt import (RT_FIRMAS_TODAS, usa_runtime, rt_llvm_code,  # noqa: E402
+                           mem_llvm_code, tareas_llvm_code)
 
 BIN_INT = {'+': 'add', '-': 'sub', '*': 'mul', '/': 'sdiv', '%': 'srem',
            '<<': 'shl', '>>': 'ashr', '&': 'and', '|': 'or', '^': 'xor'}
@@ -29,16 +30,21 @@ CMP_PTR = {'<': 'ult', '>': 'ugt', '==': 'eq', '!=': 'ne', '<=': 'ule', '>=': 'u
 CMP_FLT = {'lt': 'olt', 'gt': 'ogt', 'eq': 'oeq', 'ne': 'une', 'le': 'ole', 'ge': 'oge'}
 
 
-def _fmt_float(v):
-    t = str(v)
-    if 'e' in t or 'E' in t:
-        mant, exp = re.split('[eE]', t, 1)
+def _fmt_float(v, es_float=False):
+    import struct
+    texto = str(v)
+    try:
+        x = float(texto)
+    except (ValueError, TypeError):
+        return texto
+    if 'e' in texto.lower():
+        mant, exp = re.split('[eE]', texto, 1)
         if '.' not in mant:
             mant += '.0'
         return mant + 'e' + exp
-    if '.' not in t:
-        t += '.0'
-    return t
+    if es_float:
+        x = struct.unpack('<f', struct.pack('<f', x))[0]
+    return '0x%016X' % struct.unpack('<Q', struct.pack('<d', x))[0]
 
 
 ESCAPES = {'n': '\n', 't': '\t', 'r': '\r', '\\': '\\', '"': '"', "'": "'", '0': '\x00'}
@@ -77,7 +83,8 @@ def llvm_de_ir(ir_texto):
     reservados_llvm = set(re.findall(r'%([A-Za-z_]\w*)', sin_cadenas))
     reservados_llvm.update(('__r', '__env', '__envp', '__envcopy'))
     modo_closures = _usa_closures(ir_texto)
-    usa_mem = bool(modo_closures or ' = alloc ' in ir_texto or '__rt_memoria_' in ir_texto)
+    usa_mem = bool('make_closure ' in ir_texto or ' = alloc ' in ir_texto
+                   or 'liberar ' in ir_texto or '__rt_memoria_' in ir_texto)
     structs = {}       # nombre -> [(campo, tipo genesis)]
     orden_structs = []
     firmas = {}        # nombre -> tipo llvm retorno
@@ -109,7 +116,7 @@ def llvm_de_ir(ir_texto):
 
     usa_rt = usa_runtime(ir_texto)
     if usa_rt:
-        for n_rt, (r_rt, ps_rt) in RT_FIRMAS.items():
+        for n_rt, (r_rt, ps_rt) in RT_FIRMAS_TODAS.items():
             firmas[n_rt] = (r_rt, list(ps_rt))
 
     arrays = {}
@@ -152,6 +159,7 @@ def llvm_de_ir(ir_texto):
     datos_bounds = msg_bounds.encode('utf-8') + b'\x00'
     esc_bounds = ''.join(chr(92) + '%02X' % b for b in datos_bounds)
     cabecera = ['; generado por GENESIS', 'declare i32 @printf(ptr, ...)',
+                'declare ptr @malloc(i64)',
                 'declare void @exit(i32)', 'declare i32 @getchar()',
                 'declare i32 @atoi(ptr)',
                 '@.msg_bounds = private constant [%d x i8] c"%s"' % (len(datos_bounds), esc_bounds),
@@ -342,10 +350,14 @@ def llvm_de_ir(ir_texto):
         emite_tipo(nombre, vistos_tipos)
     for nombre in orden_arrays:
         emite_tipo(nombre, vistos_tipos)
+    if usa_mem and not usa_rt:
+        cabecera.append('declare i32 @WaitForSingleObject(ptr, i32)')
     if usa_rt:
         cabecera.extend(rt_llvm_code().splitlines())
     if usa_mem:
         cabecera.extend(mem_llvm_code().strip('\n').splitlines())
+    if usa_rt or usa_mem:
+        cabecera.extend(tareas_llvm_code().strip('\n').splitlines())
     cabecera.append('')
 
     out = []
@@ -779,6 +791,17 @@ def llvm_de_ir(ir_texto):
             continue
 
         # --- referencias a celdas
+        m = re.match(r'liberar (%\w+)$', s)
+        if m:
+            fuente = m.group(1)
+            v = val_llvm(fuente)
+            if tipos_temp.get(fuente) == '{ ptr, ptr }':
+                envf = nuevo('envf')
+                out.append('  %%%s = extractvalue { ptr, ptr } %s, 1' % (envf, v))
+                out.append('  call void @__gen_mem_free_ptr(ptr %%%s)' % envf)
+            else:
+                out.append('  call void @__gen_mem_free_ptr(ptr %s)' % v)
+            continue
         m = re.match(r'(%t\d+) = alloc (\w+)$', s)
         if m:
             destino, base = m.group(1), m.group(2)
@@ -854,7 +877,7 @@ def llvm_de_ir(ir_texto):
         # --- constantes
         m = re.match(r'(%t\d+) = fconst (.+)', s)
         if m:
-            out.append('  %s = fadd float 0.0, %s' % (m.group(1), _fmt_float(m.group(2))))
+            out.append('  %s = fadd float 0.0, %s' % (m.group(1), _fmt_float(m.group(2), True)))
             tipos_temp[m.group(1)] = 'float'
             continue
         m = re.match(r'(%t\d+) = dconst (.+)', s)
