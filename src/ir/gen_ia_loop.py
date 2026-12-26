@@ -24,7 +24,8 @@ def _expr_genesis(e):
     if e[0] == 'y':
         return 'y'
     if e[0] == 'num':
-        return str(e[1])
+        # literal negativo como resta (0 - n): seguro aunque el parser no coma '-1' pegado
+        return str(e[1]) if e[1] >= 0 else '(0 - %d)' % (-e[1])
     return '(%s %s %s)' % (_expr_genesis(e[1]), e[0], _expr_genesis(e[2]))
 
 
@@ -57,22 +58,35 @@ def verifica_regla_compilador(regla):
     return True
 
 
+def _dest_suma_triple():
+    return ('+', ('+', ('x',), ('x',)), ('x',))
+
+
+def _dest_suma_cuadruple():
+    return ('+', ('+', ('x',), ('x',)), ('+', ('x',), ('x',)))
+
+
+def _dest_menos_de_cero():
+    return ('-', ('num', 0), ('x',))
+
+
 def es_aplicable_simple(regla):
-    """Regla aplicable a una instruccion SSA `op var, const` (o conmutativa x+y)."""
+    """Regla aplicable a una instruccion SSA `op var, const` (o conmutativa x+y).
+
+    Ampliado 26/12: x*c -> sumas (c=2,3,4), x*-1 -> 0-x, x/-1 -> 0-x, y con la
+    constante a la izquierda (c*x). Cada destino tiene su bajada en _destino_ssa.
+    """
     original, propuesta = regla
-    if (isinstance(original, tuple) and len(original) == 3
-            and original[0] == '+' and original[1] == ('x',)
-            and original[2] == ('y',)
+    if not (isinstance(original, tuple) and len(original) == 3):
+        return False
+    if (original[0] == '+' and original[1] == ('x',) and original[2] == ('y',)
             and propuesta == ('+', ('y',), ('x',))):
         return True
-    if (isinstance(original, tuple) and len(original) == 3
-            and original[0] == '*' and original[1] == ('x',)
-            and original[2] == ('y',)
+    if (original[0] == '*' and original[1] == ('x',) and original[2] == ('y',)
             and propuesta == ('*', ('y',), ('x',))):
         return True
-    if (isinstance(original, tuple) and len(original) == 3
-            and isinstance(original[1], tuple) and original[1][0] == 'num'
-            and original[2] == ('x',)):
+    # constante a la izquierda: c op x
+    if isinstance(original[1], tuple) and original[1][0] == 'num' and original[2] == ('x',):
         opc, c = original[0], original[1][1]
         if opc == '+' and c == 0 and propuesta == ('x',):
             return True
@@ -80,32 +94,70 @@ def es_aplicable_simple(regla):
             return True
         if opc == '*' and c == 0 and propuesta == ('num', 0):
             return True
-    if not (isinstance(original, tuple) and len(original) == 3
-            and original[1] == ('x',)):
+        if opc == '*' and c == 2 and propuesta == ('+', ('x',), ('x',)):
+            return True
+        if opc == '*' and c == 3 and propuesta == _dest_suma_triple():
+            return True
+        if opc == '*' and c == -1 and propuesta == _dest_menos_de_cero():
+            return True
+        return False
+    if original[1] != ('x',):
         return False
     op = original[0]
-    if op in ('-',):
-        # x - x -> 0 (mismo operando) o x - c
-        pass
-    elif op not in ('+', '*', '/', '%'):
-        return False
-    if propuesta not in (('x',), ('num', 0), ('num', 1)):
+    if op not in ('+', '-', '*', '/', '%'):
         return False
     seg = original[2]
     if seg == ('x',):
-        if op not in ('-',):
-            return False
-        if propuesta not in (('num', 0),):
-            return False
-        return True
-    if seg[0] != 'num':
+        return op == '-' and propuesta == ('num', 0)
+    if not isinstance(seg, tuple) or seg[0] != 'num':
         return False
     c = seg[1]
-    if op == '*' and c not in (0, 1):
-        return False
-    if op in ('/', '%') and c != 1:
-        return False
-    return True
+    if op == '+' and c == 0 and propuesta == ('x',):
+        return True
+    if op == '-' and c == 0 and propuesta == ('x',):
+        return True
+    if op == '/' and c == 1 and propuesta == ('x',):
+        return True
+    if op == '%' and c == 1 and propuesta == ('num', 0):
+        return True
+    if op == '*' and c == 0 and propuesta == ('num', 0):
+        return True
+    if op == '*' and c == 1 and propuesta == ('x',):
+        return True
+    if op == '*' and c == 2 and propuesta == ('+', ('x',), ('x',)):
+        return True
+    if op == '*' and c == 3 and propuesta == _dest_suma_triple():
+        return True
+    if op == '*' and c == 4 and propuesta == _dest_suma_cuadruple():
+        return True
+    if op == '*' and c == -1 and propuesta == _dest_menos_de_cero():
+        return True
+    if op == '/' and c == -1 and propuesta == _dest_menos_de_cero():
+        return True
+    return False
+
+
+def _destino_ssa(d, a, dest, contador):
+    """Lineas SSA que sustituyen `d = op a, c` por el destino verificado `dest`.
+
+    Devuelve (lineas, contador) o (None, contador) si no hay bajada.
+    """
+    xx = ('x',)
+    if dest == xx:
+        return ['    %s = alias %s' % (d, a)], contador
+    if dest[0] == 'num':
+        return ['    %s = const %d' % (d, dest[1])], contador
+    if dest == ('+', xx, xx):
+        return ['    %s = + %s, %s' % (d, a, a)], contador
+    if dest == _dest_suma_triple():
+        t = '%%t%d' % contador
+        return ['    %s = + %s, %s' % (t, a, a), '    %s = + %s, %s' % (d, t, a)], contador + 1
+    if dest == _dest_suma_cuadruple():
+        t = '%%t%d' % contador
+        return ['    %s = + %s, %s' % (t, a, a), '    %s = + %s, %s' % (d, t, t)], contador + 1
+    if dest == _dest_menos_de_cero():
+        return ['    %s = - 0, %s' % (d, a)], contador
+    return None, contador
 
 
 def bucle_ia_verificado(incluir_no_aplicables=True):
@@ -189,14 +241,13 @@ def aplica_ia_ssa(texto, reglas=None, contar=None):
                 expr = (op, ('x',), ('num', vb))
                 dest = _aplica_regla(expr, reglas)
                 if dest is not None:
-                    if dest == ('x',):
-                        salida.append('    %s = alias %s' % (d, a))
-                    elif dest[0] == 'num':
-                        salida.append('    %s = const %d' % (d, dest[1]))
-                    cambios += 1
-                    if contar is not None:
-                        contar.append((d, dest))
-                    continue
+                    lineas, contador = _destino_ssa(d, a, dest, contador)
+                    if lineas:
+                        salida.extend(lineas)
+                        cambios += 1
+                        if contar is not None:
+                            contar.append((d, dest))
+                        continue
             if (op == '+' and va is None and vb is None
                     and re.match(r'^%\w+$', a)
                     and re.match(r'^%\w+$', b) and a != b):
@@ -220,18 +271,14 @@ def aplica_ia_ssa(texto, reglas=None, contar=None):
             if (va is not None and re.match(r'^%\w+$', b)
                     and re.match(r'^-?\d+$', a)):
                 dest = _aplica_regla((op, ('num', va), ('x',)), reglas)
-                if dest == ('x',):
-                    salida.append('    %s = alias %s' % (d, b))
-                    cambios += 1
-                    if contar is not None:
-                        contar.append((d, dest))
-                    continue
-                if dest is not None and dest[0] == 'num':
-                    salida.append('    %s = const %d' % (d, dest[1]))
-                    cambios += 1
-                    if contar is not None:
-                        contar.append((d, dest))
-                    continue
+                if dest is not None:
+                    lineas, contador = _destino_ssa(d, b, dest, contador)
+                    if lineas:
+                        salida.extend(lineas)
+                        cambios += 1
+                        if contar is not None:
+                            contar.append((d, dest))
+                        continue
         salida.append(l)
     return '\n'.join(salida), cambios
 

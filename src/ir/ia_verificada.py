@@ -133,6 +133,24 @@ PROPUESTAS = [
     (('*', X, ('num', 2)), ('+', X, ('num', 1))),
     (('+', X, Y), ('*', X, Y)),
     (('-', X, X), ('num', 1)),
+    # --- ampliacion 26/12 (IA 10): identidades que respetan el panico por overflow de i32
+    (('*', X, ('num', 3)), ('+', ('+', X, X), X)),
+    (('*', ('num', 3), X), ('+', ('+', X, X), X)),
+    (('*', X, ('num', 4)), ('+', ('+', X, X), ('+', X, X))),
+    (('*', X, ('num', -1)), ('-', ('num', 0), X)),
+    (('*', ('num', -1), X), ('-', ('num', 0), X)),
+    (('/', X, ('num', -1)), ('-', ('num', 0), X)),
+    (('-', ('num', 0), X), ('*', X, ('num', -1))),
+    (('+', X, X), ('*', X, ('num', 2))),
+    (('+', ('*', X, ('num', 0)), Y), Y),
+    (('*', ('-', X, X), Y), ('num', 0)),
+    # MALAS nuevas (tentadoras y falsas: el verificador debe cazarlas con contraejemplo)
+    (('/', X, X), ('num', 1)),
+    (('%', X, ('num', -1)), ('num', 0)),
+    (('-', ('+', X, Y), Y), X),
+    (('/', ('*', X, ('num', 2)), ('num', 2)), X),
+    (('-', ('*', X, ('num', 2)), X), X),
+    (('/', ('num', 0), X), ('num', 0)),
 ]
 
 

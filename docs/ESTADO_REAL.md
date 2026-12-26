@@ -416,9 +416,10 @@ Fecha: 23/12/2026 (sección histórica; estado actual medido el 26/12/2026: 28 s
   reparación, que el texto reparado queda sin diagnósticos.
 - **Bucle IA verificado integrado** (`src/ir/gen_ia_loop.py` y
   `src/ir/ia_verificada.py`): la IA propone reglas; equivalencia exhaustiva y
-  compilador (parser, tipos, IR y SSA) aceptan 6 y rechazan 3 con
-  contraejemplo o motivo; las 3 aplicables se aplican por defecto dentro de
-  `optimiza_ssa` y se informan en `profile` y en el MCP. `ia_verificada.py`
+  compilador (parser, tipos, IR y SSA) aceptan 25 y rechazan 10 con
+  contraejemplo o motivo; las 21 aplicables se aplican por defecto dentro de
+  `optimiza_ssa` (x+c, c*x, x*2/3/4 -> sumas, x*-1 y x/-1 -> 0-x, x-x, x%1,
+  conmutativas + y *) y se informan en `profile` y en el MCP. `ia_verificada.py`
   ya no ejecuta código al importarse (tiene `main()`).
 - **LSP completo** (`src/tools/gen_lsp.py`): diagnóstico y `publishDiagnostics`,
   hover con símbolo/tipo, autocompletado contextual, ir a definición,

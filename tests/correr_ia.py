@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """Suite de la IA verificada de GENESIS (gen_ia_loop + ia_verificada).
-- 15 reglas aceptadas / 4 rechazadas / 12 aplicables al SSA
-- aplicador: constantes a la derecha e izquierda, x-x->0, x%1->0, conmutativas + y *
+- 25 reglas aceptadas / 10 rechazadas / 21 aplicables al SSA
+- aplicador: constantes a la derecha e izquierda, x-x->0, x%1->0, conmutativas + y *,
+  x*2/3/4 -> sumas, x*-1 y x/-1 -> 0-x (en los dos ordenes)
 - speedup: cadena de 8 patrones -> opt-ssa deja `ret %a`
 Uso: python correr_ia.py"""
 import os, subprocess, sys, tempfile
@@ -17,7 +18,7 @@ def main():
     r = ia.bucle_ia_verificado()
     acc = len(r['aceptadas']); rec = len(r['rechazadas'])
     ap = sum(1 for x in r['aceptadas'] if x['aplicable'])
-    ok = (acc == 15 and rec == 4 and ap == 12)
+    ok = (acc == 25 and rec == 10 and ap == 21)
     print(('[OK]' if ok else '[FALLA]') + ' reglas: aceptadas=%d rechazadas=%d aplicables=%d' % (acc, rec, ap))
     if not ok: fallos.append('reglas')
 
@@ -32,6 +33,13 @@ def main():
         ('fn f() -> i32 {\n    %t1 = - %t2, %t2\n    ret %t1\n}\n', '%t1 = const 0', 'x-x->0'),
         ('fn f() -> i32 {\n    %t1 = + %t2, %t3\n    ret %t1\n}\n', '%t1 = + %t3, %t2', 'x+y->y+x'),
         ('fn f() -> i32 {\n    %t1 = * %t2, %t3\n    ret %t1\n}\n', '%t1 = * %t3, %t2', 'x*y->y*x'),
+        # ampliacion IA 10 (26/12)
+        ('fn f() -> i32 {\n    %t1 = * %t2, 2\n    ret %t1\n}\n', '%t1 = + %t2, %t2', 'x*2->x+x'),
+        ('fn f() -> i32 {\n    %t1 = * 2, %t2\n    ret %t1\n}\n', '%t1 = + %t2, %t2', '2*x->x+x'),
+        ('fn f() -> i32 {\n    %t1 = * %t2, 3\n    ret %t1\n}\n', '%t1 = + %t3, %t2', 'x*3->(x+x)+x'),
+        ('fn f() -> i32 {\n    %t1 = * %t2, 4\n    ret %t1\n}\n', '%t1 = + %t3, %t3', 'x*4->(x+x)+(x+x)'),
+        ('fn f() -> i32 {\n    %t1 = * %t2, -1\n    ret %t1\n}\n', '%t1 = - 0, %t2', 'x*-1->0-x'),
+        ('fn f() -> i32 {\n    %t1 = / %t2, -1\n    ret %t1\n}\n', '%t1 = - 0, %t2', 'x/-1->0-x'),
     ]
     for fuente, esperado, nom in casos:
         out, n = ia.aplica_ia_ssa(fuente)
@@ -58,7 +66,8 @@ def main():
         if not ok: fallos.append('speedup')
     finally:
         os.unlink(p)
-    print('TOTAL=%d OK=%d FALLA=%d' % (12, 12 - len(fallos), len(fallos)))
+    total = 1 + len(casos) + 1
+    print('TOTAL=%d OK=%d FALLA=%d' % (total, total - len(fallos), len(fallos)))
     return 1 if fallos else 0
 
 
