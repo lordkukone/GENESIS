@@ -58,8 +58,13 @@ def verifica_regla_compilador(regla):
 
 
 def es_aplicable_simple(regla):
-    """Regla aplicable a una instruccion SSA `op var, const`."""
+    """Regla aplicable a una instruccion SSA `op var, const` (o conmutativa x+y)."""
     original, propuesta = regla
+    if (isinstance(original, tuple) and len(original) == 3
+            and original[0] == '+' and original[1] == ('x',)
+            and original[2] == ('y',)
+            and propuesta == ('+', ('y',), ('x',))):
+        return True
     if not (isinstance(original, tuple) and len(original) == 3
             and original[1] == ('x',)):
         return False
@@ -161,6 +166,15 @@ def aplica_ia_ssa(texto, reglas=None, contar=None):
                 dest = _aplica_regla((op, ('x',), ('x',)), reglas)
                 if dest == ('num', 0):
                     salida.append('    %s = const 0' % d)
+                    cambios += 1
+                    if contar is not None:
+                        contar.append((d, dest))
+                    continue
+            if (op == '+' and re.match(r'^%\w+$', a)
+                    and re.match(r'^%\w+$', b) and a != b):
+                dest = _aplica_regla(('+', ('x',), ('y',)), reglas)
+                if dest == ('+', ('y',), ('x',)):
+                    salida.append('    %s = + %s, %s' % (d, b, a))
                     cambios += 1
                     if contar is not None:
                         contar.append((d, dest))
