@@ -167,6 +167,23 @@ def cmd_check(args):
     from diagnostico import analiza_fuente, formatea_diagnosticos, a_json
     texto = open(args.archivo, encoding='utf-8').read()
     diags, _ = analiza_fuente(texto, args.archivo, efectos=True)
+    if diags and getattr(args, 'reparar', True):
+        from gen_repair import repara
+        if not getattr(args, 'json', False):
+            print(formatea_diagnosticos(diags))
+        for _v in range(5):
+            if not diags:
+                break
+            r = repara(texto, args.archivo)
+            if not (r.get('nueva_verificada') and r.get('cambios')):
+                break
+            texto = r['texto']
+            with open(args.archivo, 'w', encoding='utf-8') as f:
+                f.write(texto)
+            print('reparado (%s): %s' % (r.get('titulo'), args.archivo))
+            diags, _ = analiza_fuente(texto, args.archivo, efectos=True)
+        if not diags:
+            return 0
     if args.json:
         print(a_json(diags))
     elif diags:
@@ -544,7 +561,8 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog='genesis')
     sub = p.add_subparsers(dest='cmd', required=True)
 
-    c = sub.add_parser('check'); c.add_argument('archivo'); c.add_argument('--json', action='store_true')
+    c = sub.add_parser('check'); c.add_argument('archivo'); c.add_argument('--json', action='store_true'); c.add_argument('--reparar', action='store_true', default=True)
+    c.add_argument('--no-reparar', dest='reparar', action='store_false'); c.add_argument('--write', action='store_true')
 
     def opciones_build(sp):
         sp.add_argument('archivo')
