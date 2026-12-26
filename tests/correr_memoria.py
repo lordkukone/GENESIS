@@ -33,7 +33,7 @@ from arnes import panico_correcto  # noqa: E402
 ENV = dict(os.environ)
 ENV['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
                + ENV.get('PATH', ''))
-PRUEBAS_ESPERADAS = 46
+PRUEBAS_ESPERADAS = 47
 
 
 def prepara(fuente):
@@ -60,6 +60,33 @@ def probar_ejecucion(nombre, fuente, codigo, prefijo, salida=None):
         if esperado is not None:
             ok = ok and r_c == esperado
         detalle = 'C=%r LLVM=%r SSA=%r' % (r_c, r_ll, r_ssa)
+        return (ok, nombre, detalle)
+    except Exception as e:
+        return (False, nombre, str(e)[:180])
+
+
+def probar_slots_reservados(nombre, fuente, prefijo):
+    try:
+        ir, _ = prepara(fuente)
+        slots = []
+        for linea in ir.splitlines():
+            s = linea.strip()
+            if s.startswith('slot '):
+                slots.append(s.rsplit('%', 1)[1].strip())
+        ok_slots = (
+            '__tmp1' in slots and slots.count('__tmp1') == 1
+            and '__arr1' in slots and slots.count('__arr1') == 1
+            and '__arr2' in slots
+            and len(slots) == len(set(slots))
+        )
+        d = tempfile.mkdtemp(prefix='genesis_mem_')
+        try:
+            r_c, r_ll, r_ssa = compara_vias(ir, d, ENV, prefijo)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+        ok = ok_slots and r_c == r_ll == r_ssa == (0, '60 5\n')
+        detalle = 'slots_ok=%s C=%r LLVM=%r SSA=%r' % (
+            ok_slots, r_c, r_ll, r_ssa)
         return (ok, nombre, detalle)
     except Exception as e:
         return (False, nombre, str(e)[:180])
@@ -438,6 +465,24 @@ fn main() -> i32 {
 }
 '''
 
+PROG_SLOTS_RESERVADOS = '''module t;
+struct P { x: i32, y: i32 }
+fn main() -> i32 {
+    let __tmp1 = 10;
+    let __arr1 = [1, 2, 3];
+    let mut __ix1 = 7;
+    let __m1 = 20;
+    let __g1 = P { x: 3, y: 4 };
+    let __lt1 = 5;
+    let __lr1 = 6;
+    let mut s = __tmp1 + __arr1[1] + __ix1 + __m1 + __g1.x + __lt1 + __lr1;
+    let v = [4, 5, 6][1];
+    match Some(7) { Some(z) => { s += z; }, None => { s += 0; } }
+    println("{} {}", s, v);
+    return 0;
+}
+'''
+
 NEG_PROPIEDAD = [
     ('Buffer se mueve por defecto', '''module t;
 use std::buffer;
@@ -577,6 +622,11 @@ def main():
     ):
         ok, nombre, detalle = probar_ejecucion(nombre, fuente, codigo, prefijo, salida)
         pruebas.append((ok, nombre, detalle))
+
+    ok, nombre, detalle = probar_slots_reservados(
+        'variables __tmp1/__arr1 frente a slots ocultos',
+        PROG_SLOTS_RESERVADOS, 'slots')
+    pruebas.append((ok, nombre, detalle))
 
     for nombre, fuente, prefijo in (
         ('panico indice dinamico fuera de rango', PROG_PANICO_DINAMICO, 'pd'),

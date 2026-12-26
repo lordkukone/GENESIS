@@ -5,6 +5,7 @@ Semilla fija para reproducibilidad. Cubre:
 - mutaciones aleatorias del parser/semantica/IR sin excepciones internas;
 - programas generados al azar con resultado calculado por un interprete de
   referencia, comparados en C, LLVM, SSA+LLVM y C optimizado;
+- fuzzer diferencial de SSA crudo frente a SSA optimizado en C, LLVM, SSA y SSA-opt;
 - validez de la IR optimizada y del AST JSON.
 """
 import os
@@ -360,6 +361,64 @@ fn main() -> i32 {
     return casos
 
 
+def genera_diferencial_ssa(seed, n=8):
+    """Genera programas validos para el fuzzer diferencial crudo vs SSA-opt."""
+    rng = random.Random(seed)
+    casos = []
+    for i in range(n):
+        x = rng.randint(-9, 9)
+        y = rng.randint(-9, 9)
+        if i % 2 == 0:
+            expr_s, _ = _gen_expr(rng, x, y, profundidad=4)
+            n_for = rng.randint(1, 6)
+            c = rng.randint(-3, 3)
+            d = rng.randint(-5, 5)
+            k = rng.randint(1, 9)
+            fuente = '''module t;
+fn calc(x: i32, y: i32) -> i32 {
+    mut r = %s;
+    for i in 0..%d {
+        r += i * %d + %d;
+    }
+    if r %% 2 == 0 {
+        r += %d;
+    } else {
+        r -= %d;
+    }
+    return r;
+}
+fn main() -> i32 {
+    let x = %d;
+    let y = %d;
+    let r = calc(x, y);
+    println("{}", r);
+    return 0;
+}
+''' % (expr_s, n_for, c, d, k, k, x, y)
+        else:
+            n_for = rng.randint(1, 6)
+            c = rng.randint(-3, 3)
+            k = rng.randint(1, 9)
+            fuente = '''module t;
+fn calc(n: i32) -> i32 {
+    let mut a = [%d, %d, %d];
+    mut r = 0;
+    for i in 0..n {
+        a[1] = a[0] + i * %d;
+        r += a[1] - a[2];
+    }
+    return r;
+}
+fn main() -> i32 {
+    let r = calc(%d);
+    println("{}", r);
+    return 0;
+}
+''' % (x, y, k, c, n_for)
+        casos.append(('dif_%d' % i, fuente))
+    return casos
+
+
 def genera_negativos_enums(seed=SEMILLA + 7):
     rng = random.Random(seed)
     a = rng.randint(-9, 9)
@@ -527,6 +586,47 @@ def verifica_caso(nombre, fuente, esperado, d):
     return errores
 
 
+def verifica_diferencial_ssa(nombre, fuente, d):
+    """Compara C, LLVM, SSA crudo y SSA-opt para un programa generado."""
+    try:
+        ast = parsear(fuente)
+        analiza(ast)
+        efectos = analiza_efectos(ast)
+        ir = a_ir(ast)
+        ssa = a_ssa(ir)
+        ssa_opt = optimiza_ssa(ssa, efectos=efectos)
+        for etiqueta, texto, exigir in (
+                ('IR', ir, False), ('SSA', ssa, True),
+                ('SSA-opt', ssa_opt, True)):
+            ds = verificar_ir(texto, exigir_ssa=exigir, efectos=efectos)
+            if ds:
+                return ['%s invalida: %s' % (etiqueta, ds[0])]
+    except Exception as e:  # noqa: BLE001
+        return ['compilacion interna: %s: %s' % (type(e).__name__, e)]
+    vias = [
+        ('C', GCC, PATH_GCC, '.c', c_de_ir(ir)),
+        ('LLVM', CLANG, PATH_CLANG, '.ll', llvm_de_ir(ir)),
+        ('SSA', CLANG, PATH_CLANG, '.ll', llvm_de_ir(ssa)),
+        ('SSA-opt', CLANG, PATH_CLANG, '.ll', llvm_de_ir(ssa_opt)),
+    ]
+    resultados = {}
+    errores = []
+    for via, comp, ruta, ext, codigo in vias:
+        rc, salida = ejecuta(
+            comp, ruta, codigo, ext, d,
+            nombre + '_' + via.lower().replace('-', ''))
+        if rc is None:
+            errores.append('%s %s' % (via, salida))
+        else:
+            resultados[via] = (rc, salida)
+    if errores:
+        return errores
+    base = resultados['C']
+    if any(resultados[v] != base for v in ('LLVM', 'SSA', 'SSA-opt')):
+        return ['salidas distintas: %r' % resultados]
+    return []
+
+
 def verifica_negativo_enum(fuente, fragmento):
     try:
         ast = parsear(fuente)
@@ -635,6 +735,20 @@ def main():
             pruebas.append((not errores,
                             'generado %s = %s en C/C-opt/efectos/LLVM/SSA/SSA-efectos %r' % (
                                 nombre, esperado, errores[:2])))
+        # Fuzzer diferencial: SSA crudo y SSA-opt frente a C y LLVM.
+        dif_casos = []
+        for seed in (SEMILLA + 100, SEMILLA + 101):
+            for nombre, fuente in genera_diferencial_ssa(seed, 8):
+                dif_casos.append((seed, nombre, fuente))
+        dif_errores = []
+        for seed, nombre, fuente in dif_casos:
+            errores = verifica_diferencial_ssa(
+                '%s_%d' % (nombre, seed), fuente, d)
+            if errores:
+                dif_errores.append('%s: %r' % (nombre, errores[:2]))
+        pruebas.append((not dif_errores,
+                        'fuzz diferencial C/LLVM/SSA/SSA-opt en %d programas (SSA crudo vs SSA-opt) %r' % (
+                            len(dif_casos), dif_errores[:2])))
         # Entrada degenerada segura: programa vacio no debe romper.
         try:
             ast = parsear('module t;')
