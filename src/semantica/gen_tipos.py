@@ -5647,10 +5647,6 @@ def analiza(ast, pruebas_internas=False):
             if genericos_s:
                 if len(set(genericos_s)) != len(genericos_s):
                     raise ErrorTipos('struct %s: parametro de tipo duplicado' % nombre, nodo=d)
-                for cn, ct in d.attrs['campos']:
-                    if _es_ref(ct):
-                        raise ErrorTipos('struct %s.%s: campo referencia en un struct generico no soportado (lifetime no verificable)' % (
-                            nombre, cn), nodo=d)
                 STRUCT_PLANTILLAS[nombre] = d
             else:
                 ESTRUCTURAS[nombre] = {c: t for c, t in d.attrs['campos']}
