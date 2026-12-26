@@ -61,13 +61,29 @@ def es_aplicable_simple(regla):
     """Regla aplicable a una instruccion SSA `op var, const`."""
     original, propuesta = regla
     if not (isinstance(original, tuple) and len(original) == 3
-            and original[0] in ('+', '-', '*') and original[1] == ('x',)
-            and original[2][0] == 'num'):
+            and original[1] == ('x',)):
+        return False
+    op = original[0]
+    if op in ('-',):
+        # x - x -> 0 (mismo operando) o x - c
+        pass
+    elif op not in ('+', '*', '/', '%'):
         return False
     if propuesta not in (('x',), ('num', 0), ('num', 1)):
         return False
-    # x*2 -> x+x cambia el mensaje de panico (multiplicacion vs suma)
-    if original[0] == '*' and original[2][1] != 0 and original[2][1] != 1:
+    seg = original[2]
+    if seg == ('x',):
+        if op not in ('-',):
+            return False
+        if propuesta not in (('num', 0),):
+            return False
+        return True
+    if seg[0] != 'num':
+        return False
+    c = seg[1]
+    if op == '*' and c not in (0, 1):
+        return False
+    if op in ('/', '%') and c != 1:
         return False
     return True
 
@@ -137,10 +153,18 @@ def aplica_ia_ssa(texto, reglas=None, contar=None):
             salida.append(l)
             continue
         m = re.match(r'^(%t\d+) = (\S+) (-?\d+|%\w+), (-?\d+|%\w+)$', s)
-        if m and m.group(2) in ('+', '-', '*'):
+        if m and m.group(2) in ('+', '-', '*', '/', '%'):
             d, op, a, b = m.group(1), m.group(2), m.group(3), m.group(4)
             va = int(a) if re.match(r'^-?\d+$', a) else consts.get(a)
             vb = int(b) if re.match(r'^-?\d+$', b) else consts.get(b)
+            if re.match(r'^%\w+$', a) and a == b and op == '-':
+                dest = _aplica_regla((op, ('x',), ('x',)), reglas)
+                if dest == ('num', 0):
+                    salida.append('    %s = const 0' % d)
+                    cambios += 1
+                    if contar is not None:
+                        contar.append((d, dest))
+                    continue
             if re.match(r'^%\w+$', a) and vb is not None:
                 expr = (op, ('x',), ('num', vb))
                 dest = _aplica_regla(expr, reglas)

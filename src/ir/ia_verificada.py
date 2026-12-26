@@ -25,6 +25,14 @@ def evalua(expr, x, y):
         return a - b
     if expr[0] == '*':
         return a * b
+    if expr[0] == '/':
+        if b == 0:
+            raise ZeroDivisionError
+        return int(a / b)
+    if expr[0] == '%':
+        if b == 0:
+            raise ZeroDivisionError
+        return a - int(a / b) * b
     raise ValueError(expr[0])
 
 
@@ -47,6 +55,20 @@ def _eval_i32(expr, x, y):
     b, okb = _eval_i32(expr[2], x, y)
     if not okb:
         return 0, False
+    if expr[0] == '/':
+        if b == 0 or (a == -2147483648 and b == -1):
+            return 0, False
+        q = abs(a) // abs(b)
+        if (a < 0) != (b < 0):
+            q = -q
+        return q, True
+    if expr[0] == '%':
+        if b == 0 or (a == -2147483648 and b == -1):
+            return 0, False
+        q = abs(a) // abs(b)
+        if (a < 0) != (b < 0):
+            q = -q
+        return a - q * b, True
     if expr[0] == '+':
         r = a + b
     elif expr[0] == '-':
@@ -71,8 +93,10 @@ def equivalente(e1, e2):
     for x, y in pares:
         v1, ok1 = _eval_i32(e1, x, y)
         v2, ok2 = _eval_i32(e2, x, y)
-        if not (ok1 and ok2):
-            continue
+        if ok1 != ok2:
+            return False, (x, y)      # uno peta y el otro no: NO equivalentes
+        if not ok1:
+            continue                  # los dos petan igual
         if v1 != v2:
             return False, (x, y)
     return True, None
@@ -95,6 +119,11 @@ PROPUESTAS = [
     (('*', X, ('num', 0)), ('num', 0)),
     (('-', ('+', X, ('num', 1)), ('num', 1)), X),
     (('+', X, Y), ('+', Y, X)),
+    (('-', X, ('num', 0)), X),
+    (('/', X, ('num', 1)), X),
+    (('%', X, ('num', 1)), ('num', 0)),
+    (('-', X, X), ('num', 0)),
+    (('*', X, ('num', 2)), ('+', X, X)),
     # MALAS a proposito (la IA tambien se equivoca):
     (('*', X, ('num', 2)), ('+', X, ('num', 1))),
     (('+', X, Y), ('*', X, Y)),
