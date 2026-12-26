@@ -13,9 +13,9 @@ def main():
     r = subprocess.run([sys.executable, cli, 'run', '--via', 'c', sem],
                        capture_output=True, text=True, encoding='utf-8',
                        errors='replace', timeout=600)
-    got = [l.split()[1].replace('.', '_') for l in (r.stdout or '').splitlines()
+    got = [l.split()[1] for l in (r.stdout or '').splitlines()
            if l.startswith('FRS ')]
-    got = [g.split('_')[-1] if '_' in g else g for g in got]
+    got = [g.split('.')[-1] for g in got]
     rutas = re.findall(r'rutas\.push\("([^"]+)"\)', open(sem, encoding='utf-8').read())
     exp = []
     for p in rutas:
