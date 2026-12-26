@@ -251,6 +251,9 @@ def cmd_run(args):
     if args.via == 'physx':
         gp = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'backends', 'physx', 'gen_physx.py')
         return subprocess.run([sys.executable, gp, args.archivo]).returncode
+    if args.via == 'multigpu':
+        gm = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'backends', 'cuda', 'gen_multigpu.py')
+        return subprocess.run([sys.executable, gm, args.archivo]).returncode
     if args.via == 'directx12':
         gd = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'backends', 'dx12', 'gen_dx12.py')
         return subprocess.run([sys.executable, gd, args.archivo]).returncode
@@ -546,7 +549,7 @@ def main(argv=None):
     def opciones_build(sp):
         sp.add_argument('archivo')
         sp.add_argument('-o', '--salida')
-        sp.add_argument('--via', choices=['c', 'llvm', 'ssa', 'ssa-opt', 'cuda', 'opencl', 'vulkan', 'webgl2', 'webgl1', 'directx', 'directx12', 'physx'], default='llvm')
+        sp.add_argument('--via', choices=['c', 'llvm', 'ssa', 'ssa-opt', 'cuda', 'opencl', 'vulkan', 'webgl2', 'webgl1', 'directx', 'directx12', 'physx', 'multigpu'], default='llvm')
         sp.add_argument('--opt', type=int, choices=[0, 1, 2, 3], default=2)
         sp.add_argument('--debug', action='store_true')
         sp.add_argument('--pgo', choices=['generate', 'use'])
