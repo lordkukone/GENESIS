@@ -1752,16 +1752,22 @@ class Baja:
         p = self._extrae_ptr_struct(fn.attrs['base'])
         args = [self.baja_expr(a) for a in n.attrs['args']]
         m = info.get('metodo')
+        tb = info.get('tipo')
+        if tb is not None and len(tb[2]) == 2:
+            k_t, v_t = tb[2][0], tb[2][1]
+        else:
+            k_t, v_t = 'i32', info.get('elem', 'i32')
+        suf = '_i32' if (k_t, v_t) == ('i32', 'i32') else '_%s_%s' % (k_t, v_t)
         if m == 'insertar':
-            self._llama_rt('__rt_mapa_insertar_i32', [p, args[0], args[1]], 'void')
+            self._llama_rt('__rt_mapa_insertar' + suf, [p, args[0], args[1]], 'void')
             return ''
         if m == 'obtener':
-            return self._llama_rt('__rt_mapa_obtener_i32', [p, args[0]], 'i32')
+            return self._llama_rt('__rt_mapa_obtener' + suf, [p, args[0]], v_t)
         if m == 'quitar':
-            return self._llama_rt('__rt_mapa_quitar_i32', [p, args[0]], 'i32')
+            return self._llama_rt('__rt_mapa_quitar' + suf, [p, args[0]], v_t)
         if m == 'contiene':
-            return self._llama_rt('__rt_mapa_contiene_i32', [p, args[0]], 'bool')
-        return self._llama_rt('__rt_mapa_len_i32', [p], 'i32')
+            return self._llama_rt('__rt_mapa_contiene' + suf, [p, args[0]], 'bool')
+        return self._llama_rt('__rt_mapa_len' + suf, [p], 'i32')
 
     def _baja_metodo_mutex(self, n, fn, info):
         p = self._extrae_ptr_struct(fn.attrs['base'])

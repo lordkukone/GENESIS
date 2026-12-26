@@ -273,6 +273,10 @@ def normaliza_tipo(t, nodo=None, error=None):
                 valida_payload_op('Result', ok_t, nodo=nodo, error=error)
                 valida_payload_op('Result', err_t, nodo=nodo, error=error)
                 return ('result', ok_t, err_t)
+            if base == 'Mapa' and len(args) == 1:
+                # atajo: Mapa<T> = claves T, valores T (Mapa<i32> = i32->i32)
+                a = normaliza_tipo(args[0], nodo, error)
+                return ('struct', 'Mapa', (a, a))
             return ('struct', base, tuple(normaliza_tipo(a, nodo, error) for a in args))
         if 'array' in t:
             n = t.get('n')

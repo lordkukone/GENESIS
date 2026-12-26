@@ -337,7 +337,7 @@ def _registra_builtins_stdlib(pruebas_internas=False):
     STRUCT_PLANTILLAS['Mutex'] = _plantilla_builtin(
         'Mutex', ['T'], [('_ptr', 'str')])
     STRUCT_PLANTILLAS['Mapa'] = _plantilla_builtin(
-        'Mapa', ['T'], [('_ptr', 'str')])
+        'Mapa', ['K', 'V'], [('_ptr', 'str')])
     for nombre, (ret, params) in RT_FIRMAS.items():
         FUNCIONES[nombre] = (ret, list(params))
     if pruebas_internas:
@@ -379,9 +379,12 @@ def _es_mutex_builtin(tb):
 
 
 def _es_mapa_builtin(tb):
-    return (_es_struct_generico(tb) and tb[1] == 'Mapa' and len(tb[2]) == 1
+    return (_es_struct_generico(tb) and tb[1] == 'Mapa' and len(tb[2]) == 2
             and 'Mapa' in STRUCT_PLANTILLAS
             and STRUCT_PLANTILLAS['Mapa'].attrs.get('builtin_stdlib'))
+
+
+_MAPA_TIPOS = ('i32', 'str')
 
 
 def _comprueba_ctor_mutex(n, amb, fn):
@@ -440,80 +443,91 @@ def _comprueba_metodo_mutex(n, amb, tb, nombre_m):
 
 def _comprueba_ctor_mapa(n, amb, fn):
     targs = fn.attrs.get('tipo_args') or []
-    if len(targs) != 1:
-        raise ErrorTipos('Mapa necesita 1 argumento de tipo', nodo=n)
-    elem = normaliza_tipo(targs[0], nodo=n)
-    if elem != 'i32':
-        raise ErrorTipos('Mapa<%s>: solo Mapa<i32> soportado por ahora' %
-                         _nombre_tipo(elem), nodo=n)
-    tipo = ('struct', 'Mapa', (elem,))
+    if len(targs) not in (1, 2):
+        raise ErrorTipos('Mapa necesita 1 o 2 argumentos de tipo (Mapa<T> = T->T, o Mapa<K, V>)', nodo=n)
+    k_t = normaliza_tipo(targs[0], nodo=n)
+    v_t = normaliza_tipo(targs[1], nodo=n) if len(targs) > 1 else k_t
+    if k_t not in _MAPA_TIPOS:
+        raise ErrorTipos('Mapa<%s, ...>: clave no soportada (i32 o str)' %
+                         _nombre_tipo(k_t), nodo=n)
+    if v_t not in _MAPA_TIPOS:
+        raise ErrorTipos('Mapa<..., %s>: valor no soportado (i32 o str)' %
+                         _nombre_tipo(v_t), nodo=n)
+    tipo = ('struct', 'Mapa', (k_t, v_t))
     _instancia_struct(tipo, n)
     variante = fn.attrs.get('variante')
     if variante != 'nuevo':
-        raise ErrorTipos('Mapa<i32> no tiene el constructor %s' % variante, nodo=n)
+        raise ErrorTipos('Mapa no tiene el constructor %s' % variante, nodo=n)
     if n.attrs['args']:
-        raise ErrorTipos('Mapa<i32>::nuevo no recibe argumentos', nodo=n)
+        raise ErrorTipos('Mapa::nuevo no recibe argumentos', nodo=n)
     n.attrs['builtin_ctor'] = {'kind': 'mapa', 'metodo': 'nuevo',
-                               'tipo': tipo, 'elem': elem}
+                               'tipo': tipo, 'elem': v_t, 'clave': k_t}
     n.attrs['tipo_ret'] = tipo
     return tipo
 
 
 def _comprueba_metodo_mapa(n, amb, tb, nombre_m):
-    elem = tb[2][0]
+    k_t = tb[2][0]
+    elem = tb[2][1]
     args = n.attrs['args']
+    nom_p = _nombre_tipo(tb)
     if nombre_m in ('insertar', 'meter'):
         if len(args) != 2:
-            raise ErrorTipos('Mapa<%s>.%s espera 2 argumentos, le das %d' % (
-                _nombre_tipo(elem), nombre_m, len(args)), nodo=n)
-        tk = comprueba_expr(args[0], amb, 'i32')
-        if tk != 'i32':
-            raise ErrorTipos('Mapa<%s>.%s: la clave es i32, das %s' % (
-                _nombre_tipo(elem), nombre_m, _nombre_tipo(tk)), nodo=args[0])
+            raise ErrorTipos('%s.%s espera 2 argumentos, le das %d' % (
+                nom_p, nombre_m, len(args)), nodo=n)
+        tk = comprueba_expr(args[0], amb, k_t)
+        if tk != k_t:
+            raise ErrorTipos('%s.%s: la clave es %s, das %s' % (
+                nom_p, nombre_m, _nombre_tipo(k_t), _nombre_tipo(tk)), nodo=args[0])
         tv = comprueba_expr(args[1], amb, elem)
         if not _compatible(elem, tv):
-            raise ErrorTipos('Mapa<%s>.%s: esperaba %s, das %s' % (
-                _nombre_tipo(elem), nombre_m, _nombre_tipo(elem),
+            raise ErrorTipos('%s.%s: esperaba %s, das %s' % (
+                nom_p, nombre_m, _nombre_tipo(elem),
                 _nombre_tipo(tv)), nodo=args[1])
         n.attrs['builtin_metodo'] = {'kind': 'mapa', 'tipo': tb,
-                                     'metodo': 'insertar', 'elem': elem}
+                                     'metodo': 'insertar', 'elem': elem,
+                                     'clave': k_t}
         n.attrs['fn'].attrs['nombre'] = 'Mapa_insertar'
         n.attrs['tipo_ret'] = 'void'
         return 'void'
     if nombre_m in ('obtener', 'quitar'):
         if len(args) != 1:
-            raise ErrorTipos('Mapa<%s>.%s espera 1 argumento, le das %d' % (
-                _nombre_tipo(elem), nombre_m, len(args)), nodo=n)
-        tk = comprueba_expr(args[0], amb, 'i32')
-        if tk != 'i32':
-            raise ErrorTipos('Mapa<%s>.%s: la clave es i32, das %s' % (
-                _nombre_tipo(elem), nombre_m, _nombre_tipo(tk)), nodo=args[0])
+            raise ErrorTipos('%s.%s espera 1 argumento, le das %d' % (
+                nom_p, nombre_m, len(args)), nodo=n)
+        tk = comprueba_expr(args[0], amb, k_t)
+        if tk != k_t:
+            raise ErrorTipos('%s.%s: la clave es %s, das %s' % (
+                nom_p, nombre_m, _nombre_tipo(k_t), _nombre_tipo(tk)), nodo=args[0])
         n.attrs['builtin_metodo'] = {'kind': 'mapa', 'tipo': tb,
-                                     'metodo': nombre_m, 'elem': elem}
+                                     'metodo': nombre_m, 'elem': elem,
+                                     'clave': k_t}
         n.attrs['fn'].attrs['nombre'] = 'Mapa_' + nombre_m
         n.attrs['tipo_ret'] = elem
         return elem
     if nombre_m == 'contiene':
         if len(args) != 1:
-            raise ErrorTipos('Mapa<%s>.contiene espera 1 argumento, le das %d' % (
-                _nombre_tipo(elem), len(args)), nodo=n)
-        comprueba_expr(args[0], amb, 'i32')
+            raise ErrorTipos('%s.contiene espera 1 argumento, le das %d' % (
+                nom_p, len(args)), nodo=n)
+        tk = comprueba_expr(args[0], amb, k_t)
+        if tk != k_t:
+            raise ErrorTipos('%s.contiene: la clave es %s, das %s' % (
+                nom_p, _nombre_tipo(k_t), _nombre_tipo(tk)), nodo=args[0])
         n.attrs['builtin_metodo'] = {'kind': 'mapa', 'tipo': tb,
-                                     'metodo': 'contiene', 'elem': elem}
+                                     'metodo': 'contiene', 'elem': elem,
+                                     'clave': k_t}
         n.attrs['fn'].attrs['nombre'] = 'Mapa_contiene'
         n.attrs['tipo_ret'] = 'bool'
         return 'bool'
     if nombre_m in ('len', 'longitud'):
         if args:
-            raise ErrorTipos('Mapa<%s>.%s no recibe argumentos' % (
-                _nombre_tipo(elem), nombre_m), nodo=n)
+            raise ErrorTipos('%s.%s no recibe argumentos' % (nom_p, nombre_m), nodo=n)
         n.attrs['builtin_metodo'] = {'kind': 'mapa', 'tipo': tb,
-                                     'metodo': 'len', 'elem': elem}
+                                     'metodo': 'len', 'elem': elem,
+                                     'clave': k_t}
         n.attrs['fn'].attrs['nombre'] = 'Mapa_len'
         n.attrs['tipo_ret'] = 'i32'
         return 'i32'
-    raise ErrorTipos('Mapa<%s> no tiene el metodo %s' % (
-        _nombre_tipo(elem), nombre_m), nodo=n)
+    raise ErrorTipos('%s no tiene el metodo %s' % (nom_p, nombre_m), nodo=n)
 
 
 def _es_tipo_move(t):
@@ -3562,8 +3576,8 @@ def _comprueba_expr(n, amb, esperado=None):
                     _ad_m, _tp_m, _rf_m = amb.resuelve(base.attrs['nombre'])
                 except ErrorTipos:
                     _ad_m = None
-                if _ad_m is not None and _rf_m is None and any(
-                        m for m, _nr, _pr in amb.prestamos_activos(_ad_m, base.attrs['nombre'])):
+                if _ad_m is not None and _rf_m is None and amb.prestamos_activos(
+                        _ad_m, base.attrs['nombre']):
                     raise ErrorTipos('prestamo conflictivo: %s (el metodo %s lo modifica)' % (
                         base.attrs['nombre'], nombre_m), nodo=n)
             if tb == 'str':

@@ -21,7 +21,7 @@ from gen_tipos_ir import (  # noqa: E402
     registra_arrays_ir, tipo_a_llvm)
 from gen_ir import a_ir  # noqa: E402
 from gen_stdlib_rt import (RT_FIRMAS_TODAS, usa_runtime, rt_llvm_code,  # noqa: E402
-                           mem_llvm_code, tareas_llvm_code)
+                           mem_llvm_code, tareas_llvm_code, _mapa_llvm_variantes)
 
 BIN_INT = {'+': 'add', '-': 'sub', '*': 'mul', '/': 'sdiv', '%': 'srem',
            '<<': 'shl', '>>': 'ashr', '&': 'and', '|': 'or', '^': 'xor'}
@@ -358,6 +358,8 @@ def llvm_de_ir(ir_texto):
         cabecera.extend(mem_llvm_code().strip('\n').splitlines())
     if usa_rt or usa_mem:
         cabecera.extend(tareas_llvm_code().strip('\n').splitlines())
+    if usa_rt:
+        cabecera.extend(_mapa_llvm_variantes())
     cabecera.append('')
 
     out = []
