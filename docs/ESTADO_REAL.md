@@ -421,6 +421,8 @@ Fecha: 23/12/2026 (sección histórica; estado actual medido el 26/12/2026: 28 s
   `optimiza_ssa` (x+c, c*x, x*2/3/4 -> sumas, x*-1 y x/-1 -> 0-x, x-x, x%1,
   conmutativas + y *) y se informan en `profile` y en el MCP. `ia_verificada.py`
   ya no ejecuta código al importarse (tiene `main()`).
+  `src/ir/ia_formal.py` prueba cada regla con SMT (Z3) con overflow y pánicos:
+  25 probadas y 10 con contraejemplo, 0 desconocidas (26/12/2026); sin Z3 queda el muestreo.
 - **LSP completo** (`src/tools/gen_lsp.py`): diagnóstico y `publishDiagnostics`,
   hover con símbolo/tipo, autocompletado contextual, ir a definición,
   referencias con ámbito local, rename verificado, code actions quickfix
