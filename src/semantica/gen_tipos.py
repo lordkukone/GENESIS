@@ -133,12 +133,12 @@ class Ambito:
         raise ErrorTipos('no declarado: %s' % nombre)
 
     def declara_prestamo(self, nombre, tipo, amb_destino, nombre_destino,
-                         mutable):
+                         mutable, proyeccion=()):
         if nombre in self.vars:
             raise ErrorTipos('ya declarado: %s' % nombre)
         self.vars[nombre] = tipo
-        self.referencias[nombre] = (amb_destino, nombre_destino, mutable)
-        self.prestamos.append((amb_destino, nombre_destino, mutable, nombre))
+        self.referencias[nombre] = (amb_destino, nombre_destino, mutable, proyeccion)
+        self.prestamos.append((amb_destino, nombre_destino, mutable, nombre, proyeccion))
 
     def prestamos_activos(self, amb_destino, nombre_destino, ignorar=None,
                           incluir_closure=True):
@@ -147,24 +147,24 @@ class Ambito:
         while a:
             listas = (a.prestamos, a.prestamos_closure) if incluir_closure else (a.prestamos,)
             for lista in listas:
-                for amb_d, nom_d, mutable, nom_ref in lista:
+                for amb_d, nom_d, mutable, nom_ref, proyeccion in lista:
                     if (amb_d is amb_destino and nom_d == nombre_destino
                             and nom_ref != ignorar):
-                        activos.append((mutable, nom_ref))
+                        activos.append((mutable, nom_ref, proyeccion))
             a = a.padre
         return activos
 
     def registra_ref_param(self, nombre, mutable):
         """Marca un parametro &T/&mut T como prestamo vivo del propio ambito."""
-        self.referencias[nombre] = (self, nombre, mutable)
-        self.prestamos.append((self, nombre, mutable, nombre))
+        self.referencias[nombre] = (self, nombre, mutable, ())
+        self.prestamos.append((self, nombre, mutable, nombre, ()))
 
     def comprueba_sin_sombra_prestada(self, nombre):
         if nombre in self.vars:
             return
         a = self
         while a:
-            for _amb_d, nom_d, _mutable, _nom_ref in a.prestamos:
+            for _amb_d, nom_d, _mutable, _nom_ref, _proy in a.prestamos:
                 if nom_d == nombre:
                     raise ErrorTipos(
                         'no se puede ocultar una variable prestada: %s' % nombre)
@@ -323,6 +323,8 @@ def _registra_builtins_stdlib(pruebas_internas=False):
         'Atomico', ['T'], [('_ptr', 'str')])
     STRUCT_PLANTILLAS['Mutex'] = _plantilla_builtin(
         'Mutex', ['T'], [('_ptr', 'str')])
+    STRUCT_PLANTILLAS['Mapa'] = _plantilla_builtin(
+        'Mapa', ['T'], [('_ptr', 'str')])
     for nombre, (ret, params) in RT_FIRMAS.items():
         FUNCIONES[nombre] = (ret, list(params))
     if pruebas_internas:
@@ -361,6 +363,12 @@ def _es_mutex_builtin(tb):
     return (_es_struct_generico(tb) and tb[1] == 'Mutex' and len(tb[2]) == 1
             and 'Mutex' in STRUCT_PLANTILLAS
             and STRUCT_PLANTILLAS['Mutex'].attrs.get('builtin_stdlib'))
+
+
+def _es_mapa_builtin(tb):
+    return (_es_struct_generico(tb) and tb[1] == 'Mapa' and len(tb[2]) == 1
+            and 'Mapa' in STRUCT_PLANTILLAS
+            and STRUCT_PLANTILLAS['Mapa'].attrs.get('builtin_stdlib'))
 
 
 def _comprueba_ctor_mutex(n, amb, fn):
@@ -414,6 +422,84 @@ def _comprueba_metodo_mutex(n, amb, tb, nombre_m):
         n.attrs['tipo_ret'] = elem
         return elem
     raise ErrorTipos('Mutex<%s> no tiene el metodo %s' % (
+        _nombre_tipo(elem), nombre_m), nodo=n)
+
+
+def _comprueba_ctor_mapa(n, amb, fn):
+    targs = fn.attrs.get('tipo_args') or []
+    if len(targs) != 1:
+        raise ErrorTipos('Mapa necesita 1 argumento de tipo', nodo=n)
+    elem = normaliza_tipo(targs[0], nodo=n)
+    if elem != 'i32':
+        raise ErrorTipos('Mapa<%s>: solo Mapa<i32> soportado por ahora' %
+                         _nombre_tipo(elem), nodo=n)
+    tipo = ('struct', 'Mapa', (elem,))
+    _instancia_struct(tipo, n)
+    variante = fn.attrs.get('variante')
+    if variante != 'nuevo':
+        raise ErrorTipos('Mapa<i32> no tiene el constructor %s' % variante, nodo=n)
+    if n.attrs['args']:
+        raise ErrorTipos('Mapa<i32>::nuevo no recibe argumentos', nodo=n)
+    n.attrs['builtin_ctor'] = {'kind': 'mapa', 'metodo': 'nuevo',
+                               'tipo': tipo, 'elem': elem}
+    n.attrs['tipo_ret'] = tipo
+    return tipo
+
+
+def _comprueba_metodo_mapa(n, amb, tb, nombre_m):
+    elem = tb[2][0]
+    args = n.attrs['args']
+    if nombre_m in ('insertar', 'meter'):
+        if len(args) != 2:
+            raise ErrorTipos('Mapa<%s>.%s espera 2 argumentos, le das %d' % (
+                _nombre_tipo(elem), nombre_m, len(args)), nodo=n)
+        tk = comprueba_expr(args[0], amb, 'i32')
+        if tk != 'i32':
+            raise ErrorTipos('Mapa<%s>.%s: la clave es i32, das %s' % (
+                _nombre_tipo(elem), nombre_m, _nombre_tipo(tk)), nodo=args[0])
+        tv = comprueba_expr(args[1], amb, elem)
+        if not _compatible(elem, tv):
+            raise ErrorTipos('Mapa<%s>.%s: esperaba %s, das %s' % (
+                _nombre_tipo(elem), nombre_m, _nombre_tipo(elem),
+                _nombre_tipo(tv)), nodo=args[1])
+        n.attrs['builtin_metodo'] = {'kind': 'mapa', 'tipo': tb,
+                                     'metodo': 'insertar', 'elem': elem}
+        n.attrs['fn'].attrs['nombre'] = 'Mapa_insertar'
+        n.attrs['tipo_ret'] = 'void'
+        return 'void'
+    if nombre_m in ('obtener', 'quitar'):
+        if len(args) != 1:
+            raise ErrorTipos('Mapa<%s>.%s espera 1 argumento, le das %d' % (
+                _nombre_tipo(elem), nombre_m, len(args)), nodo=n)
+        tk = comprueba_expr(args[0], amb, 'i32')
+        if tk != 'i32':
+            raise ErrorTipos('Mapa<%s>.%s: la clave es i32, das %s' % (
+                _nombre_tipo(elem), nombre_m, _nombre_tipo(tk)), nodo=args[0])
+        n.attrs['builtin_metodo'] = {'kind': 'mapa', 'tipo': tb,
+                                     'metodo': nombre_m, 'elem': elem}
+        n.attrs['fn'].attrs['nombre'] = 'Mapa_' + nombre_m
+        n.attrs['tipo_ret'] = elem
+        return elem
+    if nombre_m == 'contiene':
+        if len(args) != 1:
+            raise ErrorTipos('Mapa<%s>.contiene espera 1 argumento, le das %d' % (
+                _nombre_tipo(elem), len(args)), nodo=n)
+        comprueba_expr(args[0], amb, 'i32')
+        n.attrs['builtin_metodo'] = {'kind': 'mapa', 'tipo': tb,
+                                     'metodo': 'contiene', 'elem': elem}
+        n.attrs['fn'].attrs['nombre'] = 'Mapa_contiene'
+        n.attrs['tipo_ret'] = 'bool'
+        return 'bool'
+    if nombre_m in ('len', 'longitud'):
+        if args:
+            raise ErrorTipos('Mapa<%s>.%s no recibe argumentos' % (
+                _nombre_tipo(elem), nombre_m), nodo=n)
+        n.attrs['builtin_metodo'] = {'kind': 'mapa', 'tipo': tb,
+                                     'metodo': 'len', 'elem': elem}
+        n.attrs['fn'].attrs['nombre'] = 'Mapa_len'
+        n.attrs['tipo_ret'] = 'i32'
+        return 'i32'
+    raise ErrorTipos('Mapa<%s> no tiene el metodo %s' % (
         _nombre_tipo(elem), nombre_m), nodo=n)
 
 
@@ -471,6 +557,122 @@ def _base_de_ref(n):
     if k == 'ref':
         return _base_de_ref(n.attrs['valor'])
     return None
+
+
+def _raiz_y_pasos_lvalue(n):
+    """Devuelve (nodo_raiz_id, pasos) si n es una cadena de campos/indices
+    sobre una variable; pasos en orden raiz -> hoja como (tipo, valor, nodo)."""
+    pasos = []
+    x = n
+    while isinstance(x, Nodo) and x.kind in ('campo', 'index'):
+        if x.kind == 'campo':
+            pasos.append(('campo', x.attrs['nombre'], x))
+        else:
+            pasos.append(('indice', x.attrs['indice'], x))
+        x = x.attrs['base']
+    if not isinstance(x, Nodo) or x.kind != 'id':
+        return None
+    pasos.reverse()
+    return x, pasos
+
+
+def _proyeccion_lvalue(pasos):
+    """Proyeccion comparable para conflictos: campos e indices constantes."""
+    proy = []
+    for tipo, valor, _nodo in pasos:
+        if tipo == 'campo':
+            proy.append(('campo', valor))
+        else:
+            idx, err = _eval_constante_i32(valor)
+            if err:
+                raise ErrorTipos(err[0], nodo=err[1])
+            proy.append(('indice', idx))
+    return tuple(proy)
+
+
+def _proyecciones_disjuntas(pa, pb):
+    """True solo si dos proyecciones no pueden solaparse."""
+    for a, b in zip(pa, pb):
+        if a[0] != b[0]:
+            return False
+        if a[0] == 'campo':
+            if a[1] != b[1]:
+                return True
+        else:
+            if a[1] is None or b[1] is None:
+                return False
+            if a[1] != b[1]:
+                return True
+    return False
+
+
+def _valida_pasos_lvalue(tipo, pasos, amb):
+    """Valida el tipo a lo largo de una cadena de campos/indices."""
+    for k, valor, nodo in pasos:
+        if k == 'campo':
+            tipo = _tipo_campo_lvalue(tipo, valor, nodo)
+            continue
+        ti = comprueba_expr(valor, amb)
+        if ti != 'i32':
+            raise ErrorTipos('el indice debe ser i32', nodo=nodo)
+        if _es_vec_builtin(tipo):
+            elem = tipo[2][0]
+            if elem not in ELEM_SFX:
+                raise ErrorTipos('Vec<%s>: tipo de elemento no soportado' %
+                                 _nombre_tipo(elem), nodo=nodo)
+            nodo.attrs['builtin_index_vec'] = tipo
+            tipo = elem
+            continue
+        if not isinstance(tipo, dict) or 'array' not in tipo:
+            raise ErrorTipos('indexar algo que no es array: %s' %
+                             (_nombre_tipo(tipo),), nodo=nodo)
+        idx, err = _eval_constante_i32(valor)
+        if err:
+            raise ErrorTipos(err[0], nodo=err[1])
+        if tipo.get('n') is not None and idx is not None and (idx < 0 or idx >= tipo['n']):
+            raise ErrorTipos('indice %d fuera de limites para array[%d]' %
+                             (idx, tipo['n']), nodo=nodo)
+        nodo.attrs['array_n'] = tipo.get('n')
+        tipo = tipo['array']
+    return tipo
+
+
+def _comprueba_lectura_cadena(n, amb):
+    """Valida una lectura de campo/indice sobre una variable con proyeccion."""
+    cadena = _raiz_y_pasos_lvalue(n)
+    if cadena is None:
+        return None
+    raiz_nodo, pasos = cadena
+    if not pasos:
+        return None
+    nombre = raiz_nodo.attrs['nombre']
+    try:
+        amb_d, tipo_base, ref = amb.resuelve(nombre)
+    except ErrorTipos:
+        return None
+    try:
+        tipo = _valida_pasos_lvalue(tipo_base, pasos, amb)
+    except ErrorTipos as e:
+        msg = str(e)
+        if 'no tiene el campo' in msg or 'acceso a campo de algo que no es struct' in msg:
+            return None
+        raise
+    proy = _proyeccion_lvalue(pasos)
+    if ref is not None:
+        dest_amb, dest_nombre, es_mut, proy_ref = ref
+        proy_full = tuple(proy_ref) + proy
+        otros = amb.prestamos_activos(dest_amb, dest_nombre, ignorar=nombre)
+        conflictos = [(m, nr) for m, nr, pr in otros
+                      if not _proyecciones_disjuntas(pr, proy_full)]
+        if conflictos and (es_mut or any(m for m, _ in conflictos)):
+            raise ErrorTipos('prestamo conflictivo: %s' % dest_nombre, nodo=n)
+        raiz_nodo.attrs['alias_de'] = dest_nombre
+        return tipo
+    activos = amb.prestamos_activos(amb_d, nombre)
+    if any(m for m, _nr, pr in activos
+           if not _proyecciones_disjuntas(pr, proy)):
+        raise ErrorTipos('no se puede leer una variable con prestamo mutable activo: %s' % nombre, nodo=n)
+    return tipo
 
 
 def _tiene_marcador(x):
@@ -1402,48 +1604,27 @@ def tipo_de_numero():
 
 
 def _tipo_lvalue_ref(target, amb):
-    """Valida un lvalue para prestarlo y devuelve (ambito_raiz, raiz, tipo)."""
-    k = target.kind
-    if k == 'id':
-        amb_d, t, ref = amb.resuelve(target.attrs['nombre'])
-        if ref is not None:
-            raise ErrorTipos('no se puede prestar un prestamo: %s' %
-                             target.attrs['nombre'], nodo=target)
-        return amb_d, target.attrs['nombre'], t
-    if k == 'index':
-        amb_d, raiz, tb = _tipo_lvalue_ref(target.attrs['base'], amb)
-        ti = comprueba_expr(target.attrs['indice'], amb)
-        if ti != 'i32':
-            raise ErrorTipos('el indice debe ser i32', nodo=target)
-        if _es_vec_builtin(tb):
-            elem = tb[2][0]
-            if elem not in ELEM_SFX:
-                raise ErrorTipos('Vec<%s>: tipo de elemento no soportado' %
-                                 _nombre_tipo(elem), nodo=target)
-            target.attrs['builtin_index_vec'] = tb
-            return amb_d, raiz, elem
-        if not isinstance(tb, dict) or 'array' not in tb:
-            raise ErrorTipos('indexar algo que no es array: %s' %
-                             (_nombre_tipo(tb),), nodo=target)
-        idx, err = _eval_constante_i32(target.attrs['indice'])
-        if err:
-            raise ErrorTipos(err[0], nodo=err[1])
-        if tb.get('n') is not None and idx is not None and (idx < 0 or idx >= tb['n']):
-            raise ErrorTipos('indice %d fuera de limites para array[%d]' %
-                             (idx, tb['n']), nodo=target)
-        target.attrs['array_n'] = tb.get('n')
-        return amb_d, raiz, tb['array']
-    if k == 'campo':
-        amb_d, raiz, tb = _tipo_lvalue_ref(target.attrs['base'], amb)
-        return amb_d, raiz, _tipo_campo_lvalue(tb, target.attrs['nombre'], target)
-    raise ErrorTipos('prestamo solo de una variable local', nodo=target)
+    """Valida un lvalue para prestarlo y devuelve (ambito_raiz, raiz, tipo, proyeccion)."""
+    cadena = _raiz_y_pasos_lvalue(target)
+    if cadena is None:
+        raise ErrorTipos('prestamo solo de una variable local', nodo=target)
+    raiz_nodo, pasos = cadena
+    raiz = raiz_nodo.attrs['nombre']
+    amb_d, t, ref = amb.resuelve(raiz)
+    if ref is not None:
+        raise ErrorTipos('no se puede prestar un prestamo: %s' % raiz, nodo=target)
+    tipo = _valida_pasos_lvalue(t, pasos, amb)
+    return amb_d, raiz, tipo, _proyeccion_lvalue(pasos)
 
 
 def _comprueba_conflicto_prestamo(amb, amb_d, nombre, efectivo_mut, nodo,
-                                    ignorar=None, incluir_closure=True):
+                                    ignorar=None, incluir_closure=True,
+                                    proyeccion=()):
     """Rechaza un prestamo que choca con prestamos activos sobre la raiz."""
     activos = amb.prestamos_activos(amb_d, nombre, ignorar=ignorar,
                                     incluir_closure=incluir_closure)
+    activos = [(m, nr) for m, nr, proy in activos
+               if not _proyecciones_disjuntas(proyeccion, proy)]
     if efectivo_mut:
         if activos:
             raise ErrorTipos('prestamo mutable conflictivo: %s ya esta prestada' %
@@ -1460,7 +1641,7 @@ def _comprueba_arg_ref(nombre, i, a, esp, amb, nodo, tmp_agregados):
     info = {'idx': i - 1, 'param_mut': esp_mut}
     if a.kind == 'ref':
         obj = a.attrs['valor']
-        amb_d, raiz, t_obj = _tipo_lvalue_ref(obj, amb)
+        amb_d, raiz, t_obj, proy_obj = _tipo_lvalue_ref(obj, amb)
         if not (isinstance(base, str) and base.startswith('$')) and not _compatible(base, t_obj):
             raise ErrorTipos('%s arg %d: esperaba %s, das &%s' % (
                 nombre, i, _nombre_tipo(esp), _nombre_tipo(t_obj)), nodo=a)
@@ -1475,9 +1656,10 @@ def _comprueba_arg_ref(nombre, i, a, esp, amb, nodo, tmp_agregados):
             raise ErrorTipos('prestamo mutable de variable inmutable: %s (usa mut)' %
                              raiz, nodo=a)
         efectivo_mut = esp_mut
-        _comprueba_conflicto_prestamo(amb, amb_d, raiz, efectivo_mut, a)
+        _comprueba_conflicto_prestamo(amb, amb_d, raiz, efectivo_mut, a,
+                                      proyeccion=proy_obj)
         nom_tmp = '__arg%d' % i
-        amb_d.prestamos.append((amb_d, raiz, efectivo_mut, nom_tmp))
+        amb_d.prestamos.append((amb_d, raiz, efectivo_mut, nom_tmp, proy_obj))
         tmp_agregados.append(amb_d)
         a.attrs['alias_de'] = raiz
         info['target'] = obj
@@ -1488,7 +1670,7 @@ def _comprueba_arg_ref(nombre, i, a, esp, amb, nodo, tmp_agregados):
             ta = comprueba_expr(a, amb)
             raise ErrorTipos('%s arg %d: esperaba %s, das %s' % (
                 nombre, i, _nombre_tipo(esp), _nombre_tipo(ta)), nodo=a)
-        dest_amb, dest_nombre, ref_mut = ref
+        dest_amb, dest_nombre, ref_mut, proy_ref = ref
         if not (isinstance(base, str) and base.startswith('$')) and not _compatible(base, t_var):
             raise ErrorTipos('%s arg %d: esperaba %s, das &%s' % (
                 nombre, i, _nombre_tipo(esp), _nombre_tipo(t_var)), nodo=a)
@@ -1497,12 +1679,12 @@ def _comprueba_arg_ref(nombre, i, a, esp, amb, nodo, tmp_agregados):
                 nombre, i, _nombre_tipo(base), _nombre_tipo(t_var)), nodo=a)
         efectivo_mut = esp_mut
         _comprueba_conflicto_prestamo(amb, dest_amb, dest_nombre, efectivo_mut, a,
-                                      ignorar=a.attrs['nombre'])
+                                      ignorar=a.attrs['nombre'], proyeccion=proy_ref)
         nom_tmp = '__arg%d' % i
-        dest_amb.prestamos.append((dest_amb, dest_nombre, efectivo_mut, nom_tmp))
+        dest_amb.prestamos.append((dest_amb, dest_nombre, efectivo_mut, nom_tmp, proy_ref))
         tmp_agregados.append(dest_amb)
         a.attrs['alias_de'] = dest_nombre
-        info['target'] = Nodo('id', span=a.span, nombre=dest_nombre)
+        info['target'] = a if proy_ref else Nodo('id', span=a.span, nombre=dest_nombre)
         info['origen'] = 'id'
     else:
         ta = comprueba_expr(a, amb)
@@ -3091,17 +3273,15 @@ def _comprueba_expr(n, amb, esperado=None):
         if amb.esta_movido(nombre):
             raise ErrorTipos('uso despues de mover: %s' % nombre, nodo=n)
         if ref is not None:
-            dest_amb, dest_nombre, es_mut = ref
+            dest_amb, dest_nombre, es_mut, proy_ref = ref
             otros = amb.prestamos_activos(dest_amb, dest_nombre, ignorar=nombre)
-            if otros and (es_mut or any(m for m, _ in otros)):
+            conflictos = [(m, nr) for m, nr, pr in otros
+                          if not _proyecciones_disjuntas(pr, proy_ref)]
+            if conflictos and (es_mut or any(m for m, _ in conflictos)):
                 raise ErrorTipos('prestamo conflictivo: %s' % dest_nombre, nodo=n)
             n.attrs['alias_de'] = dest_nombre
-            if nombre in PRESTAMO_CAMPO:
-                _rc_raiz, _rc_campo = PRESTAMO_CAMPO[nombre]
-                n.attrs['ref_campo'] = (_rc_raiz, _rc_campo)
-                n.attrs['ref_campo_tipo'] = tipo
             return tipo
-        if any(m for m, _ in amb.prestamos_activos(amb_dest, nombre)):
+        if any(m for m, _nr, _pr in amb.prestamos_activos(amb_dest, nombre)):
             raise ErrorTipos('no se puede leer una variable con prestamo mutable activo: %s' % nombre, nodo=n)
         return tipo
     if k == 'binop':
@@ -3172,6 +3352,9 @@ def _comprueba_expr(n, amb, esperado=None):
             if base_ctor == 'Mutex' and 'Mutex' in STRUCT_PLANTILLAS \
                     and STRUCT_PLANTILLAS['Mutex'].attrs.get('builtin_stdlib'):
                 return _comprueba_ctor_mutex(n, amb, fn)
+            if base_ctor == 'Mapa' and 'Mapa' in STRUCT_PLANTILLAS \
+                    and STRUCT_PLANTILLAS['Mapa'].attrs.get('builtin_stdlib'):
+                return _comprueba_ctor_mapa(n, amb, fn)
             return _prepara_enumctor(n, amb, fn.attrs['enum'], fn.attrs['variante'],
                                      n.attrs['args'], 'tupla',
                                      fn.attrs.get('tipo_args'), esperado)
@@ -3184,7 +3367,8 @@ def _comprueba_expr(n, amb, esperado=None):
                     _ad_m, _tp_m, _rf_m = amb.resuelve(base.attrs['nombre'])
                 except ErrorTipos:
                     _ad_m = None
-                if _ad_m is not None and _rf_m is None and amb.prestamos_activos(_ad_m, base.attrs['nombre']):
+                if _ad_m is not None and _rf_m is None and any(
+                        m for m, _nr, _pr in amb.prestamos_activos(_ad_m, base.attrs['nombre'])):
                     raise ErrorTipos('prestamo conflictivo: %s (el metodo %s lo modifica)' % (
                         base.attrs['nombre'], nombre_m), nodo=n)
             if tb == 'str':
@@ -3197,6 +3381,8 @@ def _comprueba_expr(n, amb, esperado=None):
                 return _comprueba_metodo_atomico(n, amb, tb, nombre_m)
             if _es_mutex_builtin(tb):
                 return _comprueba_metodo_mutex(n, amb, tb, nombre_m)
+            if _es_mapa_builtin(tb):
+                return _comprueba_metodo_mapa(n, amb, tb, nombre_m)
             generico = _es_struct_generico(tb)
             tipo_base = None
             if generico:
@@ -3272,7 +3458,7 @@ def _comprueba_expr(n, amb, esperado=None):
                         if _ad is not None and _rfb is None:
                             _comprueba_conflicto_prestamo(amb, _ad, _b.attrs['nombre'],
                                                           bool(params_m[0][1]), fn)
-                            _ad.prestamos.append((_ad, _b.attrs['nombre'], bool(params_m[0][1]), '__self'))
+                            _ad.prestamos.append((_ad, _b.attrs['nombre'], bool(params_m[0][1]), '__self', ()))
                             _prestado = True
                 try:
                     _comprueba_args_concretos('%s.%s' % (_nombre_tipo(tb), nombre_m), args, params_m[1:], amb, n)
@@ -3485,6 +3671,9 @@ def _comprueba_expr(n, amb, esperado=None):
             _marca_movida_expr(it, t_it, amb)
         return {'array': t0, 'n': len(n.attrs['items'])}
     if k == 'index':
+        _t_chain = _comprueba_lectura_cadena(n, amb)
+        if _t_chain is not None:
+            return _t_chain
         tb = comprueba_expr(n.attrs['base'], amb)
         ti = comprueba_expr(n.attrs['indice'], amb)
         if ti != 'i32':
@@ -3524,6 +3713,9 @@ def _comprueba_expr(n, amb, esperado=None):
                     raise ErrorTipos('cast constante fuera de rango i32', nodo=n)
         return destino
     if k == 'campo':
+        _t_chain = _comprueba_lectura_cadena(n, amb)
+        if _t_chain is not None:
+            return _t_chain
         tb = comprueba_expr(n.attrs['base'], amb)
         nombre = n.attrs['nombre']
         if _es_option(tb) or _es_result(tb):
@@ -3687,28 +3879,23 @@ def _fuera_de_lambda(amb, destino):
 
 
 def _comprueba_let_prestamo(s, amb, anot=None):
-    """Valida un prestamo local `let r = &x` o `let m = &mut x`."""
+    """Valida un prestamo local `let r = &x`, `&mut p.x` o `&mut a[i]`."""
     ref = s.attrs['valor']
     nombre_ref = s.attrs['nombre']
     interno = ref.attrs['valor']
-    if interno.kind == 'id':
-        objetivo = interno.attrs['nombre']
-    elif interno.kind == 'campo' and interno.attrs['base'].kind == 'id':
-        objetivo = interno.attrs['base'].attrs['nombre']
-    else:
-        raise ErrorTipos('prestamo solo de una variable local (o de un campo suyo)', nodo=ref)
+    cadena = _raiz_y_pasos_lvalue(interno)
+    if cadena is None:
+        raise ErrorTipos('prestamo solo de una variable local (o de un campo o indice suyo)', nodo=ref)
+    raiz_nodo, pasos = cadena
+    objetivo = raiz_nodo.attrs['nombre']
     try:
         amb_destino, tipo_base, ref_destino = amb.resuelve(objetivo)
     except ErrorTipos:
         raise ErrorTipos('no declarado: %s' % objetivo, nodo=interno)
-    if interno.kind == 'campo':
-        tipo_destino = _tipo_campo_lvalue(tipo_base, interno.attrs['nombre'], interno)
-        s.attrs['prestamo_campo'] = interno.attrs['nombre']
-        PRESTAMO_CAMPO[nombre_ref] = (objetivo, interno.attrs['nombre'])
-    else:
-        tipo_destino = tipo_base
     if ref_destino is not None:
         raise ErrorTipos('no se puede prestar un prestamo: %s' % objetivo, nodo=ref)
+    tipo_destino = _valida_pasos_lvalue(tipo_base, pasos, amb)
+    proyeccion = _proyeccion_lvalue(pasos)
     if _fuera_de_lambda(amb, amb_destino):
         raise ErrorTipos('no se puede prestar una variable capturada en una closure: %s' % objetivo, nodo=ref)
     es_mut = bool(ref.attrs.get('mutable'))
@@ -3722,8 +3909,10 @@ def _comprueba_let_prestamo(s, amb, anot=None):
                 nombre_ref, _nombre_tipo(anot), _nombre_tipo(tipo_destino)), nodo=s)
     if es_mut and not amb.es_mutable(objetivo):
         raise ErrorTipos('prestamo mutable de variable inmutable: %s (usa mut)' % objetivo, nodo=ref)
-    _comprueba_conflicto_prestamo(amb, amb_destino, objetivo, es_mut, ref)
-    amb.declara_prestamo(nombre_ref, tipo_destino, amb_destino, objetivo, es_mut)
+    _comprueba_conflicto_prestamo(amb, amb_destino, objetivo, es_mut, ref,
+                                  proyeccion=proyeccion)
+    amb.declara_prestamo(nombre_ref, tipo_destino, amb_destino, objetivo, es_mut,
+                         proyeccion)
     s.attrs['es_referencia'] = True
     s.attrs['tipo_ref'] = ('ref', es_mut, tipo_destino)
     ref.attrs['alias_de'] = objetivo
@@ -3734,61 +3923,38 @@ def _comprueba_lvalue(target, amb):
 
     Reglas de propiedad: el destino debe ser una variable o una cadena de
     indices/campos sobre una variable. No hay destinos temporales; la mutacion
-    exige que la raiz sea `mut` y que no tenga prestamos activos (salvo a
-    traves de un prestamo mutable propio).
+    exige que la raiz sea `mut` y que ningun prestamo activo solape con la
+    proyeccion escrita (salvo el propio prestamo a traves del que se escribe).
     """
-    k = target.kind
-    if k == 'id':
-        nombre = target.attrs['nombre']
-        try:
-            amb_destino, tipo, ref = amb.resuelve(nombre)
-        except ErrorTipos:
-            if nombre in CONSTANTES:
-                raise ErrorTipos('no se puede modificar la constante global: %s' % nombre,
-                                 nodo=target)
-            raise
-        if ref is not None:
-            dest_amb, dest_nombre, es_mut = ref
-            if not es_mut:
-                raise ErrorTipos('no se puede modificar a traves de un prestamo inmutable: %s' % nombre, nodo=target)
-            if amb.prestamos_activos(dest_amb, dest_nombre, ignorar=nombre):
-                raise ErrorTipos('prestamo mutable conflictivo: %s ya esta prestada' % dest_nombre, nodo=target)
-            target.attrs['alias_de'] = dest_nombre
-            if nombre in PRESTAMO_CAMPO:
-                _rc_raiz, _rc_campo = PRESTAMO_CAMPO[nombre]
-                target.attrs['ref_campo'] = (_rc_raiz, _rc_campo)
-                target.attrs['ref_campo_tipo'] = tipo
-            return tipo, dest_nombre
-        if amb.prestamos_activos(amb_destino, nombre):
-            raise ErrorTipos('no se puede modificar una variable prestada: %s' % nombre, nodo=target)
-        return tipo, nombre
-    if k == 'index':
-        tb, raiz = _comprueba_lvalue(target.attrs['base'], amb)
-        ti = comprueba_expr(target.attrs['indice'], amb)
-        if ti != 'i32':
-            raise ErrorTipos('el indice debe ser i32', nodo=target)
-        if _es_vec_builtin(tb):
-            elem = tb[2][0]
-            if elem not in ELEM_SFX:
-                raise ErrorTipos('Vec<%s>: tipo de elemento no soportado' %
-                                 _nombre_tipo(elem), nodo=target)
-            target.attrs['builtin_index_vec'] = tb
-            return elem, raiz
-        if not isinstance(tb, dict) or 'array' not in tb:
-            raise ErrorTipos('indexar algo que no es array: %s' % (_nombre_tipo(tb),), nodo=target)
-        idx, err = _eval_constante_i32(target.attrs['indice'])
-        if err:
-            raise ErrorTipos(err[0], nodo=err[1])
-        if tb.get('n') is not None and idx is not None and (idx < 0 or idx >= tb['n']):
-            raise ErrorTipos('indice %d fuera de limites para array[%d]' %
-                             (idx, tb['n']),
+    cadena = _raiz_y_pasos_lvalue(target)
+    if cadena is None:
+        raise ErrorTipos('destino de asignacion no valido: solo variable, indice o campo', nodo=target)
+    raiz_nodo, pasos = cadena
+    nombre = raiz_nodo.attrs['nombre']
+    try:
+        amb_destino, tipo_base, ref = amb.resuelve(nombre)
+    except ErrorTipos:
+        if nombre in CONSTANTES:
+            raise ErrorTipos('no se puede modificar la constante global: %s' % nombre,
                              nodo=target)
-        target.attrs['array_n'] = tb.get('n')
-        return tb['array'], raiz
-    if k == 'campo':
-        tb, raiz = _comprueba_lvalue(target.attrs['base'], amb)
-        return _tipo_campo_lvalue(tb, target.attrs['nombre'], target), raiz
-    raise ErrorTipos('destino de asignacion no valido: solo variable, indice o campo', nodo=target)
+        raise
+    if ref is not None:
+        dest_amb, dest_nombre, es_mut, proy_ref = ref
+        if not es_mut:
+            raise ErrorTipos('no se puede modificar a traves de un prestamo inmutable: %s' % nombre, nodo=target)
+        tipo = _valida_pasos_lvalue(tipo_base, pasos, amb)
+        proy_full = tuple(proy_ref) + _proyeccion_lvalue(pasos)
+        otros = amb.prestamos_activos(dest_amb, dest_nombre, ignorar=nombre)
+        if any(not _proyecciones_disjuntas(pr, proy_full) for _m, _nr, pr in otros):
+            raise ErrorTipos('prestamo mutable conflictivo: %s ya esta prestada' % dest_nombre, nodo=target)
+        raiz_nodo.attrs['alias_de'] = dest_nombre
+        return tipo, dest_nombre
+    tipo = _valida_pasos_lvalue(tipo_base, pasos, amb)
+    proy = _proyeccion_lvalue(pasos)
+    activos = amb.prestamos_activos(amb_destino, nombre)
+    if any(not _proyecciones_disjuntas(pr, proy) for _m, _nr, pr in activos):
+        raise ErrorTipos('no se puede modificar una variable prestada: %s' % nombre, nodo=target)
+    return tipo, nombre
 
 
 def _comprueba_brazo_match(cuerpo, amb, tipo_ret, en_bucle, futuro=None):
@@ -3849,7 +4015,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
                         try:
                             _ad_p, _tp_p, _rf_p = amb.resuelve(base_n)
                             if _rf_p is None:
-                                amb.prestamos.append((_ad_p, base_n, bool(t[1]), s.attrs['nombre']))
+                                amb.prestamos.append((_ad_p, base_n, bool(t[1]), s.attrs['nombre'], ()))
                         except ErrorTipos:
                             pass
         if anot is not None and _es_array(anot) and _array_tiene_largo_abierto(anot):
@@ -3861,7 +4027,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
         amb.declara(s.attrs['nombre'], t, s.attrs.get('mutable', False), nodo=s)
         for amb_d_cap, nom_cap, mut_cap in valor.attrs.get('prestamos_captura', []):
             amb.prestamos_closure.append((amb_d_cap, nom_cap, mut_cap,
-                                          s.attrs['nombre']))
+                                          s.attrs['nombre'], ()))
         return False
     if k == 'assign':
         target = s.attrs['target']

@@ -50,6 +50,11 @@ BUF_METODOS = {
     'subcadena': ('substr', 'str', ['i32', 'i32']),
     'trim': ('trim', 'str', []),
     'recortar': ('trim', 'str', []),
+    'clonar': ('clone', 'B', []),
+    'clone': ('clone', 'B', []),
+    'liberar': ('free', 'void', []),
+    'libre': ('free', 'void', []),
+    'free': ('free', 'void', []),
 }
 
 BUF_CONSTRUCTORES = {
@@ -94,6 +99,11 @@ VEC_METODOS = {
     'extender': ('extend', 'void', ['V']),
     'join': ('join', 'str', ['str']),
     'unir': ('join', 'str', ['str']),
+    'clonar': ('clone', 'V', []),
+    'clone': ('clone', 'V', []),
+    'liberar': ('free', 'void', []),
+    'libre': ('free', 'void', []),
+    'free': ('free', 'void', []),
 }
 
 ELEM_SFX = {'i32': 'i32', 'str': 'str', 'f64': 'f64', 'f32': 'f32'}
@@ -103,6 +113,7 @@ def _firmas():
     f = {
         '__rt_buf_nuevo': ('str', ()),
         '__rt_buf_desde': ('str', ('str',)),
+        '__rt_buf_clone': ('str', ('str',)),
         '__rt_buf_push_str': ('void', ('str', 'str')),
         '__rt_buf_push_char': ('void', ('str', 'i32')),
         '__rt_buf_len': ('i32', ('str',)),
@@ -123,6 +134,12 @@ def _firmas():
         '__rt_tarea_esperar_i32': ('i32', ('str',)),
         '__rt_mutex_nuevo_i32': ('str', ('i32',)),
         '__rt_mutex_cargar_i32': ('i32', ('str',)),
+        '__rt_mapa_nuevo': ('str', ()),
+        '__rt_mapa_insertar_i32': ('void', ('str', 'i32', 'i32')),
+        '__rt_mapa_obtener_i32': ('i32', ('str', 'i32')),
+        '__rt_mapa_contiene_i32': ('bool', ('str', 'i32')),
+        '__rt_mapa_quitar_i32': ('i32', ('str', 'i32')),
+        '__rt_mapa_len_i32': ('i32', ('str',)),
         '__rt_mutex_guardar_i32': ('void', ('str', 'i32')),
         '__rt_str_concat': ('str', ('str', 'str')),
         '__rt_i32_a_str': ('str', ('i32',)),
@@ -152,6 +169,7 @@ def _firmas():
         '__rt_str_char_at': ('str', ('str', 'i32')),
         '__rt_str_split': ('str', ('str', 'str')),
         '__rt_vec_nuevo': ('str', ()),
+        '__rt_vec_clone': ('str', ('str',)),
         '__rt_vec_len': ('i32', ('str',)),
         '__rt_vec_limpiar': ('void', ('str',)),
         '__rt_vec_libre': ('void', ('str',)),
@@ -348,6 +366,18 @@ static const char* __rt_buf_desde(const char* s) {
     const char* h = __rt_buf_nuevo();
     __rt_buf_push_str(h, s);
     return h;
+}
+
+static const char* __rt_buf_clone(const char* h) {
+    __gen_rt_buf* b = (__gen_rt_buf*)(void*)h;
+    __gen_rt_buf* r = (__gen_rt_buf*)(void*)__rt_buf_nuevo();
+    if (b && b->len > 0) {
+        __gen_rt_buf_ensure(r, b->len + 1);
+        memcpy(r->data, b->data, (size_t)b->len);
+        r->len = b->len;
+        r->data[r->len] = 0;
+    }
+    return (const char*)r;
 }
 
 static int32_t __rt_buf_len(const char* h) {
@@ -692,6 +722,77 @@ static int32_t __rt_mutex_cargar_i32(const char* h) {
     ReleaseSRWLockExclusive(&m->lock);
     return r;
 }
+
+/* ---- mapa: HashMap i32 -> i32 (open addressing, FNV) ---- */
+typedef struct { int32_t* ks; int32_t* vs; unsigned char* us; int32_t cap; int32_t len; } __gen_rt_mapa;
+static uint32_t __gen_rt_mapa_hash(int32_t k) { return (uint32_t)k * 2654435761u; }
+static const char* __rt_mapa_nuevo(void) {
+    __gen_rt_mapa* m = (__gen_rt_mapa*)malloc(sizeof(__gen_rt_mapa));
+    if (!m) __gen_rt_panic("PANIC: sin memoria");
+    m->cap = 16; m->len = 0;
+    m->ks = (int32_t*)calloc((size_t)m->cap, sizeof(int32_t));
+    m->vs = (int32_t*)calloc((size_t)m->cap, sizeof(int32_t));
+    m->us = (unsigned char*)calloc((size_t)m->cap, 1);
+    if (!m->ks || !m->vs || !m->us) __gen_rt_panic("PANIC: sin memoria");
+    return (const char*)m;
+}
+static void __gen_rt_mapa_pon(__gen_rt_mapa* m, int32_t k, int32_t v) {
+    uint32_t h = __gen_rt_mapa_hash(k) & (uint32_t)(m->cap - 1);
+    while (m->us[h] == 1 && m->ks[h] != k) h = (h + 1) & (uint32_t)(m->cap - 1);
+    if (m->us[h] != 1) { m->us[h] = 1; m->ks[h] = k; m->len += 1; }
+    m->vs[h] = v;
+}
+static void __gen_rt_mapa_crece(const char* h) {
+    __gen_rt_mapa* m = (__gen_rt_mapa*)(void*)h;
+    int32_t ocap = m->cap, i;
+    int32_t* oks = m->ks; int32_t* ovs = m->vs; unsigned char* ous = m->us;
+    m->cap = ocap * 2; m->len = 0;
+    m->ks = (int32_t*)calloc((size_t)m->cap, sizeof(int32_t));
+    m->vs = (int32_t*)calloc((size_t)m->cap, sizeof(int32_t));
+    m->us = (unsigned char*)calloc((size_t)m->cap, 1);
+    if (!m->ks || !m->vs || !m->us) __gen_rt_panic("PANIC: sin memoria");
+    for (i = 0; i < ocap; i++) if (ous[i] == 1) __gen_rt_mapa_pon(m, oks[i], ovs[i]);
+    free(oks); free(ovs); free(ous);
+}
+static void __rt_mapa_insertar_i32(const char* h, int32_t k, int32_t v) {
+    __gen_rt_mapa* m = (__gen_rt_mapa*)(void*)h;
+    if ((m->len + 1) * 10 >= m->cap * 7) __gen_rt_mapa_crece(h);
+    __gen_rt_mapa_pon(m, k, v);
+}
+static int32_t __rt_mapa_obtener_i32(const char* h, int32_t k) {
+    __gen_rt_mapa* m = (__gen_rt_mapa*)(void*)h;
+    uint32_t mask = (uint32_t)(m->cap - 1), i = __gen_rt_mapa_hash(k) & mask;
+    while (m->us[i] != 0) {
+        if (m->us[i] == 1 && m->ks[i] == k) return m->vs[i];
+        i = (i + 1) & mask;
+    }
+    return 0;
+}
+static bool __rt_mapa_contiene_i32(const char* h, int32_t k) {
+    __gen_rt_mapa* m = (__gen_rt_mapa*)(void*)h;
+    uint32_t mask = (uint32_t)(m->cap - 1), i = __gen_rt_mapa_hash(k) & mask;
+    while (m->us[i] != 0) {
+        if (m->us[i] == 1 && m->ks[i] == k) return true;
+        i = (i + 1) & mask;
+    }
+    return false;
+}
+static int32_t __rt_mapa_quitar_i32(const char* h, int32_t k) {
+    __gen_rt_mapa* m = (__gen_rt_mapa*)(void*)h;
+    uint32_t mask = (uint32_t)(m->cap - 1), i = __gen_rt_mapa_hash(k) & mask;
+    while (m->us[i] != 0) {
+        if (m->us[i] == 1 && m->ks[i] == k) {
+            int32_t v = m->vs[i];
+            m->us[i] = 2; m->len -= 1;
+            return v;
+        }
+        i = (i + 1) & mask;
+    }
+    return 0;
+}
+static int32_t __rt_mapa_len_i32(const char* h) {
+    return ((__gen_rt_mapa*)(void*)h)->len;
+}
 static void __rt_mutex_guardar_i32(const char* h, int32_t v) {
     __gen_rt_mutex* m = (__gen_rt_mutex*)(void*)h;
     AcquireSRWLockExclusive(&m->lock);
@@ -774,6 +875,21 @@ static void __rt_vec_libre(const char* h) {
         free(v->data);
         free(v);
     }
+}
+
+static const char* __rt_vec_clone(const char* h) {
+    __gen_rt_vec* v = (__gen_rt_vec*)(void*)h;
+    const char* r = __rt_vec_nuevo();
+    __gen_rt_vec* nv = (__gen_rt_vec*)(void*)r;
+    if (v && v->len > 0) {
+        size_t bytes = sizeof(int64_t) * (size_t)v->len;
+        nv->data = (int64_t*)malloc(bytes);
+        if (!nv->data) __gen_rt_panic("PANIC: sin memoria");
+        memcpy(nv->data, v->data, bytes);
+        nv->len = v->len;
+        nv->cap = v->len;
+    }
+    return r;
 }
 
 static void __rt_vec_push_i32(const char* h, int32_t x) {
@@ -1334,6 +1450,294 @@ def tareas_llvm_code():
         'done:',
         '  ret void',
         '}',
+        'define internal void @__gen_rt_mapa_zero(ptr %p, i64 %n) {',
+        'entry:',
+        '  br label %loop',
+        'loop:',
+        '  %i = phi i64 [ 0, %entry ], [ %i1, %body ]',
+        '  %c = icmp slt i64 %i, %n',
+        '  br i1 %c, label %body, label %done',
+        'body:',
+        '  %q = getelementptr i8, ptr %p, i64 %i',
+        '  store i8 0, ptr %q',
+        '  %i1 = add i64 %i, 1',
+        '  br label %loop',
+        'done:',
+        '  ret void',
+        '}',
+        'define internal i32 @__gen_rt_mapa_hash(i32 %k) {',
+        'entry:',
+        '  %u = mul i32 %k, -1640531535',
+        '  ret i32 %u',
+        '}',
+        'define ptr @__rt_mapa_nuevo() {',
+        'entry:',
+        '  %m = call ptr @malloc(i64 32)',
+        '  %mn = icmp eq ptr %m, null',
+        '  br i1 %mn, label %oom, label %ok',
+        'oom:',
+        '  call void @__rt_oom_fail()',
+        '  unreachable',
+        'ok:',
+        '  %pks = getelementptr %__rt_mapa, ptr %m, i32 0, i32 0',
+        '  %ks = call ptr @malloc(i64 64)',
+        '  store ptr %ks, ptr %pks',
+        '  %pvs = getelementptr %__rt_mapa, ptr %m, i32 0, i32 1',
+        '  %vs = call ptr @malloc(i64 64)',
+        '  store ptr %vs, ptr %pvs',
+        '  %pus = getelementptr %__rt_mapa, ptr %m, i32 0, i32 2',
+        '  %us = call ptr @malloc(i64 16)',
+        '  store ptr %us, ptr %pus',
+        '  call void @__gen_rt_mapa_zero(ptr %ks, i64 64)',
+        '  call void @__gen_rt_mapa_zero(ptr %vs, i64 64)',
+        '  call void @__gen_rt_mapa_zero(ptr %us, i64 16)',
+        '  %pcap = getelementptr %__rt_mapa, ptr %m, i32 0, i32 3',
+        '  store i32 16, ptr %pcap',
+        '  %plen = getelementptr %__rt_mapa, ptr %m, i32 0, i32 4',
+        '  store i32 0, ptr %plen',
+        '  ret ptr %m',
+        '}',
+        'define internal void @__gen_rt_mapa_pon(ptr %m, i32 %k, i32 %v) {',
+        'entry:',
+        '  %pcap = getelementptr %__rt_mapa, ptr %m, i32 0, i32 3',
+        '  %cap = load i32, ptr %pcap',
+        '  %mask = sub i32 %cap, 1',
+        '  %hk = call i32 @__gen_rt_mapa_hash(i32 %k)',
+        '  %h0 = and i32 %hk, %mask',
+        '  %pks = getelementptr %__rt_mapa, ptr %m, i32 0, i32 0',
+        '  %ks = load ptr, ptr %pks',
+        '  %pus = getelementptr %__rt_mapa, ptr %m, i32 0, i32 2',
+        '  %us = load ptr, ptr %pus',
+        '  br label %loop',
+        'loop:',
+        '  %h = phi i32 [ %h0, %entry ], [ %hnext, %step ]',
+        '  %h64 = sext i32 %h to i64',
+        '  %pu = getelementptr i8, ptr %us, i64 %h64',
+        '  %u = load i8, ptr %pu',
+        '  %es1 = icmp eq i8 %u, 1',
+        '  br i1 %es1, label %full, label %new',
+        'full:',
+        '  %pk = getelementptr i32, ptr %ks, i64 %h64',
+        '  %k2 = load i32, ptr %pk',
+        '  %eq = icmp eq i32 %k2, %k',
+        '  br i1 %eq, label %setv, label %step',
+        'step:',
+        '  %h1 = add i32 %h, 1',
+        '  %hnext = and i32 %h1, %mask',
+        '  br label %loop',
+        'new:',
+        '  store i8 1, ptr %pu',
+        '  %pkn = getelementptr i32, ptr %ks, i64 %h64',
+        '  store i32 %k, ptr %pkn',
+        '  %plen = getelementptr %__rt_mapa, ptr %m, i32 0, i32 4',
+        '  %ln = load i32, ptr %plen',
+        '  %ln1 = add i32 %ln, 1',
+        '  store i32 %ln1, ptr %plen',
+        '  br label %setv',
+        'setv:',
+        '  %pvs = getelementptr %__rt_mapa, ptr %m, i32 0, i32 1',
+        '  %vs = load ptr, ptr %pvs',
+        '  %pv = getelementptr i32, ptr %vs, i64 %h64',
+        '  store i32 %v, ptr %pv',
+        '  ret void',
+        '}',
+        'define internal void @__gen_rt_mapa_crece(ptr %m) {',
+        'entry:',
+        '  %pks0 = getelementptr %__rt_mapa, ptr %m, i32 0, i32 0',
+        '  %oks = load ptr, ptr %pks0',
+        '  %pvs0 = getelementptr %__rt_mapa, ptr %m, i32 0, i32 1',
+        '  %ovs = load ptr, ptr %pvs0',
+        '  %pus0 = getelementptr %__rt_mapa, ptr %m, i32 0, i32 2',
+        '  %ous = load ptr, ptr %pus0',
+        '  %pcap = getelementptr %__rt_mapa, ptr %m, i32 0, i32 3',
+        '  %ocap = load i32, ptr %pcap',
+        '  %ncap = add i32 %ocap, %ocap',
+        '  %ncap64 = sext i32 %ncap to i64',
+        '  %nks = mul i64 %ncap64, 4',
+        '  %ks = call ptr @malloc(i64 %nks)',
+        '  %vs = call ptr @malloc(i64 %nks)',
+        '  %us = call ptr @malloc(i64 %ncap64)',
+        '  call void @__gen_rt_mapa_zero(ptr %ks, i64 %nks)',
+        '  call void @__gen_rt_mapa_zero(ptr %vs, i64 %nks)',
+        '  call void @__gen_rt_mapa_zero(ptr %us, i64 %ncap64)',
+        '  store ptr %ks, ptr %pks0',
+        '  store ptr %vs, ptr %pvs0',
+        '  store ptr %us, ptr %pus0',
+        '  store i32 %ncap, ptr %pcap',
+        '  %plen = getelementptr %__rt_mapa, ptr %m, i32 0, i32 4',
+        '  store i32 0, ptr %plen',
+        '  br label %loop',
+        'loop:',
+        '  %i = phi i32 [ 0, %entry ], [ %i1, %cont ]',
+        '  %c = icmp slt i32 %i, %ocap',
+        '  br i1 %c, label %body, label %done',
+        'body:',
+        '  %i64 = sext i32 %i to i64',
+        '  %pou = getelementptr i8, ptr %ous, i64 %i64',
+        '  %u = load i8, ptr %pou',
+        '  %es = icmp eq i8 %u, 1',
+        '  br i1 %es, label %rehash, label %cont',
+        'rehash:',
+        '  %pok = getelementptr i32, ptr %oks, i64 %i64',
+        '  %kk = load i32, ptr %pok',
+        '  %pov = getelementptr i32, ptr %ovs, i64 %i64',
+        '  %vv = load i32, ptr %pov',
+        '  call void @__gen_rt_mapa_pon(ptr %m, i32 %kk, i32 %vv)',
+        '  br label %cont',
+        'cont:',
+        '  %i1 = add i32 %i, 1',
+        '  br label %loop',
+        'done:',
+        '  call void @free(ptr %oks)',
+        '  call void @free(ptr %ovs)',
+        '  call void @free(ptr %ous)',
+        '  ret void',
+        '}',
+        'define void @__rt_mapa_insertar_i32(ptr %h, i32 %k, i32 %v) {',
+        'entry:',
+        '  %plen = getelementptr %__rt_mapa, ptr %h, i32 0, i32 4',
+        '  %ln = load i32, ptr %plen',
+        '  %ln1 = add i32 %ln, 1',
+        '  %a = mul i32 %ln1, 10',
+        '  %pcap = getelementptr %__rt_mapa, ptr %h, i32 0, i32 3',
+        '  %cap = load i32, ptr %pcap',
+        '  %b = mul i32 %cap, 7',
+        '  %need = icmp sge i32 %a, %b',
+        '  br i1 %need, label %grow, label %go',
+        'grow:',
+        '  call void @__gen_rt_mapa_crece(ptr %h)',
+        '  br label %go',
+        'go:',
+        '  call void @__gen_rt_mapa_pon(ptr %h, i32 %k, i32 %v)',
+        '  ret void',
+        '}',
+        'define i32 @__rt_mapa_obtener_i32(ptr %h, i32 %k) {',
+        'entry:',
+        '  %pcap = getelementptr %__rt_mapa, ptr %h, i32 0, i32 3',
+        '  %cap = load i32, ptr %pcap',
+        '  %mask = sub i32 %cap, 1',
+        '  %hk = call i32 @__gen_rt_mapa_hash(i32 %k)',
+        '  %h0 = and i32 %hk, %mask',
+        '  %pks = getelementptr %__rt_mapa, ptr %h, i32 0, i32 0',
+        '  %ks = load ptr, ptr %pks',
+        '  %pus = getelementptr %__rt_mapa, ptr %h, i32 0, i32 2',
+        '  %us = load ptr, ptr %pus',
+        '  %pvs = getelementptr %__rt_mapa, ptr %h, i32 0, i32 1',
+        '  %vs = load ptr, ptr %pvs',
+        '  br label %loop',
+        'loop:',
+        '  %i = phi i32 [ %h0, %entry ], [ %inext, %step ]',
+        '  %i64 = sext i32 %i to i64',
+        '  %pu = getelementptr i8, ptr %us, i64 %i64',
+        '  %u = load i8, ptr %pu',
+        '  %emp = icmp eq i8 %u, 0',
+        '  br i1 %emp, label %no, label %chk',
+        'chk:',
+        '  %es1 = icmp eq i8 %u, 1',
+        '  br i1 %es1, label %full, label %step',
+        'full:',
+        '  %pk = getelementptr i32, ptr %ks, i64 %i64',
+        '  %k2 = load i32, ptr %pk',
+        '  %eq = icmp eq i32 %k2, %k',
+        '  br i1 %eq, label %yes, label %step',
+        'step:',
+        '  %i1 = add i32 %i, 1',
+        '  %inext = and i32 %i1, %mask',
+        '  br label %loop',
+        'yes:',
+        '  %pv = getelementptr i32, ptr %vs, i64 %i64',
+        '  %vv = load i32, ptr %pv',
+        '  ret i32 %vv',
+        'no:',
+        '  ret i32 0',
+        '}',
+        'define i1 @__rt_mapa_contiene_i32(ptr %h, i32 %k) {',
+        'entry:',
+        '  %pcap = getelementptr %__rt_mapa, ptr %h, i32 0, i32 3',
+        '  %cap = load i32, ptr %pcap',
+        '  %mask = sub i32 %cap, 1',
+        '  %hk = call i32 @__gen_rt_mapa_hash(i32 %k)',
+        '  %h0 = and i32 %hk, %mask',
+        '  %pks = getelementptr %__rt_mapa, ptr %h, i32 0, i32 0',
+        '  %ks = load ptr, ptr %pks',
+        '  %pus = getelementptr %__rt_mapa, ptr %h, i32 0, i32 2',
+        '  %us = load ptr, ptr %pus',
+        '  br label %loop',
+        'loop:',
+        '  %i = phi i32 [ %h0, %entry ], [ %inext, %step ]',
+        '  %i64 = sext i32 %i to i64',
+        '  %pu = getelementptr i8, ptr %us, i64 %i64',
+        '  %u = load i8, ptr %pu',
+        '  %emp = icmp eq i8 %u, 0',
+        '  br i1 %emp, label %no, label %chk',
+        'chk:',
+        '  %es1 = icmp eq i8 %u, 1',
+        '  br i1 %es1, label %full, label %step',
+        'full:',
+        '  %pk = getelementptr i32, ptr %ks, i64 %i64',
+        '  %k2 = load i32, ptr %pk',
+        '  %eq = icmp eq i32 %k2, %k',
+        '  br i1 %eq, label %yes, label %step',
+        'step:',
+        '  %i1 = add i32 %i, 1',
+        '  %inext = and i32 %i1, %mask',
+        '  br label %loop',
+        'yes:',
+        '  ret i1 true',
+        'no:',
+        '  ret i1 false',
+        '}',
+        'define i32 @__rt_mapa_quitar_i32(ptr %h, i32 %k) {',
+        'entry:',
+        '  %pcap = getelementptr %__rt_mapa, ptr %h, i32 0, i32 3',
+        '  %cap = load i32, ptr %pcap',
+        '  %mask = sub i32 %cap, 1',
+        '  %hk = call i32 @__gen_rt_mapa_hash(i32 %k)',
+        '  %h0 = and i32 %hk, %mask',
+        '  %pks = getelementptr %__rt_mapa, ptr %h, i32 0, i32 0',
+        '  %ks = load ptr, ptr %pks',
+        '  %pus = getelementptr %__rt_mapa, ptr %h, i32 0, i32 2',
+        '  %us = load ptr, ptr %pus',
+        '  %pvs = getelementptr %__rt_mapa, ptr %h, i32 0, i32 1',
+        '  %vs = load ptr, ptr %pvs',
+        '  br label %loop',
+        'loop:',
+        '  %i = phi i32 [ %h0, %entry ], [ %inext, %step ]',
+        '  %i64 = sext i32 %i to i64',
+        '  %pu = getelementptr i8, ptr %us, i64 %i64',
+        '  %u = load i8, ptr %pu',
+        '  %emp = icmp eq i8 %u, 0',
+        '  br i1 %emp, label %no, label %chk',
+        'chk:',
+        '  %es1 = icmp eq i8 %u, 1',
+        '  br i1 %es1, label %full, label %step',
+        'full:',
+        '  %pk = getelementptr i32, ptr %ks, i64 %i64',
+        '  %k2 = load i32, ptr %pk',
+        '  %eq = icmp eq i32 %k2, %k',
+        '  br i1 %eq, label %yes, label %step',
+        'step:',
+        '  %i1 = add i32 %i, 1',
+        '  %inext = and i32 %i1, %mask',
+        '  br label %loop',
+        'yes:',
+        '  store i8 2, ptr %pu',
+        '  %plen = getelementptr %__rt_mapa, ptr %h, i32 0, i32 4',
+        '  %ln = load i32, ptr %plen',
+        '  %ln1 = sub i32 %ln, 1',
+        '  store i32 %ln1, ptr %plen',
+        '  %pv = getelementptr i32, ptr %vs, i64 %i64',
+        '  %vv = load i32, ptr %pv',
+        '  ret i32 %vv',
+        'no:',
+        '  ret i32 0',
+        '}',
+        'define i32 @__rt_mapa_len_i32(ptr %h) {',
+        'entry:',
+        '  %pl = getelementptr %__rt_mapa, ptr %h, i32 0, i32 4',
+        '  %l = load i32, ptr %pl',
+        '  ret i32 %l',
+        '}',
     ]
     return '\n'.join(lineas) + '\n'
 
@@ -1344,6 +1748,7 @@ def rt_llvm_code():
         '%__rt_buf = type { ptr, i32, i32 }',
         '%__rt_vec = type { ptr, i32, i32 }',
         '%__rt_canal = type { ptr, ptr, i32, ptr }',
+        '%__rt_mapa = type { ptr, ptr, ptr, i32, i32 }',
         '%__rt_tarea = type { ptr, ptr, i32 }',
         '%__rt_tarea1 = type { ptr, ptr, i32, i32 }',
         '%__rt_cnodo = type { i64, ptr }',
@@ -1865,6 +2270,21 @@ def rt_llvm_code():
         'fin:',
         '  ret void',
         '}',
+        'define ptr @__rt_buf_clone(ptr %b) {',
+        'entry:',
+        '  %pn = icmp eq ptr %b, null',
+        '  br i1 %pn, label %empty, label %go',
+        'empty:',
+        '  %e = call ptr @__rt_buf_nuevo()',
+        '  ret ptr %e',
+        'go:',
+        '  %pd = getelementptr %__rt_buf, ptr %b, i32 0, i32 0',
+        '  %data = load ptr, ptr %pd',
+        '  %dn = icmp eq ptr %data, null',
+        '  %src = select i1 %dn, ptr @.rt_empty, ptr %data',
+        '  %r = call ptr @__rt_buf_desde(ptr %src)',
+        '  ret ptr %r',
+        '}',
         'define i1 @__rt_str_eq(ptr %a, ptr %b) {',
         'entry:',
         '  %same = icmp eq ptr %a, %b',
@@ -2347,6 +2767,39 @@ def rt_llvm_code():
         '  br label %fin',
         'fin:',
         '  ret void',
+        '}',
+        'define ptr @__rt_vec_clone(ptr %v) {',
+        'entry:',
+        '  %r = call ptr @__rt_vec_nuevo()',
+        '  %vn = icmp eq ptr %v, null',
+        '  br i1 %vn, label %done, label %check',
+        'check:',
+        '  %pl = getelementptr %__rt_vec, ptr %v, i32 0, i32 1',
+        '  %len = load i32, ptr %pl',
+        '  %nz = icmp sgt i32 %len, 0',
+        '  br i1 %nz, label %copy, label %done',
+        'copy:',
+        '  %pd = getelementptr %__rt_vec, ptr %v, i32 0, i32 0',
+        '  %data = load ptr, ptr %pd',
+        '  %n64 = sext i32 %len to i64',
+        '  %bytes = mul i64 %n64, 8',
+        '  %nd = call ptr @malloc(i64 %bytes)',
+        '  %ndo = icmp eq ptr %nd, null',
+        '  br i1 %ndo, label %fail, label %ok',
+        'fail:',
+        '  call void @__rt_oom_fail()',
+        '  unreachable',
+        'ok:',
+        '  %cp = call ptr @memcpy(ptr %nd, ptr %data, i64 %bytes)',
+        '  %prd = getelementptr %__rt_vec, ptr %r, i32 0, i32 0',
+        '  store ptr %nd, ptr %prd',
+        '  %prl = getelementptr %__rt_vec, ptr %r, i32 0, i32 1',
+        '  store i32 %len, ptr %prl',
+        '  %prc = getelementptr %__rt_vec, ptr %r, i32 0, i32 2',
+        '  store i32 %len, ptr %prc',
+        '  br label %done',
+        'done:',
+        '  ret ptr %r',
         '}',
         # push/get/set/pop i32
         'define void @__rt_vec_push_i32(ptr %v, i32 %x) {',
