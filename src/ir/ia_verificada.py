@@ -28,11 +28,53 @@ def evalua(expr, x, y):
     raise ValueError(expr[0])
 
 
+_BORDES = [-2147483648, -2147483647, -1073741824, -65536, -46341, -32768,
+           -1, 0, 1, 2, 32767, 32768, 46340, 46341, 65535, 65536,
+           1073741824, 2147483646, 2147483647]
+
+
+def _eval_i32(expr, x, y):
+    """(valor, ok). ok=False si una operacion sale de i32 (ahi GENESIS panica)."""
+    if expr[0] == 'x':
+        return x, True
+    if expr[0] == 'y':
+        return y, True
+    if expr[0] == 'num':
+        return expr[1], True
+    a, oka = _eval_i32(expr[1], x, y)
+    if not oka:
+        return 0, False
+    b, okb = _eval_i32(expr[2], x, y)
+    if not okb:
+        return 0, False
+    if expr[0] == '+':
+        r = a + b
+    elif expr[0] == '-':
+        r = a - b
+    elif expr[0] == '*':
+        r = a * b
+    else:
+        return 0, False
+    if r < -2147483648 or r > 2147483647:
+        return 0, False
+    return r, True
+
+
 def equivalente(e1, e2):
-    for x in RANGO_X:
-        for y in RANGO_Y:
-            if evalua(e1, x, y) != evalua(e2, x, y):
-                return False, (x, y)
+    import random
+    pares = [(x, y) for x in RANGO_X for y in RANGO_Y]
+    pares += [(x, y) for x in _BORDES for y in _BORDES]
+    rnd = random.Random(20261226)
+    for _ in range(10000):
+        pares.append((rnd.randint(-2147483648, 2147483647),
+                      rnd.randint(-2147483648, 2147483647)))
+    for x, y in pares:
+        v1, ok1 = _eval_i32(e1, x, y)
+        v2, ok2 = _eval_i32(e2, x, y)
+        if not (ok1 and ok2):
+            continue
+        if v1 != v2:
+            return False, (x, y)
     return True, None
 
 
