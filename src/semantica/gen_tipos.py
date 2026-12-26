@@ -2281,14 +2281,104 @@ def _prepara_enumctor(n, amb, enum_nombre, variante, valores, via,
     return tipo_ret
 
 
-def _vars_lambda(cuerpo, params):
+_VEC_MUTANTES = frozenset(('push', 'pop', 'set', 'clear', 'reverse', 'sort',
+                            'insert', 'remove', 'extend', 'free'))
+_BUF_MUTANTES = frozenset(('push_str', 'push', 'clear', 'set_str', 'free'))
+_MAPA_MUTANTES = frozenset(('insertar', 'meter', 'quitar'))
+
+
+def _tipos_visibles(amb):
+    """Mapa nombre -> tipo de los ambitos visibles, del mas cercano al mas lejano."""
+    cadena = []
+    a = amb
+    while a is not None:
+        cadena.append(a)
+        a = a.padre
+    locales = {}
+    for a in reversed(cadena):
+        locales.update(a.vars)
+    return locales
+
+
+def _metodo_presta_mut(fn, locales):
+    """Tipo de mutacion del receptor de un metodo: 'propio', 'builtin' o None."""
+    if fn.kind != 'campo':
+        return None
+    nombre = fn.attrs['nombre']
+    tb = _tipo_expr_rapido(fn.attrs['base'], locales)
+    tipo_base = None
+    if _es_struct_generico(tb):
+        tipo_base = tb[1]
+    elif isinstance(tb, str):
+        tipo_base = tb
+    if tipo_base is not None:
+        clave = tipo_base + '_' + nombre
+        if clave in FUNCIONES:
+            ps = FUNCIONES[clave][1]
+            if ps and _es_ref(ps[0]) and bool(ps[0][1]):
+                return 'propio'
+        plantilla = PLANTILLAS.get(clave)
+        if plantilla is not None:
+            ps = plantilla.attrs['params']
+            if ps:
+                tp0 = ps[0].attrs['tipo']
+                if isinstance(tp0, dict) and tp0.get('ref') is not None and tp0.get('mut'):
+                    return 'propio'
+    if _es_vec_builtin(tb):
+        entrada = VEC_METODOS.get(nombre)
+        if entrada is not None and entrada[0] in _VEC_MUTANTES:
+            return 'builtin'
+    if _es_buf_builtin(tb) or tb == 'str':
+        entrada = BUF_METODOS.get(nombre)
+        if entrada is not None and entrada[0] in _BUF_MUTANTES:
+            return 'builtin'
+    if _es_mapa_builtin(tb) and nombre in _MAPA_MUTANTES:
+        return 'builtin'
+    if nombre in _METODOS_MUTANTES:
+        return 'builtin'
+    return None
+
+
+def _vars_lambda(cuerpo, params, amb):
     """Nombres libres y asignados en el cuerpo de una lambda."""
     usos = []
     asignados = []
+    locales = _tipos_visibles(amb)
 
     def anota(nombre, ligados, lista):
         if nombre not in ligados and nombre not in lista:
             lista.append(nombre)
+
+    def anota_target(target, ligados):
+        raiz = target
+        while isinstance(raiz, Nodo) and raiz.kind in ('index', 'campo'):
+            if raiz.kind == 'index':
+                recorre_expr(raiz.attrs['indice'], ligados)
+            raiz = raiz.attrs['base']
+        if isinstance(raiz, Nodo) and raiz.kind == 'id':
+            nombre = raiz.attrs['nombre']
+            anota(nombre, ligados, usos)
+            anota(nombre, ligados, asignados)
+
+    def anota_metodo_mutante(fn, ligados):
+        raiz = _raiz_expr(fn.attrs['base'])
+        if raiz is None:
+            return
+        nombre = raiz.attrs['nombre']
+        if nombre in ligados:
+            return
+        tipo_mut = _metodo_presta_mut(fn, locales)
+        if tipo_mut == 'propio':
+            anota(nombre, ligados, usos)
+            anota(nombre, ligados, asignados)
+        elif tipo_mut == 'builtin':
+            try:
+                ad_m, _tp_m, ref_m = amb.resuelve(nombre)
+            except ErrorTipos:
+                return
+            if ref_m is None and ad_m.es_mutable(nombre):
+                anota(nombre, ligados, usos)
+                anota(nombre, ligados, asignados)
 
     def recorre_expr(n, ligados):
         if not isinstance(n, Nodo):
@@ -2305,18 +2395,11 @@ def _vars_lambda(cuerpo, params):
             recorre_expr(n.attrs['cuerpo'], set(ligados) | sub)
             return
         if k == 'assign':
-            target = n.attrs['target']
-            raiz = target
-            while isinstance(raiz, Nodo) and raiz.kind in ('index', 'campo'):
-                if raiz.kind == 'index':
-                    recorre_expr(raiz.attrs['indice'], ligados)
-                raiz = raiz.attrs['base']
-            if isinstance(raiz, Nodo) and raiz.kind == 'id':
-                nombre = raiz.attrs['nombre']
-                anota(nombre, ligados, usos)
-                anota(nombre, ligados, asignados)
+            anota_target(n.attrs['target'], ligados)
             recorre_expr(n.attrs['valor'], ligados)
             return
+        if k == 'llamada' and n.attrs['fn'].kind == 'campo':
+            anota_metodo_mutante(n.attrs['fn'], ligados)
         for v in n.attrs.values():
             recorre_expr(v, ligados)
 
@@ -2332,16 +2415,7 @@ def _vars_lambda(cuerpo, params):
                 ligados.add(s.attrs['nombre'])
             return
         if k == 'assign':
-            target = s.attrs['target']
-            raiz = target
-            while isinstance(raiz, Nodo) and raiz.kind in ('index', 'campo'):
-                if raiz.kind == 'index':
-                    recorre_expr(raiz.attrs['indice'], ligados)
-                raiz = raiz.attrs['base']
-            if isinstance(raiz, Nodo) and raiz.kind == 'id':
-                nombre = raiz.attrs['nombre']
-                anota(nombre, ligados, usos)
-                anota(nombre, ligados, asignados)
+            anota_target(s.attrs['target'], ligados)
             recorre_expr(s.attrs['valor'], ligados)
             return
         if k in ('exprstmt', 'return', 'assert', 'panic'):
@@ -2403,7 +2477,7 @@ def _comprueba_lambda(n, amb, esperado=None):
             raise ErrorTipos('lambda parametro %s: array necesita longitud fija ([T; N])' % pn, nodo=p)
         p.attrs['tipo'] = tp
         tipos_p.append(tp)
-    usos, asignados = _vars_lambda(n.attrs['cuerpo'], params)
+    usos, asignados = _vars_lambda(n.attrs['cuerpo'], params, amb)
     capturas = []
     prestamos_captura = []
     for nombre in usos:
@@ -2416,7 +2490,6 @@ def _comprueba_lambda(n, amb, esperado=None):
         nodo_decl = _amb_dest.decl_nodos.get(nombre)
         celda_mut = bool(nodo_decl is not None and nodo_decl.attrs.get('celda_mut'))
         asigna = nombre in asignados
-        por_ref = asigna or celda_mut
         if asigna:
             if not _amb_dest.es_mutable(nombre):
                 raise ErrorTipos('no se puede mutar una variable capturada inmutable: %s (usa mut)' % nombre, nodo=n)
@@ -2426,7 +2499,7 @@ def _comprueba_lambda(n, amb, esperado=None):
                     for idx_cap, cap_prev in enumerate(caps_prev):
                         if cap_prev[0] == nombre:
                             caps_prev[idx_cap] = (cap_prev[0], cap_prev[1], True)
-            por_ref = True
+        por_ref = asigna or celda_mut
         if por_ref:
             _comprueba_conflicto_prestamo(amb, _amb_dest, nombre, asigna, n,
                                           incluir_closure=False)
@@ -3451,6 +3524,9 @@ def _comprueba_expr(n, amb, esperado=None):
                     if params_m[0][1] and _b.kind == 'id' and not amb.es_mutable(_b.attrs['nombre']):
                         raise ErrorTipos('%s.%s: prestamo mutable de variable inmutable: %s (usa mut)' % (
                             _nombre_tipo(tb), nombre_m, _b.attrs['nombre']), nodo=fn)
+                    if params_m[0][1] and _b.kind in ('id', 'campo', 'index'):
+                        n.attrs.setdefault('ref_args', []).append(
+                            {'idx': -1, 'param_mut': True, 'target': _b, 'origen': 'self'})
                     if _b.kind == 'id':
                         try:
                             _ad, _tpb, _rfb = amb.resuelve(_b.attrs['nombre'])
@@ -3834,16 +3910,21 @@ def comprueba_bloque(b, amb, tipo_ret, en_bucle=False, futuro=None):
     termina = False
     futuro = set(futuro or ())
     sentencias = b.attrs['sentencias']
+    ultimo = {}
+    ids_de = []
     for i, s in enumerate(sentencias):
-        # NLL: un prestamo caduca tras su ultimo uso, tambien en bloques anidados
-        usados = set(futuro)
-        for siguiente in sentencias[i:]:
-            _recolecta_ids(siguiente, usados)
-        _filtra_prestamos_nll(amb, usados)
-        resto = set(futuro)
-        for siguiente in sentencias[i + 1:]:
-            _recolecta_ids(siguiente, resto)
-        termina = comprueba_sentencia(s, amb, tipo_ret, en_bucle, resto)
+        acc = set()
+        _recolecta_ids(s, acc)
+        ids_de.append(acc)
+        for nm in acc:
+            ultimo[nm] = i
+    vivos = set(futuro) | set(ultimo)
+    for i, s in enumerate(sentencias):
+        _filtra_prestamos_nll(amb, vivos)
+        for nm in ids_de[i]:
+            if ultimo.get(nm, -1) <= i and nm not in futuro:
+                vivos.discard(nm)
+        termina = comprueba_sentencia(s, amb, tipo_ret, en_bucle, vivos)
     return termina
 
 
