@@ -124,6 +124,11 @@ PROPUESTAS = [
     (('%', X, ('num', 1)), ('num', 0)),
     (('-', X, X), ('num', 0)),
     (('*', X, ('num', 2)), ('+', X, X)),
+    (('+', ('num', 0), X), X),
+    (('*', ('num', 1), X), X),
+    (('*', ('num', 0), X), ('num', 0)),
+    (('*', ('num', 2), X), ('+', X, X)),
+    (('*', X, Y), ('*', Y, X)),
     # MALAS a proposito (la IA tambien se equivoca):
     (('*', X, ('num', 2)), ('+', X, ('num', 1))),
     (('+', X, Y), ('*', X, Y)),

@@ -65,6 +65,21 @@ def es_aplicable_simple(regla):
             and original[2] == ('y',)
             and propuesta == ('+', ('y',), ('x',))):
         return True
+    if (isinstance(original, tuple) and len(original) == 3
+            and original[0] == '*' and original[1] == ('x',)
+            and original[2] == ('y',)
+            and propuesta == ('*', ('y',), ('x',))):
+        return True
+    if (isinstance(original, tuple) and len(original) == 3
+            and isinstance(original[1], tuple) and original[1][0] == 'num'
+            and original[2] == ('x',)):
+        opc, c = original[0], original[1][1]
+        if opc == '+' and c == 0 and propuesta == ('x',):
+            return True
+        if opc == '*' and c == 1 and propuesta == ('x',):
+            return True
+        if opc == '*' and c == 0 and propuesta == ('num', 0):
+            return True
     if not (isinstance(original, tuple) and len(original) == 3
             and original[1] == ('x',)):
         return False
@@ -170,15 +185,6 @@ def aplica_ia_ssa(texto, reglas=None, contar=None):
                     if contar is not None:
                         contar.append((d, dest))
                     continue
-            if (op == '+' and re.match(r'^%\w+$', a)
-                    and re.match(r'^%\w+$', b) and a != b):
-                dest = _aplica_regla(('+', ('x',), ('y',)), reglas)
-                if dest == ('+', ('y',), ('x',)):
-                    salida.append('    %s = + %s, %s' % (d, b, a))
-                    cambios += 1
-                    if contar is not None:
-                        contar.append((d, dest))
-                    continue
             if re.match(r'^%\w+$', a) and vb is not None:
                 expr = (op, ('x',), ('num', vb))
                 dest = _aplica_regla(expr, reglas)
@@ -187,6 +193,41 @@ def aplica_ia_ssa(texto, reglas=None, contar=None):
                         salida.append('    %s = alias %s' % (d, a))
                     elif dest[0] == 'num':
                         salida.append('    %s = const %d' % (d, dest[1]))
+                    cambios += 1
+                    if contar is not None:
+                        contar.append((d, dest))
+                    continue
+            if (op == '+' and va is None and vb is None
+                    and re.match(r'^%\w+$', a)
+                    and re.match(r'^%\w+$', b) and a != b):
+                dest = _aplica_regla(('+', ('x',), ('y',)), reglas)
+                if dest == ('+', ('y',), ('x',)):
+                    salida.append('    %s = + %s, %s' % (d, b, a))
+                    cambios += 1
+                    if contar is not None:
+                        contar.append((d, dest))
+                    continue
+            if (op == '*' and va is None and vb is None
+                    and re.match(r'^%\w+$', a)
+                    and re.match(r'^%\w+$', b) and a != b):
+                dest = _aplica_regla(('*', ('x',), ('y',)), reglas)
+                if dest == ('*', ('y',), ('x',)):
+                    salida.append('    %s = * %s, %s' % (d, b, a))
+                    cambios += 1
+                    if contar is not None:
+                        contar.append((d, dest))
+                    continue
+            if (va is not None and re.match(r'^%\w+$', b)
+                    and re.match(r'^-?\d+$', a)):
+                dest = _aplica_regla((op, ('num', va), ('x',)), reglas)
+                if dest == ('x',):
+                    salida.append('    %s = alias %s' % (d, b))
+                    cambios += 1
+                    if contar is not None:
+                        contar.append((d, dest))
+                    continue
+                if dest is not None and dest[0] == 'num':
+                    salida.append('    %s = const %d' % (d, dest[1]))
                     cambios += 1
                     if contar is not None:
                         contar.append((d, dest))
