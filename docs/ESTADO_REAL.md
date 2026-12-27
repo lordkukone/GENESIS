@@ -423,6 +423,7 @@ Fecha: 23/12/2026 (sección histórica; estado actual medido el 26/12/2026: 28 s
   ya no ejecuta código al importarse (tiene `main()`).
   `src/ir/ia_formal.py` prueba cada regla con SMT (Z3) con overflow y pánicos:
   25 probadas y 10 con contraejemplo, 0 desconocidas (26/12/2026); sin Z3 queda el muestreo.
+  Suite propia: `tests/correr_ia_formal.py` (4/4, 4,6 s) que cruza la prueba formal con el bucle.
 - **LSP completo** (`src/tools/gen_lsp.py`): diagnóstico y `publishDiagnostics`,
   hover con símbolo/tipo, autocompletado contextual, ir a definición,
   referencias con ámbito local, rename verificado, code actions quickfix
