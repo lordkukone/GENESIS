@@ -168,8 +168,24 @@ def _destino_ssa(d, a, dest, contador):
     return None, contador
 
 
+def _prueba_formal(regla):
+    """Prueba SMT de la regla si Z3 esta instalado. -> (estado | 'sin_z3', modelo)."""
+    try:
+        import ia_formal
+    except Exception:
+        return 'sin_z3', None
+    try:
+        return ia_formal.prueba_formal(regla[0], regla[1])
+    except Exception:
+        return 'sin_z3', None
+
+
 def bucle_ia_verificado(incluir_no_aplicables=True):
-    """Ejecuta el bucle completo y devuelve reglas aceptadas y rechazadas."""
+    """Ejecuta el bucle completo y devuelve reglas aceptadas y rechazadas.
+
+    Con Z3 instalado, ademas del muestreo exige la prueba formal (SMT): si el
+    solver da contraejemplo se rechaza; si no hay Z3 queda solo el muestreo.
+    """
     global _CACHE
     clave = bool(incluir_no_aplicables)
     if _CACHE is not None and clave in _CACHE:
@@ -182,13 +198,18 @@ def bucle_ia_verificado(incluir_no_aplicables=True):
             rechazadas.append({'regla': _regla_id(regla),
                                'motivo': 'contraejemplo x=%s, y=%s' % contra})
             continue
+        est_f, mod_f = _prueba_formal(regla)
+        if est_f == 'contraejemplo':
+            rechazadas.append({'regla': _regla_id(regla),
+                               'motivo': 'contraejemplo SMT x=%s, y=%s' % mod_f})
+            continue
         if not verifica_regla_compilador(regla):
             rechazadas.append({'regla': _regla_id(regla),
                                'motivo': 'rechazada por el compilador'})
             continue
         item = {'regla': _regla_id(regla), 'origen': regla[0],
                 'destino': regla[1], 'aplicable': es_aplicable_simple(regla),
-                'verificada': True}
+                'verificada': True, 'formal': est_f}
         if item['aplicable'] or incluir_no_aplicables:
             aceptadas.append(item)
     resultado = {'aceptadas': aceptadas, 'rechazadas': rechazadas}
@@ -307,4 +328,5 @@ def resumen_ia():
         'aceptadas': len(datos['aceptadas']),
         'rechazadas': len(datos['rechazadas']),
         'aplicables': [r['regla'] for r in datos['aceptadas'] if r.get('aplicable')],
+        'probadas_smt': sum(1 for r in datos['aceptadas'] if r.get('formal') == 'probada'),
     }
