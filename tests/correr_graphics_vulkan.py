@@ -148,8 +148,9 @@ def main():
                           '--input-test', '--frames', '20', '--warmup', '5'])
         check(r.returncode == 0 and datos is not None, 'prueba de entrada sintetica ejecuta')
         if datos:
-            check(datos.get('input_sent') == 20 and datos.get('input_delivered', 0) > 0,
-                  'SendInput entrega eventos a la ventana',
+            check(datos.get('input_sent') == 20 and
+                  datos.get('input_delivered') == datos.get('input_sent'),
+                  'SendInput entrega todos los eventos a la ventana',
                   'enviados=%s entregados=%s' % (datos.get('input_sent'), datos.get('input_delivered')))
             check(datos.get('input_to_submit_mean_ms', -1) >= 0,
                   'mide entrada -> submit', '%.3f ms' % datos.get('input_to_submit_mean_ms', 0))
