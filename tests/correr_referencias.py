@@ -467,6 +467,24 @@ fn main() -> i32 {
     return 0;
 }
 ''', '12\n'),
+    ('closure_metodo_inmutable_nombre_mutante_prestamo', r'''
+module refs;
+struct C { v: i32 }
+impl C {
+    fn set(&self) -> i32 { return self.v; }
+}
+fn main() -> i32 {
+    mut c = C { v: 1 };
+    let f = || { return c.set(); };
+    let r = &mut c;
+    r.v += 10;
+    let a = f();
+    r.v += 1;
+    let b = c.set();
+    println("{} {} {}", a, b, c.v);
+    return 0;
+}
+''', '1 12 12\n'),
     ('closure_mut_vec_metodo', r'''
 module refs;
 fn main() -> i32 {
@@ -1210,6 +1228,19 @@ fn main() -> i32 {
     return 0;
 }
 ''', '5\n7\n'),
+    ('ret_ref_metodo_campo', r'''
+module refs;
+struct P { x: i32, y: i32 }
+impl P {
+    fn campo(&self) -> &i32 { return &self.x; }
+}
+fn main() -> i32 {
+    let p = P { x: 8, y: 3 };
+    let r = p.campo();
+    println("{}", r);
+    return 0;
+}
+''', '8\n'),
     ('ret_ref_campo_fn', r'''
 module refs;
 struct P { x: i32, y: i32 }
