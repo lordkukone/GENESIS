@@ -295,7 +295,7 @@ def _raiz_expr(expr):
     return expr if isinstance(expr, Nodo) and expr.kind == 'id' else None
 
 
-def _es_cierre_expr(expr, amb):
+def _es_cierre_expr(expr, amb, tipo=None):
     """True si la expresion produce una closure con entorno capturado (Move)."""
     if not isinstance(expr, Nodo):
         return False
@@ -310,6 +310,22 @@ def _es_cierre_expr(expr, amb):
         if rf is not None:
             return False
         return amb_d.es_closure(nombre)
+    if expr.kind in ('campo', 'index'):
+        if tipo is not None and not (_es_tipo_fn(tipo) or _es_tipo_move(tipo)):
+            return False
+        raiz = _raiz_expr(expr)
+        if raiz is not None:
+            nombre = raiz.attrs.get('nombre')
+            try:
+                amb_d, tp, rf = amb.resuelve(nombre)
+            except ErrorTipos:
+                return False
+            if rf is not None:
+                return False
+            if amb_d.es_closure(nombre) or _tipo_contiene_fn(tp):
+                return True
+        base = expr.attrs.get('base')
+        return _es_cierre_expr(base, amb)
     return False
 
 
@@ -319,7 +335,7 @@ def _marca_movida_expr(expr, tipo, amb):
     Las closures con entorno capturado son Move aunque su tipo de firma sea fn.
     No se puede mover una variable con un prestamo activo (&T o &mut T).
     """
-    if not (_es_tipo_move(tipo) or _es_cierre_expr(expr, amb)):
+    if not (_es_tipo_move(tipo) or _es_cierre_expr(expr, amb, tipo)):
         return
     raiz = _raiz_expr(expr)
     if raiz is not None:
@@ -584,8 +600,46 @@ def _comprueba_metodo_mapa(n, amb, tb, nombre_m):
     raise ErrorTipos('%s no tiene el metodo %s' % (nom_p, nombre_m), nodo=n)
 
 
+def _tipo_contiene_fn(t):
+    """True si el tipo es fn o un agregado que puede contener un fn/closure."""
+    if _es_tipo_fn(t):
+        return True
+    if isinstance(t, dict):
+        if 'array' in t:
+            return _tipo_contiene_fn(t['array'])
+        return False
+    if isinstance(t, str):
+        if t in ESTRUCTURAS:
+            return any(_tipo_contiene_fn(ct) for ct in ESTRUCTURAS[t].values())
+        if t in ENUMS:
+            for vinfo in ENUMS[t]['variantes'].values():
+                if any(_tipo_contiene_fn(ct) for _cn, ct in vinfo['campos']):
+                    return True
+        return False
+    if isinstance(t, tuple) and t:
+        if t[0] == 'struct':
+            if t[1] in ('Vec', 'Canal', 'Atomico', 'Mutex'):
+                return False
+            try:
+                clave = _clave_estructura(t)
+            except Exception:
+                return False
+            if clave in ESTRUCTURAS:
+                return any(_tipo_contiene_fn(ct) for ct in ESTRUCTURAS[clave].values())
+            return False
+        if t[0] == 'option':
+            return _tipo_contiene_fn(t[1])
+        if t[0] == 'result':
+            return _tipo_contiene_fn(t[1]) or _tipo_contiene_fn(t[2])
+        if t[0] == 'tuple':
+            return any(_tipo_contiene_fn(x) for x in t[1])
+        if t[0] == 'fn':
+            return True
+    return False
+
+
 def _es_tipo_move(t):
-    """True si el tipo es 'Move' (no Copy): String, Vec, otros handles y structs con Move."""
+    """True si el tipo es 'Move' (no Copy): String, Vec, otros handles, structs con Move o fn."""
     if isinstance(t, str):
         if t in ('i32', 'f32', 'f64', 'bool', 'str', 'char', 'void'):
             return False
@@ -593,15 +647,21 @@ def _es_tipo_move(t):
             return True
         if t in ESTRUCTURAS:
             for _cn, ct in ESTRUCTURAS[t].items():
-                if _es_ref(ct) or _es_tipo_move(ct):
+                if _es_ref(ct) or _es_tipo_move(ct) or _tipo_contiene_fn(ct):
                     return True
+            return False
+        if t in ENUMS:
+            for vinfo in ENUMS[t]['variantes'].values():
+                for _cn, ct in vinfo['campos']:
+                    if _es_ref(ct) or _es_tipo_move(ct) or _tipo_contiene_fn(ct):
+                        return True
             return False
         return False
     if isinstance(t, dict):
         if 'ref' in t:
             return False
         if 'array' in t:
-            return _es_tipo_move(t['array'])
+            return _es_tipo_move(t['array']) or _tipo_contiene_fn(t['array'])
         if 'base' in t:
             return False
     if isinstance(t, tuple) and t:
@@ -614,15 +674,16 @@ def _es_tipo_move(t):
                 return False
             if clave in ESTRUCTURAS:
                 for _cn, ct in ESTRUCTURAS[clave].items():
-                    if _es_ref(ct) or _es_tipo_move(ct):
+                    if _es_ref(ct) or _es_tipo_move(ct) or _tipo_contiene_fn(ct):
                         return True
             return False
         if t[0] == 'option':
-            return _es_tipo_move(t[1])
+            return _es_tipo_move(t[1]) or _tipo_contiene_fn(t[1])
         if t[0] == 'result':
-            return _es_tipo_move(t[1]) or _es_tipo_move(t[2])
+            return (_es_tipo_move(t[1]) or _tipo_contiene_fn(t[1])
+                    or _es_tipo_move(t[2]) or _tipo_contiene_fn(t[2]))
         if t[0] == 'tuple':
-            return any(_es_tipo_move(x) for x in t[1])
+            return any(_es_tipo_move(x) or _tipo_contiene_fn(x) for x in t[1])
         if t[0] == 'fn':
             return False
     return False
@@ -2724,6 +2785,8 @@ def _comprueba_lambda(n, amb, esperado=None):
     amb_lam.limite_lambda = amb_lam
     for p, tp in zip(params, tipos_p):
         amb_lam.declara(p.attrs['nombre'], tp, p.attrs.get('mutable', False))
+        if _es_tipo_fn(tp) and not _es_ref(p.attrs.get('tipo')):
+            amb_lam.marca_closure(p.attrs['nombre'])
     cuerpo = n.attrs['cuerpo']
     RETORNO_ACTUAL.append(None)
     try:
@@ -4602,7 +4665,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
             s.attrs['es_ref_retorno'] = True
             s.attrs['tipo_ref'] = t
             return False
-        _es_cierre_dest = _es_cierre_expr(valor, amb)
+        _es_cierre_dest = _es_cierre_expr(valor, amb, t)
         _marca_movida_expr(valor, t, amb)
         if anot is not None and _es_array(anot) and _array_tiene_largo_abierto(anot):
             s.attrs['tipo'] = t
@@ -4636,7 +4699,7 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
             raise ErrorTipos('asigno %s a %s' % (_nombre_tipo(v), _nombre_tipo(t)))
         op = s.attrs.get('op')
         if op == '=':
-            _es_cierre_val = _es_cierre_expr(s.attrs['valor'], amb)
+            _es_cierre_val = _es_cierre_expr(s.attrs['valor'], amb, t)
             _marca_movida_expr(s.attrs['valor'], t, amb)
             amb.desmarca_movido(nombre)
             if target.kind == 'id' and _es_tipo_fn(t):
@@ -5114,6 +5177,8 @@ def _comprueba_fn_especializada(d, ret_conc):
             if e.linea is None:
                 e.ubicar(p)
             raise
+        if _es_tipo_fn(tipo_p) and not _es_ref(p.attrs.get('tipo')):
+            amb.marca_closure(p.attrs['nombre'])
         if isinstance(p.attrs['tipo'], tuple) and _es_ref(p.attrs['tipo']):
             amb.registra_ref_param(p.attrs['nombre'], bool(p.attrs['tipo'][1]))
         _liga_patron_parametro(p, tipo_p, amb)
@@ -5970,6 +6035,8 @@ def analiza(ast, pruebas_internas=False):
                 if e.linea is None:
                     e.ubicar(p)
                 raise
+            if _es_tipo_fn(tipo_p) and p.attrs['nombre'] not in es_ref_param:
+                amb.marca_closure(p.attrs['nombre'])
             if p.attrs['nombre'] in es_ref_param:
                 amb.registra_ref_param(p.attrs['nombre'],
                                        es_ref_param[p.attrs['nombre']])

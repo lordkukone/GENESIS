@@ -9,7 +9,7 @@ Cubre:
   - lifetimes verificables: sin retorno de referencias, sin campos ni tipos
     compuestos con referencias, sin captura ni parametros ref en closures,
     sin prestar un prestamo, sin ocultar una variable prestada
-  - diferencial C vs LLVM vs SSA+LLVM para todos los programas validos
+  - diferencial C/LLVM/SSA+LLVM/SSA-opt+LLVM para todos los programas validos
 Uso: python correr_referencias.py
 """
 import os
@@ -32,7 +32,7 @@ from gen_ssa import a_ssa  # noqa: E402
 from gen_verificador import exige_ir_valida  # noqa: E402
 from gen_c import c_de_ir  # noqa: E402
 from gen_llvm import llvm_de_ir  # noqa: E402
-from correr_diferencial import compara_vias, compara_vias_opt  # noqa: E402
+from correr_diferencial import compara_vias_opt  # noqa: E402
 
 ENV = dict(os.environ)
 ENV['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
@@ -63,11 +63,8 @@ def proba(nombre, fuente, salida):
         exige_ir_valida(ir_ssa, exigir_ssa=True, pruebas_internas=internas)
         d = tempfile.mkdtemp(prefix='genesis_ref_')
         try:
-            if internas:
-                r_c, r_ll, r_ssa = compara_vias(ir, d, ENV, nombre)
-                r_opt = r_ssa
-            else:
-                r_c, r_ll, r_ssa, r_opt = compara_vias_opt(ir, ef, d, ENV, nombre)
+            r_c, r_ll, r_ssa, r_opt = compara_vias_opt(
+                ir, ef, d, ENV, nombre, pruebas_internas=internas)
         finally:
             shutil.rmtree(d, ignore_errors=True)
         ok = r_c == r_ll == r_ssa == r_opt == (0, salida)

@@ -63,9 +63,11 @@ def compara_vias(ir, d, env, prefijo, args=()):
     )
 
 
-def compara_vias_opt(ir, efectos, d, env, prefijo, args=()):
+def compara_vias_opt(ir, efectos, d, env, prefijo, args=(),
+                     pruebas_internas=False):
     """Diferencial en 4 vias: C, LLVM, SSA+LLVM y SSA-opt+LLVM."""
-    ssa_opt = optimiza_ssa(a_ssa(ir), efectos=efectos)
+    ssa_opt = optimiza_ssa(a_ssa(ir), efectos=efectos,
+                           pruebas_internas=pruebas_internas)
     return (
         compila_y_ejecuta(GCC, c_de_ir(ir), prefijo + '_c', '.c', d, env, args),
         compila_y_ejecuta(CLANG, llvm_de_ir(ir), prefijo + '_ll', '.ll', d, env, args),

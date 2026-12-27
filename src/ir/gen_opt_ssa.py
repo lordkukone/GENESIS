@@ -954,7 +954,8 @@ def aplica_egraph_ssa(texto):
     return '\n'.join(salida), cambios
 
 
-def optimiza_ssa(texto, efectos=None, inline=True, max_vueltas=6, usar_ia=True):
+def optimiza_ssa(texto, efectos=None, inline=True, max_vueltas=6, usar_ia=True,
+                 pruebas_internas=False):
     """Aplica plegado, SCCP, alias, CSE, IA verificada, e-graph, inlining y DCE.
 
     Con `efectos` la DCE usa pureza/escrituras/panico aritmetico y se verifica
@@ -994,5 +995,6 @@ def optimiza_ssa(texto, efectos=None, inline=True, max_vueltas=6, usar_ia=True):
         actual = '; opt-ssa: %d cambios\n' % total + actual
     if isinstance(efectos, dict):
         from gen_verificador import exige_ir_valida
-        exige_ir_valida(actual, exigir_ssa=True, efectos=efectos)
+        exige_ir_valida(actual, exigir_ssa=True, efectos=efectos,
+                        pruebas_internas=pruebas_internas)
     return actual
