@@ -245,6 +245,13 @@ fn procesa_funcion(nombre_fn: str, cuerpo: &Vec<str>) {
         let fin = if bi + 1 < nb { leaders[bi + 1] } else { n };
         if ini < fin && es_etiqueta(lineas[ini]) {
             let nm = trozo(lineas[ini], 0, lineas[ini].len() - 1);
+            if lista_contiene(&usados, nm) {
+                mut err: String = String::nuevo();
+                err.push_str("etiqueta duplicada: ");
+                err.push_str(nm);
+                emitir1("ERROR|", err.to_str());
+                return;
+            }
             usados.push(nm);
         } else if ini == 0 {
             usados.push("entry");
@@ -594,6 +601,10 @@ fn main() -> i32 {
     mut rutas: Vec<str> = Vec<str>::nuevo();
     rutas.push("G:/GENESIS/tests/paridad_buffy/ir/cfg_basico.ir");
     rutas.push("G:/GENESIS/tests/paridad_buffy/ir/cfg_bucle.ir");
+    rutas.push("G:/GENESIS/tests/paridad_buffy/ir/cfg_inalcanzable.ir");
+    rutas.push("G:/GENESIS/tests/paridad_buffy/ir/cfg_etiqueta_duplicada.ir");
+    rutas.push("G:/GENESIS/tests/paridad_buffy/ir/cfg_bloque_vacio.ir");
+    rutas.push("G:/GENESIS/tests/paridad_buffy/ir/cfg_salto_inexistente.ir");
     let mut ri = 0;
     while ri < rutas.len() {
         let ruta = rutas[ri];

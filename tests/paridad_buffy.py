@@ -63,34 +63,42 @@ def actual_efectos():
 def actual_cfg():
     res = {}
     for ruta in _archivos('ir/cfg_*.ir'):
-        prog = analizar_ir(_leer(ruta))
-        por_fn = {}
-        for f in prog['funcs']:
-            cuerpo = [s for _n, s in f['cuerpo']]
-            cfg = construir_cfg(cuerpo)
-            dom = cfg.dominadores()
-            idom = cfg.idom(dom)
-            df = cfg.fronteras(dom, idom)
-            arbol = cfg.arbol_dominador(dom, idom)
-            por_fn[f['nombre']] = {
-                'bloques': [{'nombre': b.nombre, 'lineas': b.lineas,
-                             'succ': b.succ, 'pred': b.pred}
-                            for b in cfg.bloques],
-                'entrada': cfg.entrada,
-                'alcanzables': cfg.alcanzables(),
-                'dom': {k: sorted(v) for k, v in dom.items()},
-                'idom': {k: v for k, v in idom.items()},
-                'fronteras': {k: sorted(v) for k, v in df.items()},
-                'arbol': {k: sorted(v) for k, v in arbol.items()},
-            }
-        res[os.path.basename(ruta)] = por_fn
+        nombre = os.path.basename(ruta)
+        try:
+            prog = analizar_ir(_leer(ruta))
+            por_fn = {}
+            for f in prog['funcs']:
+                cuerpo = [s for _n, s in f['cuerpo']]
+                cfg = construir_cfg(cuerpo)
+                dom = cfg.dominadores()
+                idom = cfg.idom(dom)
+                df = cfg.fronteras(dom, idom)
+                arbol = cfg.arbol_dominador(dom, idom)
+                por_fn[f['nombre']] = {
+                    'bloques': [{'nombre': b.nombre, 'lineas': b.lineas,
+                                 'succ': b.succ, 'pred': b.pred}
+                                for b in cfg.bloques],
+                    'entrada': cfg.entrada,
+                    'alcanzables': cfg.alcanzables(),
+                    'dom': {k: sorted(v) for k, v in dom.items()},
+                    'idom': {k: v for k, v in idom.items()},
+                    'fronteras': {k: sorted(v) for k, v in df.items()},
+                    'arbol': {k: sorted(v) for k, v in arbol.items()},
+                }
+            res[nombre] = por_fn
+        except ValueError as e:
+            res[nombre] = {'error': str(e)}
     return res
 
 
 def actual_ssa():
     res = {}
-    for ruta in _archivos('ir/cfg_*.ir'):
-        res[os.path.basename(ruta)] = a_ssa(_leer(ruta))
+    for ruta in _archivos('ir/cfg_*.ir') + _archivos('ssa/*.ssa'):
+        nombre = os.path.basename(ruta)
+        try:
+            res[nombre] = a_ssa(_leer(ruta))
+        except ValueError as e:
+            res[nombre] = {'error': str(e)}
     return res
 
 
@@ -119,6 +127,7 @@ def actual_optimizador():
         e_out, e_n = aplica_egraph_ssa(texto)
         o1 = optimiza_ssa(texto, inline=False, usar_ia=False)
         o2 = optimiza_ssa(texto, inline=True, usar_ia=False)
+        o_ia = optimiza_ssa(texto, inline=True, usar_ia=True)
         res[os.path.basename(ruta)] = {
             'pliega': {'texto': p_out, 'cambios': p_n},
             'alias': {'texto': a_out, 'cambios': a_n},
@@ -127,6 +136,7 @@ def actual_optimizador():
             'egraph': {'texto': e_out, 'cambios': e_n},
             'optimiza_sin_inline': o1,
             'optimiza_con_inline': o2,
+            'optimiza_ia': o_ia,
         }
     return res
 

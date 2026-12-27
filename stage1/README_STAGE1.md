@@ -20,3 +20,5 @@ Pendiente: semantica (resto), IR, SSA, verificador, backends (C/LLVM), CLI.
 ## Como se mide la paridad
 - Lexer:  python stage1/paridad_lexer.py   (genera y compara; AAA)
 - Parser:  compilar y ejecutar stage1/parser.gen -> parser8.out; python stage1/paridad_parser.py
+- Efectos: python stage1/paridad_efectos.py   (gen_efectos.gen contra gen_efectos.py; TOTAL=3 FALLOS=0)
+- SSA: python stage1/paridad_ssa.py   (gen_ssa.gen contra gen_ssa.py; TOTAL=14 FALLOS=0)

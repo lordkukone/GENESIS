@@ -46,6 +46,10 @@
       }
     ]
   },
+  "ir/cfg_bloque_vacio.ir": {
+    "normal": [],
+    "ssa": []
+  },
   "ir/cfg_bucle.ir": {
     "normal": [
       {
@@ -140,6 +144,106 @@
         "fase": "verificador",
         "linea": 21,
         "mensaje": "load %s prohibido en modo SSA"
+      }
+    ]
+  },
+  "ir/cfg_etiqueta_duplicada.ir": {
+    "normal": [
+      {
+        "codigo": "IR087",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 5,
+        "mensaje": "etiqueta duplicada: .L1"
+      }
+    ],
+    "ssa": [
+      {
+        "codigo": "IR087",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 5,
+        "mensaje": "etiqueta duplicada: .L1"
+      }
+    ]
+  },
+  "ir/cfg_inalcanzable.ir": {
+    "normal": [],
+    "ssa": []
+  },
+  "ir/cfg_salto_inexistente.ir": {
+    "normal": [
+      {
+        "codigo": "IR064",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "salto a etiqueta inexistente: .NoExiste"
+      },
+      {
+        "codigo": "IR086",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "sucesor inexistente .NoExiste"
+      },
+      {
+        "codigo": "IR053",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 6,
+        "mensaje": "brfalse: esperaba bool, recibe i32"
+      },
+      {
+        "codigo": "IR065",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 6,
+        "mensaje": "salto a etiqueta inexistente: .Tampoco"
+      },
+      {
+        "codigo": "IR086",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 6,
+        "mensaje": "sucesor inexistente .Tampoco"
+      }
+    ],
+    "ssa": [
+      {
+        "codigo": "IR064",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "salto a etiqueta inexistente: .NoExiste"
+      },
+      {
+        "codigo": "IR086",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "sucesor inexistente .NoExiste"
+      },
+      {
+        "codigo": "IR053",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 6,
+        "mensaje": "brfalse: esperaba bool, recibe i32"
+      },
+      {
+        "codigo": "IR065",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 6,
+        "mensaje": "salto a etiqueta inexistente: .Tampoco"
+      },
+      {
+        "codigo": "IR086",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 6,
+        "mensaje": "sucesor inexistente .Tampoco"
       }
     ]
   },
@@ -318,6 +422,10 @@
     ]
   },
   "ssa/opt_flotantes.ssa": {
+    "normal": [],
+    "ssa": []
+  },
+  "ssa/opt_ia.ssa": {
     "normal": [],
     "ssa": []
   },

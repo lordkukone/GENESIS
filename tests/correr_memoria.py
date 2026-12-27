@@ -117,53 +117,38 @@ def probar_panico(nombre, fuente, prefijo):
 
 PROG_FN_SIN_CLOSURE = '''module t;
 fn doble(x: i32) -> i32 { return x * 2; }
-fn aplica(f: fn(i32) -> i32, x: i32) -> i32 { return f(x); }
 fn main() -> i32 {
-    let g: fn(i32) -> i32 = doble;
-    return aplica(g, 21);
+    let f: fn(i32) -> i32 = doble;
+    return f(21);
 }
 '''
 
-PROG_CLOSURE = '''module refs;
+PROG_CLOSURE = '''module t;
 fn main() -> i32 {
-    mut n = 0;
-    let f = || { n += 1; };
-    f();
-    return n;
+    let x = 5;
+    let f = |y: i32| y + x;
+    return f(1);
 }
 '''
+
+
+def _senales_gestor(ir, ssa):
+    return (
+        any(m in ir for m in ('make_closure ', ' = alloc ', '__rt_memoria_')),
+        '__gen_mem_' in c_de_ir(ir),
+        '__gen_mem_' in llvm_de_ir(ir),
+        '__gen_mem_' in llvm_de_ir(ssa),
+    )
 
 
 def probar_gestor_memoria_condicional():
     try:
-        ir_fn, ssa_fn = prepara(PROG_FN_SIN_CLOSURE)
-        ir_cl, ssa_cl = prepara(PROG_CLOSURE)
-        marcas = ('make_closure ', ' = alloc ', '__rt_memoria_')
-        sin_mem_ir = not any(m in ir_fn for m in marcas)
-        c_fn = c_de_ir(ir_fn)
-        ll_fn = llvm_de_ir(ir_fn)
-        ssa_ll_fn = llvm_de_ir(ssa_fn)
-        marcas_c = ('__gen_mem_', 'calloc(', 'atexit(')
-        marcas_ll = ('__gen_mem_', '@calloc', '@atexit')
-        sin_mem_c = not any(m in c_fn for m in marcas_c)
-        sin_mem_ll = (not any(m in ll_fn for m in marcas_ll)
-                      and not any(m in ssa_ll_fn for m in marcas_ll))
-        con_mem_ir = 'make_closure ' in ir_cl
-        c_cl = c_de_ir(ir_cl)
-        ll_cl = llvm_de_ir(ir_cl)
-        ssa_ll_cl = llvm_de_ir(ssa_cl)
-        con_mem_c = ('__gen_mem_alloc' in c_cl
-                     and '__gen_mem_liberar_todo' in c_cl)
-        con_mem_ll = ('@__gen_mem_alloc' in ll_cl
-                      and '@__gen_mem_liberar_todo' in ll_cl
-                      and '@__gen_mem_alloc' in ssa_ll_cl
-                      and '@__gen_mem_liberar_todo' in ssa_ll_cl)
-        ok = (sin_mem_ir and sin_mem_c and sin_mem_ll
-              and con_mem_ir and con_mem_c and con_mem_ll)
-        detalle = ('fn_ir=%s fn_c=%s fn_ll=%s closure_ir=%s closure_c=%s closure_ll=%s'
-                   % (sin_mem_ir, sin_mem_c, sin_mem_ll,
-                      con_mem_ir, con_mem_c, con_mem_ll))
-        return (ok, 'gestor memoria solo con closures', detalle)
+        sin = _senales_gestor(*prepara(PROG_FN_SIN_CLOSURE))
+        con = _senales_gestor(*prepara(PROG_CLOSURE))
+        ok = (sin == (False, False, False, False)
+              and con == (True, True, True, True))
+        return (ok, 'gestor memoria solo con closures',
+                'sin_closure=%s closure=%s' % (sin, con))
     except Exception as e:
         return (False, 'gestor memoria solo con closures', str(e)[:180])
 

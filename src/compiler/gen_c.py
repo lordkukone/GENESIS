@@ -452,6 +452,32 @@ def c_de_ir(ir_texto):
                 tipos_temp[m.group(1)] = 'int32_t'
             continue
 
+        m = re.match(r'(%t\d+) = zero (\w+)$', s)
+        if m:
+            destino, t = m.group(1), m.group(2)
+            nombre = _ref(destino)
+            if t == 'fn':
+                if modo_closures:
+                    out.append('    __gen_fn %s = {NULL, NULL};' % nombre)
+                    tipos_temp[destino] = 'fn'
+                else:
+                    out.append('    void* %s = NULL;' % nombre)
+                    tipos_temp[destino] = 'void*'
+                continue
+            if t.startswith('ref__'):
+                ctype = tc(t)
+                out.append('    %s %s = NULL;' % (ctype, nombre))
+                tipos_temp[destino] = ctype
+                tipos_ref[destino] = t[5:]
+                continue
+            ctype = tc(t)
+            if t in TIPO_C:
+                out.append('    %s %s = 0;' % (ctype, nombre))
+            else:
+                out.append('    %s %s = {0};' % (ctype, nombre))
+            tipos_temp[destino] = ctype
+            continue
+
         # --- conversiones
         m = re.match(r'(%t\d+) = (sitofp_f32|sitofp_f64|fptosi_f32|fptosi_f64|fpext|fptrunc|bitcast) (.+)', s)
         if m:
@@ -576,7 +602,7 @@ def c_de_ir(ir_texto):
                 out.append('    __genesis_check_bounds(%s, %d);' % (idx, n))
             destino = _ref(m.group(1))
             out.append('    %s %s = %s.d[%s];' % (elem, destino, base, idx))
-            tipos_temp[m.group(1)] = elem
+            tipos_temp[m.group(1)] = 'fn' if elem == '__gen_fn' else elem
             continue
         m = re.match(r'setfield %(\w+), (\w+), (.+)', s)
         if m:

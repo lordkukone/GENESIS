@@ -589,7 +589,7 @@ fn main() -> i32 {
     println("{} {} {} {} {}", a, b, r1, r2, z);
     return 0;
 }
-''', '0 6 21 22 0\n'),
+''', '0 2 21 22 0\n'),
     ('closure_mut_bucle_escapa_break', r'''
 module refs;
 fn base() -> i32 { return 0; }
@@ -609,7 +609,7 @@ fn main() -> i32 {
     println("{} {} {} {} {}", a, b, r1, r2, z);
     return 0;
 }
-''', '0 4 101 201 0\n'),
+''', '0 2 101 201 0\n'),
     ('closure_mut_bucle_escapa_array', r'''
 module refs;
 fn base() -> i32 { return 0; }
@@ -628,7 +628,29 @@ fn main() -> i32 {
     println("{} {} {} {} {}", a, b, r1, r2, z);
     return 0;
 }
-''', '0 6 12 22 0\n'),
+''', '0 2 12 22 0\n'),
+    ('closure_mut_bucle_escapa_celdacompartida', r'''
+module refs;
+fn base() -> i32 { return 0; }
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    mut f = base;
+    mut total = 0;
+    for i in 0..3 {
+        let mut x = i * 10;
+        let g = || { x += 1; return x; };
+        f = || { x += 100; return x; };
+        total += g();
+    }
+    let b = __rt_memoria_viva();
+    let r1 = f();
+    let r2 = f();
+    __rt_memoria_liberar();
+    let z = __rt_memoria_viva();
+    println("{} {} {} {} {} {}", a, b, total, r1, r2, z);
+    return 0;
+}
+''', '0 6 33 121 221 0\n'),
     ('closure_mut_retorno_bucle', r'''
 module refs;
 fn crear() -> fn() -> i32 {

@@ -1,4 +1,18 @@
 {
   "cfg_basico.ir": "fn main() -> i32 {\n    %t1 = const 2\n    %t3 = const 3\n    %t4 = < %t1, %t3\n    brfalse %t4, .L2\n.L1:\n    %t6 = const 1\n    %t7 = + %t1, %t6\n    jump .L2\n.L2:\n    %t9 = phi i32 entry: %t1, .L1: %t7\n    ret %t9\n}\n",
-  "cfg_bucle.ir": "fn suma(n: i32) -> i32 {\n    %t1 = const 0\n.L1:\n    %t11 = phi i32 entry: %t1, .B1: %t9\n    %t12 = phi i32 entry: %t1, .B1: %t6\n    %t3 = < %t11, n\n    brfalse %t3, .L2\n.B1:\n    %t6 = + %t12, %t11\n    %t8 = const 1\n    %t9 = + %t11, %t8\n    jump .L1\n.L2:\n    ret %t12\n}\n\nfn main() -> i32 {\n    %t1 = call suma(4)\n    ret %t1\n}\n"
+  "cfg_bloque_vacio.ir": "fn main() -> i32 {\n    %t1 = const 1\n.L1:\n.L2:\n    ret %t1\n}\n",
+  "cfg_bucle.ir": "fn suma(n: i32) -> i32 {\n    %t1 = const 0\n.L1:\n    %t11 = phi i32 entry: %t1, .B1: %t9\n    %t12 = phi i32 entry: %t1, .B1: %t6\n    %t3 = < %t11, n\n    brfalse %t3, .L2\n.B1:\n    %t6 = + %t12, %t11\n    %t8 = const 1\n    %t9 = + %t11, %t8\n    jump .L1\n.L2:\n    ret %t12\n}\n\nfn main() -> i32 {\n    %t1 = call suma(4)\n    ret %t1\n}\n",
+  "cfg_etiqueta_duplicada.ir": {
+    "error": "etiqueta duplicada: .L1"
+  },
+  "cfg_inalcanzable.ir": "fn main() -> i32 {\n    %t1 = const 1\n    ret %t1\n}\n",
+  "cfg_salto_inexistente.ir": "fn salto() -> void {\n    jump .NoExiste\n}\n\nfn rama() -> i32 {\n    %t1 = const 0\n    brfalse %t1, .Tampoco\n.B1:\n    %t2 = const 1\n    ret %t2\n}\n",
+  "malo_phi.ssa": "fn main() -> i32 {\n    %t1 = const 1\n    jump .L1\n.L1:\n    %t2 = phi i32 .NoExiste: %t1\n    ret %t2\n}\n",
+  "malo_slot_ssa.ssa": "fn main() -> i32 {\n    %t1 = const 1\n    ret %t1\n}\n",
+  "opt_basico.ssa": "fn doble(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = * x, %t1\n    ret %t2\n}\n\nfn f(x: i32) -> i32 {\n    %t1 = const 7\n    %t2 = const 2\n    %t3 = / %t1, %t2\n    %t4 = - %t1, 7\n    %t5 = * x, %t1\n    %t6 = * %t5, 1\n    %t7 = + %t6, 0\n    %t8 = call doble(x)\n    %t9 = + %t8, %t7\n    ret %t9\n}\n\nfn main() -> i32 {\n    %t1 = const 3\n    %t2 = call f(%t1)\n    ret %t2\n}\n",
+  "opt_flotantes.ssa": "fn f() -> f32 {\n    %t1 = fconst 1.5\n    %t2 = fconst 2.0\n    %t3 = fadd %t1, %t2\n    ret %t3\n}\n",
+  "opt_ia.ssa": "fn f(x: i32) -> i32 {\n    %t1 = const 1\n    %t2 = - %x, %x\n    %t3 = % %x, %t1\n    %t4 = + %t2, %t3\n    %t5 = / %x, %t1\n    %t6 = + %t4, %t5\n    ret %t6\n}\n",
+  "pass_cse.ssa": "fn f(x: i32) -> i32 {\n    %t1 = + x, x\n    %t2 = + x, x\n    %t3 = + %t1, %t2\n    ret %t3\n}\n",
+  "pass_phi.ssa": "fn f(x: i32, c: i32) -> i32 {\n    brfalse c, .L0\n.B1:\n    jump .L1\n.L0:\n    jump .L2\n.L1:\n    jump .L2\n.L2:\n    %t1 = phi i32 .L0: x, .L1: x\n    ret %t1\n}\n",
+  "pass_sccp.ssa": "fn f(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = const 1\n    %t3 = > %t1, %t2\n    brfalse %t3, .L2\n.L1:\n    %t4 = const 10\n    %t5 = + %t4, x\n    ret %t5\n.L2:\n    %t6 = const 20\n    %t7 = + %t6, x\n    ret %t7\n}\n"
 }

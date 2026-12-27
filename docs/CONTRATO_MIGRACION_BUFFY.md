@@ -296,3 +296,13 @@ Piloto `gen_cfg.py -> gen_cfg.gen`: hecho.
   arbol dominador sobre `tests/paridad_buffy/ir/cfg_*.ir`).
 - Comparador de paridad contra `gen_cfg.py`: `PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_cfg.py`.
 - Resultado: `TOTAL=2 FALLOS=0` (`cfg_basico.ir`, `cfg_bucle.ir`).
+
+Piloto `gen_efectos.py -> gen_efectos.gen`: hecho.
+- Port: `stage1/gen_efectos.gen` (parser S-expr, hoist de lambdas, monomorfizacion de genericos, pureza y motivos de bucles sobre `tests/paridad_buffy/efectos/*.gen`).
+- Comparador de paridad contra `gen_efectos.py`: `PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_efectos.py`.
+- Resultado: `TOTAL=3 FALLOS=0` (`base.gen`, `indice.gen`, `metodos.gen`).
+
+Piloto `gen_ssa.py -> gen_ssa.gen`: hecho.
+- Port: `stage1/gen_ssa.gen` (CFG, dominancia, slots, phis, renombrado Cytron y ensamblado sobre `tests/paridad_buffy/ir/cfg_*.ir` y `tests/paridad_buffy/ssa/*.ssa`).
+- Comparador de paridad contra `gen_ssa.py`: `PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_ssa.py`.
+- Resultado: `TOTAL=14 FALLOS=0` (6 IR + 8 SSA).

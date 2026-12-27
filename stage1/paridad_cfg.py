@@ -26,6 +26,7 @@ def parsear_salida(texto):
     archivo = None
     fn = None
     bloque = None
+    con_error = False
     for linea in texto.splitlines():
         if not linea:
             continue
@@ -34,6 +35,14 @@ def parsear_salida(texto):
             res[archivo] = {}
             fn = None
             bloque = None
+            con_error = False
+        elif con_error:
+            continue
+        elif linea.startswith('ERROR|'):
+            res[archivo] = {'error': linea[len('ERROR|'):]}
+            fn = None
+            bloque = None
+            con_error = True
         elif linea.startswith('FN|'):
             fn = {
                 'bloques': [],

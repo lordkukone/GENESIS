@@ -66,6 +66,9 @@ class Baja:
         self.mem_pila = []
         self.fn_no_escapa = {}
         self.fn_retorna_param = {}
+        self.cl_celdas_mem = {}
+        self.cl_closure_info = {}
+        self.cl_sobrescritas = []
 
     # ------------------------------------------------------------ utilidades
     def temp(self):
@@ -385,6 +388,9 @@ class Baja:
         self.mem_registros = []
         self.mem_marcas = {}
         self.mem_pila = []
+        self.cl_celdas_mem = {}
+        self.cl_closure_info = {}
+        self.cl_sobrescritas = []
         base_mem = len(self.lineas)
         self.celdas = {}
         self.capturas = {}
@@ -491,6 +497,7 @@ class Baja:
         self.lineas.append('}')
         self.lineas.append('')
         self._cierra_limpieza_mem(base_mem)
+        self._aplica_cl_sobrescritas(base_mem)
 
     def busca_slot(self, nombre):
         return nombre in self.slots
@@ -876,6 +883,217 @@ class Baja:
         self.mem_registros.append(rec)
         return rec
 
+    def _cl_anota_sobrescritura(self, kind, dest, idx_tok, idx_val, v, nodo):
+        if not self.pila_bucles or nodo.kind != 'lambda':
+            return
+        info = self.cl_closure_info.get(v)
+        if info is None:
+            return
+        cid = len(self.cl_sobrescritas)
+        marcador = '# CLOW:%d' % cid
+        self.emite(marcador)
+        self.cl_sobrescritas.append({
+            'marker': marcador, 'kind': kind, 'dest': dest,
+            'idx_tok': idx_tok, 'idx_val': idx_val,
+            'closure': info, 'v': v,
+        })
+
+    def _aplica_cl_sobrescritas(self, base_mem):
+        if not self.cl_sobrescritas:
+            return
+        lineas = self.lineas
+
+        def usa_tok(linea, tok):
+            return re.search(r'(?<![A-Za-z0-9_%])' + re.escape(tok)
+                             + r'(?![A-Za-z0-9_])', linea) is not None
+
+        def es_global_o_zero(val, antes):
+            v = val.strip()
+            if v in ('null', '0'):
+                return True
+            if not v.startswith('%'):
+                return False
+            for j in range(base_mem + 1, max(base_mem + 1, antes)):
+                it = lineas[j].strip()
+                if it.startswith(v + ' = '):
+                    resto = it[len(v) + 3:].strip()
+                    return resto.startswith(('global ', 'zero fn'))
+            return False
+
+        def valida_closure(c):
+            info = c['closure']
+            if info is None or info.get('rec') is None:
+                return None
+            v = c['v']
+            rec = info['rec']
+            creaciones = 0
+            for j in range(base_mem + 1, len(lineas)):
+                if lineas[j].strip().startswith(v + ' = make_closure '):
+                    creaciones += 1
+            if creaciones != 1:
+                return None
+            cells = []
+            for vo in info.get('ptr_caps') or []:
+                crec = self.cl_celdas_mem.get(vo)
+                if crec is None or crec['ambito'] is not rec['ambito']:
+                    return None
+                allocs = 0
+                setfields = 0
+                for j in range(base_mem + 1, len(lineas)):
+                    it = lineas[j].strip()
+                    if not usa_tok(it, vo):
+                        continue
+                    if re.match(r'^' + re.escape(vo) + r' = alloc \w+$', it):
+                        allocs += 1
+                        continue
+                    if it.startswith('deref_store ' + vo + ','):
+                        continue
+                    if re.match(r'^%t\d+ = deref ' + re.escape(vo) + r'$', it):
+                        continue
+                    if re.match(r'^setfield %\w+, c\d+, ' + re.escape(vo) + r'$', it):
+                        setfields += 1
+                        continue
+                    return None
+                if allocs != 1 or setfields != 1:
+                    return None
+                if vo not in cells:
+                    cells.append(vo)
+            return cells
+
+        def valida_destino(c, midx):
+            if midx < 0 or midx + 1 >= len(lineas):
+                return None
+            dest = c['dest']
+            v = c['v']
+            if c['kind'] == 'var':
+                if self.tipos_slot.get(dest) != 'fn':
+                    return None
+                if lineas[midx + 1].strip() != 'store %%%s, %s' % (dest, v):
+                    return None
+                stores = []
+                for j in range(base_mem + 1, len(lineas)):
+                    it = lineas[j].strip()
+                    if it.startswith('slot ') or it.startswith('firma_fn '):
+                        continue
+                    ms = re.match(r'^store %(\w+), (.+)$', it)
+                    if ms and ms.group(1) == dest:
+                        stores.append((j, ms.group(2).strip()))
+                        continue
+                    if usa_tok(it, '%' + dest):
+                        return None
+                if len(stores) != 2:
+                    return None
+                ini = [x for x in stores if x[0] < midx]
+                cand = [x for x in stores if x[0] == midx + 1]
+                if len(ini) != 1 or len(cand) != 1:
+                    return None
+                if not es_global_o_zero(ini[0][1], ini[0][0]):
+                    return None
+                return 'var'
+            if self.tipos_slot.get(dest, '').startswith('array__fn'):
+                idx_tok = c['idx_tok']
+                if (lineas[midx + 1].strip()
+                        != 'setindex %%%s, %s, %s' % (dest, idx_tok, v)):
+                    return None
+                setidx = []
+                for j in range(base_mem + 1, len(lineas)):
+                    it = lineas[j].strip()
+                    if it.startswith('slot array '):
+                        continue
+                    ms = re.match(r'^setindex %(\w+), ([^,]+), (.+)$', it)
+                    if ms and ms.group(1) == dest:
+                        setidx.append((j, ms.group(2).strip(), ms.group(3).strip()))
+                        continue
+                    if usa_tok(it, '%' + dest):
+                        mg = re.match(r'^%t\d+ = getindex ' + re.escape('%' + dest) + r', ', it)
+                        if mg:
+                            if j < midx:
+                                return None
+                            continue
+                        return None
+                if len(setidx) != 2:
+                    return None
+                ini = [x for x in setidx if x[0] < midx]
+                cand = [x for x in setidx if x[0] == midx + 1]
+                if len(ini) != 1 or len(cand) != 1:
+                    return None
+                idx_ini = ini[0][1]
+                idx_val = str(c['idx_val'])
+                if idx_ini != idx_val:
+                    ok_idx = False
+                    for j in range(base_mem + 1, ini[0][0]):
+                        if lineas[j].strip() == '%s = const %s' % (idx_ini, idx_val):
+                            ok_idx = True
+                    if not ok_idx:
+                        return None
+                if not es_global_o_zero(ini[0][2], ini[0][0]):
+                    return None
+                return 'index'
+            return None
+
+        conteo = {}
+        for c in self.cl_sobrescritas:
+            k = (c['kind'], c['dest'])
+            conteo[k] = conteo.get(k, 0) + 1
+
+        validos = []
+        ocultos = []
+        for c in self.cl_sobrescritas:
+            midx = -1
+            for j, ln in enumerate(lineas):
+                if ln.strip() == c['marker']:
+                    midx = j
+                    break
+            if midx < 0 or conteo.get((c['kind'], c['dest'])) != 1:
+                continue
+            cells = valida_closure(c)
+            if cells is None:
+                continue
+            if valida_destino(c, midx) is None:
+                continue
+            validos.append((midx, c, cells))
+
+        if validos:
+            for midx, c, cells in sorted(validos, key=lambda x: x[0], reverse=True):
+                dest = c['dest']
+                oldf = self.temp()
+                cl = []
+                if c['kind'] == 'var':
+                    cl.append('%s = load %%%s' % (oldf, dest))
+                else:
+                    cl.append('%s = getindex %%%s, %s' % (oldf, dest, c['idx_tok']))
+                oldcs = []
+                slots_c = []
+                for cell in cells:
+                    slot = c.setdefault('_slots', {}).get(cell)
+                    if slot is None:
+                        slot = self._nuevo_oculto('clprev')
+                        self.nombres_reservados.add(slot)
+                        ocultos.append((self.tipos.get(cell, 'ref__i32'), slot))
+                        c['_slots'] = c.get('_slots') or {}
+                        c['_slots'][cell] = slot
+                    oldc = self.temp()
+                    cl.append('%s = load %%%s' % (oldc, slot))
+                    oldcs.append(oldc)
+                    slots_c.append((slot, cell))
+                cl.append('liberar %s' % oldf)
+                for oldc in oldcs:
+                    cl.append('liberar %s' % oldc)
+                for slot, cell in slots_c:
+                    cl.append('store %%%s, %s' % (slot, cell))
+                lineas[midx:midx + 1] = cl
+
+        lineas[:] = [ln for ln in lineas if not ln.strip().startswith('# CLOW:')]
+
+        if ocultos:
+            decls = []
+            for tipo_ref, slot in ocultos:
+                decls.append('slot %s %%%s' % (tipo_ref, slot))
+                z = self.temp()
+                decls.append('%s = zero %s' % (z, tipo_ref))
+                decls.append('store %%%s, %s' % (slot, z))
+            lineas[base_mem + 1:base_mem + 1] = decls
+
     def _cierra_limpieza_mem(self, base_linea):
         if not self.mem_registros or not self.mem_marcas:
             return
@@ -1033,7 +1251,8 @@ class Baja:
         self.emite('deref_store %s, %s' % (celda, valor))
         self.renombres[nombre] = clave
         self.celdas[clave] = (celda, tipo)
-        self._registra_mem(celda, 'celda')
+        rec = self._registra_mem(celda, 'celda')
+        self.cl_celdas_mem[celda] = rec
 
     # ------------------------------------------------------------ sentencias
     def baja_sentencia(self, s):
@@ -1174,6 +1393,10 @@ class Baja:
                 elif ptr_raiz is not None:
                     self.emite('deref_store %s, %s' % (ptr_raiz, v))
                 else:
+                    if (op == '=' and self.tipos_slot.get(destino) == 'fn'
+                            and s.attrs['valor'].kind == 'lambda'):
+                        self._cl_anota_sobrescritura('var', destino, None, None,
+                                                     v, s.attrs['valor'])
                     self.emite('store %%%s, %s' % (destino, v))
             elif target.kind == 'index' and target.attrs.get('builtin_index_vec'):
                 tb = target.attrs['builtin_index_vec']
@@ -1239,6 +1462,16 @@ class Baja:
                             self.emite('%s = %s %s, %s' % (nuevo, sym, actual, v))
                             self.tipos[nuevo] = 'i32'
                         v = nuevo
+                    if (op == '=' and target.kind == 'index'
+                            and len(pasos_info) == 1
+                            and pasos_info[0][0] == 'index'
+                            and pasos_info[0][2] == 'fn'
+                            and target.attrs['indice'].kind == 'num'
+                            and s.attrs['valor'].kind == 'lambda'):
+                        self._cl_anota_sobrescritura(
+                            'index', root_slot, pasos_info[0][1],
+                            target.attrs['indice'].attrs['valor'], v,
+                            s.attrs['valor'])
                     self._escribe_lvalue(root_slot, pasos_info, v)
         elif k == 'exprstmt':
             self.baja_expr(s.attrs['expr'])
@@ -2003,11 +2236,13 @@ class Baja:
                 return t
             env_tipo = n.attrs['env_tipo']
             slot = self._crea_slot_oculto(env_tipo, 'env')
+            ptr_caps = []
             for i, cap in enumerate(capturas):
                 orig = cap[0]
                 por_ref = bool(cap[2]) if len(cap) > 2 else False
                 if por_ref:
                     vo = self._ptr_captura(orig, n.span)
+                    ptr_caps.append(vo)
                 else:
                     vo = self.baja_expr(Nodo('id', span=n.span, nombre=orig))
                 self.emite('setfield %%%s, c%d, %s' % (slot, i, vo))
@@ -2017,7 +2252,9 @@ class Baja:
             t = self.temp()
             self.emite('%s = make_closure %%%s, %s' % (t, nombre, ev))
             self.tipos[t] = 'fn'
-            self._registra_mem(t, 'closure')
+            rec = self._registra_mem(t, 'closure')
+            self.cl_closure_info[t] = {'temp': t, 'rec': rec,
+                                       'ptr_caps': ptr_caps}
             return t
         if k == 'id' and n.attrs.get('nombre') in self.refs_proy:
             return self._lee_ref_proy(n.attrs['nombre'])

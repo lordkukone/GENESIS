@@ -207,6 +207,12 @@ efectos que conserva la salida y el pánico y retiene las llamadas con efecto.
   módulos previos conservan sus reexportaciones y fallbacks. Pruebas en
   `tests/correr_tipos_comun.py` (32/32) y golden de IR/C/LLVM para los 84
   programas válidos en `tests/correr_tipos_ir.py` (10/10 pruebas · 0 fallos; IR 84/84, C 84/84, LLVM 84/84).
+  Procedimiento reproducible para comparar o regenerar `tests/golden_tipos_ir.json` y revisar el diff antes de actualizarlo:
+  1. Comparar sin escribir: `PYTHONDONTWRITEBYTECODE=1 python tests/correr_tipos_ir.py --comparar-golden` (lista programa/artefacto con longitud y SHA-256 cambiados; sale con 1 si hay diferencias).
+  2. Generar candidato y diff: `PYTHONDONTWRITEBYTECODE=1 python tests/correr_tipos_ir.py --regenerar-golden` (escribe `tests/golden_tipos_ir.nuevo.json` y muestra el diff unificado; no modifica el golden).
+  3. Revisar el diff: salida impresa, `PYTHONDONTWRITEBYTECODE=1 python tests/correr_tipos_ir.py --revisar-golden` o `git diff --no-index -- tests/golden_tipos_ir.json tests/golden_tipos_ir.nuevo.json`.
+  4. Aplicar lo revisado: `PYTHONDONTWRITEBYTECODE=1 python tests/correr_tipos_ir.py --aplicar-golden` (rechaza el candidato si no coincide con la generación actual; reemplaza el golden y borra el candidato). Si no se aplica, borrar `tests/golden_tipos_ir.nuevo.json`.
+  5. Confirmar: `PYTHONDONTWRITEBYTECODE=1 python tests/correr_tipos_ir.py` (10/10 pruebas · 0 fallos; IR 84/84, C 84/84, LLVM 84/84).
 
 ## Limitaciones actuales de Option/Result y ?
 
@@ -632,6 +638,9 @@ no se han re-medido aquí.
 Para comprobar este estado:
 
 ```bash
+PYTHONDONTWRITEBYTECODE=1 python tests/correr_suites.py  # 28 suites: resumen y estado global
+PYTHONDONTWRITEBYTECODE=1 python tests/correr_suites.py --actualizar-docs  # actualiza conteos medidos
+PYTHONDONTWRITEBYTECODE=1 python tests/correr_tipos_ir.py
 python tests/correr_tests.py
 python tests/correr_tests_llvm.py
 python tests/correr_tests_ssa.py

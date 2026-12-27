@@ -4,8 +4,15 @@
 Comprueba la API comun y compara las huellas SHA-256 y longitudes de la IR,
 el C y el LLVM generados para los programas validos contra la linea base
 guardada en tests/golden_tipos_ir.json.
-Uso: python correr_tipos_ir.py
+
+Uso:
+  python correr_tipos_ir.py                  # pruebas y comparacion
+  python correr_tipos_ir.py --comparar-golden # diff detallado sin escribir
+  python correr_tipos_ir.py --regenerar-golden # escribe ...nuevo.json + diff
+  python correr_tipos_ir.py --revisar-golden  # revisa el candidato vs golden
+  python correr_tipos_ir.py --aplicar-golden  # aplica el candidato revisado
 """
+import difflib
 import hashlib
 import json
 import os
@@ -34,6 +41,7 @@ from arnes import esperado  # noqa: E402
 
 CARPETA = os.path.join(RAIZ, 'programas')
 GOLDEN = os.path.join(RAIZ, 'golden_tipos_ir.json')
+CANDIDATO = os.path.join(RAIZ, 'golden_tipos_ir.nuevo.json')
 
 
 def _huellas_actuales():
@@ -70,7 +78,128 @@ def _compara_salida(kind, actual, golden):
     return malos
 
 
+def _serializa(datos):
+    return json.dumps(datos, indent=2, sort_keys=True,
+                      ensure_ascii=False) + '\n'
+
+
+def _lee_json(ruta):
+    with open(ruta, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def _escribe_json(ruta, datos):
+    with open(ruta, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(_serializa(datos))
+
+
+def _diffs(actual, golden):
+    cambios = []
+    for nombre in sorted(set(actual) | set(golden)):
+        if nombre not in golden:
+            cambios.append('%s: anadido' % nombre)
+            continue
+        if nombre not in actual:
+            cambios.append('%s: eliminado' % nombre)
+            continue
+        for kind in ('ir', 'c', 'llvm'):
+            viejo = golden[nombre].get(kind)
+            nuevo = actual[nombre].get(kind)
+            if viejo != nuevo:
+                cambios.append('%s %s: len %s -> %s, sha256 %s -> %s' % (
+                    nombre, kind,
+                    viejo.get('len') if viejo else None,
+                    nuevo.get('len') if nuevo else None,
+                    viejo.get('sha256') if viejo else None,
+                    nuevo.get('sha256') if nuevo else None))
+    return cambios
+
+
+def _imprime_diff(golden, datos):
+    viejo = _serializa(golden).splitlines()
+    nuevo = _serializa(datos).splitlines()
+    lineas = list(difflib.unified_diff(
+        viejo, nuevo, fromfile='tests/golden_tipos_ir.json',
+        tofile='tests/golden_tipos_ir.nuevo.json', lineterm=''))
+    if not lineas:
+        print('Diff vacio: el golden no cambia.')
+        return
+    for linea in lineas:
+        print(linea)
+
+
+def _gestiona_golden(accion):
+    actual = _huellas_actuales()
+    golden = _lee_json(GOLDEN) if os.path.exists(GOLDEN) else {}
+    if accion == 'comparar':
+        cambios = _diffs(actual, golden)
+        if not cambios:
+            print('Golden identico: %d programas, IR/C/LLVM sin cambios.'
+                  % len(actual))
+            return 0
+        print('Golden distinto: %d programas en la generacion actual.'
+              % len(actual))
+        for cambio in cambios:
+            print('CAMBIO %s' % cambio)
+        return 1
+    if accion == 'regenerar':
+        _escribe_json(CANDIDATO, actual)
+        print('Candidato escrito: tests/golden_tipos_ir.nuevo.json '
+              '(%d programas)' % len(actual))
+        print('El golden actual NO se ha modificado.')
+        _imprime_diff(golden, actual)
+        return 0
+    if accion == 'revisar':
+        if not os.path.exists(CANDIDATO):
+            print('FALLA: no existe tests/golden_tipos_ir.nuevo.json; '
+                  'ejecuta primero --regenerar-golden.')
+            return 1
+        _imprime_diff(golden, _lee_json(CANDIDATO))
+        return 0
+    if accion == 'aplicar':
+        if not os.path.exists(CANDIDATO):
+            print('FALLA: no existe tests/golden_tipos_ir.nuevo.json; '
+                  'ejecuta primero --regenerar-golden y revisa el diff.')
+            return 1
+        candidato = _lee_json(CANDIDATO)
+        if candidato != actual:
+            print('FALLA: el candidato no coincide con la generacion actual; '
+                  'vuelve a ejecutar --regenerar-golden y revisa el diff.')
+            return 1
+        cambios = _diffs(actual, golden)
+        if not cambios:
+            os.remove(CANDIDATO)
+            print('Sin cambios: tests/golden_tipos_ir.json ya es identico; '
+                  'candidato eliminado.')
+            return 0
+        _escribe_json(GOLDEN, candidato)
+        os.remove(CANDIDATO)
+        print('Golden actualizado: tests/golden_tipos_ir.json (%d programas, '
+              '%d cambios).' % (len(actual), len(cambios)))
+        return 0
+    raise ValueError(accion)
+
+
 def main():
+    opciones = {
+        '--comparar-golden': 'comparar',
+        '--regenerar-golden': 'regenerar',
+        '--revisar-golden': 'revisar',
+        '--aplicar-golden': 'aplicar',
+    }
+    argumentos = sys.argv[1:]
+    acciones = [opciones[a] for a in argumentos if a in opciones]
+    desconocidos = [a for a in argumentos if a not in opciones]
+    if desconocidos:
+        print('Argumentos no reconocidos: %s' % ' '.join(desconocidos))
+        print('Uso: python correr_tipos_ir.py [--comparar-golden | '
+              '--regenerar-golden | --revisar-golden | --aplicar-golden]')
+        return 2
+    if len(acciones) > 1:
+        print('Elige solo una accion de golden.')
+        return 2
+    if acciones:
+        return _gestiona_golden(acciones[0])
     pruebas = []
     pruebas.append((gen_tipos_ir.TIPO_C ==
                     {'i32': 'int32_t', 'void': 'void', 'str': 'const char*',
@@ -127,7 +256,7 @@ def main():
                     gen_tipos_comun.info_array_ir is gen_tipos_ir.info_array_ir,
                     'consumidores y compatibilidad usan la fuente unica'))
 
-    golden = json.load(open(GOLDEN, encoding='utf-8'))
+    golden = _lee_json(GOLDEN)
     actual = _huellas_actuales()
     pruebas.append((sorted(actual) == sorted(golden),
                     'mismos %d programas validos en la linea base' % len(golden)))

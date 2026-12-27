@@ -89,6 +89,81 @@
       }
     }
   },
+  "cfg_bloque_vacio.ir": {
+    "main": {
+      "alcanzables": [
+        "entry",
+        ".L1",
+        ".L2"
+      ],
+      "arbol": {
+        ".L1": [
+          ".L2"
+        ],
+        ".L2": [],
+        "entry": [
+          ".L1"
+        ]
+      },
+      "bloques": [
+        {
+          "lineas": [
+            "%t1 = const 1"
+          ],
+          "nombre": "entry",
+          "pred": [],
+          "succ": [
+            ".L1"
+          ]
+        },
+        {
+          "lineas": [],
+          "nombre": ".L1",
+          "pred": [
+            "entry"
+          ],
+          "succ": [
+            ".L2"
+          ]
+        },
+        {
+          "lineas": [
+            "ret %t1"
+          ],
+          "nombre": ".L2",
+          "pred": [
+            ".L1"
+          ],
+          "succ": []
+        }
+      ],
+      "dom": {
+        ".L1": [
+          ".L1",
+          "entry"
+        ],
+        ".L2": [
+          ".L1",
+          ".L2",
+          "entry"
+        ],
+        "entry": [
+          "entry"
+        ]
+      },
+      "entrada": "entry",
+      "fronteras": {
+        ".L1": [],
+        ".L2": [],
+        "entry": []
+      },
+      "idom": {
+        ".L1": "entry",
+        ".L2": ".L1",
+        "entry": null
+      }
+    }
+  },
   "cfg_bucle.ir": {
     "main": {
       "alcanzables": [
@@ -236,6 +311,140 @@
         ".B1": ".L1",
         ".L1": "entry",
         ".L2": ".L1",
+        "entry": null
+      }
+    }
+  },
+  "cfg_etiqueta_duplicada.ir": {
+    "error": "etiqueta duplicada: .L1"
+  },
+  "cfg_inalcanzable.ir": {
+    "main": {
+      "alcanzables": [
+        "entry"
+      ],
+      "arbol": {
+        "entry": []
+      },
+      "bloques": [
+        {
+          "lineas": [
+            "%t1 = const 1",
+            "ret %t1"
+          ],
+          "nombre": "entry",
+          "pred": [],
+          "succ": []
+        },
+        {
+          "lineas": [
+            "%t2 = const 2",
+            "ret %t2"
+          ],
+          "nombre": ".L1",
+          "pred": [],
+          "succ": []
+        }
+      ],
+      "dom": {
+        "entry": [
+          "entry"
+        ]
+      },
+      "entrada": "entry",
+      "fronteras": {
+        "entry": []
+      },
+      "idom": {
+        "entry": null
+      }
+    }
+  },
+  "cfg_salto_inexistente.ir": {
+    "rama": {
+      "alcanzables": [
+        "entry",
+        ".B1"
+      ],
+      "arbol": {
+        ".B1": [],
+        "entry": [
+          ".B1"
+        ]
+      },
+      "bloques": [
+        {
+          "lineas": [
+            "%t1 = const 0",
+            "brfalse %t1, .Tampoco"
+          ],
+          "nombre": "entry",
+          "pred": [],
+          "succ": [
+            ".Tampoco",
+            ".B1"
+          ]
+        },
+        {
+          "lineas": [
+            "%t2 = const 1",
+            "ret %t2"
+          ],
+          "nombre": ".B1",
+          "pred": [
+            "entry"
+          ],
+          "succ": []
+        }
+      ],
+      "dom": {
+        ".B1": [
+          ".B1",
+          "entry"
+        ],
+        "entry": [
+          "entry"
+        ]
+      },
+      "entrada": "entry",
+      "fronteras": {
+        ".B1": [],
+        "entry": []
+      },
+      "idom": {
+        ".B1": "entry",
+        "entry": null
+      }
+    },
+    "salto": {
+      "alcanzables": [
+        "entry"
+      ],
+      "arbol": {
+        "entry": []
+      },
+      "bloques": [
+        {
+          "lineas": [
+            "jump .NoExiste"
+          ],
+          "nombre": "entry",
+          "pred": [],
+          "succ": [
+            ".NoExiste"
+          ]
+        }
+      ],
+      "dom": {
+        "entry": [
+          "entry"
+        ]
+      },
+      "entrada": "entry",
+      "fronteras": {
+        "entry": []
+      },
+      "idom": {
         "entry": null
       }
     }

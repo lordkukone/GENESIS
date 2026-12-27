@@ -94,6 +94,8 @@ Benchmark de compilación medido el 25/12/2026 en Intel Core i9-10900K (10 núcl
 Comandos que producen estos resultados:
 
 ```bash
+python tests/correr_suites.py       # 28 suites: resumen por suite y estado global
+python tests/correr_suites.py --actualizar-docs  # actualiza conteos medidos en README.md y docs/ESTADO_REAL.md
 python tests/correr_tests.py        # C: 108 tests · 0 fallos
 python tests/correr_tests_llvm.py   # LLVM: 108 OK · 0 FALLO · 9/9 regresiones
 python tests/correr_tests_ssa.py    # SSA+LLVM: 108 OK · 39 phis · 5/5 regresiones · 22/22 valores
@@ -120,12 +122,24 @@ python tests/correr_fuzz.py           # fuzzing: 29 pruebas · 0 fallos
 python tests/correr_fuzz_verificador.py # verificador: 400 casos OK
 python tests/correr_tipos_comun.py    # tipos comunes: 32 pruebas · 0 fallos
 python tests/correr_tipos_ir.py       # tipos IR: 10/10 pruebas · 0 fallos (golden: IR 84/84, C 84/84, LLVM 84/84)
+python tests/correr_tipos_ir.py --comparar-golden  # diff detallado del golden sin escribir
+python tests/correr_tipos_ir.py --regenerar-golden # escribe tests/golden_tipos_ir.nuevo.json y muestra el diff
+python tests/correr_tipos_ir.py --revisar-golden   # revisa el diff del candidato frente al golden
+python tests/correr_tipos_ir.py --aplicar-golden   # aplica el candidato solo si coincide con la generación actual
 python tests/correr_span.py           # span del AST: OK (10 nodos)
 python tests/correr_diferencial.py  # 108/108 C == LLVM == SSA+LLVM
 python benchmarks/bench_compilador.py  # C, LLVM, SSA+LLVM y SSA+LLVM optimizada: mediana y rango
 python benchmarks/bench_optimizador_ssa.py  # pases SCCP/CSE: tamaño SSA/LLVM y tiempos (3 ejecuciones)
 python benchmarks/bench_ejecucion.py --runs 3 --warmup 1  # ejecución C/LLVM/SSA+LLVM/SSA+LLVM opt: tiempo y memoria (3 ejecuciones)
 ```
+
+Para cambiar el golden de tipos IR (`tests/golden_tipos_ir.json`) solo con un cambio deliberado:
+
+1. Comparar sin escribir: `PYTHONDONTWRITEBYTECODE=1 python tests/correr_tipos_ir.py --comparar-golden` (muestra los cambios y sale con 1 si hay diferencias).
+2. Regenerar sin tocar el golden: `PYTHONDONTWRITEBYTECODE=1 python tests/correr_tipos_ir.py --regenerar-golden` (escribe `tests/golden_tipos_ir.nuevo.json` y muestra el diff unificado).
+3. Revisar el diff: la salida impresa, `PYTHONDONTWRITEBYTECODE=1 python tests/correr_tipos_ir.py --revisar-golden` o `git diff --no-index -- tests/golden_tipos_ir.json tests/golden_tipos_ir.nuevo.json`.
+4. Aplicar lo revisado: `PYTHONDONTWRITEBYTECODE=1 python tests/correr_tipos_ir.py --aplicar-golden` (rechaza el candidato si no coincide con la generación actual; reemplaza el golden y borra el candidato).
+5. Confirmar: `PYTHONDONTWRITEBYTECODE=1 python tests/correr_tipos_ir.py` (10/10 y golden 84/84).
 
 Las cifras de rendimiento de GPU, Tensor Cores, RT, multi-GPU y tamaño de binario no se han re-medido en este estado y no se presentan como medidas.
 
