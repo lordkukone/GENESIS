@@ -1,19 +1,19 @@
 # GENESIS - ESTADO REAL (medido)
 
-Fecha: 26/12/2026 (actualización: conteos de suites medidos ahora)
+Fecha: 27/12/2026 (actualización: conteos de suites medidos ahora)
 Rama: `buffy/p0-ssa-completa` (base `feat/genesis-arquitectura-10`; incluye límites de arrays, control de flujo, optimizador seguro, constantes, división y desplazamientos seguros, genéricos, Option/Result, enums, efectos, memoria mutable y ownership mínimo, buffering GPU, tipos IR, tipos comunes y SSA completa de valores)
 
 Este documento es la referencia de lo que existe y lo que falta. Los documentos
 de diseño (`GENESIS_ARCHITECTURE.md`, `GENESIS_LANGUAGE_SPEC.md`,
 `GENESIS_IR_SPEC.md`, etc.) describen objetivos; no son características
 implementadas. La auditoría y el plan actualizados están en
-`docs/GENESIS_PLAN_10.md`; se ejecutaron las 28 suites, todas en verde. Estado medido el 26/12/2026:
+`docs/GENESIS_PLAN_10.md`; se ejecutaron las 28 suites, todas en verde. Estado medido el 27/12/2026:
 C 108 tests (0 fallos: 84 programas compilados, `lib.gen` saltado y 23 errores),
 LLVM 108 OK + 9/9 regresiones, SSA+LLVM 108 OK + 39 nodos `phi` + 5/5 regresiones + 22/22 valores SSA,
 diferencial 108/108, verificador 85/85 IR válidas + 45 negativos + 5 regresiones CFG + 10 de efectos + 4 temporales,
 optimizador 76/76, pases SSA 29/29, constantes 100/100, genéricos 119/119, Option/Result 53/53, enums 147/147,
-efectos 69/69, memoria mutable y ownership 59/59 pruebas · 0 fallos, referencias inmutables y mutables 154/154, GPU/RT a IR 37/37,
-buffering GPU 48/48 y Vulkan 20/20; verificador AST 17/17, fuzzing/propiedades 29/29 (108 programas `.gen` de `tests/programas`
+efectos 69/69, memoria mutable y ownership 59/59 pruebas · 0 fallos, referencias inmutables y mutables 157/157, GPU/RT a IR 37/37,
+buffering GPU 48/48 y Vulkan 24/24; verificador AST 17/17, fuzzing/propiedades 29/29 (108 programas `.gen` de `tests/programas`
 revisados; 2×320 entradas de fuzzing frontend, 500 mutaciones de IR, 13 casos generados y 8 negativos) y fuzzing del verificador 400 casos OK,
 tipos comunes 32/32, tipos IR 10/10 pruebas · 0 fallos (golden: IR 84/84, C 84/84, LLVM 84/84), span del AST OK (10 nodos)
 y faltantes y herramientas 53/53 (diagnósticos unificados con código/mensaje/línea/columna y pruebas negativas en parser, semántica, verificadores y backends, MLIR escalar, pipeline LLVM
@@ -46,11 +46,11 @@ runtime `__rt_*` en C/LLVM/SSA) y carencias 15/15.
 | Herramientas para agentes e IA verificada (`tests/correr_agentes.py`) | 115/115 pruebas · API de lectura/escritura/edición del AST, reparación y refactorización verificadas, explicaciones de errores generadas y comprobadas, bucle IA verificado integrado en `optimiza_ssa`/CLI, ciclo completo del agente programador (`gen_agente.py`: escribe, compila, ejecuta pruebas, lee errores y se corrige hasta pasar; exige prueba en modo borrador y rechaza soluciones que encogen el programa; CLI `agent` y MCP), LSP completo (definición, referencias, rename, code actions, hover, autocompletado, diagnósticos) y MCP propio por stdio |
 | Efectos y paralelismo (`tests/correr_efectos.py`) | 69/69 pruebas · pureza, IO, entorno, pánico, GPU, alias por raíz, seguridad de bucles, pánico aritmético en desplazamientos/casts/asignaciones compuestas y motivos de rechazo conservadores |
 | Memoria mutable y ownership mínimo (`tests/correr_memoria.py`) | 59/59 pruebas · 0 fallos · asignación indexada y campos anidados, límites en compilación/ejecución, raíz `mut` explícita y parámetros `mut x: T` por valor, asignaciones compuestas tipadas, préstamos locales (incluidos prestamos `mut` en bloque), sin alias mutables (copia por valor), ownership de closures (Copy/Move) y diferencial C/LLVM/SSA/SSA-opt |
-| Referencias inmutables y mutables (`tests/correr_referencias.py`) | 154/154 pruebas · `&T`/`&mut T` en parámetros, anotaciones `let` y argumentos; ABI oculta `__refret_<fn>` con copia de entrada/salida para `&mut`; reglas mínimas de préstamo, NLL (préstamos no léxicos) por último uso incluido en bloques y ramas y parámetros `mut x: T`; retorno de referencias con origen verificado, préstamos locales y en retorno, límites de agregados/campos y captura/parámetros ref en closures; positivos con diferencial C/LLVM/SSA+LLVM/SSA-opt y negativos |
+| Referencias inmutables y mutables (`tests/correr_referencias.py`) | 157/157 pruebas · `&T`/`&mut T` en parámetros, anotaciones `let` y argumentos; ABI oculta `__refret_<fn>` con copia de entrada/salida para `&mut`; reglas mínimas de préstamo, NLL (préstamos no léxicos) por último uso incluido en bloques y ramas y parámetros `mut x: T`; retorno de referencias con origen verificado, préstamos locales y en retorno, límites de agregados/campos y captura/parámetros ref en closures; positivos con diferencial C/LLVM/SSA+LLVM/SSA-opt y negativos |
 | GPU/RT a IR (`tests/correr_gpu_ir.py`) | 37/37 pruebas · `gpu(cuda)`/`gpu(tensor)` a `gpu_map`/`gpu_matmul`, `gpu_nop`, `rt` válido a host y simbólico a `gpu_map rt`; verificador (IR110–IR113), efectos, SSA, optimizador, diferencial C/LLVM/SSA+LLVM, `gen_cuda.genera_cuda_desde_ir` y negativos semánticos |
 | Buffering GPU fase 1 (`tests/correr_gpu_buffering.py`) | 48/48 pruebas · biblioteca CUDA con single/double/triple/adaptive (throughput/latency/stability, reeval con histeresis) compartida por banco y backend directo `gpu(cuda)` |
 | Medición de buffering (`benchmarks/bench_buffering.py`) | 25 corridas en RTX 5070 y RTX 5060 Ti (SM 12.0): single/double/triple, 3 políticas adaptive + reeval, 60/144/240 Hz simulados, 0 errores de comprobación, fuga 0 bytes; revisión de cierre corrigió drift cronológico e histéresis de reeval; detalle en `docs/OMEGA_BUFFERING.md` |
-| Gráficos Vulkan fase 2 inicial (`tests/correr_graphics_vulkan.py`) | 20/20 pruebas en la corrida del 26/12/2026: compilación de shaders, ventana/swapchain real, FIFO 60, ritmo 45, IMMEDIATE, entrada sintética y modo inválido; detalle en `docs/OMEGA_GRAPHICS.md` |
+| Gráficos Vulkan fase 2 inicial (`tests/correr_graphics_vulkan.py`) | 24/24 pruebas en la corrida del 27/12/2026: compilación de shaders, ventana/swapchain real, FIFO 60, ritmo 45, IMMEDIATE, entrada sintética y modo inválido; detalle en `docs/OMEGA_GRAPHICS.md` |
 | Verificador AST (`tests/correr_verificador_ast.py`) | 17/17 pruebas · nodos, atributos, spans, ciclos y JSON |
 | Fuzzing y propiedades (`tests/correr_fuzz.py`) | 29/29 pruebas · 108 programas `.gen` de `tests/programas`, 2×320 entradas de frontend, 500 mutaciones de IR, 13 casos generados, 16 programas para el fuzzer diferencial C/LLVM/SSA/SSA-opt (SSA crudo vs SSA-opt) y 8 negativos con enums/match y no regresión de optimización con efectos en C/SSA |
 | Fuzzing del verificador (`tests/correr_fuzz_verificador.py`) | 400 casos OK |
@@ -329,7 +329,7 @@ efectos que conserva la salida y el pánico y retiene las llamadas con efecto.
 
 ## Implementado en este ciclo (pases SSA reales SCCP y CSE/GVN)
 
-Fecha: 25/12/2026. Estado actual medido el 26/12/2026: 28 suites ejecutadas, todas en verde.
+Fecha: 25/12/2026. Estado actual medido el 27/12/2026: 28 suites ejecutadas, todas en verde.
 
 - `src/ir/gen_pases_ssa.py` (nuevo):
   - `sccp_ssa`/`propaga_constantes_ssa`: SCCP con lattice UNDEF/CONST/OVER
@@ -363,7 +363,7 @@ Fecha: 25/12/2026. Estado actual medido el 26/12/2026: 28 suites ejecutadas, tod
 
 ## Implementado en el ciclo anterior (integración de efectos en verificador y pases SSA)
 
-Fecha: 23/12/2026 (sección histórica; estado actual medido el 26/12/2026: 28 suites ejecutadas, todas en verde).
+Fecha: 23/12/2026 (sección histórica; estado actual medido el 27/12/2026: 28 suites ejecutadas, todas en verde).
 
 - `gen_verificador.py`: `verificar_ir` y `exige_ir_valida` aceptan `efectos`
   opcional; calculan un resumen de efectos de la IR/SSA por función con cierre
@@ -440,7 +440,7 @@ Fecha: 23/12/2026 (sección histórica; estado actual medido el 26/12/2026: 28 s
   (`--tarea`, `--borrador`, `--prueba`, `--via`, `--salida`, `--json`), `mcp`
   y `emit ssa-opt`; `profile` informa las reglas IA aceptadas, rechazadas y
   aplicables.
-- Medición actual (26/12/2026): `tests/correr_agentes.py` 115/115; 28 suites
+- Medición actual (27/12/2026): `tests/correr_agentes.py` 115/115; 28 suites
   ejecutadas (todas en verde). Las pruebas nuevas cubren el ciclo con generador
   guionizado (error de compilación -> prueba fallida -> programa correcto),
   varias pruebas con `argv`/`stdout`, reparación local sin modelo, límite de

@@ -48,7 +48,7 @@ fn main() -> i32 {
 
 ## Estado (lo medido)
 
-Medido el 26/12/2026 en el estado actual de `G:/GENESIS`; se ejecutaron 28 suites: 28 en verde:
+Medido el 27/12/2026 en el estado actual de `G:/GENESIS`; se ejecutaron 28 suites: 28 en verde:
 
 | Área | Resultado |
 |---|---|
@@ -70,10 +70,10 @@ Medido el 26/12/2026 en el estado actual de `G:/GENESIS`; se ejecutaron 28 suite
 | Herramientas para agentes e IA verificada (`tests/correr_agentes.py`) | 115/115 pruebas · API de lectura/escritura del AST, reparación y refactorización verificadas, explicaciones de errores generadas y comprobadas, bucle IA verificado integrado en `optimiza_ssa`/CLI, ciclo completo de agente programador (`gen_agente.py`: escribe, compila, ejecuta pruebas, lee errores y se corrige hasta pasar; exige `--prueba` en modo borrador y rechaza soluciones que encogen el programa; CLI `agent` y MCP), LSP completo (definición, referencias, rename, code actions, hover, autocompletado, diagnósticos) y MCP propio por stdio |
 | Efectos y paralelismo (`tests/correr_efectos.py`) | 69/69 pruebas · pureza, IO, entorno, pánico, GPU, alias por raíz, seguridad de bucles, pánico aritmético en desplazamientos/casts/asignaciones compuestas y motivos de rechazo conservadores |
 | Memoria mutable y ownership mínimo (`tests/correr_memoria.py`) | 59/59 pruebas · 0 fallos · asignación indexada y campos anidados, límites en compilación/ejecución, raíz `mut` explícita y parámetros `mut x: T` por valor, asignaciones compuestas tipadas, préstamos locales (incluidos prestamos `mut` en bloque), sin alias mutables (copia por valor), ownership de closures (Copy/Move) y diferencial C/LLVM/SSA/SSA-opt |
-| Referencias inmutables y mutables (`tests/correr_referencias.py`) | 154/154 pruebas · `&T`/`&mut T` en parámetros, anotaciones `let` y argumentos; ABI oculta `__refret_<fn>` con copia de entrada/salida para `&mut`; reglas mínimas de préstamo (exclusividad `&mut`, múltiples `&`, conflictos entre argumentos, préstamos temporales liberados), NLL (préstamos no léxicos) por último uso incluido en bloques y ramas, parámetros `mut x: T`, retorno de referencias con origen verificado, límites de campos/agregados y captura/parámetros ref en closures; positivos y negativos con diferencial C/LLVM/SSA+LLVM/SSA-opt |
+| Referencias inmutables y mutables (`tests/correr_referencias.py`) | 157/157 pruebas · `&T`/`&mut T` en parámetros, anotaciones `let` y argumentos; ABI oculta `__refret_<fn>` con copia de entrada/salida para `&mut`; reglas mínimas de préstamo (exclusividad `&mut`, múltiples `&`, conflictos entre argumentos, préstamos temporales liberados), NLL (préstamos no léxicos) por último uso incluido en bloques y ramas, parámetros `mut x: T`, retorno de referencias con origen verificado, límites de campos/agregados y captura/parámetros ref en closures; positivos y negativos con diferencial C/LLVM/SSA+LLVM/SSA-opt |
 | GPU/RT a IR (`tests/correr_gpu_ir.py`) | 37/37 pruebas · `gpu(cuda)` y `gpu(tensor)` bajan a `gpu_map`/`gpu_matmul`; `rt` válido a host y `rt` simbólico a `gpu_map rt`; `gpu_nop`; verificador/efectos/SSA/opt; C/LLVM diferencial; `gen_cuda` desde IR; negativos semánticos e IR |
 | Buffering GPU (`tests/correr_gpu_buffering.py`) | 48/48 pruebas · biblioteca CUDA con single/double/triple/adaptive (politicas y reeval) y backend directo |
-| Gráficos Vulkan (`tests/correr_graphics_vulkan.py`) | 20/20 pruebas en la corrida del 26/12/2026 · shaders, ventana/swapchain, FIFO, IMMEDIATE, entrada sintética y modo inválido |
+| Gráficos Vulkan (`tests/correr_graphics_vulkan.py`) | 24/24 pruebas en la corrida del 27/12/2026 · shaders, ventana/swapchain, FIFO, IMMEDIATE, entrada sintética y modo inválido |
 | Verificador AST (`tests/correr_verificador_ast.py`) | 17/17 pruebas · nodos, atributos, spans, ciclos y JSON |
 | Fuzzing y propiedades (`tests/correr_fuzz.py`) | 29/29 pruebas · 108 programas `.gen` de `tests/programas`, 2×320 entradas de frontend, 500 mutaciones de IR, 13 casos generados, 16 programas para el fuzzer diferencial C/LLVM/SSA/SSA-opt (SSA crudo vs SSA-opt) y 8 negativos con enums/match y no regresión de optimización con efectos en C/SSA |
 | Fuzzing del verificador (`tests/correr_fuzz_verificador.py`) | 400 casos OK |
@@ -112,11 +112,11 @@ python tests/correr_stdlib.py         # biblioteca estándar mínima: 34 pruebas
 python tests/correr_agentes.py        # agentes e IA verificada: 115 pruebas · 0 fallos
 python tests/correr_efectos.py        # efectos: 69 pruebas · 0 fallos
 python tests/correr_memoria.py     # memoria y ownership: 59/59 · 0 fallos
-python tests/correr_referencias.py # referencias y NLL: 154/154 · 0 fallos
+python tests/correr_referencias.py # referencias y NLL: 157/157 · 0 fallos
 python tests/correr_carencias.py   # carencias: 15/15 OK · 0 pendientes
 python tests/correr_gpu_ir.py      # GPU/RT a IR: 37 pruebas · 0 fallos
 python tests/correr_gpu_buffering.py  # buffering GPU: 48 pruebas · 0 fallos
-python tests/correr_graphics_vulkan.py # Vulkan: 20 pruebas · 0 fallos (corrida 26/12/2026)
+python tests/correr_graphics_vulkan.py # Vulkan: 24 pruebas · 0 fallos (corrida 27/12/2026)
 python tests/correr_verificador_ast.py # verificador AST: 17 pruebas · 0 fallos
 python tests/correr_fuzz.py           # fuzzing: 29 pruebas · 0 fallos
 python tests/correr_fuzz_verificador.py # verificador: 400 casos OK
