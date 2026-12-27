@@ -447,31 +447,25 @@ public:
         bool adjunto = fg_tid && fg_tid != cur_tid &&
                        AttachThreadInput(cur_tid, fg_tid, TRUE);
         if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
-        else ShowWindow(hwnd_, SW_SHOW);
-        BringWindowToTop(hwnd_);
         SetForegroundWindow(hwnd_);
         SetFocus(hwnd_);
-        SetActiveWindow(hwnd_);
         if (adjunto) AttachThreadInput(cur_tid, fg_tid, FALSE);
     }
 
     bool wait_for_input_focus(int timeout_ms) {
         if (!hwnd_) return false;
-        const uint64_t start = qpc_now();
-        const uint64_t freq = []() {
-            LARGE_INTEGER f; QueryPerformanceFrequency(&f); return (uint64_t)f.QuadPart;
-        }();
-        const uint64_t limit = (uint64_t)timeout_ms * freq / 1000ull;
+        const uint64_t limit = GetTickCount64() + (uint64_t)(timeout_ms > 0 ? timeout_ms : 0);
         for (;;) {
             pump_events();
             if (has_input_focus()) return true;
-            if (qpc_now() - start >= limit) return false;
+            if (GetTickCount64() >= limit) return false;
             focus_for_input();
             Sleep(1);
         }
     }
 
     bool send_synthetic_key(uint64_t& inject_qpc) {
+        if (!has_input_focus()) return false;
         INPUT in[2];
         std::memset(in, 0, sizeof(in));
         in[0].type = INPUT_KEYBOARD;
@@ -516,7 +510,6 @@ public:
     uint64_t timing_queue_full() const { return timing_queue_full_; }
     uint64_t next_present_id() const { return next_present_id_; }
     uint64_t input_count() const { return input_count_.load(); }
-    uint64_t last_input_qpc() const { return last_input_qpc_.load(); }
     VkFormat swapchain_format() const { return format_; }
     VkExtent2D extent() const { return extent_; }
 
@@ -550,9 +543,7 @@ private:
                 self->quit_.store(true);
                 return 0;
             }
-            if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN ||
-                msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN) {
-                self->last_input_qpc_.store(qpc_now());
+            if (msg == WM_KEYDOWN && wp == VK_F13) {
                 self->input_count_.fetch_add(1);
             }
         }
@@ -1191,7 +1182,6 @@ private:
     uint64_t calib_max_dev_ns_ = 0;
     std::atomic<bool> quit_{false};
     std::atomic<uint64_t> input_count_{0};
-    std::atomic<uint64_t> last_input_qpc_{0};
 };
 
 } // namespace vk

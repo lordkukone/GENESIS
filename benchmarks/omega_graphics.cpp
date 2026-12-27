@@ -162,14 +162,6 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "no se pudo iniciar Vulkan: %s\n", error.c_str());
         return 3;
     }
-    if (o.input_test) {
-        backend.focus_for_input();
-        if (!backend.wait_for_input_focus(1000))
-            std::fprintf(stderr, "aviso: ventana sin foco para entrada sintetica\n");
-        backend.pump_events();
-        Sleep(30);
-    }
-
     const uint64_t freq = []() {
         LARGE_INTEGER f; QueryPerformanceFrequency(&f); return (uint64_t)f.QuadPart;
     }();
@@ -215,27 +207,21 @@ int main(int argc, char** argv) {
 
         FrameHost fh;
         if (o.input_test) {
-            if (!backend.has_input_focus()) {
-                backend.focus_for_input();
-                backend.wait_for_input_focus(200);
-            }
+            bool enfocado = backend.wait_for_input_focus(200);
             uint64_t antes = backend.input_count();
             uint64_t inj = 0;
-            bool enviado = backend.send_synthetic_key(inj);
+            bool enviado = enfocado && backend.send_synthetic_key(inj);
             backend.pump_events();
-            if (enviado && backend.input_count() == antes) {
-                // La entrega del mensaje puede retrasarse si la ventana acaba
-                // de activarse o el sistema esta ocupado. Espera acotada para
-                // no confundir ese retraso con una entrada perdida.
-                const uint64_t limite = qpc_now() + freq / 20;  // 50 ms
-                while (backend.input_count() == antes && qpc_now() < limite) {
-                    Sleep(1);
-                    backend.pump_events();
-                }
+            // La entrega puede retrasarse si el sistema esta ocupado; no se
+            // confunde con perdida hasta agotar 50 ms.
+            const uint64_t limite = qpc_now() + freq / 20;
+            while (enviado && backend.input_count() == antes && qpc_now() < limite) {
+                Sleep(1);
+                backend.pump_events();
             }
             fh.injected = enviado;
             fh.inject_qpc = inj;
-            fh.input_delivered = backend.input_count() > antes;
+            fh.input_delivered = enviado && backend.input_count() > antes;
         }
         std::string e;
         if (!backend.draw_frame(fh.present_id, fh.submit_qpc, fh.return_qpc, e)) {
