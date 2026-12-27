@@ -273,6 +273,8 @@ class Baja:
             slot = self._slot_visible(nombre)
             if slot in self.refs_indirect:
                 return self._carga_ptr_indirect(slot)
+        if obj.kind == 'llamada':
+            return self.baja_expr(obj)
         if obj.kind == 'ref':
             return self._ptr_de_lvalue(obj.attrs['valor'])
         if obj.kind == 'id':
@@ -340,6 +342,13 @@ class Baja:
         pasos_info = self._tipos_lvalue(root_slot, pasos)
         self._escribe_lvalue(root_slot, pasos_info, valor)
 
+    def _resultado_llamada(self, t, ret):
+        tipo = self._tipo_ast(ret)
+        self.tipos[t] = tipo
+        if _es_tipo_fn(tipo) and self.mem_pila:
+            self._registra_mem(t, 'closure')
+        return t
+
     def _llama_con_refs(self, nombre, temps, ret_ast, ref_args, offset, ret_ir):
         meta = self.ref_fns.get(nombre)
         if not meta or not meta['abi_ret']:
@@ -349,6 +358,8 @@ class Baja:
             t = self.temp()
             self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(temps)))
             self.tipos[t] = ret_ir
+            if _es_tipo_fn(ret_ir) and self.mem_pila:
+                self._registra_mem(t, 'closure')
             return t
         abi = meta['abi_ret']
         res = self.temp()
@@ -370,6 +381,8 @@ class Baja:
             t = self.temp()
             self.emite('%s = getfield %%%s, ret' % (t, slot))
             self.tipos[t] = ret_ir
+            if _es_tipo_fn(ret_ir) and self.mem_pila:
+                self._registra_mem(t, 'closure')
             return t
         return ''
 
@@ -543,75 +556,307 @@ class Baja:
     def _nombre_id(self, nodo):
         return nodo.attrs.get('alias_de') or nodo.attrs['nombre']
 
-    def _resume_escape_fn(self, fn):
+    def _ir_contiene_fn(self, tipo, vistos=None):
+        if tipo == 'fn':
+            return True
+        if not isinstance(tipo, str):
+            return False
+        if vistos is None:
+            vistos = set()
+        if tipo in vistos:
+            return False
+        vistos = vistos | {tipo}
+        if tipo.startswith('array__'):
+            info = self.arrays.get(tipo)
+            return bool(info and self._ir_contiene_fn(info[0], vistos))
+        campos = self.structs.get(tipo)
+        if campos:
+            return any(self._ir_contiene_fn(ct, vistos)
+                       for ct in campos.values())
+        return False
+
+    def _resumen_escape_fn(self, fn):
         params = fn.attrs.get('params') or []
-        fn_idx = {}
+        env_tipo = {}
+        env_taint = {}
         for i, p in enumerate(params):
-            if self._tipo_ast(p.attrs.get('tipo')) == 'fn':
-                fn_idx[p.attrs.get('nombre')] = i
-        if not fn_idx:
-            return
+            nombre = p.attrs['nombre']
+            try:
+                tp = self._tipo_ast(p.attrs.get('tipo'))
+            except Exception:
+                tp = None
+            env_tipo[nombre] = tp
+            env_taint[nombre] = {i} if self._ir_contiene_fn(tp) else set()
         escapados = set()
         retornados = set()
 
-        def visita(x, es_calle=False, llama_segura=True):
-            if isinstance(x, Nodo):
-                if x.kind == 'id':
-                    nom = x.attrs.get('alias_de') or x.attrs.get('nombre')
-                    if nom in fn_idx and not es_calle:
-                        escapados.add(nom)
+        def raiz_var(x):
+            while isinstance(x, Nodo) and x.kind in ('campo', 'index'):
+                x = x.attrs.get('base')
+            if isinstance(x, Nodo) and x.kind == 'id':
+                return x.attrs.get('alias_de') or x.attrs.get('nombre')
+            return None
+
+        def tipo_de(x):
+            if not isinstance(x, Nodo):
+                return None
+            k = x.kind
+            if k == 'id':
+                nom = x.attrs.get('alias_de') or x.attrs.get('nombre')
+                return env_tipo.get(nom)
+            if k == 'campo':
+                tb = tipo_de(x.attrs.get('base'))
+                if isinstance(tb, str):
+                    campos = self.structs.get(tb)
+                    if campos:
+                        return campos.get(x.attrs.get('nombre'))
+                return None
+            if k == 'index':
+                tb = tipo_de(x.attrs.get('base'))
+                if isinstance(tb, str) and tb.startswith('array__'):
+                    info = self.arrays.get(tb)
+                    if info:
+                        return info[0]
+                return None
+            if k == 'num':
+                return 'i32'
+            if k == 'float':
+                return x.attrs.get('tipo') or 'f32'
+            if k == 'bool':
+                return 'bool'
+            if k == 'str':
+                return 'str'
+            if k == 'llamada':
+                tr = x.attrs.get('tipo_ret')
+                if tr is None:
+                    return None
+                try:
+                    return self._tipo_ast(tr)
+                except Exception:
+                    return None
+            if k == 'structlit':
+                try:
+                    return self._tipo_ast(x.attrs.get('tipo_struct'))
+                except Exception:
+                    return None
+            if k == 'arraylit':
+                items = x.attrs.get('items') or []
+                if items:
+                    te = tipo_de(items[0])
+                    if te:
+                        try:
+                            return self._registra_array_ir(te, len(items))
+                        except Exception:
+                            return None
+                return None
+            if k == 'lambda':
+                return 'fn'
+            if k == 'unop':
+                return tipo_de(x.attrs.get('valor'))
+            return None
+
+        def taints(x):
+            if not isinstance(x, Nodo):
+                return set()
+            k = x.kind
+            if k == 'id':
+                nom = x.attrs.get('alias_de') or x.attrs.get('nombre')
+                return set(env_taint.get(nom, ()))
+            if k in ('campo', 'index'):
+                res = taints(x.attrs.get('base'))
+                if k == 'index':
+                    taints(x.attrs.get('indice'))
+                if not self._ir_contiene_fn(tipo_de(x)):
+                    return set()
+                return res
+            if k == 'llamada':
+                return taints_llamada(x)
+            if k == 'lambda':
+                for cap in x.attrs.get('capturas') or []:
+                    if cap:
+                        escapados.update(env_taint.get(cap[0], ()))
+                return set()
+            if k == 'spawn':
+                expr = x.attrs.get('expr')
+                escapados.update(taints(expr))
+                if isinstance(expr, Nodo) and expr.kind == 'llamada':
+                    escapados.update(taints(expr.attrs.get('fn')))
+                return set()
+            res = set()
+            for kk, v in x.attrs.items():
+                if kk == 'capturas':
+                    continue
+                if isinstance(v, Nodo):
+                    res |= taints(v)
+                elif isinstance(v, (list, tuple, set)):
+                    for it in v:
+                        if isinstance(it, Nodo):
+                            res |= taints(it)
+                        elif isinstance(it, (list, tuple)):
+                            for z in it:
+                                if isinstance(z, Nodo):
+                                    res |= taints(z)
+            return res
+
+        def taints_llamada(x):
+            fn_n = x.attrs.get('fn')
+            callee = None
+            if isinstance(fn_n, Nodo) and fn_n.kind == 'id':
+                nom = fn_n.attrs.get('alias_de') or fn_n.attrs.get('nombre')
+                if nom in env_taint or nom in env_tipo:
+                    taints(fn_n)
+                else:
+                    callee = nom
+            elif fn_n is not None:
+                taints(fn_n)
+            arg_ts = [taints(a) for a in (x.attrs.get('args') or [])]
+            if callee is None:
+                for ts in arg_ts:
+                    escapados.update(ts)
+                return set()
+            seguros = self.fn_no_escapa.get(callee, set())
+            rets = self.fn_retorna_param.get(callee, set())
+            res = set()
+            for i, ts in enumerate(arg_ts):
+                if not ts:
+                    continue
+                if i in rets:
+                    res |= ts
+                elif i not in seguros:
+                    escapados.update(ts)
+            return res
+
+        def fusiona(env_t, env_ti, fuentes):
+            for et, eti in fuentes:
+                for nom, ts in et.items():
+                    env_t.setdefault(nom, set()).update(ts)
+                for nom, tp in eti.items():
+                    if nom not in env_ti or env_ti[nom] is None:
+                        env_ti[nom] = tp
+
+        def procesa_sent(s, env_t, env_ti):
+            if not isinstance(s, Nodo):
+                return
+            k = s.kind
+            if k == 'let':
+                valor = s.attrs.get('valor')
+                ts = taints(valor)
+                if s.attrs.get('patron') is not None:
+                    escapados.update(ts)
                     return
-                if x.kind == 'return':
-                    v = x.attrs.get('valor')
-                    if isinstance(v, Nodo) and v.kind == 'id':
-                        nom = v.attrs.get('alias_de') or v.attrs.get('nombre')
-                        if nom in fn_idx:
-                            retornados.add(fn_idx[nom])
-                            return
-                if x.kind == 'spawn':
-                    for v in x.attrs.values():
-                        visita(v, False, False)
-                    return
-                if x.kind == 'llamada':
-                    fn_n = x.attrs.get('fn')
-                    if fn_n is not None:
-                        visita(fn_n, llama_segura, llama_segura)
-                    for a in x.attrs.get('args') or []:
-                        visita(a, False, llama_segura)
-                    for k, v in x.attrs.items():
-                        if k not in ('fn', 'args'):
-                            visita(v, False, llama_segura)
-                    return
-                if x.kind == 'lambda':
-                    for cap in x.attrs.get('capturas') or []:
-                        if cap and cap[0] in fn_idx:
-                            escapados.add(cap[0])
-                for k, v in x.attrs.items():
-                    if k != 'capturas':
-                        visita(v, False, llama_segura)
-            elif isinstance(x, dict):
-                for v in x.values():
-                    visita(v, False, llama_segura)
-            elif isinstance(x, (list, tuple, set)):
-                for v in x:
-                    visita(v, False, llama_segura)
+                nombre = s.attrs.get('nombre')
+                if isinstance(nombre, str):
+                    env_t[nombre] = set(ts)
+                    env_ti[nombre] = tipo_de(valor)
+                return
+            if k == 'assign':
+                target = s.attrs.get('target')
+                valor = s.attrs.get('valor')
+                ts = taints(valor)
+                if isinstance(target, Nodo) and target.kind == 'id':
+                    nombre = target.attrs.get('nombre')
+                    op = s.attrs.get('op')
+                    if op in (None, '='):
+                        env_t[nombre] = set(ts)
+                    else:
+                        env_t.setdefault(nombre, set()).update(ts)
+                    env_ti[nombre] = tipo_de(valor)
+                else:
+                    taints(target)
+                    raiz = raiz_var(target)
+                    if raiz in env_t:
+                        env_t[raiz].update(ts)
+                return
+            if k == 'return':
+                retornados.update(taints(s.attrs.get('valor')))
+                return
+            if k == 'if':
+                taints(s.attrs.get('cond'))
+                ramas = []
+                for attr in ('si', 'no'):
+                    rama = s.attrs.get(attr)
+                    if rama is None:
+                        continue
+                    et = {n: set(v) for n, v in env_t.items()}
+                    eti = dict(env_ti)
+                    procesa_cuerpo(rama, et, eti)
+                    ramas.append((et, eti))
+                fusiona(env_t, env_ti, ramas)
+                return
+            if k == 'while':
+                taints(s.attrs.get('cond'))
+                et = {n: set(v) for n, v in env_t.items()}
+                eti = dict(env_ti)
+                procesa_cuerpo(s.attrs.get('cuerpo'), et, eti)
+                fusiona(env_t, env_ti, [(et, eti)])
+                return
+            if k == 'for':
+                taints(s.attrs.get('ini'))
+                taints(s.attrs.get('fin'))
+                et = {n: set(v) for n, v in env_t.items()}
+                eti = dict(env_ti)
+                var = s.attrs.get('var')
+                if isinstance(var, str):
+                    et[var] = set()
+                    eti[var] = 'i32'
+                procesa_cuerpo(s.attrs.get('cuerpo'), et, eti)
+                fusiona(env_t, env_ti, [(et, eti)])
+                return
+            if k == 'match':
+                taints(s.attrs.get('valor'))
+                ramas = []
+                for _pat, cuerpo in s.attrs.get('brazos') or []:
+                    et = {n: set(v) for n, v in env_t.items()}
+                    eti = dict(env_ti)
+                    procesa_cuerpo(cuerpo, et, eti)
+                    ramas.append((et, eti))
+                fusiona(env_t, env_ti, ramas)
+                return
+            if k == 'bloque':
+                procesa_cuerpo(s, env_t, env_ti)
+                return
+            if k in ('exprstmt', 'assert', 'panic'):
+                for attr in ('expr', 'cond', 'msg'):
+                    if attr in s.attrs:
+                        taints(s.attrs.get(attr))
+                return
+            if k in ('break', 'continue'):
+                return
+            for kk, v in s.attrs.items():
+                if kk == 'capturas':
+                    continue
+                if isinstance(v, Nodo):
+                    taints(v)
+                elif isinstance(v, (list, tuple, set)):
+                    for it in v:
+                        if isinstance(it, Nodo):
+                            taints(it)
+                        elif isinstance(it, (list, tuple)):
+                            for z in it:
+                                if isinstance(z, Nodo):
+                                    taints(z)
+
+        def procesa_cuerpo(cuerpo, env_t, env_ti):
+            if not isinstance(cuerpo, Nodo):
+                return
+            if cuerpo.kind == 'bloque':
+                for s in cuerpo.attrs.get('sentencias') or []:
+                    procesa_sent(s, env_t, env_ti)
+            elif cuerpo.kind in ('let', 'assign', 'return', 'if', 'while',
+                                 'for', 'match', 'exprstmt', 'assert',
+                                 'panic', 'break', 'continue', 'bloque'):
+                procesa_sent(cuerpo, env_t, env_ti)
+            else:
+                taints(cuerpo)
 
         cuerpo = fn.attrs.get('cuerpo')
-        if isinstance(cuerpo, Nodo) and cuerpo.kind == 'id':
-            nom = cuerpo.attrs.get('alias_de') or cuerpo.attrs.get('nombre')
-            if nom in fn_idx:
-                retornados.add(fn_idx[nom])
-                cuerpo = None
-        if cuerpo is not None:
-            visita(cuerpo)
-        seguros = {i for nom, i in fn_idx.items() if nom not in escapados}
-        nombre = fn.attrs['nombre']
-        if nombre in self.fn_no_escapa:
-            self.fn_no_escapa[nombre] &= seguros
-        else:
-            self.fn_no_escapa[nombre] = seguros
-        if retornados:
-            self.fn_retorna_param.setdefault(nombre, set()).update(retornados)
+        if isinstance(cuerpo, Nodo):
+            if cuerpo.kind == 'bloque':
+                procesa_cuerpo(cuerpo, env_taint, env_tipo)
+            else:
+                retornados.update(taints(cuerpo))
+        seguros = set(range(len(params))) - escapados
+        return seguros, retornados
 
     def _tipo_structlit(self, n):
         return self._tipo_ast(n.attrs.get('tipo_struct') or n.attrs['tipo'].attrs['nombre'])
@@ -1101,6 +1346,7 @@ class Baja:
         owners = {r['temp']: {r['id']} for r in recs}
 
         def ids_de(txt):
+            txt = re.sub(r'"(?:\\.|[^"\\])*"', '""', txt)
             ids = set()
             for tok in re.findall(r'%[A-Za-z_]\w*', txt):
                 ids.update(owners.get(tok, ()))
@@ -2562,8 +2808,7 @@ class Baja:
                     return ''
                 t = self.temp()
                 self.emite('%s = call %s(%s)' % (t, callee, ', '.join(temps)))
-                self.tipos[t] = self._tipo_ast(ret)
-                return t
+                return self._resultado_llamada(t, ret)
             if fn.kind == 'campo':
                 base = fn.attrs['base']
                 nombre = fn.attrs['nombre']
@@ -2587,8 +2832,7 @@ class Baja:
                     return ''
                 t = self.temp()
                 self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(temps)))
-                self.tipos[t] = self._tipo_ast(ret)
-                return t
+                return self._resultado_llamada(t, ret)
             if fn.kind != 'id':
                 callee = self.baja_expr(fn)
                 temps = [self.baja_expr(a) for a in n.attrs['args']]
@@ -2601,8 +2845,7 @@ class Baja:
                     return ''
                 t = self.temp()
                 self.emite('%s = call %s(%s)' % (t, callee, ', '.join(temps)))
-                self.tipos[t] = self._tipo_ast(ret)
-                return t
+                return self._resultado_llamada(t, ret)
             nombre = self._nombre_id(fn)
             visible = self._slot_visible(nombre)
             if ((nombre in self.capturas and not self.busca_slot(visible))
@@ -2618,8 +2861,7 @@ class Baja:
                     return ''
                 t = self.temp()
                 self.emite('%s = call %s(%s)' % (t, callee, ', '.join(temps)))
-                self.tipos[t] = self._tipo_ast(ret)
-                return t
+                return self._resultado_llamada(t, ret)
             if visible != nombre:
                 nombre = visible
             if nombre == 'println':
@@ -2681,8 +2923,7 @@ class Baja:
                 return ''
             t = self.temp()
             self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(temps)))
-            self.tipos[t] = self._tipo_ast(ret)
-            return t
+            return self._resultado_llamada(t, ret)
         return 'undef'
 
     def _baja_println(self, n):
@@ -2808,12 +3049,29 @@ def a_ir(ast):
             b.structs[env_tipo] = dict(campos)
             b.campos_orden[env_tipo] = campos
             b.orden_structs.append(env_tipo)
+    por_nombre = {}
     for d in ast.attrs['decls']:
         if d.kind == 'fn':
-            b._resume_escape_fn(d)
+            por_nombre.setdefault(d.attrs['nombre'], []).append(d)
         elif d.kind == 'impl':
             for m in d.attrs['metodos']:
-                b._resume_escape_fn(m)
+                por_nombre.setdefault(m.attrs['nombre'], []).append(m)
+    for _ in range(len(por_nombre) + 2):
+        cambio = False
+        for nombre, defs in por_nombre.items():
+            seguros = None
+            retornados = set()
+            for d in defs:
+                s, r = b._resumen_escape_fn(d)
+                seguros = set(s) if seguros is None else (seguros & s)
+                retornados |= r
+            if (b.fn_no_escapa.get(nombre) != seguros
+                    or b.fn_retorna_param.get(nombre, set()) != retornados):
+                b.fn_no_escapa[nombre] = seguros
+                b.fn_retorna_param[nombre] = retornados
+                cambio = True
+        if not cambio:
+            break
     for d in ast.attrs['decls']:
         if d.kind == 'fn':
             b._prepara_ref_fn(d)

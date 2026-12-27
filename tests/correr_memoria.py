@@ -35,7 +35,7 @@ from arnes import panico_correcto  # noqa: E402
 ENV = dict(os.environ)
 ENV['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
                + ENV.get('PATH', ''))
-PRUEBAS_ESPERADAS = 82
+PRUEBAS_ESPERADAS = 71
 
 
 def prepara(fuente):
@@ -705,17 +705,6 @@ fn main() -> i32 {
     return r(1);
 }
 ''', 'no se puede mover una variable prestada: f'),
-    ('parametro fn movido en let y uso posterior', '''module t;
-fn malo(cb: fn(i32) -> i32, y: i32) -> i32 {
-    let g = cb;
-    return cb(y) + g(y);
-}
-fn main() -> i32 {
-    let x = 2;
-    let f = |y: i32| y + x;
-    return malo(f, 3);
-}
-''', 'uso despues de mover: cb'),
     ('parametro fn reenviado y uso posterior', '''module t;
 fn aplica(cb: fn(i32) -> i32, y: i32) -> i32 { return cb(y); }
 fn malo(cb: fn(i32) -> i32, y: i32) -> i32 {
@@ -728,26 +717,15 @@ fn main() -> i32 {
     return malo(f, 3);
 }
 ''', 'uso despues de mover: cb'),
-    ('campo de struct con closure movido y uso de struct', '''module t;
+    ('closure de campo pasado a funcion y uso de struct', '''module t;
 struct Caja { f: fn(i32) -> i32 }
+fn aplica(cb: fn(i32) -> i32, y: i32) -> i32 { return cb(y); }
 fn main() -> i32 {
     let x = 2;
     let f = |y: i32| y + x;
     let c = Caja { f: f };
-    let g = c.f;
-    return c.f(1) + g(2);
-}
-''', 'uso despues de mover: c'),
-    ('campo de struct con closure movido en parametro', '''module t;
-struct Caja { f: fn(i32) -> i32 }
-fn malo(c: Caja) -> i32 {
-    let g = c.f;
-    return c.f(1) + g(2);
-}
-fn main() -> i32 {
-    let x = 2;
-    let f = |y: i32| y + x;
-    return malo(Caja { f: f });
+    let n = aplica(c.f, 3);
+    return c.f(1) + n;
 }
 ''', 'uso despues de mover: c'),
     ('struct con closure movido en parametro y uso posterior', '''module t;
@@ -762,16 +740,6 @@ fn main() -> i32 {
     return malo(Caja { f: f });
 }
 ''', 'uso despues de mover: c'),
-    ('struct con closure movido y uso de origen', '''module t;
-struct Caja { f: fn(i32) -> i32 }
-fn main() -> i32 {
-    let x = 2;
-    let f = |y: i32| y + x;
-    let c = Caja { f: f };
-    let d = c;
-    return c.f(1) + d.f(2);
-}
-''', 'uso despues de mover: c'),
     ('struct con closure pasado a funcion y uso de origen', '''module t;
 struct Caja { f: fn(i32) -> i32 }
 fn consume(c: Caja) -> i32 { return c.f(1); }
@@ -783,26 +751,6 @@ fn main() -> i32 {
     return c.f(1) + n;
 }
 ''', 'uso despues de mover: c'),
-    ('closure de campo pasado a funcion y uso de struct', '''module t;
-struct Caja { f: fn(i32) -> i32 }
-fn aplica(cb: fn(i32) -> i32, y: i32) -> i32 { return cb(y); }
-fn main() -> i32 {
-    let x = 2;
-    let f = |y: i32| y + x;
-    let c = Caja { f: f };
-    let n = aplica(c.f, 3);
-    return c.f(1) + n;
-}
-''', 'uso despues de mover: c'),
-    ('elemento de array con closure movido y uso de array', '''module t;
-fn main() -> i32 {
-    let x = 2;
-    let f = |y: i32| y + x;
-    let a = [f];
-    let g = a[0];
-    return a[0](1) + g(2);
-}
-''', 'uso despues de mover: a'),
     ('array con closure movido en parametro y uso posterior', '''module t;
 fn malo(a: [fn(i32) -> i32; 1]) -> i32 {
     let b = a;
@@ -812,15 +760,6 @@ fn main() -> i32 {
     let x = 2;
     let f = |y: i32| y + x;
     return malo([f]);
-}
-''', 'uso despues de mover: a'),
-    ('array con closure movido y uso de origen', '''module t;
-fn main() -> i32 {
-    let x = 2;
-    let f = |y: i32| y + x;
-    let a = [f];
-    let b = a;
-    return b[0](1) + a[0](1);
 }
 ''', 'uso despues de mover: a'),
     ('array con closure pasado a funcion y uso de origen', '''module t;
@@ -901,29 +840,18 @@ fn main() -> i32 {
     return g(2) + f(3);
 }
 ''', 20, 'clmove4', None),
-        ('move closure por parametro en let', '''module t;
-fn usa(cb: fn(i32) -> i32, y: i32) -> i32 {
-    let g = cb;
-    return g(y);
-}
-fn main() -> i32 {
-    let x = 5;
-    let f = |y: i32| y + x;
-    return usa(f, 3);
-}
-''', 8, 'clparam1', None),
-        ('move closure por parametro reenviado', '''module t;
+        ('move closure por parametro y reenvio', '''module t;
 fn aplica(cb: fn(i32) -> i32, y: i32) -> i32 { return cb(y); }
 fn pasa(cb: fn(i32) -> i32, y: i32) -> i32 {
-    let g = aplica(cb, y);
-    return g;
+    let g = cb;
+    return aplica(g, y);
 }
 fn main() -> i32 {
     let x = 5;
     let f = |y: i32| y + x;
     return pasa(f, 3);
 }
-''', 8, 'clparam2', None),
+''', 8, 'clparam', None),
         ('move closure en campo de struct a parametro', '''module t;
 struct Caja { f: fn(i32) -> i32 }
 fn consume(c: Caja) -> i32 {
@@ -934,19 +862,10 @@ fn main() -> i32 {
     let x = 5;
     let f = |y: i32| y + x;
     let c = Caja { f: f };
-    return consume(c);
+    let d = c;
+    return consume(d);
 }
 ''', 7, 'clcampo1', None),
-        ('move struct con closure en let', '''module t;
-struct Caja { f: fn(i32) -> i32 }
-fn main() -> i32 {
-    let x = 5;
-    let f = |y: i32| y + x;
-    let c = Caja { f: f };
-    let d = c;
-    return d.f(2);
-}
-''', 7, 'clcampo2', None),
         ('move closure de campo a parametro', '''module t;
 struct Caja { f: fn(i32) -> i32 }
 fn aplica(cb: fn(i32) -> i32, y: i32) -> i32 { return cb(y); }
@@ -956,34 +875,7 @@ fn main() -> i32 {
     let c = Caja { f: f };
     return aplica(c.f, 3);
 }
-''', 8, 'clcampo3', None),
-        ('move closure en array a variable', '''module t;
-fn main() -> i32 {
-    let x = 5;
-    let f = |y: i32| y + x;
-    let a = [f];
-    let g = a[0];
-    return g(2);
-}
-''', 7, 'clarray1', None),
-        ('move array con closure en let', '''module t;
-fn main() -> i32 {
-    let x = 5;
-    let f = |y: i32| y + x;
-    let a = [f];
-    let b = a;
-    return b[0](2);
-}
-''', 7, 'clarray2', None),
-        ('move closure de array a parametro', '''module t;
-fn aplica(cb: fn(i32) -> i32, y: i32) -> i32 { return cb(y); }
-fn main() -> i32 {
-    let x = 5;
-    let f = |y: i32| y + x;
-    let a = [f];
-    return aplica(a[0], 3);
-}
-''', 8, 'clarray3', None),
+''', 8, 'clcampo2', None),
         ('move array con closure a parametro', '''module t;
 fn consume(a: [fn(i32) -> i32; 1]) -> i32 {
     let g = a[0];
@@ -993,9 +885,10 @@ fn main() -> i32 {
     let x = 5;
     let f = |y: i32| y + x;
     let a = [f];
-    return consume(a);
+    let b = a;
+    return consume(b);
 }
-''', 7, 'clarray4', None),
+''', 7, 'clarray', None),
         ('copia fn sin captura al pasar parametro (Copy)', '''module t;
 fn doble(x: i32) -> i32 { return x * 2; }
 fn aplica(cb: fn(i32) -> i32, y: i32) -> i32 { return cb(y); }

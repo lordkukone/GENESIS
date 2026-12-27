@@ -296,7 +296,7 @@ def _raiz_expr(expr):
 
 
 def _es_cierre_expr(expr, amb, tipo=None):
-    """True si la expresion produce una closure con entorno capturado (Move)."""
+    """True si la expresion es una closure con captura o un campo/elemento fn Move."""
     if not isinstance(expr, Nodo):
         return False
     if expr.kind == 'lambda':
@@ -310,8 +310,11 @@ def _es_cierre_expr(expr, amb, tipo=None):
         if rf is not None:
             return False
         return amb_d.es_closure(nombre)
+    if expr.kind == 'llamada':
+        tp = tipo if tipo is not None else expr.attrs.get('tipo_ret')
+        return _es_tipo_fn(tp)
     if expr.kind in ('campo', 'index'):
-        if tipo is not None and not (_es_tipo_fn(tipo) or _es_tipo_move(tipo)):
+        if tipo is not None and not _tipo_move_o_fn(tipo):
             return False
         raiz = _raiz_expr(expr)
         if raiz is not None:
@@ -324,8 +327,7 @@ def _es_cierre_expr(expr, amb, tipo=None):
                 return False
             if amb_d.es_closure(nombre) or _tipo_contiene_fn(tp):
                 return True
-        base = expr.attrs.get('base')
-        return _es_cierre_expr(base, amb)
+        return _es_cierre_expr(expr.attrs.get('base'), amb, tipo)
     return False
 
 
@@ -348,6 +350,12 @@ def _marca_movida_expr(expr, tipo, amb):
             if amb.prestamos_activos(amb_d, nombre):
                 raise ErrorTipos('no se puede mover una variable prestada: %s' % nombre, nodo=expr)
         amb.marca_movido(nombre)
+
+
+def _marca_closure_param_fn(amb, nombre, tipo, tipo_decl):
+    """Marca un parametro fn (no referencia) como Move en el cuerpo."""
+    if _es_tipo_fn(tipo) and not _es_ref(tipo_decl):
+        amb.marca_closure(nombre)
 
 
 def _marca_consumido_expr(expr, amb, nodo=None):
@@ -638,6 +646,11 @@ def _tipo_contiene_fn(t):
     return False
 
 
+def _tipo_move_o_fn(t):
+    """True si el tipo es Move o puede contener un fn/closure."""
+    return _es_tipo_move(t) or _tipo_contiene_fn(t)
+
+
 def _es_tipo_move(t):
     """True si el tipo es 'Move' (no Copy): String, Vec, otros handles, structs con Move o fn."""
     if isinstance(t, str):
@@ -646,22 +659,20 @@ def _es_tipo_move(t):
         if t in ('String', 'Buffer', '__tarea'):
             return True
         if t in ESTRUCTURAS:
-            for _cn, ct in ESTRUCTURAS[t].items():
-                if _es_ref(ct) or _es_tipo_move(ct) or _tipo_contiene_fn(ct):
-                    return True
-            return False
+            return any(_es_ref(ct) or _tipo_move_o_fn(ct)
+                       for ct in ESTRUCTURAS[t].values())
         if t in ENUMS:
             for vinfo in ENUMS[t]['variantes'].values():
-                for _cn, ct in vinfo['campos']:
-                    if _es_ref(ct) or _es_tipo_move(ct) or _tipo_contiene_fn(ct):
-                        return True
+                if any(_es_ref(ct) or _tipo_move_o_fn(ct)
+                       for _cn, ct in vinfo['campos']):
+                    return True
             return False
         return False
     if isinstance(t, dict):
         if 'ref' in t:
             return False
         if 'array' in t:
-            return _es_tipo_move(t['array']) or _tipo_contiene_fn(t['array'])
+            return _tipo_move_o_fn(t['array'])
         if 'base' in t:
             return False
     if isinstance(t, tuple) and t:
@@ -673,17 +684,15 @@ def _es_tipo_move(t):
             except Exception:
                 return False
             if clave in ESTRUCTURAS:
-                for _cn, ct in ESTRUCTURAS[clave].items():
-                    if _es_ref(ct) or _es_tipo_move(ct) or _tipo_contiene_fn(ct):
-                        return True
+                return any(_es_ref(ct) or _tipo_move_o_fn(ct)
+                           for ct in ESTRUCTURAS[clave].values())
             return False
         if t[0] == 'option':
-            return _es_tipo_move(t[1]) or _tipo_contiene_fn(t[1])
+            return _tipo_move_o_fn(t[1])
         if t[0] == 'result':
-            return (_es_tipo_move(t[1]) or _tipo_contiene_fn(t[1])
-                    or _es_tipo_move(t[2]) or _tipo_contiene_fn(t[2]))
+            return _tipo_move_o_fn(t[1]) or _tipo_move_o_fn(t[2])
         if t[0] == 'tuple':
-            return any(_es_tipo_move(x) or _tipo_contiene_fn(x) for x in t[1])
+            return any(_tipo_move_o_fn(x) for x in t[1])
         if t[0] == 'fn':
             return False
     return False
@@ -1948,6 +1957,27 @@ def _comprueba_arg_ref(nombre, i, a, esp, amb, nodo, tmp_agregados,
             a.attrs['alias_de'] = dest_nombre
             info['target'] = a if proy_ref else Nodo('id', span=a.span, nombre=dest_nombre)
             info['origen'] = 'id'
+    elif a.kind == 'llamada':
+        ta = comprueba_expr(a, amb)
+        if not _es_ref(ta) or not _compatible(esp, ta):
+            raise ErrorTipos('%s arg %d: esperaba %s, das %s' % (
+                nombre, i, _nombre_tipo(esp), _nombre_tipo(ta)), nodo=a)
+        origen = _origen_ref_llamada(a, amb)
+        if origen is None:
+            raise ErrorTipos('%s arg %d: referencia devuelta sin origen verificable' % (
+                nombre, i), nodo=a)
+        ad_o, raiz_o, proy_o = origen
+        if _fuera_de_lambda(amb, ad_o):
+            raise ErrorTipos('no se puede prestar una variable capturada en una closure: %s' % raiz_o, nodo=a)
+        _comprueba_conflicto_prestamo(amb, ad_o, raiz_o, esp_mut, a, proyeccion=proy_o)
+        nom_tmp = '__arg%d' % i
+        ad_o.prestamos.append((ad_o, raiz_o, esp_mut, nom_tmp, proy_o))
+        tmp_agregados.append(ad_o)
+        if marca_celda:
+            _marca_celda_decl(ad_o, raiz_o)
+        t_var = ta[2]
+        info['target'] = a
+        info['origen'] = 'llamada'
     else:
         ta = comprueba_expr(a, amb)
         raise ErrorTipos('%s arg %d: esperaba %s, das %s' % (
@@ -2785,8 +2815,7 @@ def _comprueba_lambda(n, amb, esperado=None):
     amb_lam.limite_lambda = amb_lam
     for p, tp in zip(params, tipos_p):
         amb_lam.declara(p.attrs['nombre'], tp, p.attrs.get('mutable', False))
-        if _es_tipo_fn(tp) and not _es_ref(p.attrs.get('tipo')):
-            amb_lam.marca_closure(p.attrs['nombre'])
+        _marca_closure_param_fn(amb_lam, p.attrs['nombre'], tp, p.attrs.get('tipo'))
     cuerpo = n.attrs['cuerpo']
     RETORNO_ACTUAL.append(None)
     try:
@@ -4341,6 +4370,8 @@ def _origen_ref_llamada(valor, amb):
     def desde(a):
         if a is None:
             return None
+        if a.kind == 'llamada':
+            return _origen_ref_llamada(a, amb)
         if a.kind == 'ref':
             ad, raiz, _t, proy = _tipo_lvalue_ref(a.attrs['valor'], amb)
             return ad, raiz, proy
@@ -4372,6 +4403,19 @@ def _origen_ref_llamada(valor, amb):
         if 0 < oi <= len(args):
             return desde(args[oi - 1])
     return None
+
+
+def _ref_var_info(valor, amb):
+    """Devuelve (ambito, tipo, ref) si `valor` es una variable de prestamo."""
+    if not isinstance(valor, Nodo) or valor.kind != 'id':
+        return None
+    try:
+        ad, tv, ref = amb.resuelve(valor.attrs['nombre'])
+    except ErrorTipos:
+        return None
+    if ref is None:
+        return None
+    return ad, tv, ref
 
 
 def _comprueba_let_prestamo(s, amb, anot=None):
@@ -5127,10 +5171,34 @@ def _comprueba_sentencia(s, amb, tipo_ret, en_bucle=False, futuro=None):
                 if not _compatible(tipo_ret[2], _tp):
                     raise ErrorTipos('return %s en funcion %s' % (
                         _nombre_tipo(tipo_ret[2]), _nombre_tipo(tipo_ret)), nodo=valor)
+            elif _es_ref(tipo_ret) and oref is not None and valor.kind == 'id' \
+                    and _ref_var_info(valor, amb) is not None:
+                _ad_v, _tv_v, _ref_v = _ref_var_info(valor, amb)
+                _da_v, _dn_v, _rm_v, _pr_v = _ref_v
+                _ad_p, _tp_p, _rf_p = amb.resuelve(oref)
+                if _da_v is not _ad_p or _dn_v != oref:
+                    raise ErrorTipos('return de una referencia que no viene de %s (viene de %s)' % (
+                        oref, _dn_v or '?'), nodo=valor)
+                if bool(tipo_ret[1]) and not _rm_v:
+                    raise ErrorTipos('return &mut pero %s no es un parametro &mut' % oref, nodo=valor)
+                if not _compatible(tipo_ret[2], _tv_v):
+                    raise ErrorTipos('return %s en funcion %s' % (
+                        _nombre_tipo(tipo_ret[2]), _nombre_tipo(tipo_ret)), nodo=valor)
             else:
                 t = comprueba_expr(valor, amb, tipo_ret)
                 if not _compatible(tipo_ret, t):
                     raise ErrorTipos('return %s en funcion %s' % (_nombre_tipo(t), _nombre_tipo(tipo_ret)))
+                if _es_ref(tipo_ret):
+                    if oref is None:
+                        raise ErrorTipos('no se puede devolver una referencia: lifetime no verificable', nodo=valor)
+                    origen = _origen_ref_llamada(valor, amb)
+                    if origen is None:
+                        raise ErrorTipos('return de una referencia: lifetime no verificable', nodo=valor)
+                    _ad_o, _raiz_o, _proy_o = origen
+                    _ad_p, _tp_p, _rf_p = amb.resuelve(oref)
+                    if _ad_o is not _ad_p or _raiz_o != oref:
+                        raise ErrorTipos('return de una referencia que no viene de %s (viene de %s)' % (
+                            oref, _raiz_o or '?'), nodo=valor)
                 if _tipo_tiene_refs(t) and not _es_ref(t):
                     raise ErrorTipos('no se puede devolver un struct con referencias: lifetime no verificable', nodo=valor)
                 _marca_movida_expr(valor, t, amb)
@@ -5177,8 +5245,7 @@ def _comprueba_fn_especializada(d, ret_conc):
             if e.linea is None:
                 e.ubicar(p)
             raise
-        if _es_tipo_fn(tipo_p) and not _es_ref(p.attrs.get('tipo')):
-            amb.marca_closure(p.attrs['nombre'])
+        _marca_closure_param_fn(amb, p.attrs['nombre'], tipo_p, p.attrs.get('tipo'))
         if isinstance(p.attrs['tipo'], tuple) and _es_ref(p.attrs['tipo']):
             amb.registra_ref_param(p.attrs['nombre'], bool(p.attrs['tipo'][1]))
         _liga_patron_parametro(p, tipo_p, amb)
@@ -6003,6 +6070,24 @@ def analiza(ast, pruebas_internas=False):
             d.attrs['plantilla_array'] = True
             _PLANTILLAS_ARRAY[d.attrs['nombre']] = d
             _valida_retornos_abiertos_plantilla(d)
+    for d in firmas:
+        if d.attrs.get('genericos') or d.attrs.get('plantilla_array'):
+            continue
+        ret_d, _params_d = FUNCIONES.get(d.attrs['nombre'], (None, []))
+        if not _es_ref(ret_d):
+            continue
+        params_d = d.attrs.get('params') or []
+        refs_d = [p.attrs['nombre'] for p in params_d
+                  if _es_ref(p.attrs.get('tipo'))]
+        if 'self' in refs_d:
+            oref_d = 'self'
+        elif len(refs_d) == 1:
+            oref_d = refs_d[0]
+        else:
+            continue
+        nombres_d = [p.attrs['nombre'] for p in params_d]
+        if oref_d in nombres_d:
+            ORIGEN_REF_FN[d.attrs['nombre']] = nombres_d.index(oref_d)
     # 2) comprobar cada funcion
     for d in firmas:
         if d.kind == 'fn' and d.attrs.get('genericos'):
@@ -6035,8 +6120,7 @@ def analiza(ast, pruebas_internas=False):
                 if e.linea is None:
                     e.ubicar(p)
                 raise
-            if _es_tipo_fn(tipo_p) and p.attrs['nombre'] not in es_ref_param:
-                amb.marca_closure(p.attrs['nombre'])
+            _marca_closure_param_fn(amb, p.attrs['nombre'], tipo_p, p.attrs.get('tipo'))
             if p.attrs['nombre'] in es_ref_param:
                 amb.registra_ref_param(p.attrs['nombre'],
                                        es_ref_param[p.attrs['nombre']])

@@ -6,9 +6,9 @@ Cubre:
   - copia de entrada/salida para &mut con ABI oculta __refret_<fn>
   - reglas minimas de prestamo: & exclusivo, multiples & permitidos,
     conflictos entre argumentos, prestamos temporales liberados tras la llamada
-  - lifetimes verificables: sin retorno de referencias, sin campos ni tipos
-    compuestos con referencias, sin captura ni parametros ref en closures,
-    sin prestar un prestamo, sin ocultar una variable prestada
+  - lifetimes verificables: retorno de referencias con origen verificado,
+    sin campos ni tipos compuestos con referencias, sin captura ni parametros
+    ref en closures, sin prestar un prestamo, sin ocultar una variable prestada
   - diferencial C/LLVM/SSA+LLVM/SSA-opt+LLVM para todos los programas validos
 Uso: python correr_referencias.py
 """
@@ -852,6 +852,35 @@ fn main() -> i32 {
     return 0;
 }
 ''', '0 5050 0\n'),
+    ('closure_memoria_move_param_struct_array', r'''
+module refs;
+struct Caja { f: fn(i32) -> i32, x: i32 }
+fn aplica(cb: fn(i32) -> i32, y: i32) -> i32 { let g = cb; return g(y); }
+fn pasa(cb: fn(i32) -> i32, y: i32) -> i32 { let g = aplica(cb, y); return g; }
+fn consumeC(c: Caja) -> i32 { let n = c.x; let g = c.f; return g(n); }
+fn consumeA(a: [fn(i32) -> i32; 1]) -> i32 { let g = a[0]; return g(1); }
+fn main() -> i32 {
+    let a = __rt_memoria_viva();
+    mut t = 0;
+    for i in 0..100 {
+        let f = |x: i32| x + i;
+        t += aplica(f, 1);
+        let f2 = |x: i32| x + i;
+        t += pasa(f2, 2);
+        let f3 = |x: i32| x + i;
+        let c = Caja { f: f3, x: 3 };
+        let d = c;
+        t += consumeC(d);
+        let f4 = |x: i32| x + i;
+        let arr = [f4];
+        let b = arr;
+        t += consumeA(b);
+    }
+    let z = __rt_memoria_viva();
+    println("{} {} {}", a, t, z);
+    return 0;
+}
+''', '0 20500 0\n'),
     ('closure_memoria_retorna_param_escape', r'''
 module refs;
 fn guardar(f: fn(i32) -> i32) -> fn(i32) -> i32 { return f; }
