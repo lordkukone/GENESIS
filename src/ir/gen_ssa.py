@@ -147,6 +147,8 @@ def _ssa_func(header, cuerpo, structs, funciones):
     ceros = {}
     zeros_lineas = []
     firmas_generadas = {}
+    firmas_emitidas = set()
+    firmas_alias = {}
     stacks = {slot: [None] for slot in slots_decl}
     sustitucion = {}
 
@@ -216,9 +218,14 @@ def _ssa_func(header, cuerpo, structs, funciones):
                 continue
             mff = RE_FIRMA_FN.match(s)
             if mff:
-                if mff.group(1) in slots_decl:
+                nombre_f = mff.group(1)
+                if nombre_f in slots_decl:
                     continue
-                emitidas.append(s)
+                nombre_f = firmas_alias.get(nombre_f, nombre_f)
+                if nombre_f in firmas_emitidas:
+                    continue
+                firmas_emitidas.add(nombre_f)
+                emitidas.append(re.sub(r'^firma_fn \w+:', 'firma_fn %s:' % nombre_f, s))
                 continue
             ms = RE_STORE.match(s)
             if ms:
@@ -234,7 +241,10 @@ def _ssa_func(header, cuerpo, structs, funciones):
                 destino, base = ml.group(1), ml.group(2)
                 if base in slots_decl:
                     undo.append((destino, sustitucion.get(destino)))
-                    sustitucion[destino] = resolver(valor_actual(base))
+                    val = resolver(valor_actual(base))
+                    sustitucion[destino] = val
+                    if slots_decl.get(base) == 'fn' and val.startswith('%t'):
+                        firmas_alias[destino.lstrip('%')] = val.lstrip('%')
                     continue
                 if base in params_nombres:
                     undo.append((destino, sustitucion.get(destino)))
@@ -365,6 +375,9 @@ def _ssa_func(header, cuerpo, structs, funciones):
             for t, tipo in zeros_lineas:
                 out.append('    %s = zero %s' % (t, tipo))
             for nombre_f, sig in firmas_generadas.items():
+                if nombre_f in firmas_emitidas:
+                    continue
+                firmas_emitidas.add(nombre_f)
                 out.append('    firma_fn %s: %s' % (nombre_f, sig))
         for ln in salida_bloques.get(b.nombre, []):
             out.append('    ' + ln)

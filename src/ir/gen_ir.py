@@ -1820,6 +1820,8 @@ class Baja:
         if canon == 'sort':
             self._llama_rt('__rt_vec_sort_' + sfx, [p], 'void')
             return ''
+        if canon == 'sort_by':
+            return self._baja_vec_sort_by(p, args[0], elem)
         if canon == 'insert':
             self._llama_rt('__rt_vec_insert_' + sfx, [p, args[0], args[1]], 'void')
             return ''
@@ -1842,6 +1844,78 @@ class Baja:
             self._llama_rt('__rt_vec_libre', [p], 'void')
             return ''
         raise NotImplementedError('metodo Vec no soportado: ' + canon)
+
+    def _baja_vec_sort_by(self, p, comp, elem):
+        """Insercion estable por comparador, bajada a IR comun (funciona con closures)."""
+        self.tipos[comp] = 'fn'
+        self._declara_firma_fn(comp.lstrip('%'), ('i32', (elem, elem)))
+        sfx = ELEM_SFX.get(elem, 'i32')
+
+        def k(n):
+            t = self.temp()
+            self.emite('%s = const %d' % (t, n))
+            self.tipos[t] = 'i32'
+            return t
+
+        def bip(op, a, b):
+            t = self.temp()
+            self.emite('%s = %s %s, %s' % (t, op, a, b))
+            self.tipos[t] = 'bool' if op in ('==', '!=', '<', '>', '<=', '>=') else 'i32'
+            return t
+
+        def ld(slot, tipo):
+            t = self.temp()
+            self.emite('%s = load %%%s' % (t, slot))
+            self.tipos[t] = tipo
+            return t
+
+        len_slot = self._crea_slot_oculto('i32', 'sblen')
+        i_slot = self._crea_slot_oculto('i32', 'sbi')
+        j_slot = self._crea_slot_oculto('i32', 'sbj')
+        cur_slot = self._crea_slot_oculto(elem, 'sbcur')
+
+        v_len = self._llama_rt('__rt_vec_len', [p], 'i32')
+        self.emite('store %%%s, %s' % (len_slot, v_len))
+        self.emite('store %%%s, %s' % (i_slot, k(1)))
+
+        l_outer = self.etiqueta()
+        l_outer_fin = self.etiqueta()
+        l_inner = self.etiqueta()
+        l_inner_fin = self.etiqueta()
+
+        self.lineas.append(l_outer + ':')
+        cond_i = bip('<', ld(i_slot, 'i32'), ld(len_slot, 'i32'))
+        self.emite('brfalse %s, %s' % (cond_i, l_outer_fin))
+
+        cur = self._llama_rt('__rt_vec_get_' + sfx, [p, ld(i_slot, 'i32')], elem)
+        self.emite('store %%%s, %s' % (cur_slot, cur))
+        self.emite('store %%%s, %s' % (j_slot, bip('-', ld(i_slot, 'i32'), k(1))))
+
+        self.lineas.append(l_inner + ':')
+        cond_j = bip('>=', ld(j_slot, 'i32'), k(0))
+        self.emite('brfalse %s, %s' % (cond_j, l_inner_fin))
+
+        t_j = ld(j_slot, 'i32')
+        aj = self._llama_rt('__rt_vec_get_' + sfx, [p, t_j], elem)
+        cur_v = ld(cur_slot, elem)
+        t_cmp = self.temp()
+        self.emite('%s = call %s(%s, %s)' % (t_cmp, comp, aj, cur_v))
+        self.tipos[t_cmp] = 'i32'
+        cond_cmp = bip('>', t_cmp, k(0))
+        self.emite('brfalse %s, %s' % (cond_cmp, l_inner_fin))
+
+        self._llama_rt('__rt_vec_set_' + sfx,
+                       [p, bip('+', ld(j_slot, 'i32'), k(1)), aj], 'void')
+        self.emite('store %%%s, %s' % (j_slot, bip('-', ld(j_slot, 'i32'), k(1))))
+        self.emite('jump ' + l_inner)
+        self.lineas.append(l_inner_fin + ':')
+
+        self._llama_rt('__rt_vec_set_' + sfx,
+                       [p, bip('+', ld(j_slot, 'i32'), k(1)), ld(cur_slot, elem)], 'void')
+        self.emite('store %%%s, %s' % (i_slot, bip('+', ld(i_slot, 'i32'), k(1))))
+        self.emite('jump ' + l_outer)
+        self.lineas.append(l_outer_fin + ':')
+        return ''
 
     def _baja_metodo_canal(self, n, fn, info):
         p = self._extrae_ptr_struct(fn.attrs['base'])
