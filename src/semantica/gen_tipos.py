@@ -2486,7 +2486,7 @@ def _prepara_enumctor(n, amb, enum_nombre, variante, valores, via,
 
 
 _VEC_MUTANTES = frozenset(('push', 'pop', 'set', 'clear', 'reverse', 'sort',
-                            'sort_by', 'insert', 'remove', 'extend', 'free'))
+                            'sort_by', 'insert', 'remove', 'extend', 'free', 'retain'))
 _BUF_MUTANTES = frozenset(('push_str', 'push', 'clear', 'set_str', 'free'))
 _MAPA_MUTANTES = frozenset(('insertar', 'meter', 'quitar'))
 

@@ -285,7 +285,7 @@ class _Analizador(object):
                 nombre = fn.attrs['nombre']
                 ef.llamadas.add(nombre)
                 _met_b = n.attrs.get('builtin_metodo', {}).get('metodo')
-                if _met_b in ('sort_by', 'map', 'filter', 'sum', 'any', 'all', 'count'):
+                if _met_b in ('sort_by', 'map', 'filter', 'sum', 'any', 'all', 'count', 'retain'):
                     # La bajada llama al comparador/predicado/mapa de forma
                     # indirecta y usa aritmetica de indices en el bucle.
                     ef.llamadas_indirectas.add('<' + _met_b + '>')
