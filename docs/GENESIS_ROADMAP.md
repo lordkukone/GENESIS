@@ -61,7 +61,7 @@ verificador 85/85 IR validas, 45 casos invalidos rechazados, 5 regresiones CFG, 
 optimizador 76/76 (plegado entero/bool/flotante/casts en SSA, alias y `phi` triviales, DCE a punto fijo con `phi`, inlining encadenado de un bloque, DCE con efectos en slots y SSA, verificación de efectos, compatible sin efectos); constantes 100/100;
 genericos y structs genericos 119/119;
 `Option`/`Result` 53/53; enums y patrones 147/147 (con métodos en `impl` de enums genéricos, acceso/destructuring de tuplas y variantes anidadas en variantes/structs/tuplas/Option/Result); efectos 69/69; memoria y ownership 86/86 (con ownership, préstamos locales y COPY/MOVE, incluidas closures en parámetros, campos y arrays); buffering GPU 48/48; Vulkan 24/24 en la corrida del 27/12/2026;
-verificador AST 17/17; fuzzing 29/29 (con enums/match generados, negativos y fuzzer diferencial C/LLVM/SSA/SSA-opt de SSA crudo vs SSA-opt); tipos comunes 32/32; referencias 167/167 y lifetimes 32/32;
+verificador AST 17/17; fuzzing 29/29 (con enums/match generados, negativos y fuzzer diferencial C/LLVM/SSA/SSA-opt de SSA crudo vs SSA-opt); tipos comunes 32/32; referencias 165/165 y lifetimes 32/32;
 span OK. Constantes incluye IR104, desplazamientos sin UB y panicos de desplazamientos y
 casts flotante→i32 en C/LLVM/SSA.
 Implementado: IR tipada (i32/f32/f64/bool/str/struct/array), casts `as`, CFG,

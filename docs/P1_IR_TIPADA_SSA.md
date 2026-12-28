@@ -142,7 +142,7 @@ los convierte al diagnostico uniforme.
 | `tests/correr_enums.py` | 147/147 pruebas de enums generales, métodos en enums genéricos (`impl Caja<T>`), tuplas con acceso `t.0` y destructuring `let (a, b) = t`, `match` exhaustivo con subpatrones anidados de struct/tupla/variante (incluidas variantes dentro de variantes, structs, tuplas y Option/Result) y `..`, genéricos con inferencia desde retorno y temporales sin colisión |
 | `tests/correr_efectos.py` | 69/69 pruebas de efectos, alias por raíz, seguridad de bucles y pánico aritmético en desplazamientos/casts/asignaciones compuestas |
 | `tests/correr_memoria.py` | 86/86 pruebas de memoria mutable indexada, ownership, préstamos locales, COPY/MOVE (`Copy`/`Move`, `clonar`/`clone`, closures en parámetros, campos y arrays y rechazo de uso tras mover), compuestas tipadas y diferencial C/LLVM/SSA/SSA-opt |
-| `tests/correr_referencias.py` | 167/167 pruebas de referencias `&T`/`&mut T`, NLL, retorno de referencias con origen verificado y COPY/MOVE |
+| `tests/correr_referencias.py` | 165/165 pruebas de referencias `&T`/`&mut T`, NLL, retorno de referencias con origen verificado y COPY/MOVE |
 | `tests/correr_gpu_buffering.py` | 48/48 pruebas de buffering CUDA (single/double/triple/adaptive con reeval, compartido por banco y backend directo) |
 | `tests/correr_graphics_vulkan.py` | 24/24 pruebas en la corrida del 27/12/2026 de ventana/swapchain Vulkan, timings y entrada sintética y modo inválido |
 | `tests/correr_verificador_ast.py` | 17/17 pruebas del AST, spans, ciclos y JSON |

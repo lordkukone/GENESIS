@@ -38,7 +38,7 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 | Span del AST (`correr_span.py`) | OK |
 | Biblioteca estándar mínima (`correr_stdlib.py`) | 34/34 |
 | Mapa<K, V> (`correr_mapa_kv.py`) | 18/18 |
-| Referencias inmutables y mutables (`correr_referencias.py`) | 167/167 |
+| Referencias inmutables y mutables (`correr_referencias.py`) | 165/165 |
 | Lifetimes (`correr_lifetimes.py`) | 32/32 |
 | Memoria mutable y ownership mínimo (`correr_memoria.py`) | 86/86 |
 | Efectos y paralelismo (`correr_efectos.py`) | 69/69 (etapa 1 y regresiones de integración de la etapa 2) |
@@ -346,7 +346,7 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   préstamos locales con NLL, retorno de referencias con origen verificado,
   COPY/MOVE y rechazo de uso tras mover; las pruebas diferenciales confirman
   que modificar una copia no altera el original. `tests/correr_memoria.py`:
-  86/86 con ownership; `tests/correr_referencias.py`: 167/167.
+  86/86 con ownership; `tests/correr_referencias.py`: 165/165.
 - Integración de efectos cerrada: verificador con IR108/IR109 y 10 regresiones
   de efectos; DCE de slots y SSA con pánico aritmético; `optimiza_ssa` verifica
   la SSA resultante con efectos y se corrigió la actualización de `firma_fn`

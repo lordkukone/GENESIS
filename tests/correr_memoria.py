@@ -35,7 +35,7 @@ from arnes import panico_correcto  # noqa: E402
 ENV = dict(os.environ)
 ENV['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
                + ENV.get('PATH', ''))
-PRUEBAS_ESPERADAS = 71
+PRUEBAS_ESPERADAS = 79
 
 
 def prepara(fuente):
@@ -705,11 +705,10 @@ fn main() -> i32 {
     return r(1);
 }
 ''', 'no se puede mover una variable prestada: f'),
-    ('parametro fn reenviado y uso posterior', '''module t;
-fn aplica(cb: fn(i32) -> i32, y: i32) -> i32 { return cb(y); }
+    ('parametro fn movido en let y uso posterior', '''module t;
 fn malo(cb: fn(i32) -> i32, y: i32) -> i32 {
-    let g = aplica(cb, y);
-    return cb(y) + g;
+    let g = cb;
+    return cb(y) + g(y);
 }
 fn main() -> i32 {
     let x = 2;
@@ -717,71 +716,105 @@ fn main() -> i32 {
     return malo(f, 3);
 }
 ''', 'uso despues de mover: cb'),
-    ('closure de campo pasado a funcion y uso de struct', '''module t;
+    ('campo de struct con closure movido y uso de struct', '''module t;
 struct Caja { f: fn(i32) -> i32 }
-fn aplica(cb: fn(i32) -> i32, y: i32) -> i32 { return cb(y); }
 fn main() -> i32 {
     let x = 2;
     let f = |y: i32| y + x;
     let c = Caja { f: f };
-    let n = aplica(c.f, 3);
-    return c.f(1) + n;
+    let g = c.f;
+    return c.f(1) + g(2);
 }
 ''', 'uso despues de mover: c'),
-    ('struct con closure movido en parametro y uso posterior', '''module t;
+    ('struct con closure movido y uso de origen', '''module t;
 struct Caja { f: fn(i32) -> i32 }
-fn malo(c: Caja) -> i32 {
+fn main() -> i32 {
+    let x = 2;
+    let f = |y: i32| y + x;
+    let c = Caja { f: f };
     let d = c;
     return c.f(1) + d.f(2);
 }
+''', 'uso despues de mover: c'),
+    ('elemento de array con closure movido y uso de array', '''module t;
 fn main() -> i32 {
     let x = 2;
     let f = |y: i32| y + x;
-    return malo(Caja { f: f });
+    let a = [f];
+    let g = a[0];
+    return a[0](1) + g(2);
 }
-''', 'uso despues de mover: c'),
-    ('struct con closure pasado a funcion y uso de origen', '''module t;
+''', 'uso despues de mover: a'),
+    ('array con closure movido y uso de origen', '''module t;
+fn main() -> i32 {
+    let x = 2;
+    let f = |y: i32| y + x;
+    let a = [f];
+    let b = a;
+    return b[0](1) + a[0](1);
+}
+''', 'uso despues de mover: a'),
+    ('closure en campo se mueve al construir struct', '''module t;
 struct Caja { f: fn(i32) -> i32 }
-fn consume(c: Caja) -> i32 { return c.f(1); }
 fn main() -> i32 {
     let x = 2;
     let f = |y: i32| y + x;
     let c = Caja { f: f };
-    let n = consume(c);
-    return c.f(1) + n;
+    return c.f(1) + f(2);
 }
-''', 'uso despues de mover: c'),
-    ('array con closure movido en parametro y uso posterior', '''module t;
-fn malo(a: [fn(i32) -> i32; 1]) -> i32 {
-    let b = a;
-    return a[0](1) + b[0](1);
-}
-fn main() -> i32 {
-    let x = 2;
-    let f = |y: i32| y + x;
-    return malo([f]);
-}
-''', 'uso despues de mover: a'),
-    ('array con closure pasado a funcion y uso de origen', '''module t;
-fn consume(a: [fn(i32) -> i32; 1]) -> i32 { return a[0](1); }
+''', 'uso despues de mover: f'),
+    ('closure en array se mueve al construir array', '''module t;
 fn main() -> i32 {
     let x = 2;
     let f = |y: i32| y + x;
     let a = [f];
-    let n = consume(a);
-    return a[0](1) + n;
+    return a[0](1) + f(2);
 }
-''', 'uso despues de mover: a'),
-    ('closure de array pasado a funcion y uso de array', '''module t;
-fn aplica(cb: fn(i32) -> i32, y: i32) -> i32 { return cb(y); }
+''', 'uso despues de mover: f'),
+    ('option con closure movido en let', '''module t;
 fn main() -> i32 {
     let x = 2;
     let f = |y: i32| y + x;
-    let a = [f];
-    let n = aplica(a[0], 3);
-    return a[0](1) + n;
+    let o: Option<fn(i32) -> i32> = Some(f);
+    let p = o;
+    match o {
+        Some(g) => { return g(1); },
+        None => { return 0; }
+    }
 }
-''', 'uso despues de mover: a'),
+''', 'uso despues de mover: o'),
+    ('result con closure movido en let', '''module t;
+fn main() -> i32 {
+    let x = 2;
+    let f = |y: i32| y + x;
+    let o: Result<fn(i32) -> i32, i32> = Ok(f);
+    let p = o;
+    match o {
+        Ok(g) => { return g(1); },
+        Err(e) => { return e; }
+    }
+}
+''', 'uso despues de mover: o'),
+    ('tupla con closure movido en let', '''module t;
+fn main() -> i32 {
+    let x = 2;
+    let f = |y: i32| y + x;
+    let t = (f, 1);
+    let u = t;
+    return t.0(1);
+}
+''', 'uso despues de mover: t'),
+    ('closure devuelta por llamada movida en let', '''module t;
+fn fabrica(x: i32) -> fn(i32) -> i32 {
+    let f = |y: i32| y + x;
+    return f;
+}
+fn main() -> i32 {
+    let g = fabrica(10);
+    let h = g;
+    return g(4);
+}
+''', 'uso despues de mover: g'),
 ]
 
 
@@ -840,18 +873,19 @@ fn main() -> i32 {
     return g(2) + f(3);
 }
 ''', 20, 'clmove4', None),
-        ('move closure por parametro y reenvio', '''module t;
+        ('move closure por parametro en let y reenvio', '''module t;
 fn aplica(cb: fn(i32) -> i32, y: i32) -> i32 { return cb(y); }
 fn pasa(cb: fn(i32) -> i32, y: i32) -> i32 {
     let g = cb;
-    return aplica(g, y);
+    let a = g(y);
+    return a + aplica(g, y);
 }
 fn main() -> i32 {
     let x = 5;
     let f = |y: i32| y + x;
     return pasa(f, 3);
 }
-''', 8, 'clparam', None),
+''', 16, 'clparam', None),
         ('move closure en campo de struct a parametro', '''module t;
 struct Caja { f: fn(i32) -> i32 }
 fn consume(c: Caja) -> i32 {
@@ -898,6 +932,56 @@ fn main() -> i32 {
     return f(2) + n;
 }
 ''', 10, 'fncopy2', None),
+        ('move closure de campo y array a variable', '''module t;
+struct Caja { f: fn(i32) -> i32 }
+fn main() -> i32 {
+    let x = 5;
+    let f = |y: i32| y + x;
+    let c = Caja { f: f };
+    let g = c.f;
+    let k = 6;
+    let h = |y: i32| y + k;
+    let a = [h];
+    let i = a[0];
+    return g(2) + i(2);
+}
+''', 15, 'clfvar', None),
+        ('move struct y array con closure en let', '''module t;
+struct Caja { f: fn(i32) -> i32 }
+fn main() -> i32 {
+    let x = 5;
+    let f = |y: i32| y + x;
+    let c = Caja { f: f };
+    let d = c;
+    let k = 6;
+    let h = |y: i32| y + k;
+    let a = [h];
+    let b = a;
+    return d.f(2) + b[0](3);
+}
+''', 16, 'claglet', None),
+        ('move closure en Option', '''module t;
+fn main() -> i32 {
+    let x = 5;
+    let f = |y: i32| y + x;
+    let o: Option<fn(i32) -> i32> = Some(f);
+    match o {
+        Some(g) => { return g(2); },
+        None => { return 0; }
+    }
+}
+''', 7, 'clopt', None),
+        ('move closure devuelta por llamada en let', '''module t;
+fn fabrica(x: i32) -> fn(i32) -> i32 {
+    let f = |y: i32| y + x;
+    return f;
+}
+fn main() -> i32 {
+    let g = fabrica(10);
+    let h = g;
+    return h(4);
+}
+''', 14, 'clretmove', None),
     ):
         ok, nombre, detalle = probar_ejecucion(nombre, fuente, codigo, prefijo, salida)
         pruebas.append((ok, nombre, detalle))

@@ -314,20 +314,17 @@ def _es_cierre_expr(expr, amb, tipo=None):
         tp = tipo if tipo is not None else expr.attrs.get('tipo_ret')
         return _es_tipo_fn(tp)
     if expr.kind in ('campo', 'index'):
-        if tipo is not None and not _tipo_move_o_fn(tipo):
+        if tipo is not None and not (_es_tipo_move(tipo) or _es_tipo_fn(tipo)):
             return False
         raiz = _raiz_expr(expr)
-        if raiz is not None:
-            nombre = raiz.attrs.get('nombre')
-            try:
-                amb_d, tp, rf = amb.resuelve(nombre)
-            except ErrorTipos:
-                return False
-            if rf is not None:
-                return False
-            if amb_d.es_closure(nombre) or _tipo_contiene_fn(tp):
-                return True
-        return _es_cierre_expr(expr.attrs.get('base'), amb, tipo)
+        if raiz is None:
+            return _es_cierre_expr(expr.attrs.get('base'), amb, tipo)
+        nombre = raiz.attrs.get('nombre')
+        try:
+            amb_d, tp, rf = amb.resuelve(nombre)
+        except ErrorTipos:
+            return False
+        return rf is None and (amb_d.es_closure(nombre) or _tipo_contiene_fn(tp))
     return False
 
 
@@ -613,66 +610,59 @@ def _tipo_contiene_fn(t):
     if _es_tipo_fn(t):
         return True
     if isinstance(t, dict):
-        if 'array' in t:
-            return _tipo_contiene_fn(t['array'])
-        return False
+        return 'array' in t and _tipo_contiene_fn(t['array'])
     if isinstance(t, str):
         if t in ESTRUCTURAS:
             return any(_tipo_contiene_fn(ct) for ct in ESTRUCTURAS[t].values())
         if t in ENUMS:
-            for vinfo in ENUMS[t]['variantes'].values():
-                if any(_tipo_contiene_fn(ct) for _cn, ct in vinfo['campos']):
-                    return True
+            return any(_tipo_contiene_fn(ct)
+                       for vinfo in ENUMS[t]['variantes'].values()
+                       for _cn, ct in vinfo['campos'])
         return False
-    if isinstance(t, tuple) and t:
-        if t[0] == 'struct':
-            if t[1] in ('Vec', 'Canal', 'Atomico', 'Mutex'):
-                return False
-            try:
-                clave = _clave_estructura(t)
-            except Exception:
-                return False
-            if clave in ESTRUCTURAS:
-                return any(_tipo_contiene_fn(ct) for ct in ESTRUCTURAS[clave].values())
-            return False
-        if t[0] == 'option':
-            return _tipo_contiene_fn(t[1])
-        if t[0] == 'result':
-            return _tipo_contiene_fn(t[1]) or _tipo_contiene_fn(t[2])
-        if t[0] == 'tuple':
-            return any(_tipo_contiene_fn(x) for x in t[1])
-        if t[0] == 'fn':
-            return True
-    return False
-
-
-def _tipo_move_o_fn(t):
-    """True si el tipo es Move o puede contener un fn/closure."""
-    return _es_tipo_move(t) or _tipo_contiene_fn(t)
+    if not isinstance(t, tuple) or not t:
+        return False
+    if t[0] == 'fn':
+        return True
+    if t[0] == 'option':
+        return _tipo_contiene_fn(t[1])
+    if t[0] == 'result':
+        return _tipo_contiene_fn(t[1]) or _tipo_contiene_fn(t[2])
+    if t[0] == 'tuple':
+        return any(_tipo_contiene_fn(x) for x in t[1])
+    if t[0] != 'struct' or t[1] in ('Vec', 'Canal', 'Atomico', 'Mutex'):
+        return False
+    try:
+        clave = _clave_estructura(t)
+    except Exception:
+        return False
+    return clave in ESTRUCTURAS and any(
+        _tipo_contiene_fn(ct) for ct in ESTRUCTURAS[clave].values())
 
 
 def _es_tipo_move(t):
     """True si el tipo es 'Move' (no Copy): String, Vec, otros handles, structs con Move o fn."""
+    if _es_tipo_fn(t):
+        return False
+    if _tipo_contiene_fn(t):
+        return True
     if isinstance(t, str):
         if t in ('i32', 'f32', 'f64', 'bool', 'str', 'char', 'void'):
             return False
         if t in ('String', 'Buffer', '__tarea'):
             return True
         if t in ESTRUCTURAS:
-            return any(_es_ref(ct) or _tipo_move_o_fn(ct)
+            return any(_es_ref(ct) or _es_tipo_move(ct)
                        for ct in ESTRUCTURAS[t].values())
         if t in ENUMS:
-            for vinfo in ENUMS[t]['variantes'].values():
-                if any(_es_ref(ct) or _tipo_move_o_fn(ct)
-                       for _cn, ct in vinfo['campos']):
-                    return True
-            return False
+            return any(_es_ref(ct) or _es_tipo_move(ct)
+                       for vinfo in ENUMS[t]['variantes'].values()
+                       for _cn, ct in vinfo['campos'])
         return False
     if isinstance(t, dict):
         if 'ref' in t:
             return False
         if 'array' in t:
-            return _tipo_move_o_fn(t['array'])
+            return _es_tipo_move(t['array'])
         if 'base' in t:
             return False
     if isinstance(t, tuple) and t:
@@ -684,17 +674,15 @@ def _es_tipo_move(t):
             except Exception:
                 return False
             if clave in ESTRUCTURAS:
-                return any(_es_ref(ct) or _tipo_move_o_fn(ct)
+                return any(_es_ref(ct) or _es_tipo_move(ct)
                            for ct in ESTRUCTURAS[clave].values())
             return False
         if t[0] == 'option':
-            return _tipo_move_o_fn(t[1])
+            return _es_tipo_move(t[1])
         if t[0] == 'result':
-            return _tipo_move_o_fn(t[1]) or _tipo_move_o_fn(t[2])
+            return _es_tipo_move(t[1]) or _es_tipo_move(t[2])
         if t[0] == 'tuple':
-            return any(_tipo_move_o_fn(x) for x in t[1])
-        if t[0] == 'fn':
-            return False
+            return any(_es_tipo_move(x) for x in t[1])
     return False
 
 
@@ -5249,18 +5237,41 @@ def _comprueba_fn_especializada(d, ret_conc):
         if isinstance(p.attrs['tipo'], tuple) and _es_ref(p.attrs['tipo']):
             amb.registra_ref_param(p.attrs['nombre'], bool(p.attrs['tipo'][1]))
         _liga_patron_parametro(p, tipo_p, amb)
+    refs_ret = {}
+    for p in d.attrs['params']:
+        tp_decl = p.attrs.get('tipo')
+        if _es_ref(tp_decl):
+            refs_ret[p.attrs['nombre']] = bool(tp_decl[1])
+    oref = None
     if _es_ref(ret_conc):
-        raise ErrorTipos('%s: no se puede devolver una referencia: lifetime no verificable' %
-                         d.attrs['nombre'], nodo=d)
+        if 'self' in refs_ret:
+            oref = 'self'
+        else:
+            refs_e = [nm for nm in refs_ret if nm != 'self']
+            if len(refs_e) != 1:
+                raise ErrorTipos('%s: no se puede devolver una referencia: lifetime no verificable' %
+                                 d.attrs['nombre'], nodo=d)
+            oref = refs_e[0]
+        if bool(ret_conc[1]) and not refs_ret.get(oref):
+            raise ErrorTipos('%s: devuelve &mut pero el origen %s no es &mut' % (
+                d.attrs['nombre'], oref), nodo=d)
+        d.attrs['origen_ref'] = oref
+        try:
+            nombres = [p.attrs['nombre'] for p in d.attrs['params']]
+            ORIGEN_REF_FN[d.attrs['nombre']] = nombres.index(oref)
+        except ValueError:
+            pass
     cuerpo = d.attrs['cuerpo']
     if ret_conc is None:
         if cuerpo.kind == 'bloque':
             raise ErrorTipos('%s: funcion generica sin retorno explicito requiere cuerpo de expresion' %
                              d.attrs['nombre'], nodo=d)
         RETORNO_ACTUAL.append(None)
+        ORIGEN_REF_ACTUAL.append(None)
         try:
             ret = comprueba_expr(cuerpo, amb)
         finally:
+            ORIGEN_REF_ACTUAL.pop()
             RETORNO_ACTUAL.pop()
         if ret == 'void':
             raise ErrorTipos('%s: una funcion generica no puede devolver void' % d.attrs['nombre'], nodo=d)
@@ -5268,6 +5279,7 @@ def _comprueba_fn_especializada(d, ret_conc):
         return ret
     ret = ret_conc or 'void'
     RETORNO_ACTUAL.append(ret)
+    ORIGEN_REF_ACTUAL.append(oref)
     try:
         if cuerpo.kind == 'bloque':
             termina = comprueba_bloque(cuerpo, amb, ret)
@@ -5280,6 +5292,7 @@ def _comprueba_fn_especializada(d, ret_conc):
                 raise ErrorTipos('%s: retorno %s en funcion %s' % (
                     d.attrs['nombre'], _nombre_tipo(t), _nombre_tipo(ret)), nodo=d)
     finally:
+        ORIGEN_REF_ACTUAL.pop()
         RETORNO_ACTUAL.pop()
     return ret
 
@@ -6144,11 +6157,6 @@ def analiza(ast, pruebas_internas=False):
                 raise ErrorTipos('%s: devuelve &mut pero el origen %s no es &mut' % (
                     fn_nombre, oref), nodo=d)
             d.attrs['origen_ref'] = oref
-            try:
-                _nombres_p = [p.attrs['nombre'] for p in d.attrs['params']]
-                ORIGEN_REF_FN[fn_nombre] = _nombres_p.index(oref)
-            except ValueError:
-                pass
         cuerpo = d.attrs['cuerpo']
         RETORNO_ACTUAL.append(ret)
         ORIGEN_REF_ACTUAL.append(oref)

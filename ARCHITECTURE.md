@@ -172,7 +172,7 @@ está en `docs/GENESIS_PLAN_10.md`.
   por `closure_anidada.gen` (fuera de los conteos verdes); no cubre SSA,
   errores ni ejecución.
 - Pruebas en `tests/correr_memoria.py` (86), `tests/correr_referencias.py`
-  (167) y `tests/correr_tipos_ir.py` (10, pendiente de golden).
+  (165) y `tests/correr_tipos_ir.py` (10, pendiente de golden).
 
 ### IR textual (`src/ir/gen_ir.py`)
 

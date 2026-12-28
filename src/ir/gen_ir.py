@@ -300,6 +300,34 @@ class Baja:
                 temps.append(self.baja_expr(a))
         return temps
 
+    def _temps_valor_llamada(self, args, ref_args):
+        """Temporales para ABI por valor; desreferencia refs devueltas por llamada.
+
+        Conserva el puntero en info['ptr_llamada'] para el writeback de &mut.
+        """
+        refs = {}
+        for info in ref_args or []:
+            idx = info.get('idx', -2)
+            if idx >= 0:
+                refs[idx] = info
+        temps = []
+        for i, a in enumerate(args):
+            info = refs.get(i)
+            if info is not None and info.get('origen') == 'llamada':
+                ptr = self.baja_expr(a)
+                tp = self.tipos.get(ptr, '')
+                if isinstance(tp, str) and tp.startswith('ref__'):
+                    info['ptr_llamada'] = ptr
+                    v = self.temp()
+                    self.emite('%s = deref %s' % (v, ptr))
+                    self.tipos[v] = tp[5:]
+                    temps.append(v)
+                    continue
+                temps.append(ptr)
+                continue
+            temps.append(self.baja_expr(a))
+        return temps
+
     def _baja_expr_ref(self, n):
         if n.kind == 'llamada':
             return self.baja_expr(n)
@@ -342,8 +370,8 @@ class Baja:
         pasos_info = self._tipos_lvalue(root_slot, pasos)
         self._escribe_lvalue(root_slot, pasos_info, valor)
 
-    def _resultado_llamada(self, t, ret):
-        tipo = self._tipo_ast(ret)
+    def _resultado_llamada(self, t, ret, tipo_ir=None):
+        tipo = tipo_ir if tipo_ir is not None else self._tipo_ast(ret)
         self.tipos[t] = tipo
         if _es_tipo_fn(tipo) and self.mem_pila:
             self._registra_mem(t, 'closure')
@@ -357,10 +385,7 @@ class Baja:
                 return ''
             t = self.temp()
             self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(temps)))
-            self.tipos[t] = ret_ir
-            if _es_tipo_fn(ret_ir) and self.mem_pila:
-                self._registra_mem(t, 'closure')
-            return t
+            return self._resultado_llamada(t, ret_ast, ret_ir)
         abi = meta['abi_ret']
         res = self.temp()
         self.emite('%s = call %s(%s)' % (res, nombre, ', '.join(temps)))
@@ -376,14 +401,15 @@ class Baja:
             v = self.temp()
             self.emite('%s = getfield %%%s, p_%s' % (v, slot, r['nombre']))
             self.tipos[v] = r['tipo']
-            self._escribe_target_ref(info['target'], v)
+            ptr = info.get('ptr_llamada')
+            if ptr is not None:
+                self.emite('deref_store %s, %s' % (ptr, v))
+            else:
+                self._escribe_target_ref(info['target'], v)
         if meta['ret_ir'] != 'void' and ret_ir != 'void':
             t = self.temp()
             self.emite('%s = getfield %%%s, ret' % (t, slot))
-            self.tipos[t] = ret_ir
-            if _es_tipo_fn(ret_ir) and self.mem_pila:
-                self._registra_mem(t, 'closure')
-            return t
+            return self._resultado_llamada(t, ret_ast, ret_ir)
         return ''
 
     # ------------------------------------------------------------ funciones
@@ -2821,9 +2847,8 @@ class Baja:
                     temps = [base_t] + self._temps_llamada(n.attrs['args'], n.attrs.get('ref_args'))
                     return self._llama_con_refs(nombre, temps, ret, n.attrs.get('ref_args'), 1, meta_m['ret_ir'])
                 base_t = self.baja_expr(base)
-                temps = [base_t]
-                for a in n.attrs['args']:
-                    temps.append(self.baja_expr(a))
+                temps = [base_t] + self._temps_valor_llamada(
+                    n.attrs['args'], n.attrs.get('ref_args'))
                 if meta_m and meta_m['abi_ret']:
                     ret_ir_m = self._tipo_ast(ret)
                     return self._llama_con_refs(nombre, temps, ret, n.attrs.get('ref_args'), 1, ret_ir_m)
@@ -2912,9 +2937,7 @@ class Baja:
             if meta_d and meta_d.get('ret_ref'):
                 temps = self._temps_llamada(n.attrs['args'], n.attrs.get('ref_args'))
                 return self._llama_con_refs(nombre, temps, ret, n.attrs.get('ref_args'), 0, meta_d['ret_ir'])
-            temps = []
-            for a in n.attrs['args']:
-                temps.append(self.baja_expr(a))
+            temps = self._temps_valor_llamada(n.attrs['args'], n.attrs.get('ref_args'))
             if meta_d and meta_d['abi_ret']:
                 ret_ir_d = self._tipo_ast(ret)
                 return self._llama_con_refs(nombre, temps, ret, n.attrs.get('ref_args'), 0, ret_ir_d)

@@ -145,7 +145,7 @@ Resultado: en este árbol hay 5 suites fuera de los conteos verdes (C/LLVM/SSA/d
 | `correr_genericos.py` | 119/119 |
 | `correr_gpu_buffering.py` | 48/48 (incluye adaptativo en biblioteca, banco y `gpu(cuda)`) |
 | `correr_memoria.py` | 86/86 con ownership, préstamos locales y COPY/MOVE (closures en parámetros, campos y arrays) |
-| `correr_referencias.py` | 167/167 |
+| `correr_referencias.py` | 165/165 |
 | `correr_option_result.py` | 53/53 |
 | `correr_span.py` | OK |
 | `correr_tipos_comun.py` | 32/32 |

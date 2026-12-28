@@ -24,7 +24,7 @@ en las suites se queda como pendiente.
   en variantes/structs/tuplas/Option/Result); efectos y paralelismo 69/69;
   memoria mutable y ownership 86/86 (incluye préstamos locales, COPY/MOVE de
   closures en parámetros, campos y arrays, y rechazo de uso tras mover);
-  referencias 167/167 (incluye préstamos en retorno con origen verificado y
+  referencias 165/165 (incluye préstamos en retorno con origen verificado y
   casos internos con `__rt_memoria_*` comparados también en SSA-opt+LLVM);
   biblioteca estándar 34/34; GPU/RT a IR 37/37.
 - Faltantes y herramientas 53/53: diagnosticos unificados con codigo/mensaje/linea/columna en parser, semantica, verificadores y backends C/LLVM/MLIR/CUDA con pruebas negativas, emisor MLIR escalar, pipeline LLVM textual, optimizador SSA con inlining/e-graph, `std::math`/`std::io`, paquetes locales, CLI con cache/perfil/PGO/LTO, formateador y LSP con diagnosticos, `rt { }` valido.
@@ -110,7 +110,7 @@ en las suites se queda como pendiente.
       devuelto sigue activo en el llamador); COPY/MOVE de closures con captura
       en parámetros, campos de struct y arrays, con structs/arrays con `fn`
       Move y rechazo de uso tras mover; `tests/correr_memoria.py` 86/86,
-      `tests/correr_referencias.py` 167/167 (casos internos con
+      `tests/correr_referencias.py` 165/165 (casos internos con
       `__rt_memoria_*` también en SSA-opt+LLVM); golden de tipos IR pendiente de actualizar en este árbol (`closure_anidada.gen`).
       Faltan lifetimes nominales, elegir origen entre varios parámetros ref y
       borrow checker completo (ver `docs/ESTADO_REAL.md`).
@@ -202,7 +202,7 @@ en las suites se queda como pendiente.
       explícita, sin destinos temporales, copia por valor sin alias mutables);
       ampliado después con referencias `&T`/`&mut T`, NLL, retorno de
       referencias de origen verificado y COPY/MOVE; cubierto por
-      `tests/correr_memoria.py` 86/86 y `tests/correr_referencias.py` 167/167
+      `tests/correr_memoria.py` 86/86 y `tests/correr_referencias.py` 165/165
       (golden de tipos IR pendiente de actualizar en este árbol; ver `docs/ESTADO_REAL.md`).
 - [ ] Etapa 3: runtime portable de hilos/tareas y `parallel for` con análisis
       de carreras; solo se paraleliza lo demostrado seguro.

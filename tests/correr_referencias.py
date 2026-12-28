@@ -1290,6 +1290,80 @@ fn main() -> i32 {
     return 0;
 }
 ''', '11\n'),
+    ('ret_call_arg_inm', r'''
+module refs;
+fn id(x: &i32) -> &i32 { return x; }
+fn suma(a: &i32, b: &i32) -> i32 { return a + b; }
+fn main() -> i32 {
+    let a = 3;
+    println("{}", suma(id(&a), id(id(&a))));
+    return 0;
+}
+''', '6\n'),
+    ('ret_call_arg_mut', r'''
+module refs;
+fn inc_id(x: &mut i32) -> &mut i32 { x += 1; return x; }
+fn inc(m: &mut i32) { m += 1; }
+fn main() -> i32 {
+    mut a = 1;
+    let r = inc_id(inc_id(&mut a));
+    r += 1;
+    inc(inc_id(&mut a));
+    println("{}", a);
+    return 0;
+}
+''', '6\n'),
+    ('ret_call_arg_metodo', r'''
+module refs;
+struct P { x: i32 }
+impl P {
+    fn get(&self) -> &i32 { return &self.x; }
+    fn setv(&mut self) -> &mut i32 { return &mut self.x; }
+}
+fn suma(a: &i32, b: &i32) -> i32 { return a + b; }
+fn inc(m: &mut i32) { m += 1; }
+fn main() -> i32 {
+    mut p = P { x: 5 };
+    inc(p.setv());
+    println("{} {}", p.x, suma(p.get(), p.get()));
+    return 0;
+}
+''', '6 12\n'),
+    ('ret_call_reenvia', r'''
+module refs;
+fn id(x: &i32) -> &i32 { return x; }
+fn inc_id(x: &mut i32) -> &mut i32 { x += 1; return x; }
+fn wrap(x: &i32) -> &i32 { return id(x); }
+fn wrap_mut(x: &mut i32) -> &mut i32 { return inc_id(x); }
+struct P { x: i32 }
+impl P { fn get(&self) -> &i32 { return &self.x; } }
+fn wrap_met(p: &P) -> &i32 { return p.get(); }
+fn main() -> i32 {
+    let a = 9;
+    let r = wrap(&a);
+    let p = P { x: 12 };
+    let q = wrap_met(&p);
+    mut b = 1;
+    let m = wrap_mut(&mut b);
+    m += 1;
+    println("{} {} {}", r, q, b);
+    return 0;
+}
+''', '9 12 3\n'),
+    ('ret_ref_generico', r'''
+module refs;
+fn id<T>(x: &T) -> &T { return x; }
+fn inc_id<T>(x: &mut T) -> &mut T { return x; }
+fn main() -> i32 {
+    let a = 7;
+    let r = id(&a);
+    mut b = 2;
+    let m = inc_id(&mut b);
+    m += 3;
+    println("{} {}", r, b);
+    return 0;
+}
+''', '7 5\n'),
 ]
 
 NEGATIVOS = [
@@ -1695,6 +1769,44 @@ fn main() -> i32 {
     return r;
 }
 ''', 'no se puede modificar una variable prestada: a'),
+    ('ret_call_origen_ajeno', r'''
+module refs;
+fn id(x: &i32) -> &i32 { return x; }
+fn mal(x: &i32) -> &i32 {
+    let y = 1;
+    let z = &y;
+    return id(z);
+}
+fn main() -> i32 { return 0; }
+''', 'no viene de x'),
+    ('ret_call_mut_conflicto', r'''
+module refs;
+fn inc_id(x: &mut i32) -> &mut i32 { x += 1; return x; }
+fn f(a: &mut i32, b: &mut i32) -> i32 { a += b; return a; }
+fn main() -> i32 {
+    mut x = 1;
+    return f(inc_id(&mut x), inc_id(&mut x));
+}
+''', 'prestamo mutable conflictivo: x'),
+    ('ret_call_inm_a_mut', r'''
+module refs;
+fn id(x: &i32) -> &i32 { return x; }
+fn inc(m: &mut i32) { m += 1; }
+fn main() -> i32 {
+    mut x = 1;
+    inc(id(&x));
+    return x;
+}
+''', 'esperaba &mut i32, das &i32'),
+    ('ret_ref_generico_mut_origen', r'''
+module refs;
+fn mal<T>(x: &T) -> &mut T { return x; }
+fn main() -> i32 {
+    let a = 1;
+    let r = mal(&a);
+    return 0;
+}
+''', 'devuelve &mut pero el origen x no es &mut'),
 ]
 
 
