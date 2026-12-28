@@ -10,6 +10,7 @@ Estado al 28/12/2026 (todo medido):
 | Verificador | stage1/gen_verificador.gen | **76/78 codigos IR implementados**; paridad exacta en 117 ficheros (17 corpus + 100 casos extra); 74/78 codigos ejercitados |
 | Pases SSA | stage1/gen_pases_ssa.gen | paridad exacta en 3/3 corpus `pass_*.ssa` (SCCP/CSE/resumen); `TOTAL=3 FALLOS=0` |
 | Optimizador SSA | stage1/gen_opt_ssa.gen | paridad exacta en 3/3 corpus `opt_*.ssa` (plegado/alias/muertos/inline/egraph/`optimiza_ssa` con y sin IA); `TOTAL=3 FALLOS=0` |
+| Tipos compartidos | stage1/gen_tipos_ir.gen | paridad exacta 63/63 lineas contra `gen_tipos_ir.py` (tipos, arrays, mapas C/LLVM, helpers i32); representacion textual adaptada |
 | Pipeline unificado | stage1/gen_pipeline.gen | CFG -> SSA -> efectos -> verificador -> pases -> optimizador + flujo encadenado sobre corpus completo; `TOTAL=7 FALLOS=0`, `NEGATIVAS=7/7` |
 
 Pendiente: semantica (resto), IR, backends (C/LLVM), CLI.
@@ -40,14 +41,14 @@ Limite medido del port del verificador:
   - Incluye `tests/paridad_buffy/{ir,ssa}` y los 100 casos de `stage1/casos_verificador/`.
 - Pases SSA: python stage1/paridad_pases.py   (gen_pases_ssa.gen contra gen_pases_ssa.py; TOTAL=3 FALLOS=0)
 - Optimizador SSA: python stage1/paridad_opt.py   (gen_opt_ssa.gen contra actual_optimizador(); TOTAL=3 FALLOS=0)
+- Tipos compartidos: python stage1/paridad_tipos_ir.py   (gen_tipos_ir.gen contra gen_tipos_ir.py; TOTAL=63 FALLOS=0)
 - Pipeline (fase 5): python stage1/paridad_pipeline.py   (gen_pipeline.gen contra goldens/Python; TOTAL=7 FALLOS=0, NEGATIVAS=7/7)
 
 ## Fases 3 y 4 (medido, 28/12/2026)
 
-Referencia Git: rama `buffy/p0-ssa-completa`, HEAD `3da0dcf33653b34e459a901022448e596d7cc6dc`.
-Commits previos de estas fases: `f7a999f` (verificador, 17/17) y `b94da53`
-(pases SSA, 3/3). Los resultados de abajo se midieron sobre el arbol de trabajo
-actual (sin commitear).
+Referencia Git: rama `buffy/p0-ssa-completa`. Commits de estas fases:
+`f7a999f` (verificador, 17/17), `b94da53` (pases SSA, 3/3) y `34256c9`
+(verificador, pases, optimizador SSA y pipeline unificado).
 
 ### Fase 3: verificador
 
@@ -152,4 +153,24 @@ Hashes SHA-256:
 11c83507398fda16083072985563086869015a041f5038f5892a2e3e1c3a336f  stage1/paridad_pipeline.py
 3fde698dc77f4f3afbe1dee546a3c47035665a1f158149575bef5d52fb5266fa  tests/paridad_buffy.py
 dd8a8b0f0f68c7a2002de80abe83068ba7141ccbba47942be49c6b2ec0be2e80  tests/golden_buffy_pipeline.json
+```
+
+## Fase de tipos compartidos (medido, 28/12/2026)
+
+`stage1/gen_tipos_ir.gen` adapta `src/ir/gen_tipos_ir.py` a texto canonico de
+tipos (`Option<i32>`, `[i32; 3]`, `fn(i32) -> i32`, ...): normalizacion,
+predicados, nombres legibles/IR, mangle, clave, arrays IR, mapas C/LLVM,
+formato y helpers i32. No modifica la API de Python.
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python src/tools/gen_cli.py check stage1/gen_tipos_ir.gen
+PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_tipos_ir.py
+sha256sum stage1/gen_tipos_ir.gen stage1/paridad_tipos_ir.py
+```
+
+Resultado: `check` OK; `PARIDAD EXACTA en 63 lineas` y `TOTAL=63 FALLOS=0`.
+
+```text
+e3edf416b296a479a8c228b0e879c80e69aaedf3368ed6a000a56187296b8629  stage1/gen_tipos_ir.gen
+2e06e0687fb6692e93b15bbfd010b2100f22a6b8380f808d0d8a730019f60858  stage1/paridad_tipos_ir.py
 ```
