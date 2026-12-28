@@ -36,6 +36,7 @@ GOLDENS = {
     'pases_ssa': 'golden_buffy_pases_ssa.json',
     'optimizador': 'golden_buffy_optimizador.json',
     'verificador': 'golden_buffy_verificador.json',
+    'pipeline': 'golden_buffy_pipeline.json',
 }
 
 
@@ -154,6 +155,49 @@ def actual_verificador():
     return res
 
 
+def actual_pipeline():
+    """Flujo CFG/SSA -> verificador -> pases -> optimizador -> verificador."""
+    res = {}
+    rutas = _archivos('ir/cfg_*.ir') + _archivos('ssa/*.ssa')
+    for ruta in rutas:
+        rel = os.path.relpath(ruta, CORPUS).replace(os.sep, '/')
+        texto = _leer(ruta)
+        ssa_texto = texto
+        ssa_error = None
+        if rel.startswith('ir/'):
+            try:
+                ssa_texto = a_ssa(texto)
+            except ValueError as e:
+                ssa_error = str(e)
+        if ssa_error is not None:
+            res[rel] = {
+                'ssa': {'texto': '', 'error': ssa_error},
+                'verificador_ssa': None,
+                'pases': None,
+                'optimizador': None,
+                'verificador_opt': None,
+            }
+            continue
+        diags = [d.to_dict() for d in verificar_ir(ssa_texto, exigir_ssa=True)]
+        sccp_t, n_sccp = sccp_ssa(ssa_texto)
+        cse_t, n_cse = cse_ssa(ssa_texto)
+        resumen = resumen_ssa(ssa_texto)
+        opt = optimiza_ssa(ssa_texto, inline=True, usar_ia=True)
+        dopt = [d.to_dict() for d in verificar_ir(opt, exigir_ssa=True)]
+        res[rel] = {
+            'ssa': {'texto': ssa_texto, 'error': None},
+            'verificador_ssa': diags,
+            'pases': {
+                'sccp': {'texto': sccp_t, 'cambios': n_sccp},
+                'cse': {'texto': cse_t, 'cambios': n_cse},
+                'resumen': resumen,
+            },
+            'optimizador': opt,
+            'verificador_opt': dopt,
+        }
+    return res
+
+
 ACTUALIZADORES = {
     'efectos': actual_efectos,
     'cfg': actual_cfg,
@@ -161,6 +205,7 @@ ACTUALIZADORES = {
     'pases_ssa': actual_pases_ssa,
     'optimizador': actual_optimizador,
     'verificador': actual_verificador,
+    'pipeline': actual_pipeline,
 }
 
 

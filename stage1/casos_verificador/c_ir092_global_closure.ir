@@ -1,0 +1,10 @@
+fn f() -> void {
+    ret void
+}
+fn main() -> i32 {
+    %t1 = global %noexiste
+    %t2 = make_closure %noexiste, %t1
+    %t3 = make_closure %f, %t1
+    %t4 = const 0
+    ret %t4
+}

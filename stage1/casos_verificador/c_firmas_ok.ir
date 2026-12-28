@@ -1,0 +1,24 @@
+fn f1(x: i32) -> i32 {
+    ret %x
+}
+fn g(x: T, y: T) -> T {
+    ret %x
+}
+fn h(x: i32) -> void {
+    ret void
+}
+fn main() -> i32 {
+    slot fn %fp
+    firma_fn fp: i32(i32)
+    %a = global %f1
+    store %fp, %a
+    %x = const 1
+    %y = const 2
+    %r1 = call fp(%x)
+    %r2 = call f1(%x)
+    %r3 = call g(%x, %y)
+    %cl = make_closure f1, %x
+    call h(%x)
+    %t = const 0
+    ret %t
+}

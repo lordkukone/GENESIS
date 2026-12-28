@@ -1,0 +1,6 @@
+struct S { a: array__i32 }
+fn main() -> i32 {
+entry:
+    %t1 = const 0
+    ret %t1
+}

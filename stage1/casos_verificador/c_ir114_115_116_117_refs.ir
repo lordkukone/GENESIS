@@ -1,0 +1,19 @@
+struct P { x: i32 }
+fn main() -> i32 {
+    %i = const 1
+    %d = deref %i
+    deref_store %i, 1
+    %rf = ref_field %i, x
+    %ri = ref_index %i, 0
+    %rp = alloc i32
+    %rf2 = ref_field %rp, x
+    %ri2 = ref_index %rp, 0
+    %ra = alloc array__i32__3
+    %ri3 = ref_index %ra, 5
+    %rz = alloc P
+    %rf3 = ref_field %rz, y
+    %rb = alloc bool
+    deref_store %rb, 2
+    %n = const 0
+    ret %n
+}

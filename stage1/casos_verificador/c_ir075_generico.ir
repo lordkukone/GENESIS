@@ -1,0 +1,10 @@
+fn g(x: T, y: T) -> T {
+    ret %x
+}
+fn main() -> i32 {
+    %t1 = boolconst 1
+    %t2 = const 2
+    %t3 = call g(%t1, %t2)
+    %t4 = const 0
+    ret %t4
+}

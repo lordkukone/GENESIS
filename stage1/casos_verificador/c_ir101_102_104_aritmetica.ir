@@ -1,0 +1,15 @@
+fn main() -> i32 {
+    %a = const 5
+    %z = const 0
+    %m = const -2147483648
+    %n1 = const -1
+    %s32 = const 32
+    %d = / %a, %z
+    %r = % %a, %z
+    %dm = / %m, %n1
+    %rm = % %m, %n1
+    %sh1 = << %a, %s32
+    %sh2 = >> %a, %n1
+    %fin = const 0
+    ret %fin
+}

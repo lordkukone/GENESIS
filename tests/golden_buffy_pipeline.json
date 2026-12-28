@@ -1,0 +1,698 @@
+{
+  "ir/cfg_basico.ir": {
+    "optimizador": "; opt-ssa: 11 cambios\nfn main() -> i32 {\n    %t3 = const 3\n    jump .L1\n.L1:\n    jump .L2\n.L2:\n    ret %t3\n}",
+    "pases": {
+      "cse": {
+        "cambios": 0,
+        "texto": "fn main() -> i32 {\n    %t1 = const 2\n    %t3 = const 3\n    %t4 = < %t1, %t3\n    brfalse %t4, .L2\n.L1:\n    %t6 = const 1\n    %t7 = + %t1, %t6\n    jump .L2\n.L2:\n    %t9 = phi i32 entry: %t1, .L1: %t7\n    ret %t9\n}"
+      },
+      "resumen": {
+        "alias": 0,
+        "bloques": 2,
+        "funciones": 1,
+        "lineas": 9,
+        "llamadas": 0,
+        "phis": 1,
+        "ramas": 1,
+        "saltos": 1
+      },
+      "sccp": {
+        "cambios": 4,
+        "texto": "fn main() -> i32 {\n    %t1 = const 2\n    %t3 = const 3\n    %t4 = boolconst 1\n    jump .L1\n.L1:\n    %t6 = const 1\n    %t7 = const 3\n    jump .L2\n.L2:\n    %t9 = const 3\n    ret %t9\n}"
+      }
+    },
+    "ssa": {
+      "error": null,
+      "texto": "fn main() -> i32 {\n    %t1 = const 2\n    %t3 = const 3\n    %t4 = < %t1, %t3\n    brfalse %t4, .L2\n.L1:\n    %t6 = const 1\n    %t7 = + %t1, %t6\n    jump .L2\n.L2:\n    %t9 = phi i32 entry: %t1, .L1: %t7\n    ret %t9\n}\n"
+    },
+    "verificador_opt": [],
+    "verificador_ssa": []
+  },
+  "ir/cfg_bloque_vacio.ir": {
+    "optimizador": "fn main() -> i32 {\n    %t1 = const 1\n.L1:\n.L2:\n    ret %t1\n}",
+    "pases": {
+      "cse": {
+        "cambios": 0,
+        "texto": "fn main() -> i32 {\n    %t1 = const 1\n.L1:\n.L2:\n    ret %t1\n}"
+      },
+      "resumen": {
+        "alias": 0,
+        "bloques": 2,
+        "funciones": 1,
+        "lineas": 2,
+        "llamadas": 0,
+        "phis": 0,
+        "ramas": 0,
+        "saltos": 0
+      },
+      "sccp": {
+        "cambios": 0,
+        "texto": "fn main() -> i32 {\n    %t1 = const 1\n.L1:\n.L2:\n    ret %t1\n}"
+      }
+    },
+    "ssa": {
+      "error": null,
+      "texto": "fn main() -> i32 {\n    %t1 = const 1\n.L1:\n.L2:\n    ret %t1\n}\n"
+    },
+    "verificador_opt": [],
+    "verificador_ssa": []
+  },
+  "ir/cfg_bucle.ir": {
+    "optimizador": "; opt-ssa: 6 cambios\nfn suma(n: i32) -> i32 {\n    %t1 = const 0\n.L1:\n    %t11 = phi i32 entry: %t1, .B1: %t9\n    %t12 = phi i32 entry: %t1, .B1: %t6\n    %t3 = < %t11, n\n    brfalse %t3, .L2\n.B1:\n    %t6 = + %t12, %t11\n    %t8 = const 1\n    %t9 = + %t11, %t8\n    jump .L1\n.L2:\n    ret %t12\n}\n\nfn main() -> i32 {\n    %t1 = call suma(4)\n    ret %t1\n}",
+    "pases": {
+      "cse": {
+        "cambios": 0,
+        "texto": "fn suma(n: i32) -> i32 {\n    %t1 = const 0\n.L1:\n    %t11 = phi i32 entry: %t1, .B1: %t9\n    %t12 = phi i32 entry: %t1, .B1: %t6\n    %t3 = < %t11, n\n    brfalse %t3, .L2\n.B1:\n    %t6 = + %t12, %t11\n    %t8 = const 1\n    %t9 = + %t11, %t8\n    jump .L1\n.L2:\n    ret %t12\n}\n\nfn main() -> i32 {\n    %t1 = call suma(4)\n    ret %t1\n}"
+      },
+      "resumen": {
+        "alias": 0,
+        "bloques": 3,
+        "funciones": 2,
+        "lineas": 12,
+        "llamadas": 1,
+        "phis": 2,
+        "ramas": 1,
+        "saltos": 1
+      },
+      "sccp": {
+        "cambios": 0,
+        "texto": "fn suma(n: i32) -> i32 {\n    %t1 = const 0\n.L1:\n    %t11 = phi i32 entry: %t1, .B1: %t9\n    %t12 = phi i32 entry: %t1, .B1: %t6\n    %t3 = < %t11, n\n    brfalse %t3, .L2\n.B1:\n    %t6 = + %t12, %t11\n    %t8 = const 1\n    %t9 = + %t11, %t8\n    jump .L1\n.L2:\n    ret %t12\n}\n\nfn main() -> i32 {\n    %t1 = call suma(4)\n    ret %t1\n}"
+      }
+    },
+    "ssa": {
+      "error": null,
+      "texto": "fn suma(n: i32) -> i32 {\n    %t1 = const 0\n.L1:\n    %t11 = phi i32 entry: %t1, .B1: %t9\n    %t12 = phi i32 entry: %t1, .B1: %t6\n    %t3 = < %t11, n\n    brfalse %t3, .L2\n.B1:\n    %t6 = + %t12, %t11\n    %t8 = const 1\n    %t9 = + %t11, %t8\n    jump .L1\n.L2:\n    ret %t12\n}\n\nfn main() -> i32 {\n    %t1 = call suma(4)\n    ret %t1\n}\n"
+    },
+    "verificador_opt": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 7,
+        "mensaje": "comparacion <: operando invalido 'n'"
+      }
+    ],
+    "verificador_ssa": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 6,
+        "mensaje": "comparacion <: operando invalido 'n'"
+      }
+    ]
+  },
+  "ir/cfg_etiqueta_duplicada.ir": {
+    "optimizador": null,
+    "pases": null,
+    "ssa": {
+      "error": "etiqueta duplicada: .L1",
+      "texto": ""
+    },
+    "verificador_opt": null,
+    "verificador_ssa": null
+  },
+  "ir/cfg_inalcanzable.ir": {
+    "optimizador": "fn main() -> i32 {\n    %t1 = const 1\n    ret %t1\n}",
+    "pases": {
+      "cse": {
+        "cambios": 0,
+        "texto": "fn main() -> i32 {\n    %t1 = const 1\n    ret %t1\n}"
+      },
+      "resumen": {
+        "alias": 0,
+        "bloques": 0,
+        "funciones": 1,
+        "lineas": 2,
+        "llamadas": 0,
+        "phis": 0,
+        "ramas": 0,
+        "saltos": 0
+      },
+      "sccp": {
+        "cambios": 0,
+        "texto": "fn main() -> i32 {\n    %t1 = const 1\n    ret %t1\n}"
+      }
+    },
+    "ssa": {
+      "error": null,
+      "texto": "fn main() -> i32 {\n    %t1 = const 1\n    ret %t1\n}\n"
+    },
+    "verificador_opt": [],
+    "verificador_ssa": []
+  },
+  "ir/cfg_salto_inexistente.ir": {
+    "optimizador": "fn salto() -> void {\n    jump .NoExiste\n}\n\nfn rama() -> i32 {\n    %t1 = const 0\n    brfalse %t1, .Tampoco\n.B1:\n    %t2 = const 1\n    ret %t2\n}",
+    "pases": {
+      "cse": {
+        "cambios": 0,
+        "texto": "fn salto() -> void {\n    jump .NoExiste\n}\n\nfn rama() -> i32 {\n    %t1 = const 0\n    brfalse %t1, .Tampoco\n.B1:\n    %t2 = const 1\n    ret %t2\n}"
+      },
+      "resumen": {
+        "alias": 0,
+        "bloques": 1,
+        "funciones": 2,
+        "lineas": 5,
+        "llamadas": 0,
+        "phis": 0,
+        "ramas": 1,
+        "saltos": 1
+      },
+      "sccp": {
+        "cambios": 0,
+        "texto": "fn salto() -> void {\n    jump .NoExiste\n}\n\nfn rama() -> i32 {\n    %t1 = const 0\n    brfalse %t1, .Tampoco\n.B1:\n    %t2 = const 1\n    ret %t2\n}"
+      }
+    },
+    "ssa": {
+      "error": null,
+      "texto": "fn salto() -> void {\n    jump .NoExiste\n}\n\nfn rama() -> i32 {\n    %t1 = const 0\n    brfalse %t1, .Tampoco\n.B1:\n    %t2 = const 1\n    ret %t2\n}\n"
+    },
+    "verificador_opt": [
+      {
+        "codigo": "IR064",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "salto a etiqueta inexistente: .NoExiste"
+      },
+      {
+        "codigo": "IR086",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "sucesor inexistente .NoExiste"
+      },
+      {
+        "codigo": "IR053",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 7,
+        "mensaje": "brfalse: esperaba bool, recibe i32"
+      },
+      {
+        "codigo": "IR065",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 7,
+        "mensaje": "salto a etiqueta inexistente: .Tampoco"
+      },
+      {
+        "codigo": "IR086",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 7,
+        "mensaje": "sucesor inexistente .Tampoco"
+      }
+    ],
+    "verificador_ssa": [
+      {
+        "codigo": "IR064",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "salto a etiqueta inexistente: .NoExiste"
+      },
+      {
+        "codigo": "IR086",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "sucesor inexistente .NoExiste"
+      },
+      {
+        "codigo": "IR053",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 7,
+        "mensaje": "brfalse: esperaba bool, recibe i32"
+      },
+      {
+        "codigo": "IR065",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 7,
+        "mensaje": "salto a etiqueta inexistente: .Tampoco"
+      },
+      {
+        "codigo": "IR086",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 7,
+        "mensaje": "sucesor inexistente .Tampoco"
+      }
+    ]
+  },
+  "ssa/malo_phi.ssa": {
+    "optimizador": "; opt-ssa: 2 cambios\nfn main() -> i32 {\n    %t1 = const 1\n    jump .L1\n.L1:\n    ret %t1\n}",
+    "pases": {
+      "cse": {
+        "cambios": 0,
+        "texto": "fn main() -> i32 {\n    %t1 = const 1\n    jump .L1\n.L1:\n    %t2 = phi i32 .NoExiste: %t1\n    ret %t2\n}"
+      },
+      "resumen": {
+        "alias": 0,
+        "bloques": 1,
+        "funciones": 1,
+        "lineas": 4,
+        "llamadas": 0,
+        "phis": 1,
+        "ramas": 0,
+        "saltos": 1
+      },
+      "sccp": {
+        "cambios": 1,
+        "texto": "fn main() -> i32 {\n    %t1 = const 1\n    jump .L1\n.L1:\n    %t2 = phi i32 .NoExiste: %t1\n    ret %t2\n}"
+      }
+    },
+    "ssa": {
+      "error": null,
+      "texto": "fn main() -> i32 {\n    %t1 = const 1\n    jump .L1\n.L1:\n    %t2 = phi i32 .NoExiste: %t1\n    ret %t2\n}\n"
+    },
+    "verificador_opt": [],
+    "verificador_ssa": [
+      {
+        "codigo": "IR070",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 5,
+        "mensaje": "phi con predecesor inexistente: .NoExiste"
+      },
+      {
+        "codigo": "IR072",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 5,
+        "mensaje": "phi %t2: predecesores [] no coinciden con el CFG ['entry']"
+      }
+    ]
+  },
+  "ssa/malo_slot_ssa.ssa": {
+    "optimizador": "fn main() -> i32 {\n    slot i32 %x\n    %t1 = const 1\n    store %x, %t1\n    ret %t1\n}",
+    "pases": {
+      "cse": {
+        "cambios": 0,
+        "texto": "fn main() -> i32 {\n    slot i32 %x\n    %t1 = const 1\n    store %x, %t1\n    ret %t1\n}"
+      },
+      "resumen": {
+        "alias": 0,
+        "bloques": 0,
+        "funciones": 1,
+        "lineas": 4,
+        "llamadas": 0,
+        "phis": 0,
+        "ramas": 0,
+        "saltos": 0
+      },
+      "sccp": {
+        "cambios": 0,
+        "texto": "fn main() -> i32 {\n    slot i32 %x\n    %t1 = const 1\n    store %x, %t1\n    ret %t1\n}"
+      }
+    },
+    "ssa": {
+      "error": null,
+      "texto": "fn main() -> i32 {\n    slot i32 %x\n    %t1 = const 1\n    store %x, %t1\n    ret %t1\n}\n"
+    },
+    "verificador_opt": [
+      {
+        "codigo": "IR105",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "slot %x prohibido en modo SSA"
+      },
+      {
+        "codigo": "IR106",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 4,
+        "mensaje": "store %x prohibido en modo SSA"
+      }
+    ],
+    "verificador_ssa": [
+      {
+        "codigo": "IR105",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "slot %x prohibido en modo SSA"
+      },
+      {
+        "codigo": "IR106",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 4,
+        "mensaje": "store %x prohibido en modo SSA"
+      }
+    ]
+  },
+  "ssa/opt_basico.ssa": {
+    "optimizador": "; opt-ssa: 32 cambios\n\n\n\n\n\n\n\n\n\n\nfn doble(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = * x, %t1\n    ret %t2\n}\n\nfn f(x: i32) -> i32 {\n    %t1 = const 7\n    %t5 = * x, %t1\n    %t10 = const 2\n    %t11 = * x, %t10\n    %t9 = + %t11, %t5\n    ret %t9\n}\n\nfn main() -> i32 {\n    %t12 = const 7\n    %t16 = * x, %t12\n    %t21 = const 2\n    %t22 = * x, %t21\n    %t20 = + %t22, %t16\n    ret %t20\n}",
+    "pases": {
+      "cse": {
+        "cambios": 0,
+        "texto": "fn doble(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = * x, %t1\n    ret %t2\n}\nfn f(x: i32) -> i32 {\n    %t1 = const 7\n    %t2 = const 2\n    %t3 = / %t1, %t2\n    %t4 = - %t1, 7\n    %t5 = * x, %t1\n    %t6 = * %t5, 1\n    %t7 = + %t6, 0\n    %t8 = call doble(x)\n    %t9 = + %t8, %t7\n    ret %t9\n}\nfn main() -> i32 {\n    %t1 = const 3\n    %t2 = call f(%t1)\n    ret %t2\n}"
+      },
+      "resumen": {
+        "alias": 0,
+        "bloques": 0,
+        "funciones": 3,
+        "lineas": 16,
+        "llamadas": 2,
+        "phis": 0,
+        "ramas": 0,
+        "saltos": 0
+      },
+      "sccp": {
+        "cambios": 2,
+        "texto": "fn doble(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = * x, %t1\n    ret %t2\n}\nfn f(x: i32) -> i32 {\n    %t1 = const 7\n    %t2 = const 2\n    %t3 = const 3\n    %t4 = const 0\n    %t5 = * x, %t1\n    %t6 = * %t5, 1\n    %t7 = + %t6, 0\n    %t8 = call doble(x)\n    %t9 = + %t8, %t7\n    ret %t9\n}\nfn main() -> i32 {\n    %t1 = const 3\n    %t2 = call f(%t1)\n    ret %t2\n}"
+      }
+    },
+    "ssa": {
+      "error": null,
+      "texto": "fn doble(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = * x, %t1\n    ret %t2\n}\nfn f(x: i32) -> i32 {\n    %t1 = const 7\n    %t2 = const 2\n    %t3 = / %t1, %t2\n    %t4 = - %t1, 7\n    %t5 = * x, %t1\n    %t6 = * %t5, 1\n    %t7 = + %t6, 0\n    %t8 = call doble(x)\n    %t9 = + %t8, %t7\n    ret %t9\n}\nfn main() -> i32 {\n    %t1 = const 3\n    %t2 = call f(%t1)\n    ret %t2\n}\n"
+    },
+    "verificador_opt": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 14,
+        "mensaje": "operacion *: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 20,
+        "mensaje": "operacion *: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 22,
+        "mensaje": "operacion *: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 29,
+        "mensaje": "operacion *: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 31,
+        "mensaje": "operacion *: operando invalido 'x'"
+      }
+    ],
+    "verificador_ssa": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "operacion *: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 11,
+        "mensaje": "operacion *: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 14,
+        "mensaje": "call doble: operando invalido 'x'"
+      }
+    ]
+  },
+  "ssa/opt_flotantes.ssa": {
+    "optimizador": "; opt-ssa: 3 cambios\nfn f() -> f32 {\n    %t3 = fconst 3.5\n    ret %t3\n}",
+    "pases": {
+      "cse": {
+        "cambios": 0,
+        "texto": "fn f() -> f32 {\n    %t1 = fconst 1.5\n    %t2 = fconst 2.0\n    %t3 = fadd %t1, %t2\n    ret %t3\n}"
+      },
+      "resumen": {
+        "alias": 0,
+        "bloques": 0,
+        "funciones": 1,
+        "lineas": 4,
+        "llamadas": 0,
+        "phis": 0,
+        "ramas": 0,
+        "saltos": 0
+      },
+      "sccp": {
+        "cambios": 0,
+        "texto": "fn f() -> f32 {\n    %t1 = fconst 1.5\n    %t2 = fconst 2.0\n    %t3 = fadd %t1, %t2\n    ret %t3\n}"
+      }
+    },
+    "ssa": {
+      "error": null,
+      "texto": "fn f() -> f32 {\n    %t1 = fconst 1.5\n    %t2 = fconst 2.0\n    %t3 = fadd %t1, %t2\n    ret %t3\n}\n"
+    },
+    "verificador_opt": [],
+    "verificador_ssa": []
+  },
+  "ssa/opt_ia.ssa": {
+    "optimizador": "; opt-ssa: 15 cambios\nfn f(x: i32) -> i32 {\n    ret %x\n}",
+    "pases": {
+      "cse": {
+        "cambios": 0,
+        "texto": "fn f(x: i32) -> i32 {\n    %t1 = const 1\n    %t2 = - %x, %x\n    %t3 = % %x, %t1\n    %t4 = + %t2, %t3\n    %t5 = / %x, %t1\n    %t6 = + %t4, %t5\n    ret %t6\n}"
+      },
+      "resumen": {
+        "alias": 0,
+        "bloques": 0,
+        "funciones": 1,
+        "lineas": 7,
+        "llamadas": 0,
+        "phis": 0,
+        "ramas": 0,
+        "saltos": 0
+      },
+      "sccp": {
+        "cambios": 0,
+        "texto": "fn f(x: i32) -> i32 {\n    %t1 = const 1\n    %t2 = - %x, %x\n    %t3 = % %x, %t1\n    %t4 = + %t2, %t3\n    %t5 = / %x, %t1\n    %t6 = + %t4, %t5\n    ret %t6\n}"
+      }
+    },
+    "ssa": {
+      "error": null,
+      "texto": "fn f(x: i32) -> i32 {\n    %t1 = const 1\n    %t2 = - %x, %x\n    %t3 = % %x, %t1\n    %t4 = + %t2, %t3\n    %t5 = / %x, %t1\n    %t6 = + %t4, %t5\n    ret %t6\n}\n"
+    },
+    "verificador_opt": [],
+    "verificador_ssa": []
+  },
+  "ssa/pass_cse.ssa": {
+    "optimizador": "; opt-ssa: 6 cambios\nfn f(x: i32) -> i32 {\n    %t1 = + x, x\n    %t2 = + x, x\n    %t3 = + %t1, %t2\n    ret %t3\n}",
+    "pases": {
+      "cse": {
+        "cambios": 0,
+        "texto": "fn f(x: i32) -> i32 {\n    %t1 = + x, x\n    %t2 = + x, x\n    %t3 = + %t1, %t2\n    ret %t3\n}"
+      },
+      "resumen": {
+        "alias": 0,
+        "bloques": 0,
+        "funciones": 1,
+        "lineas": 4,
+        "llamadas": 0,
+        "phis": 0,
+        "ramas": 0,
+        "saltos": 0
+      },
+      "sccp": {
+        "cambios": 0,
+        "texto": "fn f(x: i32) -> i32 {\n    %t1 = + x, x\n    %t2 = + x, x\n    %t3 = + %t1, %t2\n    ret %t3\n}"
+      }
+    },
+    "ssa": {
+      "error": null,
+      "texto": "fn f(x: i32) -> i32 {\n    %t1 = + x, x\n    %t2 = + x, x\n    %t3 = + %t1, %t2\n    ret %t3\n}\n"
+    },
+    "verificador_opt": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "operacion +: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "operacion +: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 4,
+        "mensaje": "operacion +: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 4,
+        "mensaje": "operacion +: operando invalido 'x'"
+      }
+    ],
+    "verificador_ssa": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "operacion +: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "operacion +: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "operacion +: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "operacion +: operando invalido 'x'"
+      }
+    ]
+  },
+  "ssa/pass_phi.ssa": {
+    "optimizador": "; opt-ssa: 1 cambios\nfn f(x: i32, c: i32) -> i32 {\n    brfalse c, .L0\n.B1:\n    jump .L1\n.L0:\n    jump .L2\n.L1:\n    jump .L2\n.L2:\n    ret x\n}",
+    "pases": {
+      "cse": {
+        "cambios": 0,
+        "texto": "fn f(x: i32, c: i32) -> i32 {\n    brfalse c, .L0\n.B1:\n    jump .L1\n.L0:\n    jump .L2\n.L1:\n    jump .L2\n.L2:\n    %t1 = phi i32 .L0: x, .L1: x\n    ret %t1\n}"
+      },
+      "resumen": {
+        "alias": 0,
+        "bloques": 3,
+        "funciones": 1,
+        "lineas": 6,
+        "llamadas": 0,
+        "phis": 1,
+        "ramas": 1,
+        "saltos": 3
+      },
+      "sccp": {
+        "cambios": 0,
+        "texto": "fn f(x: i32, c: i32) -> i32 {\n    brfalse c, .L0\n.B1:\n    jump .L1\n.L0:\n    jump .L2\n.L1:\n    jump .L2\n.L2:\n    %t1 = phi i32 .L0: x, .L1: x\n    ret %t1\n}"
+      }
+    },
+    "ssa": {
+      "error": null,
+      "texto": "fn f(x: i32, c: i32) -> i32 {\n    brfalse c, .L0\n    jump .L1\n.L0:\n    jump .L2\n.L1:\n    jump .L2\n.L2:\n    %t1 = phi i32 .L0: x, .L1: x\n    ret %t1\n}\n"
+    },
+    "verificador_opt": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "brfalse: operando invalido 'c'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 11,
+        "mensaje": "ret: operando invalido 'x'"
+      }
+    ],
+    "verificador_ssa": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "brfalse: operando invalido 'c'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 9,
+        "mensaje": "phi %t1: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 9,
+        "mensaje": "phi %t1: operando invalido 'x'"
+      }
+    ]
+  },
+  "ssa/pass_sccp.ssa": {
+    "optimizador": "; opt-ssa: 8 cambios\nfn f(x: i32) -> i32 {\n    jump .L1\n.L1:\n    %t4 = const 10\n    %t5 = + %t4, x\n    ret %t5\n}",
+    "pases": {
+      "cse": {
+        "cambios": 0,
+        "texto": "fn f(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = const 1\n    %t3 = > %t1, %t2\n    brfalse %t3, .L2\n.L1:\n    %t4 = const 10\n    %t5 = + %t4, x\n    ret %t5\n.L2:\n    %t6 = const 20\n    %t7 = + %t6, x\n    ret %t7\n}"
+      },
+      "resumen": {
+        "alias": 0,
+        "bloques": 2,
+        "funciones": 1,
+        "lineas": 10,
+        "llamadas": 0,
+        "phis": 0,
+        "ramas": 1,
+        "saltos": 0
+      },
+      "sccp": {
+        "cambios": 5,
+        "texto": "fn f(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = const 1\n    %t3 = boolconst 1\n    jump .L1\n.L1:\n    %t4 = const 10\n    %t5 = + %t4, x\n    ret %t5\n}"
+      }
+    },
+    "ssa": {
+      "error": null,
+      "texto": "fn f(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = const 1\n    %t3 = > %t1, %t2\n    brfalse %t3, .L2\n.L1:\n    %t4 = const 10\n    %t5 = + %t4, x\n    ret %t5\n.L2:\n    %t6 = const 20\n    %t7 = + %t6, x\n    ret %t7\n}\n"
+    },
+    "verificador_opt": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 6,
+        "mensaje": "operacion +: operando invalido 'x'"
+      }
+    ],
+    "verificador_ssa": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 8,
+        "mensaje": "operacion +: operando invalido 'x'"
+      },
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 12,
+        "mensaje": "operacion +: operando invalido 'x'"
+      }
+    ]
+  }
+}

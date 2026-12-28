@@ -1,0 +1,10 @@
+fn main() -> i32 {
+    slot bool %b
+    store %b, 0
+    store %b, 1
+    store %b, true
+    %t1 = load %b
+    assert %t1
+    %t2 = const 0
+    ret %t2
+}

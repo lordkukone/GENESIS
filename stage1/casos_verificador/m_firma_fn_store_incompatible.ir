@@ -1,0 +1,12 @@
+fn aplicar(g: fn) -> i32 {
+    slot fn %a
+    firma_fn a: i32(i32)
+    firma_fn g: i32(i32, i32)
+    store %a, %g
+    %t1 = const 0
+    ret %t1
+}
+fn main() -> i32 {
+    %t1 = const 0
+    ret %t1
+}

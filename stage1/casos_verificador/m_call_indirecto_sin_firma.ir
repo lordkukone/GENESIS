@@ -1,0 +1,5 @@
+fn main() -> void {
+    slot fn %f
+    call f()
+    ret void
+}

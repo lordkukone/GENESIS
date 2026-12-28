@@ -1,0 +1,6 @@
+fn main() -> i32 {
+    jump .L1
+.L1:
+    %t1 = boolconst 1
+    brfalse %t1, .L1
+}

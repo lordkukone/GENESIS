@@ -1,0 +1,17 @@
+struct P { x: i32, b: bool }
+fn main() -> i32 {
+    %rp = alloc P
+    %fx = ref_field %rp, x
+    deref_store %fx, 7
+    %fb = ref_field %rp, b
+    deref_store %fb, 1
+    %v = deref %fx
+    %ra = alloc array__i32__3
+    %e = ref_index %ra, 2
+    deref_store %e, %v
+    %w = deref %e
+    %p2 = alloc i32
+    deref_store %p2, 4
+    liberar %p2
+    ret %w
+}

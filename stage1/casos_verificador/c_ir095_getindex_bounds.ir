@@ -1,0 +1,7 @@
+fn main() -> i32 {
+    slot array i32[3] %a
+    %t1 = getindex %a, 3
+    %t2 = getindex %a, -1
+    %t3 = const 0
+    ret %t3
+}

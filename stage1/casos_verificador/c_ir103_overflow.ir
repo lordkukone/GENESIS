@@ -1,0 +1,10 @@
+fn main() -> i32 {
+    %a = const 2147483647
+    %m = const -2147483648
+    %one = const 1
+    %ov1 = + %a, %one
+    %ov2 = * %a, %a
+    %neg = -%m
+    %fin = const 0
+    ret %fin
+}

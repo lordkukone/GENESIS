@@ -1,0 +1,5 @@
+fn main() -> i32 {
+    slot i32 %x
+    %t1 = getfield %x, y
+    ret %t1
+}

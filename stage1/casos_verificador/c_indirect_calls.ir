@@ -1,0 +1,17 @@
+fn f(x: i32) -> i32 {
+    ret %x
+}
+fn main() -> i32 {
+    slot fn %f
+    %a = call f()
+    call f(1)
+    %n = const 1
+    %b = call %n()
+    %c = call %noexiste()
+    %d = call nodeclarada()
+    %e = global %noexiste
+    %q = make_closure %noexiste, %n
+    %w = make_closure %f, %n
+    %t = const 0
+    ret %t
+}

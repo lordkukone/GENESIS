@@ -1,0 +1,5 @@
+fn main() -> i32 {
+    slot i32 %x
+    %t1 = getindex %x, 0
+    ret %t1
+}

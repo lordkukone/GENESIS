@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Paridad del piloto stage1/gen_verificador.gen contra gen_verificador.py.
+"""Paridad de stage1/gen_verificador.gen contra gen_verificador.py.
 
-Corpus: tests/paridad_buffy/ir/*.ir y tests/paridad_buffy/ssa/*.ssa
+Corpus: tests/paridad_buffy/ir/*.ir y tests/paridad_buffy/ssa/*.ssa,
+mas los casos extra de stage1/casos_verificador/ (indice en _indice.txt).
 Comando exacto: PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_verificador.py
 """
 import os
@@ -11,8 +12,14 @@ import sys
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TESTS = os.path.join(RAIZ, 'tests')
 sys.path.insert(0, TESTS)
+sys.path.insert(0, os.path.join(RAIZ, 'src', 'ir'))
+sys.path.insert(0, os.path.join(RAIZ, 'src', 'parser'))
+sys.path.insert(0, os.path.join(RAIZ, 'src', 'semantica'))
 
 import paridad_buffy  # noqa: E402
+import gen_verificador  # noqa: E402
+
+CASOS = os.path.join(RAIZ, 'stage1', 'casos_verificador')
 
 
 def _diag(txt):
@@ -60,6 +67,21 @@ def main():
         return 1
     obtenido = parsear_salida(r.stdout)
     esperado = paridad_buffy.actual_verificador()
+    indice = os.path.join(CASOS, '_indice.txt')
+    if os.path.exists(indice):
+        for nom in sorted(os.listdir(CASOS)):
+            if nom.startswith('_') or nom in ('', '.', '..'):
+                continue
+            ruta = os.path.join(CASOS, nom)
+            if not os.path.isfile(ruta):
+                continue
+            with open(ruta, encoding='utf-8') as f:
+                texto = f.read()
+            clave = 'casos/' + nom
+            esperado[clave] = {
+                'normal': [d.to_dict() for d in gen_verificador.verificar_ir(texto, exigir_ssa=False)],
+                'ssa': [d.to_dict() for d in gen_verificador.verificar_ir(texto, exigir_ssa=True)],
+            }
     fallos = 0
     for archivo in sorted(esperado):
         if archivo not in obtenido:

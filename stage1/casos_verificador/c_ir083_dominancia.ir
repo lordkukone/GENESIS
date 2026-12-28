@@ -1,0 +1,13 @@
+fn main() -> i32 {
+    %t0 = const 0
+    %t1 = boolconst 1
+    brfalse %t1, .L1
+.L2:
+    %t2 = const 2
+    jump .L3
+.L1:
+    %t3 = + %t2, 1
+    ret %t3
+.L3:
+    ret %t0
+}

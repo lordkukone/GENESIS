@@ -1,0 +1,12 @@
+fn main() -> i32 {
+    %a = const 7
+    %b = const 2
+    %s = + %a, %b
+    %r = - %a, %b
+    %p = * %a, %b
+    %q = / %a, %b
+    %m = % %a, %b
+    %l = << %a, %b
+    %g = >> %a, %b
+    ret %q
+}

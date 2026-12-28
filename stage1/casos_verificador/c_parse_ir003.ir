@@ -1,0 +1,5 @@
+esto_no_es_ir
+fn main() -> i32 {
+    %t1 = const 0
+    ret %t1
+}
