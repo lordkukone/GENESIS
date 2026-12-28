@@ -103,6 +103,8 @@ VEC_METODOS = {
     'cualquiera': ('any', 'bool', ['PREDFN']),
     'all': ('all', 'bool', ['PREDFN']),
     'todos': ('all', 'bool', ['PREDFN']),
+    'count': ('count', 'i32', ['PREDFN']),
+    'contar': ('count', 'i32', ['PREDFN']),
     'insert': ('insert', 'void', ['i32', 'T']),
     'insertar': ('insert', 'void', ['i32', 'T']),
     'remove': ('remove', 'T', ['i32']),

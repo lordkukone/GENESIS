@@ -1822,7 +1822,7 @@ class Baja:
             return ''
         if canon == 'sort_by':
             return self._baja_vec_sort_by(p, args[0], elem)
-        if canon in ('map', 'filter', 'sum', 'any', 'all'):
+        if canon in ('map', 'filter', 'sum', 'any', 'all', 'count'):
             return self._baja_vec_iter(p, args[0] if args else None, elem, canon,
                                        info.get('elem_out'))
         if canon == 'insert':
@@ -1972,9 +1972,10 @@ class Baja:
             self.tipos[p_out] = 'str'
 
         acc_slot = None
-        if canon == 'sum':
-            acc_slot = self._crea_slot_oculto(elem, 'itacc')
-            self.emite('store %%%s, %s' % (acc_slot, self._cero(elem)))
+        if canon in ('sum', 'count'):
+            acc_tipo = elem if canon == 'sum' else 'i32'
+            acc_slot = self._crea_slot_oculto(acc_tipo, 'itacc')
+            self.emite('store %%%s, %s' % (acc_slot, self._cero(acc_tipo)))
 
         res_slot = None
         if canon in ('any', 'all'):
@@ -2034,6 +2035,13 @@ class Baja:
             self.lineas.append(l_fail + ':')
             self.emite('store %%%s, %s' % (res_slot, boolk(0)))
             self.emite('jump ' + l_end)
+        elif canon == 'count':
+            ok = self.temp()
+            self.emite('%s = call %s(%s)' % (ok, comp, v))
+            self.tipos[ok] = 'bool'
+            self.emite('brfalse %s, %s' % (ok, l_next))
+            acc = ld(acc_slot, 'i32')
+            self.emite('store %%%s, %s' % (acc_slot, bip('+', acc, k(1))))
         self.lineas.append(l_next + ':')
         self.emite('store %%%s, %s' % (i_slot, bip('+', ld(i_slot, 'i32'), k(1))))
         self.emite('jump ' + l_loop)
@@ -2044,6 +2052,8 @@ class Baja:
                 elem_out if canon == 'map' else elem,))))
         if canon == 'sum':
             return ld(acc_slot, elem)
+        if canon == 'count':
+            return ld(acc_slot, 'i32')
         return ld(res_slot, 'bool')
 
     def _baja_metodo_canal(self, n, fn, info):
