@@ -1,0 +1,21 @@
+fn f(x: i32, c: i32) -> i32 {
+    %t1 = const 5
+    %t2 = const 5
+    %t3 = alias x
+    %t4 = alias %t3
+    brfalse c, .L0
+    jump .L1
+.L0:
+    jump .L2
+.L1:
+    jump .L2
+.L2:
+    %t5 = phi i32 .L0: %t3, .L1: %t4
+    %t6 = phi i32 .L0: %t1, .L1: %t2
+    %t7 = alias %t5
+    firma_fn t7: f32
+    firma_fn t3: f32
+    %t8 = + %t4, 1
+    %t9 = call log("%t3")
+    ret %t8
+}

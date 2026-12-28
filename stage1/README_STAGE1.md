@@ -9,9 +9,9 @@ Estado al 28/12/2026 (todo medido):
 | Semantica | stage1/semantica.gen | paso 1: S-expr -> arena + tabla de declaraciones/firmas (compila y corre; en curso) |
 | Verificador | stage1/gen_verificador.gen | **76/78 codigos IR implementados**; paridad exacta en 117 ficheros (17 corpus + 100 casos extra); 74/78 codigos ejercitados |
 | Pases SSA | stage1/gen_pases_ssa.gen | paridad exacta en 3/3 corpus `pass_*.ssa` (SCCP/CSE/resumen); `TOTAL=3 FALLOS=0` |
-| Optimizador SSA | stage1/gen_opt_ssa.gen | paridad exacta en 3/3 corpus `opt_*.ssa` (plegado/alias/muertos/inline/egraph/`optimiza_ssa` con y sin IA); `TOTAL=3 FALLOS=0` |
+| Optimizador SSA | stage1/gen_opt_ssa.gen | paridad exacta en 8/8 casos (3 corpus `opt_*.ssa` + 5 extra en `stage1/casos_opt/`) (plegado/alias/muertos/inline/egraph/`optimiza_ssa` con y sin IA); `TOTAL=8 FALLOS=0` |
 | Tipos compartidos | stage1/gen_tipos_ir.gen | paridad exacta 63/63 lineas contra `gen_tipos_ir.py` (tipos, arrays, mapas C/LLVM, helpers i32); representacion textual adaptada |
-| Pipeline unificado | stage1/gen_pipeline.gen | CFG -> SSA -> efectos -> verificador -> pases -> optimizador + flujo encadenado sobre corpus completo; `TOTAL=7 FALLOS=0`, `NEGATIVAS=7/7` |
+| Pipeline unificado | stage1/gen_pipeline.gen | CFG -> SSA -> efectos -> verificador -> pases -> optimizador + flujo encadenado sobre corpus completo; `optimizador=8`, `TOTAL=7 FALLOS=0`, `NEGATIVAS=7/7` |
 
 Pendiente: semantica (resto), IR, backends (C/LLVM), CLI.
 
@@ -40,7 +40,7 @@ Limite medido del port del verificador:
 - Verificador: python stage1/paridad_verificador.py   (gen_verificador.gen contra gen_verificador.py; TOTAL=117 FALLOS=0)
   - Incluye `tests/paridad_buffy/{ir,ssa}` y los 100 casos de `stage1/casos_verificador/`.
 - Pases SSA: python stage1/paridad_pases.py   (gen_pases_ssa.gen contra gen_pases_ssa.py; TOTAL=3 FALLOS=0)
-- Optimizador SSA: python stage1/paridad_opt.py   (gen_opt_ssa.gen contra actual_optimizador(); TOTAL=3 FALLOS=0)
+- Optimizador SSA: python stage1/paridad_opt.py   (gen_opt_ssa.gen contra actual_optimizador() y casos extra; TOTAL=8 FALLOS=0)
 - Tipos compartidos: python stage1/paridad_tipos_ir.py   (gen_tipos_ir.gen contra gen_tipos_ir.py; TOTAL=63 FALLOS=0)
 - Pipeline (fase 5): python stage1/paridad_pipeline.py   (gen_pipeline.gen contra goldens/Python; TOTAL=7 FALLOS=0, NEGATIVAS=7/7)
 
@@ -90,20 +90,27 @@ Resultados medidos:
 - `paridad_pases.py`: `TOTAL=3 FALLOS=0`
   (`pass_cse` sccp=0 cse=0; `pass_phi` sccp=0 cse=0; `pass_sccp` sccp=5 cse=0)
 - `check` optimizador: `OK: stage1/gen_opt_ssa.gen`
-- `paridad_opt.py` (compila y ejecuta con `gen_cli.py run ... --via c`): `TOTAL=3 FALLOS=0`
-  - `opt_basico.ssa`: pliega=2 alias=0 muertos=3 inline=3 egraph=2
-  - `opt_flotantes.ssa`: pliega=1 alias=0 muertos=0 inline=0 egraph=0
-  - `opt_ia.ssa`: pliega=0 alias=0 muertos=0 inline=0 egraph=0
+- `paridad_opt.py` (compila y ejecuta con `gen_cli.py run ... --via c`): `TOTAL=8 FALLOS=0`
+  - 3 casos del corpus `tests/paridad_buffy/ssa/opt_*.ssa`:
+    - `opt_basico.ssa`: pliega=2 alias=0 muertos=3 inline=3 egraph=2
+    - `opt_flotantes.ssa`: pliega=1 alias=0 muertos=0 inline=0 egraph=0
+    - `opt_ia.ssa`: pliega=0 alias=0 muertos=0 inline=0 egraph=0
+  - 5 casos extra de `stage1/casos_opt/*.ssa`:
+    - `opt_extra_alias.ssa`: pliega=0 alias=4 muertos=6 inline=0 egraph=0
+    - `opt_extra_dce.ssa`: pliega=3 alias=1 muertos=8 inline=0 egraph=0
+    - `opt_extra_egraph.ssa`: pliega=0 alias=1 muertos=29 inline=0 egraph=12
+    - `opt_extra_ia.ssa`: pliega=0 alias=0 muertos=0 inline=0 egraph=10
+    - `opt_extra_inline.ssa`: pliega=0 alias=0 muertos=1 inline=10 egraph=0
   - Igualdad exacta en `optimiza_sin_inline`, `optimiza_con_inline` y `optimiza_ia`.
 
-Hashes SHA-256 (actualizados tras corregir CSE en Fase 5; la paridad 3/3
-de pases y optimizador se mantiene):
+Hashes SHA-256 (actualizados tras corregir CSE en Fase 5 y anadir los casos
+extra; la paridad 3/3 de pases y 8/8 de optimizador se mantiene):
 ```text
-0278f837b0c3daae912c16b9be6e77c41c7a36ab8a5ec35d252b38defcd6e6ec  stage1/gen_pases_ssa.gen
+3cf353f78d529960319dac5df578d643ce8ec033d8e840ff95a684d3d9dd7fdd  stage1/gen_pases_ssa.gen
 bbcf6fbc70c450a80646c6d121062f1f67fbf563ca2b7eb4c11819dde4665430  stage1/paridad_pases.py
 44d02a0deec4eb24a07518d549ee18c211a9c5eee75d23ad004f2135875c04be  tests/golden_buffy_pases_ssa.json
-6dd3db8df14502441eb2d45877bfa400d94fc595bba7cd55fab981454ea19ff2  stage1/gen_opt_ssa.gen
-0ea9e4391931235ad50670692ba743e921866d9c1179ca2e53c5b2cc244f0d49  stage1/paridad_opt.py
+cdd576ae4a4f1b05febf9cc2d4e1d20bae8b19dceae5af9b25455b9655237acd  stage1/gen_opt_ssa.gen
+35f5bbecf085d8cb279ceeb2489c387c2d8bc4b00ee0f329f91600e5bbb70ffd  stage1/paridad_opt.py
 8ef856022e992fd05cc514a2e87a6d1458d725cb9da913eddd96821cd79f1d16  tests/golden_buffy_optimizador.json
 ```
 
@@ -115,6 +122,8 @@ bbcf6fbc70c450a80646c6d121062f1f67fbf563ca2b7eb4c11819dde4665430  stage1/paridad
 CFG -> SSA -> efectos -> verificador -> pases -> optimizador y anade el flujo
 encadenado `SSA -> verificador -> pases -> optimizador -> verificador` sobre
 el corpus completo `tests/paridad_buffy/{ir/cfg_*.ir,ssa/*.ssa}` (14 entradas).
+El modulo `optimizador` compara 3 entradas del golden base mas 5 casos extra
+de `stage1/casos_opt/*.ssa` (8 entradas en total).
 
 Comandos exactos:
 ```sh
@@ -129,11 +138,12 @@ Resultados medidos:
 - `check`: `OK: stage1/gen_pipeline.gen`
 - `paridad_pipeline.py` (compila y ejecuta `gen_pipeline.gen --via c`):
   `TOTAL=7 FALLOS=0`; secciones `cfg=6`, `ssa=14`, `efectos=3`,
-  `verificador=117`, `pases=3`, `optimizador=3`, `flujo=14`; `NEGATIVAS=7/7`.
+  `verificador=117`, `pases=3`, `optimizador=8`, `flujo=14`; `NEGATIVAS=7/7`.
 - `tests/paridad_buffy.py`: `TOTAL=7 FALLOS=0` (los 6 goldens por etapa mas
   `golden_buffy_pipeline.json`, 14 entradas).
 - Corpus: los 20 ficheros de `tests/paridad_buffy/` (3 `.gen`, 9 `.ir`, 8 `.ssa`)
-  mas los 100 casos de `stage1/casos_verificador/`.
+  mas los 100 casos de `stage1/casos_verificador/` y los 5 casos extra de
+  `stage1/casos_opt/` para el optimizador.
 - Negativas comprobadas: `ir/cfg_etiqueta_duplicada.ir`,
   `ir/cfg_salto_inexistente.ir`, `ssa/malo_phi.ssa` y `ssa/malo_slot_ssa.ssa`
   en el flujo (error de SSA o diagnosticos del verificador), y
@@ -146,11 +156,11 @@ Resultados medidos:
 
 Hashes SHA-256:
 ```text
-0278f837b0c3daae912c16b9be6e77c41c7a36ab8a5ec35d252b38defcd6e6ec  stage1/gen_pases_ssa.gen
-6dd3db8df14502441eb2d45877bfa400d94fc595bba7cd55fab981454ea19ff2  stage1/gen_opt_ssa.gen
+3cf353f78d529960319dac5df578d643ce8ec033d8e840ff95a684d3d9dd7fdd  stage1/gen_pases_ssa.gen
+cdd576ae4a4f1b05febf9cc2d4e1d20bae8b19dceae5af9b25455b9655237acd  stage1/gen_opt_ssa.gen
 06eab3581d4fb8b329f9a2d18778d4d39f1b9b80751c5d2ceff0ce1892e7ae69  stage1/genera_pipeline.py
-035897a192a44ff5dde6f0d783f3164303090c6b7c3249a6c41d7293c7a0e500  stage1/gen_pipeline.gen
-11c83507398fda16083072985563086869015a041f5038f5892a2e3e1c3a336f  stage1/paridad_pipeline.py
+9a9ed0937c40b1ee5d2ec314f03f428d9086b1e15611c6b9c02578fd916b132e  stage1/gen_pipeline.gen
+5e22ddff5eea24d28b16fad9e79f977b6f29f3d4affb54f28d94bf6b2fa1ae5c  stage1/paridad_pipeline.py
 3fde698dc77f4f3afbe1dee546a3c47035665a1f158149575bef5d52fb5266fa  tests/paridad_buffy.py
 dd8a8b0f0f68c7a2002de80abe83068ba7141ccbba47942be49c6b2ec0be2e80  tests/golden_buffy_pipeline.json
 ```

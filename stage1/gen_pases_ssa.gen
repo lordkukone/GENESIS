@@ -61,25 +61,7 @@ fn trozo(s: str, ini: i32, largo: i32) -> str {
 fn es_etiqueta(s: str) -> bool {
     if s.len() < 3 || !s.ends_with(":") { return false; }
     let c0 = s.char_at(0);
-    if c0 == "." {
-        let mut i = 1;
-        while i < s.len() - 1 {
-            if !es_word_c(s.char_at(i)) { return false; }
-            i = i + 1;
-        }
-        return true;
-    }
-    if !es_letra_c(c0) { return false; }
-    let mut j = 1;
-    while j < s.len() - 1 {
-        if !es_word_c(s.char_at(j)) { return false; }
-        j = j + 1;
-    }
-    return true;
-}
-
-fn es_label_punto(s: str) -> bool {
-    if s.len() < 3 || !s.starts_with(".") || !s.ends_with(":") { return false; }
+    if c0 != "." && !es_letra_c(c0) { return false; }
     let mut i = 1;
     while i < s.len() - 1 {
         if !es_word_c(s.char_at(i)) { return false; }
@@ -249,15 +231,6 @@ fn lista_contiene(lista: &Vec<str>, tok: str) -> bool {
     return false;
 }
 
-fn lista_indice(lista: &Vec<str>, tok: str) -> i32 {
-    let mut i = 0;
-    while i < lista.len() {
-        if lista[i] == tok { return i; }
-        i = i + 1;
-    }
-    return -1;
-}
-
 fn es_asig(s: str) -> bool {
     if s.len() < 4 || s.char_at(0) != "%" { return false; }
     return s.index_of(" = ") > 0;
@@ -396,7 +369,6 @@ fn construir_cfg(lineas: &Vec<str>) -> Cfg {
                 if bi + 1 < nb {
                     scsv = csv_anade(scsv, c.nom[bi + 1]);
                 }
-            } else if term.starts_with("ret") || term.starts_with("panic") {
             }
         } else if bi + 1 < nb {
             scsv = csv_anade(scsv, c.nom[bi + 1]);
@@ -535,12 +507,10 @@ fn operand_lat(ref: str, vs: &Vals) -> Lat {
     if t == "true" { return lat_c(1, "bool"); }
     if t == "false" { return lat_c(0, "bool"); }
     if es_palabra_ref(t) {
-        if t.starts_with("%t") && es_tvar(t) { return vals_get(vs, t); }
-        if vals_get(vs, t).k != "u" { return vals_get(vs, t); }
-        if es_tvar(t) { return lat_u(); }
-        return lat_o();
+        if es_tvar(t) { return vals_get(vs, t); }
+        let v = vals_get(vs, t);
+        if v.k != "u" { return v; }
     }
-    if t.starts_with("%") { return lat_o(); }
     return lat_o();
 }
 
@@ -1167,7 +1137,7 @@ fn transforma_sccp(header: str, cuerpo: &Vec<str>) -> Res {
     return Res { texto: une_lineas(&out), cambios: cambios };
 }
 
-fn procesa_sccp(texto: str) -> Res {
+fn procesa_pases(texto: str, modo: i32) -> Res {
     let ls = lineas_texto(texto);
     let mut out: Vec<str> = Vec<str>::nuevo();
     let mut cambios = 0;
@@ -1182,7 +1152,9 @@ fn procesa_sccp(texto: str) -> Res {
                 cuerpo.push(ls[j]);
                 j = j + 1;
             }
-            let r = transforma_sccp(header, &cuerpo);
+            let mut r = Res { texto: "", cambios: 0 };
+            if modo == 0 { r = transforma_sccp(header, &cuerpo); }
+            else { r = transforma_cse(&cuerpo); }
             cambios = cambios + r.cambios;
             out.push(header);
             let nl = lineas_de_txt(r.texto);
@@ -1197,6 +1169,8 @@ fn procesa_sccp(texto: str) -> Res {
     }
     return Res { texto: une_lineas(&out), cambios: cambios };
 }
+
+fn procesa_sccp(texto: str) -> Res { return procesa_pases(texto, 0); }
 
 fn clave_cse(s: str, dest: &mut str) -> str {
     if !es_asig(s) { return ""; }
@@ -1282,7 +1256,7 @@ fn clave_cse(s: str, dest: &mut str) -> str {
     return "";
 }
 
-struct CseDom { reach: Vec<i32>, idom: Vec<i32>, hijos: Vec<str> }
+struct CseDom { reach: Vec<i32>, hijos: Vec<str> }
 
 fn cse_ord_ascii(c: str) -> i32 {
     mut s: String = String::nuevo();
@@ -1416,7 +1390,7 @@ fn cse_dominadores(c: &Cfg) -> CseDom {
         }
         bi = bi + 1;
     }
-    return CseDom { reach: reach, idom: idom, hijos: hijos };
+    return CseDom { reach: reach, hijos: hijos };
 }
 
 fn cse_recorre(c: &Cfg, bi: i32, du: &CseDom, claves: &mut Vec<str>, dests: &mut Vec<str>, textos: &mut Vec<str>) -> i32 {
@@ -1521,36 +1495,7 @@ fn transforma_cse(cuerpo: &Vec<str>) -> Res {
     return Res { texto: une_lineas(&out), cambios: cambios };
 }
 
-fn procesa_cse(texto: str) -> Res {
-    let ls = lineas_texto(texto);
-    let mut out: Vec<str> = Vec<str>::nuevo();
-    let mut cambios = 0;
-    let mut i = 0;
-    while i < ls.len() {
-        let s = recorta(ls[i]);
-        if s.starts_with("fn ") {
-            let header = ls[i];
-            let mut cuerpo: Vec<str> = Vec<str>::nuevo();
-            let mut j = i + 1;
-            while j < ls.len() && recorta(ls[j]) != "}" {
-                cuerpo.push(ls[j]);
-                j = j + 1;
-            }
-            let r = transforma_cse(&cuerpo);
-            cambios = cambios + r.cambios;
-            out.push(header);
-            let nl = lineas_de_txt(r.texto);
-            let mut k = 0;
-            while k < nl.len() { out.push(nl[k]); k = k + 1; }
-            if j < ls.len() { out.push(ls[j]); }
-            i = j + 1;
-        } else {
-            out.push(ls[i]);
-            i = i + 1;
-        }
-    }
-    return Res { texto: une_lineas(&out), cambios: cambios };
-}
+fn procesa_cse(texto: str) -> Res { return procesa_pases(texto, 1); }
 
 fn contiene_llamada(s: str) -> bool {
     let mut desde = 0;
@@ -1582,7 +1527,7 @@ fn resumen_ssa(texto: str) -> Resumen {
         if s == "" || s.starts_with(";") || s.starts_with("#") || s == "}" {
         } else if s.starts_with("fn ") {
             r.funciones = r.funciones + 1;
-        } else if es_label_punto(s) {
+        } else if es_etiqueta(s) && s.starts_with(".") {
             r.bloques = r.bloques + 1;
         } else {
             r.lineas = r.lineas + 1;

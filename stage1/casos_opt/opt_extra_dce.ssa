@@ -1,0 +1,16 @@
+fn f(x: i32, b: bool) -> i32 {
+    %t1 = const 4
+    %t2 = + %t1, 2
+    %t3 = * %t2, 3
+    %t4 = alias %t3
+    %t5 = -%t1
+    %t6 = !%t10
+    %t7 = phi i32 .L0: %t4, .L1: x
+    firma_fn t3: i32
+    firma_fn t7: f32
+    %t8 = call efecto(x)
+    %t9 = getindex x, 0
+    %t10 = boolconst 1
+    %t11 = + x, 1
+    ret %t11
+}

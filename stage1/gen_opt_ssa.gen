@@ -2746,8 +2746,8 @@ fn parse_firma_fn_linea(bl: str) -> FirmaLine {
     let mut i = 0;
     while i < bl.len() && es_espacio_c(bl.char_at(i)) { i = i + 1; }
     let indent = trozo(bl, 0, i);
-    if !bl.starts_with("firma_fn ") { return FirmaLine { ok: false, indent: "", nombre: "", resto: "" }; }
-    let mut j = 9;
+    if i + 9 > bl.len() || trozo(bl, i, 9) != "firma_fn " { return FirmaLine { ok: false, indent: "", nombre: "", resto: "" }; }
+    let mut j = i + 9;
     let ini = j;
     while j < bl.len() && es_word_c(bl.char_at(j)) { j = j + 1; }
     if j == ini || j >= bl.len() || bl.char_at(j) != ":" {
@@ -3683,44 +3683,40 @@ fn clasifica_ret(r: str) -> RetL {
     let w0 = i;
     while i < r.len() && es_espacio_c(r.char_at(i)) { i = i + 1; }
     if i == w0 { return RetL { tipo: "none", val: "" }; }
+    let qret = comilla_txt();
+    if i < r.len() && r.char_at(i) == qret {
+        let q0 = i;
+        let mut k = i + 1;
+        let mut ok = true;
+        let mut cerrado = false;
+        while k < r.len() && ok && !cerrado {
+            let c = r.char_at(k);
+            if c == "\\" {
+                if k + 1 >= r.len() { ok = false; k = r.len(); }
+                else { k = k + 2; }
+            } else if c == qret {
+                k = k + 1;
+                cerrado = true;
+                let mut j = k;
+                while j < r.len() && es_espacio_c(r.char_at(j)) { j = j + 1; }
+                if j != r.len() { ok = false; }
+            } else {
+                k = k + 1;
+            }
+        }
+        if ok && cerrado { return RetL { tipo: "str", val: trozo(r, q0, k - q0) }; }
+        return RetL { tipo: "none", val: "" };
+    }
     let ti = i;
     while i < r.len() && !es_espacio_c(r.char_at(i)) { i = i + 1; }
     let tok = trozo(r, ti, i - ti);
     let mut j = i;
     while j < r.len() && es_espacio_c(r.char_at(j)) { j = j + 1; }
     if j != r.len() { return RetL { tipo: "none", val: "" }; }
-    if tok.len() >= 3 && tok.char_at(0) == "%" && tok.char_at(1) == "t" && es_digito_c(tok.char_at(2)) {
-        let mut k = 2;
-        let mut ok = true;
-        while k < tok.len() {
-            if !es_digito_c(tok.char_at(k)) { ok = false; }
-            k = k + 1;
-        }
-        if ok { return RetL { tipo: "var", val: tok }; }
-    }
+    if es_palabra_pct(tok) { return RetL { tipo: "var", val: tok }; }
     if es_entero_simple(tok) { return RetL { tipo: "int", val: tok }; }
     if tok == "true" || tok == "false" { return RetL { tipo: "bool", val: tok }; }
     if es_float_lit(tok) { return RetL { tipo: "float", val: tok }; }
-    if tok.len() >= 2 {
-        let q = comilla_txt();
-        if tok.char_at(0) == q && tok.char_at(tok.len() - 1) == q {
-            let mut k = 1;
-            let mut ok = true;
-            while k < tok.len() - 1 {
-                let c = tok.char_at(k);
-                if c == "\\" {
-                    if k + 1 >= tok.len() - 1 { ok = false; }
-                    k = k + 2;
-                } else if c == q {
-                    ok = false;
-                    k = k + 1;
-                } else {
-                    k = k + 1;
-                }
-            }
-            if ok { return RetL { tipo: "str", val: tok }; }
-        }
-    }
     return RetL { tipo: "none", val: "" };
 }
 
@@ -3975,11 +3971,7 @@ fn emitir_opcion(nombre: str, texto: str) {
     emitir_lineas_txt(texto);
 }
 
-fn procesa_fichero_opt(rel: str) {
-    let mut ruta: String = String::nuevo();
-    ruta.push_str("G:/GENESIS/tests/paridad_buffy/ssa/");
-    ruta.push_str(rel);
-    let texto = leer_fichero(ruta.to_str());
+fn procesa_texto_opt(rel: str, texto: str) {
     emitir1("FICHERO|", rel);
     emitir_seccion("pliega", pliega_ssa(texto));
     emitir_seccion("alias", propaga_alias_ssa(texto));
@@ -3991,10 +3983,29 @@ fn procesa_fichero_opt(rel: str) {
     emitir_opcion("optimiza_ia", optimiza_ssa(texto, true, true));
 }
 
+fn procesa_fichero_opt(rel: str) {
+    let mut ruta: String = String::nuevo();
+    ruta.push_str("G:/GENESIS/tests/paridad_buffy/ssa/");
+    ruta.push_str(rel);
+    procesa_texto_opt(rel, leer_fichero(ruta.to_str()));
+}
+
+fn procesa_fichero_opt_extra(rel: str) {
+    let mut ruta: String = String::nuevo();
+    ruta.push_str("G:/GENESIS/stage1/casos_opt/");
+    ruta.push_str(rel);
+    procesa_texto_opt(rel, leer_fichero(ruta.to_str()));
+}
+
 fn main() -> i32 {
     emitir("STAGE1_OPT_SSA");
     procesa_fichero_opt("opt_basico.ssa");
     procesa_fichero_opt("opt_flotantes.ssa");
     procesa_fichero_opt("opt_ia.ssa");
+    procesa_fichero_opt_extra("opt_extra_alias.ssa");
+    procesa_fichero_opt_extra("opt_extra_dce.ssa");
+    procesa_fichero_opt_extra("opt_extra_egraph.ssa");
+    procesa_fichero_opt_extra("opt_extra_ia.ssa");
+    procesa_fichero_opt_extra("opt_extra_inline.ssa");
     return 0;
 }

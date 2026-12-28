@@ -1,0 +1,59 @@
+fn idvar(x: i32) -> i32 {
+    ret x
+}
+fn ret_param(x: i32) -> i32 {
+    ret %x
+}
+fn sum2(x: i32, x2: i32) -> i32 {
+    %t1 = + x, x2
+    ret %t1
+}
+fn siete() -> i32 {
+    ret 7
+}
+fn verdad() -> bool {
+    ret true
+}
+fn fl32() -> f32 {
+    ret 1.5
+}
+fn fl64() -> f64 {
+    ret 2.25
+}
+fn saluda() -> str {
+    ret "hola mundo"
+}
+fn espia(x: i32) -> str {
+    ret "x=%x fin"
+}
+fn cita() -> str {
+    ret "dice \"hola\""
+}
+fn nada(x: i32) -> void {
+    %t1 = + x, 1
+    ret void
+}
+fn cadena(x: i32) -> i32 {
+    %t1 = call sum2(x, 3)
+    %t2 = call siete()
+    %t3 = call verdad()
+    %t4 = call fl32()
+    %t5 = call fl64()
+    %t6 = call saluda()
+    %t7 = call espia(%t2)
+    %t8 = call cita()
+    %t10 = call ret_param(%t2)
+    call nada(%t2)
+    %t9 = + %t1, %t2
+    ret %t9
+}
+fn no_inline(x: i32) -> i32 {
+    %t1 = call sum2(x)
+    call siete()
+    %t2 = call noche(x)
+    ret %t1
+}
+fn main() -> i32 {
+    %t1 = call cadena(2)
+    ret %t1
+}

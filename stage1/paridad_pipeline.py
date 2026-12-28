@@ -197,13 +197,15 @@ def main():
     modulos = separar_modulos(r.stdout)
     fallos = 0
 
+    esperado_opt = _golden('golden_buffy_optimizador.json')
+    esperado_opt.update(paridad_opt.esperado_extra())
     pruebas = [
         ('cfg', paridad_cfg.parsear_salida, _golden('golden_buffy_cfg.json')),
         ('ssa', paridad_ssa.parsear_salida, _golden('golden_buffy_ssa.json')),
         ('efectos', paridad_efectos.parsear_salida, _golden('golden_buffy_efectos.json')),
         ('verificador', paridad_verificador.parsear_salida, esperado_verificador()),
         ('pases', paridad_pases.parsear_salida, _golden('golden_buffy_pases_ssa.json')),
-        ('optimizador', paridad_opt.parsear_salida, _golden('golden_buffy_optimizador.json')),
+        ('optimizador', paridad_opt.parsear_salida, esperado_opt),
     ]
     for nombre, parser, esperado in pruebas:
         if nombre not in modulos:

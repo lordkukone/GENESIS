@@ -10369,25 +10369,7 @@ fn pas_trozo(s: str, ini: i32, largo: i32) -> str {
 fn pas_es_etiqueta(s: str) -> bool {
     if s.len() < 3 || !s.ends_with(":") { return false; }
     let c0 = s.char_at(0);
-    if c0 == "." {
-        let mut i = 1;
-        while i < s.len() - 1 {
-            if !pas_es_word_c(s.char_at(i)) { return false; }
-            i = i + 1;
-        }
-        return true;
-    }
-    if !pas_es_letra_c(c0) { return false; }
-    let mut j = 1;
-    while j < s.len() - 1 {
-        if !pas_es_word_c(s.char_at(j)) { return false; }
-        j = j + 1;
-    }
-    return true;
-}
-
-fn pas_es_label_punto(s: str) -> bool {
-    if s.len() < 3 || !s.starts_with(".") || !s.ends_with(":") { return false; }
+    if c0 != "." && !pas_es_letra_c(c0) { return false; }
     let mut i = 1;
     while i < s.len() - 1 {
         if !pas_es_word_c(s.char_at(i)) { return false; }
@@ -10557,15 +10539,6 @@ fn pas_lista_contiene(lista: &Vec<str>, tok: str) -> bool {
     return false;
 }
 
-fn pas_lista_indice(lista: &Vec<str>, tok: str) -> i32 {
-    let mut i = 0;
-    while i < lista.len() {
-        if lista[i] == tok { return i; }
-        i = i + 1;
-    }
-    return -1;
-}
-
 fn pas_es_asig(s: str) -> bool {
     if s.len() < 4 || s.char_at(0) != "%" { return false; }
     return s.index_of(" = ") > 0;
@@ -10704,7 +10677,6 @@ fn pas_construir_cfg(lineas: &Vec<str>) -> pas_Cfg {
                 if bi + 1 < nb {
                     scsv = pas_csv_anade(scsv, c.nom[bi + 1]);
                 }
-            } else if term.starts_with("ret") || term.starts_with("panic") {
             }
         } else if bi + 1 < nb {
             scsv = pas_csv_anade(scsv, c.nom[bi + 1]);
@@ -10843,12 +10815,10 @@ fn pas_operand_lat(ref: str, vs: &pas_Vals) -> pas_Lat {
     if t == "true" { return pas_lat_c(1, "bool"); }
     if t == "false" { return pas_lat_c(0, "bool"); }
     if pas_es_palabra_ref(t) {
-        if t.starts_with("%t") && pas_es_tvar(t) { return pas_vals_get(vs, t); }
-        if pas_vals_get(vs, t).k != "u" { return pas_vals_get(vs, t); }
-        if pas_es_tvar(t) { return pas_lat_u(); }
-        return pas_lat_o();
+        if pas_es_tvar(t) { return pas_vals_get(vs, t); }
+        let v = pas_vals_get(vs, t);
+        if v.k != "u" { return v; }
     }
-    if t.starts_with("%") { return pas_lat_o(); }
     return pas_lat_o();
 }
 
@@ -11475,7 +11445,7 @@ fn pas_transforma_sccp(header: str, cuerpo: &Vec<str>) -> pas_Res {
     return pas_Res { texto: pas_une_lineas(&out), cambios: cambios };
 }
 
-fn pas_procesa_sccp(texto: str) -> pas_Res {
+fn pas_procesa_pases(texto: str, modo: i32) -> pas_Res {
     let ls = pas_lineas_texto(texto);
     let mut out: Vec<str> = Vec<str>::nuevo();
     let mut cambios = 0;
@@ -11490,7 +11460,9 @@ fn pas_procesa_sccp(texto: str) -> pas_Res {
                 cuerpo.push(ls[j]);
                 j = j + 1;
             }
-            let r = pas_transforma_sccp(header, &cuerpo);
+            let mut r = pas_Res { texto: "", cambios: 0 };
+            if modo == 0 { r = pas_transforma_sccp(header, &cuerpo); }
+            else { r = pas_transforma_cse(&cuerpo); }
             cambios = cambios + r.cambios;
             out.push(header);
             let nl = pas_lineas_de_txt(r.texto);
@@ -11505,6 +11477,8 @@ fn pas_procesa_sccp(texto: str) -> pas_Res {
     }
     return pas_Res { texto: pas_une_lineas(&out), cambios: cambios };
 }
+
+fn pas_procesa_sccp(texto: str) -> pas_Res { return pas_procesa_pases(texto, 0); }
 
 fn pas_clave_cse(s: str, dest: &mut str) -> str {
     if !pas_es_asig(s) { return ""; }
@@ -11590,7 +11564,7 @@ fn pas_clave_cse(s: str, dest: &mut str) -> str {
     return "";
 }
 
-struct pas_CseDom { reach: Vec<i32>, idom: Vec<i32>, hijos: Vec<str> }
+struct pas_CseDom { reach: Vec<i32>, hijos: Vec<str> }
 
 fn pas_cse_ord_ascii(c: str) -> i32 {
     mut s: String = String::nuevo();
@@ -11724,7 +11698,7 @@ fn pas_cse_dominadores(c: &pas_Cfg) -> pas_CseDom {
         }
         bi = bi + 1;
     }
-    return pas_CseDom { reach: reach, idom: idom, hijos: hijos };
+    return pas_CseDom { reach: reach, hijos: hijos };
 }
 
 fn pas_cse_recorre(c: &pas_Cfg, bi: i32, du: &pas_CseDom, claves: &mut Vec<str>, dests: &mut Vec<str>, textos: &mut Vec<str>) -> i32 {
@@ -11829,36 +11803,7 @@ fn pas_transforma_cse(cuerpo: &Vec<str>) -> pas_Res {
     return pas_Res { texto: pas_une_lineas(&out), cambios: cambios };
 }
 
-fn pas_procesa_cse(texto: str) -> pas_Res {
-    let ls = pas_lineas_texto(texto);
-    let mut out: Vec<str> = Vec<str>::nuevo();
-    let mut cambios = 0;
-    let mut i = 0;
-    while i < ls.len() {
-        let s = pas_recorta(ls[i]);
-        if s.starts_with("fn ") {
-            let header = ls[i];
-            let mut cuerpo: Vec<str> = Vec<str>::nuevo();
-            let mut j = i + 1;
-            while j < ls.len() && pas_recorta(ls[j]) != "}" {
-                cuerpo.push(ls[j]);
-                j = j + 1;
-            }
-            let r = pas_transforma_cse(&cuerpo);
-            cambios = cambios + r.cambios;
-            out.push(header);
-            let nl = pas_lineas_de_txt(r.texto);
-            let mut k = 0;
-            while k < nl.len() { out.push(nl[k]); k = k + 1; }
-            if j < ls.len() { out.push(ls[j]); }
-            i = j + 1;
-        } else {
-            out.push(ls[i]);
-            i = i + 1;
-        }
-    }
-    return pas_Res { texto: pas_une_lineas(&out), cambios: cambios };
-}
+fn pas_procesa_cse(texto: str) -> pas_Res { return pas_procesa_pases(texto, 1); }
 
 fn pas_contiene_llamada(s: str) -> bool {
     let mut desde = 0;
@@ -11890,7 +11835,7 @@ fn pas_resumen_ssa(texto: str) -> pas_Resumen {
         if s == "" || s.starts_with(";") || s.starts_with("#") || s == "}" {
         } else if s.starts_with("fn ") {
             r.funciones = r.funciones + 1;
-        } else if pas_es_label_punto(s) {
+        } else if pas_es_etiqueta(s) && s.starts_with(".") {
             r.bloques = r.bloques + 1;
         } else {
             r.lineas = r.lineas + 1;
@@ -14715,8 +14660,8 @@ fn opt_parse_firma_fn_linea(bl: str) -> opt_FirmaLine {
     let mut i = 0;
     while i < bl.len() && opt_es_espacio_c(bl.char_at(i)) { i = i + 1; }
     let indent = opt_trozo(bl, 0, i);
-    if !bl.starts_with("firma_fn ") { return opt_FirmaLine { ok: false, indent: "", nombre: "", resto: "" }; }
-    let mut j = 9;
+    if i + 9 > bl.len() || opt_trozo(bl, i, 9) != "firma_fn " { return opt_FirmaLine { ok: false, indent: "", nombre: "", resto: "" }; }
+    let mut j = i + 9;
     let ini = j;
     while j < bl.len() && opt_es_word_c(bl.char_at(j)) { j = j + 1; }
     if j == ini || j >= bl.len() || bl.char_at(j) != ":" {
@@ -15652,44 +15597,40 @@ fn opt_clasifica_ret(r: str) -> opt_RetL {
     let w0 = i;
     while i < r.len() && opt_es_espacio_c(r.char_at(i)) { i = i + 1; }
     if i == w0 { return opt_RetL { tipo: "none", val: "" }; }
+    let qret = opt_comilla_txt();
+    if i < r.len() && r.char_at(i) == qret {
+        let q0 = i;
+        let mut k = i + 1;
+        let mut ok = true;
+        let mut cerrado = false;
+        while k < r.len() && ok && !cerrado {
+            let c = r.char_at(k);
+            if c == "\\" {
+                if k + 1 >= r.len() { ok = false; k = r.len(); }
+                else { k = k + 2; }
+            } else if c == qret {
+                k = k + 1;
+                cerrado = true;
+                let mut j = k;
+                while j < r.len() && opt_es_espacio_c(r.char_at(j)) { j = j + 1; }
+                if j != r.len() { ok = false; }
+            } else {
+                k = k + 1;
+            }
+        }
+        if ok && cerrado { return opt_RetL { tipo: "str", val: opt_trozo(r, q0, k - q0) }; }
+        return opt_RetL { tipo: "none", val: "" };
+    }
     let ti = i;
     while i < r.len() && !opt_es_espacio_c(r.char_at(i)) { i = i + 1; }
     let tok = opt_trozo(r, ti, i - ti);
     let mut j = i;
     while j < r.len() && opt_es_espacio_c(r.char_at(j)) { j = j + 1; }
     if j != r.len() { return opt_RetL { tipo: "none", val: "" }; }
-    if tok.len() >= 3 && tok.char_at(0) == "%" && tok.char_at(1) == "t" && opt_es_digito_c(tok.char_at(2)) {
-        let mut k = 2;
-        let mut ok = true;
-        while k < tok.len() {
-            if !opt_es_digito_c(tok.char_at(k)) { ok = false; }
-            k = k + 1;
-        }
-        if ok { return opt_RetL { tipo: "var", val: tok }; }
-    }
+    if opt_es_palabra_pct(tok) { return opt_RetL { tipo: "var", val: tok }; }
     if opt_es_entero_simple(tok) { return opt_RetL { tipo: "int", val: tok }; }
     if tok == "true" || tok == "false" { return opt_RetL { tipo: "bool", val: tok }; }
     if opt_es_float_lit(tok) { return opt_RetL { tipo: "float", val: tok }; }
-    if tok.len() >= 2 {
-        let q = opt_comilla_txt();
-        if tok.char_at(0) == q && tok.char_at(tok.len() - 1) == q {
-            let mut k = 1;
-            let mut ok = true;
-            while k < tok.len() - 1 {
-                let c = tok.char_at(k);
-                if c == "\\" {
-                    if k + 1 >= tok.len() - 1 { ok = false; }
-                    k = k + 2;
-                } else if c == q {
-                    ok = false;
-                    k = k + 1;
-                } else {
-                    k = k + 1;
-                }
-            }
-            if ok { return opt_RetL { tipo: "str", val: tok }; }
-        }
-    }
     return opt_RetL { tipo: "none", val: "" };
 }
 
@@ -15944,11 +15885,7 @@ fn opt_emitir_opcion(nombre: str, texto: str) {
     opt_emitir_lineas_txt(texto);
 }
 
-fn opt_procesa_fichero_opt(rel: str) {
-    let mut ruta: String = String::nuevo();
-    ruta.push_str("G:/GENESIS/tests/paridad_buffy/ssa/");
-    ruta.push_str(rel);
-    let texto = leer_fichero(ruta.to_str());
+fn opt_procesa_texto_opt(rel: str, texto: str) {
     opt_emitir1("FICHERO|", rel);
     opt_emitir_seccion("pliega", opt_pliega_ssa(texto));
     opt_emitir_seccion("alias", opt_propaga_alias_ssa(texto));
@@ -15960,11 +15897,30 @@ fn opt_procesa_fichero_opt(rel: str) {
     opt_emitir_opcion("optimiza_ia", opt_optimiza_ssa(texto, true, true));
 }
 
+fn opt_procesa_fichero_opt(rel: str) {
+    let mut ruta: String = String::nuevo();
+    ruta.push_str("G:/GENESIS/tests/paridad_buffy/ssa/");
+    ruta.push_str(rel);
+    opt_procesa_texto_opt(rel, leer_fichero(ruta.to_str()));
+}
+
+fn opt_procesa_fichero_opt_extra(rel: str) {
+    let mut ruta: String = String::nuevo();
+    ruta.push_str("G:/GENESIS/stage1/casos_opt/");
+    ruta.push_str(rel);
+    opt_procesa_texto_opt(rel, leer_fichero(ruta.to_str()));
+}
+
 fn opt_main_orig() -> i32 {
     opt_emitir("STAGE1_OPT_SSA");
     opt_procesa_fichero_opt("opt_basico.ssa");
     opt_procesa_fichero_opt("opt_flotantes.ssa");
     opt_procesa_fichero_opt("opt_ia.ssa");
+    opt_procesa_fichero_opt_extra("opt_extra_alias.ssa");
+    opt_procesa_fichero_opt_extra("opt_extra_dce.ssa");
+    opt_procesa_fichero_opt_extra("opt_extra_egraph.ssa");
+    opt_procesa_fichero_opt_extra("opt_extra_ia.ssa");
+    opt_procesa_fichero_opt_extra("opt_extra_inline.ssa");
     return 0;
 }
 
