@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
-"""Ejecuta las 28 suites documentadas y resume el resultado de cada una.
+"""Ejecuta las 32 suites de SUITES y resume el resultado de cada una.
+
+Agrupa las 28 suites de CPU/CI y las 4 suites independientes (correr_ia.py,
+correr_lifetimes.py, correr_mapa_kv.py y correr_matmul.py, esta última de
+hardware/GPU opcional). Si matmul informa SKIP por falta de nvcc/GPU, se
+marca como omitida y no cuenta como fallo.
 
 Uso:
     PYTHONDONTWRITEBYTECODE=1 python tests/correr_suites.py
     PYTHONDONTWRITEBYTECODE=1 python tests/correr_suites.py --actualizar-docs
     PYTHONDONTWRITEBYTECODE=1 python tests/correr_suites.py --verbose
 
-Devuelve 0 si todas las suites terminan en verde y 1 si alguna falla.
+Devuelve 0 si no hay fallos y 1 si alguna suite falla.
 Con --actualizar-docs solo modifica README.md y docs/ESTADO_REAL.md cuando
-todas las suites pasan; actualiza los conteos medidos en sus tablas y resumen.
+no hay fallos; actualiza los conteos medidos en sus tablas y resumen.
 """
 from __future__ import annotations
 
@@ -203,6 +208,11 @@ SUITES = [
     {'clave': 'tipos_ir', 'script': 'tests/correr_tipos_ir.py', 'parser': _parse_tipos_ir},
     {'clave': 'span', 'script': 'tests/correr_span.py', 'parser': _parse_span},
     {'clave': 'carencias', 'script': 'tests/correr_carencias.py', 'parser': _parse_carencias},
+    {'clave': 'ia', 'script': 'tests/correr_ia.py', 'parser': _parse_referencias},
+    {'clave': 'lifetimes', 'script': 'tests/correr_lifetimes.py', 'parser': _parse_referencias},
+    {'clave': 'mapa_kv', 'script': 'tests/correr_mapa_kv.py', 'parser': _parse_referencias},
+    {'clave': 'matmul', 'script': 'tests/correr_matmul.py', 'parser': _parse_pruebas,
+     'opcional': True, 'hardware': 'GPU'},
 ]
 
 RUTA_A_CLAVE = {s['script']: s['clave'] for s in SUITES}
@@ -242,13 +252,20 @@ def ejecutar_suite(suite, verbose=False):
         error = str(exc)
     ok = rc == 0 and error is None and datos.get('fallos', 0) == 0
     resumen = datos.get('resumen', 'sin resumen')
+    omitida = False
+    if ok and suite.get('opcional'):
+        for linea in salida.splitlines():
+            if linea.strip().startswith('SKIP:'):
+                omitida = True
+                resumen = linea.strip()
+                break
     if error:
         resumen += ' (%s)' % error
     if verbose:
         print(salida, end='' if salida.endswith('\n') else '\n')
     return {
         'clave': suite['clave'], 'script': suite['script'], 'rc': rc,
-        'ok': ok, 'resumen': resumen, 'datos': datos,
+        'ok': ok, 'omitida': omitida, 'resumen': resumen, 'datos': datos,
         'duracion': duracion, 'salida': salida, 'error': error,
     }
 
@@ -450,17 +467,26 @@ def main():
     for i, suite in enumerate(SUITES, 1):
         r = ejecutar_suite(suite, verbose=args.verbose)
         resultados.append(r)
-        estado = 'OK   ' if r['ok'] else 'FALLO'
+        if r['omitida']:
+            estado = 'SKIP '
+        elif r['ok']:
+            estado = 'OK   '
+        else:
+            estado = 'FALLO'
         print('[%2d/%d] %s %-34s %s (%.1fs)' % (
             i, total, estado, r['script'], r['resumen'], r['duracion']), flush=True)
         if not r['ok'] and not args.verbose:
             lineas = r['salida'].splitlines()
             for linea in lineas[-12:]:
                 print('         | %s' % linea)
-    verdes = sum(1 for r in resultados if r['ok'])
+    verdes = sum(1 for r in resultados if r['ok'] and not r['omitida'])
+    omitidas = [r['script'] for r in resultados if r['omitida']]
     fallidas = [r['script'] for r in resultados if not r['ok']]
     print()
-    print('Resumen: %d/%d suites en verde · %d con fallos' % (verdes, total, len(fallidas)))
+    print('Resumen: %d/%d suites en verde · %d opcionales omitidas · %d con fallos' % (
+        verdes, total, len(omitidas), len(fallidas)))
+    if omitidas:
+        print('Suites opcionales omitidas: %s' % ', '.join(omitidas))
     if fallidas:
         print('Suites con fallos: %s' % ', '.join(fallidas))
     if args.actualizar_docs:

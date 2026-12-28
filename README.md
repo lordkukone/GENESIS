@@ -49,14 +49,14 @@ fn main() -> i32 {
 
 ## Estado (lo medido)
 
-Medido el 28/12/2026 en el estado actual de `G:/GENESIS`. El runner `tests/correr_suites.py` agrupa 28 suites de CPU/CI: 23 están en verde y 5 quedan fuera de los conteos verdes (`correr_tests.py`, `correr_tests_llvm.py`, `correr_tests_ssa.py` y `correr_diferencial.py` por `fn_retorno_fn.gen` / `__gen_mem_free_ptr`; `correr_tipos_ir.py` por golden desactualizado de `closure_anidada.gen`).
+Medido el 28/12/2026 en el estado actual de `G:/GENESIS`. El runner `tests/correr_suites.py` agrupa las 32 suites de `SUITES`: las 28 suites de CPU/CI y las 4 suites independientes. De las 28 de CPU/CI, 23 están en verde y 5 quedan fuera de los conteos verdes (`correr_tests.py`, `correr_tests_llvm.py`, `correr_tests_ssa.py` y `correr_diferencial.py` por `fn_retorno_fn.gen` / `__gen_mem_free_ptr`; `correr_tipos_ir.py` por golden desactualizado de `closure_anidada.gen`). Las 3 independientes de CPU están en verde y `correr_matmul.py` es hardware/GPU opcional.
 
-Criterio de conteo: en `tests/` hay 33 scripts `correr_*.py`: el runner `correr_suites.py` y 32 suites. El runner solo agrupa las 28 suites de la lista `SUITES` de `correr_suites.py`. Quedan fuera 4 suites independientes:
+Criterio de conteo: en `tests/` hay 33 scripts `correr_*.py`: el runner `correr_suites.py` y 32 suites. Las 32 suites están en la lista `SUITES`: 28 suites de CPU/CI y 4 independientes:
 
 - `tests/correr_ia.py` — IA verificada (reglas aceptadas/rechazadas/aplicables, aplicador y speedup): 12/12 OK.
 - `tests/correr_lifetimes.py` — lifetimes en structs (campos `&T`/`&mut T`): 32/32 OK.
 - `tests/correr_mapa_kv.py` — `Mapa<K, V>` con claves y valores `i32`/`str`: 18/18 OK.
-- `tests/correr_matmul.py` — kernels matmul frente a cuBLAS en GPU (exige `nvcc` y RTX 5070; sin GPU informa SKIP): suite de hardware, no de CPU/CI; no se ejecutó en esta revisión.
+- `tests/correr_matmul.py` — kernels matmul frente a cuBLAS en GPU (exige `nvcc` y RTX 5070; 13/13 en la RTX 5070 el 28/12/2026; sin GPU informa SKIP): suite de hardware/GPU opcional, no cuenta como fallo si se omite.
 
 | Área | Resultado |
 |---|---|
