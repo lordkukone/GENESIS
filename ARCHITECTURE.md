@@ -4,8 +4,10 @@ Fecha: 23/12/2026 · Rama: `feat/genesis-arquitectura-10`.
 
 Este documento describe la arquitectura **real** del compilador en este estado.
 No es la especificación futura; lo aspiracional está en `ROADMAP.md` y en
-`docs/GENESIS_LANGUAGE_SPEC.md`. Estado medido actual: 21 suites en verde;
-cifras completas en `README.md` y `docs/ESTADO_REAL.md`.
+`docs/GENESIS_LANGUAGE_SPEC.md`. Estado medido actual: 23 suites de CPU/CI en
+verde de 28 del runner (5 fuera de los conteos verdes; más 4 suites
+independientes; ver `README.md`); cifras completas en `README.md` y
+`docs/ESTADO_REAL.md`.
 
 ## Pipeline real
 
@@ -82,8 +84,10 @@ está en `docs/GENESIS_PLAN_10.md`.
 - Traducción segura a C/LLVM con los fallbacks históricos y helpers i32
   (`I32_MIN`, `I32_MAX`, `cabe_i32`, `div_entera`).
 - Pruebas de equivalencia y API en `tests/correr_tipos_comun.py` (32 pruebas);
-  `tests/correr_tipos_ir.py` (9 pruebas) compara hashes SHA-256 y longitudes de
-  IR, C y LLVM para los 65 programas válidos contra `tests/golden_tipos_ir.json`.
+  `tests/correr_tipos_ir.py` (10 pruebas) compara hashes SHA-256 y longitudes de
+  IR, C y LLVM para los 84 programas válidos con `main` contra
+  `tests/golden_tipos_ir.json`; en este árbol el golden está desactualizado por
+  `closure_anidada.gen` (fuera de los conteos verdes).
 - `src/tipos/gen_tipos_comun.py` es solo una reexportación compatible de
   `gen_tipos_ir`.
 
@@ -141,15 +145,34 @@ está en `docs/GENESIS_PLAN_10.md`.
   pánico aritmético, conserva operaciones con pánico potencial y retira solo
   llamadas directas descartables; `optimiza_ssa` verifica su salida con
   efectos.
-- Pruebas en `tests/correr_efectos.py` (59 pruebas).
+- Pruebas en `tests/correr_efectos.py` (69 pruebas).
 
-### Memoria mutable y ownership mínimo
+### Memoria mutable, ownership, COPY/MOVE y referencias
 
 - `a[i] = v`, `p.x = v`, `a[i].x = v` y compuestos; la raíz debe ser `mut`.
 - Índices constantes fuera de rango se rechazan en semántica; los dinámicos
   usan `getindex`/`setindex` con comprobación de límites en C/LLVM/SSA.
-- Arrays y structs se copian por valor: no hay referencias ni alias mutables.
-- Pruebas en `tests/correr_memoria.py` (24 pruebas).
+- COPY/MOVE: son Copy los escalares, las referencias, `fn` sin captura (fuera
+  de parámetros) y los agregados solo de Copy sin `fn`; son Move `String`,
+  `Buffer`, `Vec<T>`, closures con captura, structs con referencias, agregados
+  con Move o referencias y agregados con `fn`. Mover invalida el origen, también
+  al mover un campo/elemento o pasar el contenedor; los parámetros `fn` son Move
+  en el cuerpo de la función. `liberar`/`libre`/`free` consume, `clonar`/`clone`
+  copia explícitamente y mover un struct con referencias transfiere sus
+  préstamos; el análisis de ramas y bucles es conservador.
+- Referencias `&T`/`&mut T`: parámetros ref con ABI oculta `__refret_<fn>` para
+  `&mut` sin retorno ref, NLL por último uso y retorno de referencias con
+  origen verificado (un único parámetro ref o `self`; `ref__T` en IR/C/LLVM).
+  Límites: sin lifetimes nominales ni sintaxis de lifetime, sin elegir origen
+  entre varios parámetros ref, sin referencias en campos/agregados/arrays/`fn`
+  ni capturadas en closures, y sin borrow checker completo tipo Rust.
+- Golden de tipos IR: `tests/correr_tipos_ir.py` (10 pruebas) compara SHA-256 y
+  longitud de IR/C/LLVM de los 84 programas válidos con `main` contra
+  `tests/golden_tipos_ir.json`; en este árbol el golden está desactualizado
+  por `closure_anidada.gen` (fuera de los conteos verdes); no cubre SSA,
+  errores ni ejecución.
+- Pruebas en `tests/correr_memoria.py` (86), `tests/correr_referencias.py`
+  (167) y `tests/correr_tipos_ir.py` (10, pendiente de golden).
 
 ### IR textual (`src/ir/gen_ir.py`)
 
@@ -249,11 +272,7 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
 
 ### Backends GPU/RT y runtime
 
-- `src/backends/cuda/gen_cuda.py` genera para `gpu(cuda)` un `.cu` que usa
-  `genesis_pipeline.hpp` (`genesis::FramePipeline` en modo binario) y
-  `genesis_build.py` lo compila con nvcc; `gpu(tensor)` conserva su plantilla
-  `wmma` separada. No se bajan a la IR principal; las suites de CPU ignoran el
-  bloque y hay una suite GPU aparte (`tests/correr_gpu_buffering.py`).
+- `gpu(cuda)`, `gpu(tensor)` y `rt` simbólico se bajan a IR (`gpu_map`/`gpu_matmul`/`gpu_nop`), pasan por verificador, efectos, SSA, optimizador y diferencial C/LLVM/SSA+LLVM; `src/backends/cuda/gen_cuda.py` genera el `.cu` desde IR (plantilla con `genesis_pipeline.hpp`/`genesis::FramePipeline` para `cuda`/`rt` y `wmma` para Tensor Cores) y `genesis_build.py` lo compila con nvcc. Los backends de host tratan las operaciones GPU como comentario/no-op; hay suites CPU (`tests/correr_gpu_ir.py`) y GPU aparte (`tests/correr_gpu_buffering.py`).
 - `src/backends/vulkan/` es un backend gráfico real independiente (fase 2
   inicial): ventana Win32 propia, swapchain Vulkan con FIFO/MAILBOX/IMMEDIATE,
   dynamic rendering, shaders SPIR-V, `VK_EXT_present_timing`, timestamps
@@ -262,21 +281,21 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
   `benchmarks/bench_graphics.py`. No se baja desde el lenguaje ni forma parte de
   `gpu(cuda)`/`gpu(tensor)`/`rt { }`; ver `docs/OMEGA_GRAPHICS.md`.
 - `src/backends/tensor/` y `src/backends/rt/` contienen prototipos/artefactos
-  de medición; no están integrados en el pipeline.
+  de medición; no están integrados como motores completos en el pipeline.
 - `src/runtime/gen_runtime.py` reparte ejecución con rutas fijas de Windows y
   WinRM; no es un runtime multiplicador ni un scheduler portátil.
-- `gpu(...)` y `rt { }` se reconocen, pero en CPU se tratan como bloques no
-  bajados o se ignoran; no se debe afirmar control directo de Tensor/RT Cores
-  desde el pipeline principal.
+- `gpu(cuda)`, `gpu(tensor)` y `rt { }` simbólico se bajan a IR; en CPU los
+  kernels se tratan como comentario/no-op y no se debe afirmar control directo
+  de Tensor/RT Cores desde el pipeline principal.
 
 ### Pruebas y tooling
 
 - `tests/programas/*.gen` con comentarios `// esperado: N`, `// error: tipo`,
   `// panico: mensaje`, `// argv:`.
 - `tests/correr_verificador_ast.py` (17 pruebas), `tests/correr_fuzz.py`
-  (24 pruebas con semilla fija, diferencial generado con enums/match y negativos, y optimización con efectos),
+  (29 pruebas con semilla fija, diferencial generado con enums/match y negativos, fuzzer diferencial SSA crudo vs SSA-opt y optimización con efectos),
   `tests/correr_tipos_comun.py` (32 pruebas de mapas/helpers de tipos y payloads
-  `fn`) y `tests/correr_tipos_ir.py` (9 pruebas con golden de IR/C/LLVM para 65 programas).
+  `fn`) y `tests/correr_tipos_ir.py` (10 pruebas de golden de IR/C/LLVM para 84 programas; pendiente de actualizar en este árbol).
 - Runners C, LLVM, SSA+LLVM, diferencial, verificador y optimizador; el runner
   diferencial compara código de salida y salida impresa entre C, LLVM y
   SSA+LLVM; `correr_optimizador.py` prueba los pases y ejecuta C optimizado;
@@ -290,7 +309,7 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
 - `src/ast_api.py` ofrece lectura/escritura/edicion y simbolos del AST;
   `src/tools/gen_format.py`, `gen_lsp.py` (completo: definicion, referencias,
   rename, code actions, hover, autocompletado y diagnosticos), `gen_mcp.py`
-  (MCP por stdio con nueve herramientas), `gen_repair.py` (reparacion y
+  (MCP por stdio con diez herramientas), `gen_repair.py` (reparacion y
   refactorizacion verificadas), `gen_explica.py` (explicaciones comprobadas),
   `gen_cli.py` y `gen_pkg.py` no tocan el pipeline de compilacion. Faltan
   debugger/profiler dedicados, documentacion automatica, resolucion de paquetes
@@ -298,7 +317,7 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
 - `src/ir/gen_ia_loop.py` valida y aplica reglas de `ia_verificada.py` dentro
   de `optimiza_ssa`; `mini_superoptimizador.py` y `stoke_mini.py` siguen
   aislados.
-- `tests/correr_agentes.py` (84 pruebas) cubre AST, reparacion/refactorizacion,
+- `tests/correr_agentes.py` (115 pruebas) cubre AST, reparacion/refactorizacion,
   explicaciones, bucle IA, LSP completo (unidad y protocolo), MCP (directo y
   protocolo) y comandos CLI nuevos.
 - `benchmarks/bench_compilador.py` mide compilación (parser, tipos, IR,

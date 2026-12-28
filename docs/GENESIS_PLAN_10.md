@@ -16,13 +16,13 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 
 | Suite | Resultado actual |
 |---|---|
-| C (`correr_tests.py`) | 108 tests · 0 fallos (84 compilados + `lib.gen` saltado + 23 errores) |
-| LLVM (`correr_tests_llvm.py`) | 108 OK · 0 fallos · 0 no soportados · regresiones 9/9 |
-| SSA+LLVM (`correr_tests_ssa.py`) | 108 OK · 0 fallos · 39 nodos `phi` · regresiones 5/5 · valores 22/22 |
-| Diferencial (`correr_diferencial.py`) | 108/108 C vs LLVM vs SSA+LLVM · argv 1/1 |
+| C (`correr_tests.py`) | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; fuera de los conteos verdes |
+| LLVM (`correr_tests_llvm.py`) | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; regresiones 9/9 verdes; fuera de los conteos verdes |
+| SSA+LLVM (`correr_tests_ssa.py`) | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; 39 nodos `phi`, regresiones 5/5 y valores 22/22 verdes; fuera de los conteos verdes |
+| Diferencial (`correr_diferencial.py`) | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; argv 1/1 verde; fuera de los conteos verdes |
 | Verificador (`correr_verificador.py`) | 85/85 IR válidas normal, optimizada y SSA con y sin efectos · 45 negativos · 5 regresiones CFG · 10 regresiones de efectos + 4 temporales (IR108/IR109) |
 | Optimizador (`correr_optimizador.py`) | 76/76 · plegado de enteros/bool/flotantes y casts, alias y `phi` triviales, DCE a punto fijo con `phi`, inlining encadenado de un bloque, DCE asistido por efectos en slots y SSA (incluye `while`, índice, negación y escrituras funcionales), verificación de efectos y compatibilidad sin efectos |
-| Pases SSA (`correr_pases_ssa.py`) | 25/25 |
+| Pases SSA (`correr_pases_ssa.py`) | 29/29 |
 | Constantes (`correr_constantes.py`) | 100/100 · incluye IR104, bordes 0/31 de `<<`/`>>`, desbordamiento/negativos definidos sin UB y pánicos de desplazamientos y casts flotante→i32 |
 | Genéricos y structs genéricos (`correr_genericos.py`) | 119/119 |
 | Tipo array (`correr_arrays.py`) | 24/24 |
@@ -34,16 +34,16 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 | Fuzzing y propiedades (`correr_fuzz.py`) | 29/29 (incluye generación de programas con enums/match, todas las variantes positivas y negativos, y fuzzer diferencial C/LLVM/SSA/SSA-opt de SSA crudo vs SSA-opt) |
 | Fuzzing del verificador (`correr_fuzz_verificador.py`) | 400 casos OK |
 | Tipos comunes (`correr_tipos_comun.py`) | 32/32 |
-| Tipos IR (`correr_tipos_ir.py`) | 10/10 · golden 84/84 |
+| Tipos IR (`correr_tipos_ir.py`) | No verde en este árbol: golden desactualizado para `closure_anidada.gen` en IR/C/LLVM; fuera de los conteos verdes |
 | Span del AST (`correr_span.py`) | OK |
 | Biblioteca estándar mínima (`correr_stdlib.py`) | 34/34 |
 | Mapa<K, V> (`correr_mapa_kv.py`) | 18/18 |
-| Referencias inmutables y mutables (`correr_referencias.py`) | 141/141 |
+| Referencias inmutables y mutables (`correr_referencias.py`) | 167/167 |
 | Lifetimes (`correr_lifetimes.py`) | 32/32 |
-| Memoria mutable y ownership mínimo (`correr_memoria.py`) | 48/48 |
+| Memoria mutable y ownership mínimo (`correr_memoria.py`) | 86/86 |
 | Efectos y paralelismo (`correr_efectos.py`) | 69/69 (etapa 1 y regresiones de integración de la etapa 2) |
-| Buffering GPU (`correr_gpu_buffering.py`) | 56/56 (incluye `adaptive` y `--reeval` en biblioteca, banco y `gpu(cuda)`) |
-| Gráficos Vulkan (`correr_graphics_vulkan.py`) | 21/21 en la corrida del 26/12/2026 |
+| Buffering GPU (`correr_gpu_buffering.py`) | 48/48 (incluye `adaptive` y `--reeval` en biblioteca, banco y `gpu(cuda)`) |
+| Gráficos Vulkan (`correr_graphics_vulkan.py`) | 24/24 en la corrida del 27/12/2026 |
 | GPU/RT a IR (`correr_gpu_ir.py`) | 37/37 |
 | Carencias (`correr_carencias.py`) | 15/15 |
 
@@ -73,7 +73,7 @@ hizo commit ni push.
 | Backend C | `src/compiler/gen_c.py` | 617 | Traduce IR a C; comprobaciones de límites, división/resto y overflow en ejecución; compila con gcc; mapa `TIPO_C` común |
 | Backend LLVM | `src/compiler/gen_llvm.py` | 1043 | Genera LLVM IR textual; `phi`, `zero` como `freeze`, `insertvalue`/`extractvalue`, `alloca` en `entry` para índices dinámicos, llamadas indirectas SSA, helpers de pánico; compila con clang; mapa `TIPO_LLVM` común |
 | Build/runtime | `src/compiler/genesis_build.py`, `src/runtime/gen_runtime.py` | 201 | Build directo y reparto con rutas fijas de Windows/WinRM; no es un runtime paralelo ni portátil |
-| GPU CUDA | `src/backends/cuda/` | 338 + C++ | `gpu(cuda)` directo con biblioteca de buffering; `gpu(tensor)` con plantilla `wmma` separada; no baja a la IR principal |
+| GPU CUDA | `src/backends/cuda/` | 338 + C++ | `gpu(cuda)`/`gpu(tensor)` bajan a IR (`gpu_map`/`gpu_matmul`) y `genesis_build.py` genera el `.cu` desde IR (buffering o `wmma`); los backends de host no ejecutan los kernels |
 | Gráficos Vulkan | `src/backends/vulkan/` | C++/Python | Backend gráfico independiente: ventana Win32, swapchain, shaders SPIR-V, timings, entrada sintética; no integrado al lenguaje |
 | Herramientas | `src/ast_api.py`, `src/tools/` | — | API de lectura/escritura/edición del AST y símbolos; formateador, LSP completo (definición, referencias, rename, code actions, hover, autocompletado, diagnósticos), MCP propio por stdio, CLI, paquetes, reparación/refactorización, explicaciones verificadas y agente programador con ciclo completo (`gen_agente.py`) |
 | Optimización con IA | `src/ir/gen_ia_loop.py`, `ia_verificada.py`, `mini_egraph.py`, `mini_superoptimizador.py`, `stoke_mini.py` | — | `gen_ia_loop` integra el bucle IA verificado en `optimiza_ssa` (6 reglas aceptadas, 3 rechazadas, 3 aplicables); `mini_superoptimizador.py` y `stoke_mini.py` siguen aislados |
@@ -96,14 +96,14 @@ módulo de efectos.
 **Parcial**
 - Sistema de tipos: faltan const generics, associated types, tipos de efectos en sintaxis, refinement/units/SIMD/tensores nativos, inferencia global.
 - Traits: sin despacho dinámico, sin resolución de ambigüedades compleja, sin funciones/métodos genéricos como valor.
-- Memoria: hay asignación indexada mutable, ownership mínimo (raíz `mut`, límites y copia por valor), referencias `&T`/`&mut T`, préstamos con NLL y lifetimes verificables; faltan lifetimes nominales, punteros reales, borrowing completo, RAII, heap/allocators, `unsafe` y verificación de memoria completa.
+- Memoria: hay asignación indexada mutable, ownership mínimo (raíz `mut`, límites y copia por valor), referencias `&T`/`&mut T`, préstamos con NLL, retorno de referencias con origen verificado (`ref__T`), COPY/MOVE; golden de tipos IR pendiente de actualizar en este árbol (`closure_anidada.gen`); faltan lifetimes nominales y sintaxis de lifetime, borrowing completo, RAII, heap/allocators, `unsafe` y verificación de memoria completa.
 - Optimizador: hay pases sobre slots y sobre SSA (plegado de enteros/bool/flotantes/casts, DCE a punto fijo con `phi`, alias y `phi` triviales, inlining encadenado de un bloque y e-graph); faltan desenrollado, vectorización, IPO, Memory SSA, optimización de `phi` con valores múltiples, LTO/PGO de extremo a extremo y caché para C.
-- GPU/heterogéneo: prototipos separados; `gpu(...)` no baja a la IR; no hay streams/eventos/memoria GPU desde el lenguaje, ni Tensor Cores/RT Cores integrados, ni multi-GPU multi-nodo real.
+- GPU/heterogéneo: `gpu(cuda)`, `gpu(tensor)` y `rt` bajan a IR (`gpu_map`/`gpu_matmul`/`gpu_nop`), pasan por verificador, efectos, SSA y optimizador y `genesis_build.py` genera el `.cu` desde IR; los backends de host no ejecutan los kernels, no hay streams/eventos/memoria GPU expuestos desde el lenguaje, ni Tensor Cores/RT Cores integrados, ni multi-GPU multi-nodo real.
 - Runtime: sin scheduler, hilos, tareas, canales, async/await ni recuperación de fallos.
 - Herramientas: formateador, LSP completo, MCP propio, API de AST, reparación/refactorización y explicaciones verificadas, CLI con perfil/caché/PGO/LTO y gestor de paquetes locales; faltan debugger/profiler dedicados, documentación automática e instalador.
 
 **Solo declarado en documentos de diseño**
-- HIR y MIR separadas, MLIR completo verificado con herramientas, verificación formal, tipos dependientes/refinement/unidades, ownership/borrowing/lifetimes, `async`/`await`, canales, scheduler work-stealing, memoria unificada multi-nodo, Tensor Cores/RT Cores automáticos, autopilot completo/autoaprendizaje y ecosistema completo. Nada de esto está implementado en el pipeline actual; el emisor MLIR escalar, el optimizador SSA con e-graph y el ciclo básico del agente programador son subconjuntos parciales.
+- HIR y MIR separadas, MLIR completo verificado con herramientas, verificación formal, tipos dependientes/refinement/unidades, ownership/borrowing/lifetimes completos, `async`/`await`, canales, scheduler work-stealing, memoria unificada multi-nodo, Tensor Cores/RT Cores automáticos, autopilot completo/autoaprendizaje y ecosistema completo. Nada de esto está implementado en el pipeline actual; el emisor MLIR escalar, el optimizador SSA con e-graph, los prototipos de ownership/referencias/NLL y el ciclo básico del agente programador son subconjuntos parciales.
 
 ### Deuda técnica y riesgos principales
 
@@ -114,14 +114,14 @@ módulo de efectos.
 5. Documentación de estado desactualizada respecto a los últimos ciclos.
 6. Tests duplican lógica de compilación/ejecución; falta un arnés único y CI reproducible.
 7. Rendimiento del compilador en Python y ausencia de perfilado; benchmarks existentes miden pocos workloads y deben ampliarse antes de comparar con otros lenguajes.
-8. [Parcial: asignación indexada mutable resuelta en Etapa 2] Superficie de lenguaje insuficiente para concurrencia: no hay referencias, canales ni modelos de efectos en la sintaxis.
+8. [Parcial: asignación indexada mutable, ownership con COPY/MOVE, referencias `&T`/`&mut T` con NLL y retorno de referencias verificado resueltos; `gpu(...)`/`rt` bajan a IR] Superficie de lenguaje insuficiente para concurrencia: faltan canales, `async`/`await` y anotaciones de efectos en la sintaxis (los efectos se infieren).
 
 ### Rutas críticas de rendimiento
 
 - Frontend/semántica: recorridos repetidos del AST, copias profundas de plantillas y mapas de tipos dinámicos.
-- IR/optimizador: pases sobre texto línea a línea, sin análisis de datos ni SSA; no hay pipeline LLVM `opt`/`llc` disponible.
-- Backends: generación textual C/LLVM con comprobaciones en tiempo de ejecución; sin LTO/PGO/vectorización propia.
-- GPU: caminos directos separados (`gpu(cuda)` con buffering, Vulkan independiente), sin planificador común ni medición integrada reproducible para todas las rutas.
+- IR/optimizador: pases sobre texto línea a línea; hay CFG, SSA y optimizador SSA (SCCP, CSE/GVN, DCE/`phi`, inlining de un bloque), pero faltan Memory SSA y análisis de datos completo; no hay pipeline LLVM `opt`/`llc` disponible.
+- Backends: generación textual C/LLVM con comprobaciones en tiempo de ejecución; pipeline LLVM con LTO textual (clang/`-flto`) y flags PGO con límites medidos; faltan vectorización propia y PGO de extremo a extremo.
+- GPU: `gpu(cuda)`/`gpu(tensor)`/`rt` bajan a IR (`gpu_map`/`gpu_matmul`/`gpu_nop`) y hay backend directo con buffering; Vulkan sigue independiente. Faltan planificador común, ejecución GPU real en suites CPU y medición integrada reproducible para todas las rutas.
 
 ### Límites de compatibilidad
 
@@ -195,10 +195,12 @@ documentación, y se cierra solo con todas las suites en verde.
   (IR108/IR109) y se usa en los pipelines C/LLVM/CLI/agente; `optimiza_ssa`
   verifica su salida con efectos.
 - Pruebas negativas y diferenciales C/LLVM/SSA.
-- Resultado medido: `a[i] = v`, campos anidados y compuestos con `setindex`
+- Resultado medido actual: `a[i] = v`, campos anidados y compuestos con `setindex`
   dinámico y límites en compilación/ejecución; raíz `mut` obligatoria y
-  rechazo de temporales/inmutables; arrays y structs por valor sin alias
-  mutables; `tests/correr_memoria.py` 48/48 y diferencial C/LLVM/SSA verde.
+  parámetros `mut x: T` por valor; rechazo de temporales/inmutables; arrays y
+  structs por valor sin alias mutables; `tests/correr_memoria.py` 86/86 con
+  ownership, préstamos locales, COPY/MOVE (incluidas closures en parámetros,
+  campos y arrays) y diferencial C/LLVM/SSA/SSA-opt.
 
 ### Etapa 3 — Paralelismo nativo y runtime portable (Fase 4 prioritaria)
 - Runtime C/LLVM portable con pool de hilos, scheduler, work stealing,
@@ -268,7 +270,7 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   recorrido de diccionarios y ciclos en contenedores; exige `valor` en
   `constructor`, rechaza columnas 0 y spans no dict, y elimina 6 pruebas
   redundantes.
-- Resultado: 27 pruebas nuevas, 0 fallos; las suites previas siguen en verde.
+- Resultado histórico de este avance: 27 pruebas nuevas, 0 fallos; las suites previas seguían en verde en esa medición.
 - El pendiente de SSA completa para agregados accedidos por campos/índices y
   `fn` usados como destino de llamada directa queda resuelto en el Avance 6.
   Siguen pendientes el fuzzing prolongado, el property-based testing de más
@@ -299,10 +301,10 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   heredados, fallbacks C/LLVM y equivalencia de helpers i32.
 - Revisión posterior: registro de arrays desde IR compartido en C/LLVM/IR,
   primitivos de semántica tomados del módulo común y ramas repetidas
-  eliminadas; golden 84/84 y diferencial 108/108 sin cambios.
-- Resultado medido actual (30 suites): ver tabla de estado base al inicio;
+  eliminadas; en la medición histórica estaban en verde; en este árbol golden y diferencial quedan fuera de los conteos verdes.
+- Resultado medido actual: ver tabla de estado base al inicio (23 suites de CPU/CI en verde y 5 fuera de los conteos verdes);
   incluye tipos comunes 32/32, constantes 100/100, Option/Result 53/53, enums
-  147/147, memoria y ownership 48/48, Vulkan 21/21 en la corrida del 26/12/2026 y tipos IR 10/10 (golden 84/84).
+  147/147, memoria y ownership 86/86 y Vulkan 24/24 en la corrida del 27/12/2026; tipos IR queda fuera de los conteos verdes (golden desactualizado por `closure_anidada.gen`).
 
 ## Fase B — Avance 3: mapas de tipos en la IR y golden de salidas
 
@@ -315,11 +317,10 @@ Fecha: 23/12/2026. Estado: implementado y validado.
 - Añadidos `tests/golden_tipos_ir.json` y `tests/correr_tipos_ir.py`
   (10 pruebas). La línea base se tomó antes de mover el código para los 84
   programas `.gen` válidos con `main`: compara SHA-256 y longitud de la IR, el
-  C y el LLVM generados. Resultado: 84/84 idénticos en las tres salidas y
+  C y el LLVM generados. Resultado histórico: salidas idénticas en los tres casos y
   mismas huellas; también comprueba mapas exactos y que todos los consumidores
   usan los objetos comunes.
-- Resultado medido actual: 10/10 en tipos IR (golden 84/84) y las 29 suites
-  restantes sin fallos; ver tabla de estado base al inicio.
+- Resultado medido actual: tipos IR fuera de los conteos verdes (golden desactualizado por `closure_anidada.gen`); las suites verdes están en la tabla de estado base inicial (ver `README.md` para los pendientes).
 
 ## Fase B — Avance 4: memoria mutable indexada y ownership mínimo
 
@@ -332,7 +333,7 @@ Fecha: 23/12/2026. Estado: implementado y validado.
 - IR: `a[i] = v` y `p.x = v` bajan a `setindex`/`setfield`; las cadenas
   anidadas usan slots ocultos de lectura/escritura para copiar-modificar.
   Los `setindex` literales generados por inicialización de arrays no cambian
-  (golden 84/84 intacto).
+  (golden de tipos IR pendiente de actualizar en este árbol).
 - Verificador: acepta `setindex` con índice dinámico `%t`, valida su tipo
   `i32` y amplía IR094 a índices literales negativos.
 - Backends C/LLVM: `setindex` dinámico emite comprobación de límites; los
@@ -341,15 +342,17 @@ Fecha: 23/12/2026. Estado: implementado y validado.
 - Efectos: `gen_efectos` atribuye la escritura a la variable raíz y lee los
   índices del destino, de modo que los bucles con `a[i] = v` informan
   conflicto de escritura compartida.
-- Ownership mínimo: sin referencias ni punteros, la copia por valor impide
-  alias mutables; las pruebas diferenciales confirman que modificar una copia
-  no altera el original. `tests/correr_memoria.py`: 48 pruebas, 0 fallos.
+- Ownership y memoria: la copia por valor impide alias mutables y se añaden
+  préstamos locales con NLL, retorno de referencias con origen verificado,
+  COPY/MOVE y rechazo de uso tras mover; las pruebas diferenciales confirman
+  que modificar una copia no altera el original. `tests/correr_memoria.py`:
+  86/86 con ownership; `tests/correr_referencias.py`: 167/167.
 - Integración de efectos cerrada: verificador con IR108/IR109 y 10 regresiones
   de efectos; DCE de slots y SSA con pánico aritmético; `optimiza_ssa` verifica
   la SSA resultante con efectos y se corrigió la actualización de `firma_fn`
   al propagar alias; `tests/correr_efectos.py` 69/69,
   `tests/correr_optimizador.py` 76/76 y `tests/correr_verificador.py`
-  85 IR válidas + 45 negativos + 5 CFG + 10 efectos + 4 temporales. Todas las suites en verde.
+  85 IR válidas + 45 negativos + 5 CFG + 10 efectos + 4 temporales. En esa medición histórica, todas las suites estaban en verde.
 
 ## Fase B — Avance 5: SSA de valores struct, array y fn
 
@@ -364,9 +367,9 @@ Fecha: 23/12/2026. Estado: implementado y validado.
 - Los slots `p_<param>`, los agregados mutados en memoria y los `fn`
   llamados como `call f(...)` se conservan sin cambios para no romper
   backends ni semántica.
-- Resultado medido: `correr_tests_ssa.py` 108/108, 39 `phi` en el corpus,
-  5/5 regresiones SSA y 22/22 regresiones SSA de valores; diferencial
-  C/LLVM/SSA y resto de suites en verde.
+- Resultado medido histórico: 39 `phi` en el corpus, 5/5 regresiones SSA y
+  22/22 regresiones SSA de valores; en este árbol SSA+LLVM y diferencial quedan
+  fuera de los conteos verdes por `fn_retorno_fn.gen` (`__gen_mem_free_ptr`).
 
 ## Fase B — Avance 6: SSA completa de valores (P0.1)
 
@@ -386,10 +389,11 @@ Estado: implementado, probado y medido; informe completo en
   a `insertvalue`/`extractvalue`, `setindex`/`getindex` constantes a
   `insertvalue`/`extractvalue`, índices dinámicos a `alloca` en `entry` con
   GEP/load/store y llamadas indirectas sobre valores SSA.
-- Pruebas: SSA+LLVM 108/108, 39 `phi`, 5/5 regresiones SSA, 22/22 regresiones SSA
-  de valores (cada una en C/LLVM/SSA); verificador 85/85 + 45 negativos + 4
-  regresiones CFG + 10 de efectos + 4 temporales; todas las suites no-Vulkan en verde y Vulkan 21/21 en la
-  corrida. Barrido de los 84 programas con `main`: 0 con `slot`/`store`/`load`,
+- Pruebas: 39 `phi`, 5/5 regresiones SSA y 22/22 regresiones SSA de valores
+  (cada una en C/LLVM/SSA); en este árbol SSA+LLVM y diferencial quedan fuera de
+  los conteos verdes (`fn_retorno_fn.gen`); verificador 85/85 + 45 negativos + 5
+  regresiones CFG + 10 de efectos + 4 temporales; Vulkan 24/24 en la corrida del
+  27/12/2026. Barrido de los 84 programas con `main`: 0 con `slot`/`store`/`load`,
   9 con `setfield` funcional, 6 con `setindex` funcional, 2 con `firma_fn`
   para temporales, 0 inválidos SSA.
 - Benchmarks (mismas condiciones antes/después, con ruido de máquina; no se
@@ -397,9 +401,11 @@ Estado: implementado, probado y medido; informe completo en
   `arrays_bucle` y de 10.17 a 9.09 ms en `bucle_entero` (200k iteraciones, 3
   corridas); compilación SSA+LLVM de 78.0 a 74.1 ms (61 ficheros, 667 líneas, 5
   corridas). C y LLVM también variaron sin cambios en sus pipelines.
-- Limitaciones: C sigue usando IR de slots; no hay optimizador SSA, Memory SSA,
-  alias/escape ni fuzzing específico de SSA. Riesgo: los agregados SSA se pasan
-  por valor en LLVM y el `alloca` de índices dinámicos vive en `entry`.
+- Limitaciones actuales: C sigue usando IR de slots; `optimiza_ssa` ya integra
+  plegado/DCE, SCCP, CSE/GVN e inlining de un bloque, pero faltan Memory SSA,
+  alias/escape en IR y optimización de `phi` con valores múltiples. Riesgo: los
+  agregados SSA se pasan por valor en LLVM y el `alloca` de índices dinámicos
+  vive en `entry`.
 
 ## Registro de decisiones de este ciclo
 
@@ -410,8 +416,9 @@ Estado: implementado, probado y medido; informe completo en
 - `pura` significa sin IO, entorno, pánico explícito, GPU ni llamadas
   impuras; el pánico aritmético potencial se informa aparte
   (`panico_aritmetico`) para no bloquear todos los bucles aritméticos.
-- El alias actual es conservador por nombre raíz porque el lenguaje no tiene
-  aún punteros, referencias ni heap.
+- El alias de `gen_efectos` es conservador por nombre raíz; los préstamos y
+  las celdas heap de closures se validan en semántica/referencias, pero no hay
+  alias analysis completo en la IR.
 - Las reducciones sobre variables externas se detectan y se informan, pero no
   se marcan como paralelizables hasta que exista una bajada de reducción
   verificada.
@@ -428,13 +435,14 @@ Estado: implementado, probado y medido; informe completo en
 - El formato heredado `array:<elem>:<N>` se conserva aislado en el verificador
   mediante `info_array_tipo(..., permitir_legado=True)`; semántica y backends
   siguen aceptando solo `array__<elem>__<N>`.
-- El ownership mínimo no añade sintaxis de préstamos: mutación solo sobre
-  variable raíz `mut`, sin destinos temporales, límites en compilación y
-  ejecución, y copia por valor para impedir alias mutables.
+- El ownership incluye referencias `&T`/`&mut T`, préstamos locales con NLL,
+  retorno de referencias con origen verificado, raíz `mut`, COPY/MOVE y rechazo
+  de alias mutables/uso tras mover; faltan lifetimes nominales y borrowing
+  completo tipo Rust.
 
 ## Fase B — Avance 7: herramientas para agentes e IA verificada integrada
 
-Fecha: 23/12/2026. Estado: implementado, probado y medido; 30 suites en verde.
+Fecha: 23/12/2026. Estado actual: implementado, probado y medido; 23 suites de CPU/CI del runner en verde (5 fuera de los conteos verdes; más 4 independientes).
 
 - `src/ast_api.py`: lectura de código/.gen/JSON, reconstrucción de `Nodo`,
   recorrido/búsqueda, tabla de símbolos con spans, guardado JSON, clonado,
@@ -467,13 +475,13 @@ Fecha: 23/12/2026. Estado: implementado, probado y medido; 30 suites en verde.
   con IA, bucle IA y agente).
 - `src/tools/gen_cli.py`: `explain`, `repair`, `refactor`, `ast`, `agent`,
   `mcp` y `emit ssa-opt`; `profile` incluye el resumen de reglas IA verificadas.
-- Resultado medido: `tests/correr_agentes.py` 115/115 y las 29 suites previas en
-  verde (30/30, 0 fallos); no se usan herramientas externas ausentes
+- Resultado medido: `tests/correr_agentes.py` 115/115 y las 23 suites de CPU/CI en
+  verde del runner (5 fuera de los conteos verdes; más 4 independientes); no se usan herramientas externas ausentes
   (`mlir-opt`, `opt`, `llc`, `gdb`, `lldb`).
 
 ## Fase B — Avance 8: closures con captura por valor y valores `fn` completos
 
-Fecha: 23/12/2026. Estado: implementado, probado y medido; 30 suites en verde.
+Fecha: 23/12/2026. Estado actual: implementado, probado y medido; 23 suites de CPU/CI del runner en verde (5 fuera de los conteos verdes; más 4 independientes).
 
 - Parser: lambdas con cuerpo de expresión o bloque; las lambdas sin captura
   conservan el desazucarado histórico a función sintética y las capturadoras se
@@ -495,15 +503,17 @@ Fecha: 23/12/2026. Estado: implementado, probado y medido; 30 suites en verde.
   `closure_anidada.gen`, `closure_valores.gen`,
   `closure_captura_compuesta.gen`, `error_closure_mutar_captura.gen`, casos de
   `Option<fn>` y tres regresiones SSA en C/LLVM/SSA.
-- Resultado medido: 30/30 suites en verde; C/LLVM/SSA/diferencial 108/108,
-  verificador 85/85, fuzzing 108 programas, tipos comunes 32/32, golden 84/84,
-  regresiones SSA de valores 22/22.
-- Limitaciones: no se liberan los entornos de closure, no hay captura mutable
-  por referencia y no se usan funciones/métodos genéricos como valor.
+- Resultado medido actual: 23 suites de CPU/CI del runner en verde (5 fuera de los
+  conteos verdes; más 4 independientes); verificador 85/85, fuzzing 29/29,
+  tipos comunes 32/32 y 22/22 regresiones SSA de valores verdes; C/LLVM/SSA/diferencial
+  y tipos IR fuera de los conteos verdes.
+- Limitaciones actuales: no se usan funciones/métodos genéricos como valor;
+  la captura mutable por referencia y la liberación determinista por ámbito de
+  entornos/celdas no escapados están implementadas. Ver `docs/ESTADO_REAL.md`.
 
 ## Fase B — Avance 9: integración de efectos en verificador y pases SSA
 
-Fecha: 23/12/2026. Estado: implementado, probado y medido; 30 suites en verde.
+Fecha: 23/12/2026. Estado actual: implementado, probado y medido; 23 suites de CPU/CI del runner en verde (5 fuera de los conteos verdes; más 4 independientes).
 
 - Verificador (`src/ir/gen_verificador.py`): `verificar_ir` y `exige_ir_valida`
   aceptan `efectos` opcional; resumen de efectos por función con cierre
@@ -530,9 +540,10 @@ Fecha: 23/12/2026. Estado: implementado, probado y medido; 30 suites en verde.
   `-%t` con pánico y `setfield`/`setindex`/`phi`; se validan efectos en
   `emite_llvm` sin SSA, `gen_cli profile`, `gen_mcp` y `gen_runtime`; se
   simplificaron `_prepara`, la optimización MCP y las importaciones SSA.
-  Las 30 suites quedaron en verde.
+  Las 23 suites de CPU/CI del runner en verde quedaron medidas (más las suites independientes; ver `README.md`); las 5 restantes quedan fuera de los conteos verdes.
 - Revisión posterior de la Etapa 2: corregidos los efectos de `rt` válido, la
   dominancia del índice dinámico de `setindex`, el rechazo semántico de
   compuestas no numéricas o `%=` sobre flotantes, la sustitución SSA fuera de
   cadenas y la DCE SSA por función; simplificados pureza del verificador y
-  helpers/constantes del optimizador. `correr_memoria.py` 48/48.
+  helpers/constantes del optimizador. `correr_memoria.py` 86/86 con ownership
+  y COPY/MOVE.

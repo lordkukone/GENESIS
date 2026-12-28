@@ -7,9 +7,9 @@
 [x] closures con captura por valor, captura mutable por referencia compartida (celda heap) y valores `fn` completos (retorno, struct/enum, arrays, Option/Result, `fn` anidados y lambdas como argumento) en C, LLVM y SSA; rechazo de mutar capturas no mutables
 [x] optimizador SSA: plegado de enteros/bool/flotantes y casts, DCE a punto fijo con `phi` y con efectos (conserva pánico aritmético y retira solo llamadas descartables), alias y `phi` triviales, inlining encadenado de un bloque, mini e-graph y bucle IA verificado integrado en `optimiza_ssa`; verifica la SSA con efectos (IR108/IR109) (tests/correr_faltantes.py, tests/correr_agentes.py, tests/correr_optimizador.py 76/76; medido en `BENCHMARKS_BASELINE.md` §7)
 [ ] verificador formal de IR · alias analysis · memory SSA
-[x] captura mutable por referencia con celdas heap y gestion de memoria de entornos/celdas (registro, liberacion al volver de main y atexit; pruebas en C, LLVM y SSA); falta liberacion determinista por ambito y GC
+[x] captura mutable por referencia con celdas heap y gestion de memoria de entornos/celdas (registro, liberacion al volver de main y atexit, y liberacion determinista por ambito de entornos/celdas no escapados, tambien en return/break/continue; pruebas en C, LLVM y SSA); falta GC
 [~] PGO por flags y perfilado de fases en CLI · vectorizacion propia y polyhedral pendientes
-[~] emisor MLIR escalar (`func`/`arith`/`cf`) y optimizador SSA con inlining/e-graph · MLIR completo necesita LLVM dev/mlir-opt
+[x] optimizador SSA con plegado/DCE/SCCP/CSE-GVN, inlining/e-graph integrado en `optimiza_ssa` (`correr_pases_ssa.py` 29/29, `correr_optimizador.py` 76/76) · [~] emisor MLIR escalar (`func`/`arith`/`cf`); MLIR completo necesita LLVM dev/mlir-opt
 [x] diagnosticos unificados con codigo, mensaje y linea/columna en parser, semantica, verificadores AST/IR y backends C/LLVM/MLIR/CUDA (pruebas negativas por fase, 53/53 en `correr_faltantes.py`) · CLI y LSP · explicaciones de causa y sugerencia comprobadas contra el fuente · verificador de IR con contraste opcional de efectos IR108/IR109 (85 IR validas + 45 negativos + 5 CFG + 10 efectos + 4 temporales)
 [x] bucle IA verificado integrado en el optimizador SSA y en el CLI (aceptadas, rechazadas y aplicables; tests/correr_agentes.py 115/115)
 [x] ciclo completo del agente programador: escribe o parte de un borrador GENESIS, compila C/LLVM/SSA, ejecuta pruebas reales, lee errores y se corrige con modelo OpenAI-compatible o reparacion local verificada hasta pasar (tests/correr_agentes.py 115/115; CLI `agent` y MCP `genesis_agent`)
@@ -18,8 +18,8 @@
 [x] gpu(cuda) -> kernel CUDA · gpu(tensor) -> wmma · rt { } parseado
 [x] Tensor medido: 9.606 -> 14.918 GFLOPS (regtile) · cuBLAS 37.793
 [x] int8: 11,2 TOPS propios · cuBLAS 148,5 · RT OptiX optixTriangle OK
-[x] doble/triple buffer adaptable en biblioteca CUDA y `gpu(cuda)` (single/double/triple/adaptive; politicas throughput/latency/stability; reeval con histeresis; 56/56 pruebas)
-[ ] integrar buffering en IR/runtime del lenguaje · tiles 128 · CUTLASS
+[x] doble/triple buffer adaptable en biblioteca CUDA y `gpu(cuda)` (single/double/triple/adaptive; politicas throughput/latency/stability; reeval con histeresis; 48/48 pruebas)
+[x] `gpu(cuda)`/`gpu(tensor)`/`rt` bajan a IR (`gpu_map`/`gpu_matmul`/`gpu_nop`) y `genesis_build.py` genera el `.cu` desde IR con buffering o `wmma`; [ ] tiles 128 · CUTLASS
 [ ] rt { } con codegen OptiX dentro del pipeline
 [ ] thread index / grid / block / shared / barreras expuestos al lenguaje
 [ ] planificador heterogeneo CPU/GPU/Tensor/RT

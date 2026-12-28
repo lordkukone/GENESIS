@@ -314,21 +314,24 @@ son de la biblioteca CUDA de buffering y de la integracion con el lenguaje.
   los usa.
 - **Politica de eficiencia energetica**: no hay medida de vatios; no se puede
   seleccionar por energia sin NVML u otra fuente, no instalada.
-- **Integracion en el lenguaje**: `gpu(cuda)` ya se compila por
-  `gen_cuda.py`/`genesis_build.py` sobre esta biblioteca en el backend directo,
-  pero no se baja a IR ni existe la API `Renderer` del ejemplo. `gpu(tensor)`
-  sigue en su plantilla `wmma` separada y `rt { }` no usa esta biblioteca.
-- **Ownership/borrowing/lifetimes**: el lenguaje no los tiene; la seguridad de
-  buffers aqui es de ejecucion (RAII + eventos + comprobacion).
+- **Integracion en el lenguaje**: `gpu(cuda)`, `gpu(tensor)` y `rt` simbólico se
+  bajan a IR (`gpu_map`/`gpu_matmul`/`gpu_nop`), pasan por verificador, efectos,
+  SSA y optimizador, y `genesis_build.py` genera el `.cu` desde IR (plantilla con
+  buffering o `wmma`). `gpu(cuda)` usa esta biblioteca en el backend directo;
+  no existe la API `Renderer` del ejemplo y `rt { }` no usa esta biblioteca.
+- **Ownership/borrowing/lifetimes**: hay referencias `&T`/`&mut T`, NLL, retorno
+  de referencias con origen verificado y COPY/MOVE; faltan lifetimes nominales y
+  borrowing completo tipo Rust. La seguridad de buffers aqui es de ejecucion
+  (RAII + eventos + comprobacion).
 - **Otras GPU del laboratorio**: faltan RTX 2080 Ti (SM 75, 11 y 22 GB) y el
   i7-12700; no se toco el nodo remoto.
 
 ## 10. Siguientes fases
 
-1. [Hecho parcial] Integrar esta biblioteca con `gen_cuda.py`/`genesis_build.py`
-   para `gpu(cuda)` real, incluido `--mode adaptive` y `--reeval` (48/48
-   pruebas). Falta bajarlo a IR, integrar `gpu(tensor)` y los tipos de recurso
-   del lenguaje.
+1. [Hecho] Integrar esta biblioteca con `gen_cuda.py`/`genesis_build.py` para
+   `gpu(cuda)`/`gpu(tensor)`/`rt` desde IR, incluido `--mode adaptive` y
+   `--reeval` (48/48 pruebas). Faltan los tipos de recurso del lenguaje,
+   streams/eventos visibles en el lenguaje y pools configurables.
 2. Tipos de recurso con alineacion, uso y pool por tipo; transfers separadas
    H2D/D2H con motores distintos y fences.
 3. [Hecho inicial] Backend grafico Vulkan con ventana real y swapchain para

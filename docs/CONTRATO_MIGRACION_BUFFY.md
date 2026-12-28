@@ -139,6 +139,22 @@ Ruta Python: `src/ir/gen_verificador.py`.
   referencia, `IR116` ref_field sobre no struct, `IR117` ref_index de no
   referencia.
 
+### Port Stage1 (`stage1/gen_verificador.gen`)
+
+- Paridad exacta con `verificar_ir(texto, exigir_ssa)` en `normal` y `ssa` sobre
+  el corpus y `stage1/casos_verificador/` (100 casos extra, indice en
+  `_indice.txt`): `TOTAL=117 FALLOS=0` con
+  `PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_verificador.py`.
+- Cobertura medida: 76/78 codigos `IRnnn` en el port; 74/78 ejercitados por los
+  casos. Implementa firmas de usuario/genericos, `firma_fn`/valores `fn`
+  (IR096..IR100), referencias/alloc/arrays/structs (IR094/IR114..IR117),
+  dominancia y CFG (IR069..IR072, IR082/IR083/IR085/IR086), constantes i32
+  (IR101..IR104), GPU (IR110/IR112) y reglas SSA (IR105..IR107).
+- Limite medido: `IR108`/`IR109` requieren un resumen `efectos` externo (como el
+  parametro `efectos` de Python); el port solo recibe texto IR y `es_ssa`, asi
+  que no los comprueba. `IR111`/`IR113` son comprobaciones defensivas no
+  alcanzables desde IR textual porque el parser GPU restringe unidad y operador.
+
 ## 3. `gen_cfg.py`
 
 Ruta Python: `src/ir/gen_cfg.py`. Sin dependencias externas.

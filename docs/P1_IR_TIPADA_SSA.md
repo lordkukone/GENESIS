@@ -1,6 +1,6 @@
 # GENESIS P1 - IR tipada, verificador, CFG/SSA y LLVM f32/f64
 
-Estado medido el 23/12/2026 en la rama `feat/genesis-arquitectura-10`.
+Estado medido originalmente el 23/12/2026 en la rama `feat/genesis-arquitectura-10`; tabla de pruebas y limitaciones actualizadas al 27/12/2026. Para el estado vigente completo, ver `README.md` y `docs/ESTADO_REAL.md`.
 
 ## Pipeline real
 
@@ -129,22 +129,24 @@ los convierte al diagnostico uniforme.
 
 | Suite | Resultado |
 |---|---|
-| `tests/correr_tests.py` (C) | 88/88 tests (66 válidos, incl. `lib.gen` saltado, + 22 tests de error), 0 fallos |
-| `tests/correr_tests_llvm.py` (LLVM) | 88 OK, 0 FALLO, 0 no soportados + 8/8 regresiones LLVM |
-| `tests/correr_tests_ssa.py` (SSA+LLVM) | 88/88 OK - 30 nodos phi + 5/5 regresiones SSA + 14/14 regresiones SSA de valores (structs, arrays, closures y fn; sin `slot`/`load`/`store`) |
-| `tests/correr_diferencial.py` | 88/88 programas iguales en C, LLVM y SSA+LLVM (codigo y salida); argv real 1/1 |
-| `tests/correr_verificador.py` | 66/66 IR validas (normal, optimizada y SSA, con y sin efectos) + 41 casos invalidos rechazados + 4 regresiones CFG + 9 regresiones de efectos (IR108/IR109) |
-| `tests/correr_optimizador.py` | 73/73 pruebas del optimizador (plegado de enteros/bool/flotantes y casts en SSA, DCE de slots y SSA a punto fijo con `phi` y sin/con efectos, conservacion de panico aritmetico, negacion, escrituras funcionales, `while`, indice potencial, alias y `phi` triviales, inlining encadenado de un bloque, promocion, pipeline C/LLVM optimizado, cadenas y alcance por funcion) |
-| `tests/correr_constantes.py` | 85/85 pruebas de constantes, IR095/IR101–IR104, casts flotante→i32, desplazamientos sin UB y panico runtime C/LLVM/SSA |
-| `tests/correr_genericos.py` | 111/111 pruebas de monomorfizacion (IR sin `$T`/`T`, C/LLVM/SSA y errores de inferencia) |
+| `tests/correr_tests.py` (C) | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; fuera de los conteos verdes |
+| `tests/correr_tests_llvm.py` (LLVM) | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; 9/9 regresiones LLVM verdes; fuera de los conteos verdes |
+| `tests/correr_tests_ssa.py` (SSA+LLVM) | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; 39 nodos phi, 5/5 regresiones SSA y 22/22 valores verdes; fuera de los conteos verdes |
+| `tests/correr_diferencial.py` | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; argv real 1/1 verde; fuera de los conteos verdes |
+| `tests/correr_verificador.py` | 85/85 IR validas (normal, optimizada y SSA, con y sin efectos) + 45 casos invalidos rechazados + 5 regresiones CFG + 10 regresiones de efectos + 4 temporales (IR108/IR109) |
+| `tests/correr_optimizador.py` | 76/76 pruebas del optimizador (plegado de enteros/bool/flotantes y casts en SSA, DCE de slots y SSA a punto fijo con `phi` y sin/con efectos, conservacion de panico aritmetico, negacion, escrituras funcionales, `while`, indice potencial, alias y `phi` triviales, inlining encadenado de un bloque, promocion, pipeline C/LLVM optimizado, cadenas y alcance por funcion) |
+| `tests/correr_pases_ssa.py` | 29/29 pruebas (SCCP, CSE/GVN, plegado de ramas/bloques muertos y `phi` constantes, alias y `phi` triviales) |
+| `tests/correr_constantes.py` | 100/100 pruebas de constantes, IR095/IR101–IR104, casts flotante→i32, desplazamientos sin UB y panico runtime C/LLVM/SSA |
+| `tests/correr_genericos.py` | 119/119 pruebas de monomorfizacion (IR sin `$T`/`T`, C/LLVM/SSA y errores de inferencia) |
 | `tests/correr_option_result.py` | 53/53 pruebas de `Option`/`Result`, `match` y `?` |
-| `tests/correr_enums.py` | 127/127 pruebas de enums generales, métodos en enums genéricos (`impl Caja<T>`), tuplas con acceso `t.0` y destructuring `let (a, b) = t`, `match` exhaustivo con subpatrones anidados de struct/tupla/variante (incluidas variantes dentro de variantes, structs, tuplas y Option/Result) y `..`, y genéricos con inferencia desde retorno |
-| `tests/correr_efectos.py` | 59/59 pruebas de efectos, alias por raíz, seguridad de bucles y pánico aritmético en desplazamientos/casts/asignaciones compuestas |
-| `tests/correr_memoria.py` | 24/24 pruebas de memoria mutable indexada, ownership mínimo, compuestas tipadas y diferencial C/LLVM/SSA |
+| `tests/correr_enums.py` | 147/147 pruebas de enums generales, métodos en enums genéricos (`impl Caja<T>`), tuplas con acceso `t.0` y destructuring `let (a, b) = t`, `match` exhaustivo con subpatrones anidados de struct/tupla/variante (incluidas variantes dentro de variantes, structs, tuplas y Option/Result) y `..`, genéricos con inferencia desde retorno y temporales sin colisión |
+| `tests/correr_efectos.py` | 69/69 pruebas de efectos, alias por raíz, seguridad de bucles y pánico aritmético en desplazamientos/casts/asignaciones compuestas |
+| `tests/correr_memoria.py` | 86/86 pruebas de memoria mutable indexada, ownership, préstamos locales, COPY/MOVE (`Copy`/`Move`, `clonar`/`clone`, closures en parámetros, campos y arrays y rechazo de uso tras mover), compuestas tipadas y diferencial C/LLVM/SSA/SSA-opt |
+| `tests/correr_referencias.py` | 167/167 pruebas de referencias `&T`/`&mut T`, NLL, retorno de referencias con origen verificado y COPY/MOVE |
 | `tests/correr_gpu_buffering.py` | 48/48 pruebas de buffering CUDA (single/double/triple/adaptive con reeval, compartido por banco y backend directo) |
-| `tests/correr_graphics_vulkan.py` | 20/20 pruebas en la corrida del 23/12/2026 de ventana/swapchain Vulkan, timings y entrada sintética |
+| `tests/correr_graphics_vulkan.py` | 24/24 pruebas en la corrida del 27/12/2026 de ventana/swapchain Vulkan, timings y entrada sintética y modo inválido |
 | `tests/correr_verificador_ast.py` | 17/17 pruebas del AST, spans, ciclos y JSON |
-| `tests/correr_fuzz.py` | 28/28 pruebas de fuzzing, propiedades, generación de programas con enums/match (todas las variantes positivas) y negativos, y no regresión de optimización con efectos |
+| `tests/correr_fuzz.py` | 29/29 pruebas de fuzzing, propiedades, generación de programas con enums/match (todas las variantes positivas) y negativos, fuzzer diferencial SSA crudo vs SSA-opt y no regresión de optimización con efectos |
 | `tests/correr_tipos_comun.py` | 32/32 pruebas de mapas, helpers de tipos y payloads `fn` |
 | `tests/correr_span.py` | OK · posiciones exactas del AST |
 
@@ -157,20 +159,16 @@ de linea de comandos declarados en el comentario `// argv:` para las cuatro suit
 
 ## Limitaciones conocidas (P1)
 
-- SSA solo se consume en la via LLVM; el backend C usa la IR de slots.
+- El backend C consume la IR de slots; la via SSA se consume con LLVM (`SSA+LLVM` y `SSA-opt+LLVM`).
 - La IR SSA no usa slots ni Memory SSA; no hay analisis de alias/escape en la IR (`gen_efectos` ofrece un alias conservador por raiz fuera de la IR).
 - Las funciones y metodos genericos (impl y traits) se especializan por llamada
   antes de bajar a IR (monomorfizacion en `gen_tipos.py`); quedan fuera usar una
   funcion o metodo generico como valor, traits genericos de tipo, associated types
   y const generics.
-- El optimizador (`gen_opt.py`) trabaja sobre la IR de slots, no sobre la SSA;
-  su DCE usa opcionalmente pureza, escrituras y panico aritmetico de
-  `gen_efectos` para retirar llamadas directas no usadas seguras (y conserva
-  las demas);
-  el plegado entero trunca hacia cero y evita division por cero/overflow.
+- El optimizador tiene pases sobre slots (`gen_opt.py`) y sobre SSA (`optimiza_ssa`: SCCP, CSE/GVN, plegado/DCE con `phi`, inlining encadenado de un bloque y mini e-graph); faltan Memory SSA, optimizacion de `phi` con valores multiples y analisis/alias de escape en la IR (`gen_efectos` ofrece un alias conservador por raiz).
 - No hay intrinsics/SIMD, informacion de depuracion, ABI avanzada ni enlazado
   general entre modulos; `use` solo resuelve `modulo.gen` del mismo directorio.
-- `gpu(...)` y `rt { }` siguen sin bajado en la IR (se tratan en sus backends).
+- `gpu(...)`/`rt` se bajan a IR (`gpu_map`/`gpu_matmul`/`gpu_nop`), pasan por verificador, efectos, SSA y optimizador, y `genesis_build.py` genera el `.cu` desde IR; faltan streams/eventos/memoria GPU expuestos en el lenguaje, ejecucion GPU real en las suites de CPU y multi-GPU.
 - Valores `fn` completos y closures: captura por valor, captura mutable por
   referencia compartida con celdas heap (`alloc`/`deref`/`deref_store`/
   `ref_field`/`ref_index`, tipo interno `ref__T`), lambdas con expresion
@@ -181,8 +179,12 @@ de linea de comandos declarados en el comentario `// argv:` para las cuatro suit
   (duplicados, tipos y consistencia con `store`/`global`/`make_closure`/`phi`,
   IR096–IR100). Mutar una captura no mutable se rechaza; los entornos y celdas
   usan un registro que se libera al volver de `main` y con `atexit` en salidas
-  tempranas o pánicos (sin liberación determinista por ámbito ni GC).
+  tempranas o pánicos, y los entornos/celdas no escapados se liberan de forma
+  determinista al salir del ámbito (incluidos `return`/`break`/`continue`); falta GC.
 - Seguridad de memoria parcial: hay limites de arrays, asignacion indexada
-  mutable con raiz `mut` y copia por valor, y aritmetica segura (constantes y
-  runtime, incluido overflow de `+`/`-`/`*` y negacion), pero no referencias,
-  borrowing, lifetimes ni alias analysis completo.
+  mutable con raiz `mut`, referencias `&T`/`&mut T`, prestamos locales con NLL,
+  retorno de referencias con origen verificado y COPY/MOVE (golden de tipos IR
+  pendiente de actualizar en este árbol por `closure_anidada.gen`) y aritmetica
+  segura (constantes y runtime, incluido overflow
+  de `+`/`-`/`*` y negacion); faltan lifetimes nominales/sintaxis de lifetime,
+  borrowing completo, RAII y alias analysis completo.
