@@ -21,6 +21,23 @@ def main():
     print(('[OK]' if ok else '[FALLA]') + ' reglas: aceptadas=%d rechazadas=%d aplicables=%d' % (acc, rec, ap))
     if not ok: fallos.append('reglas')
 
+    # verificacion formal por Z3 (no muestreo)
+    try:
+        import ia_verificada as _iav
+        usa_z3 = bool(getattr(_iav, 'USA_Z3', False))
+    except Exception:
+        usa_z3 = False
+    print(('[OK]' if usa_z3 else '[FALLA]') + ' verificacion formal Z3 activa')
+    if not usa_z3: fallos.append('z3')
+
+    # caso que solo el modelo con overflow/panico detecta formalmente:
+    # (x+1)-1 == x NO es equivalente en i32 porque x=INT_MAX panica en la izquierda.
+    X = ('x',)
+    ok2, contra = _iav.equivalente(('-', ('+', X, ('num', 1)), ('num', 1)), X)
+    ok_over = (ok2 is False and contra is not None)
+    print(('[OK]' if ok_over else '[FALLA]') + ' overflow-panico detectado por prueba formal: %s' % (contra,))
+    if not ok_over: fallos.append('overflow-formal')
+
     casos = [
         ('fn f() -> i32 {\n    %t1 = + %t2, 0\n    ret %t1\n}\n', '%t1 = alias %t2', 'x+0->x'),
         ('fn f() -> i32 {\n    %t1 = + 0, %t2\n    ret %t1\n}\n', '%t1 = alias %t2', '0+x->x'),
@@ -58,7 +75,8 @@ def main():
         if not ok: fallos.append('speedup')
     finally:
         os.unlink(p)
-    print('TOTAL=%d OK=%d FALLA=%d' % (12, 12 - len(fallos), len(fallos)))
+    total = 14
+    print('TOTAL=%d OK=%d FALLA=%d' % (total, total - len(fallos), len(fallos)))
     return 1 if fallos else 0
 
 

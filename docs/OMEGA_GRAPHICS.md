@@ -16,7 +16,7 @@ Archivos nuevos:
 - `benchmarks/omega_graphics.cpp`: ventana/swapchain real y emisión de `RESULT_JSON`.
 - `benchmarks/bench_graphics.py`: ejecuta la matriz, guarda CSV/JSON en
   `benchmarks/resultados_omega/`.
-- `tests/correr_graphics_vulkan.py`: 18 pruebas ejecutadas en la corrida actual:
+- `tests/correr_graphics_vulkan.py`: 24 pruebas ejecutadas en la corrida medida del 27/12/2026:
   compilación, shaders, FIFO, ritmo a 45 FPS, IMMEDIATE, entrada sintética y modo
   inválido.
 
