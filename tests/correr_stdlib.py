@@ -319,6 +319,85 @@ fn main() -> i32 {
 }
 '''
 
+PROG_VEC_MAP_FILTER_SUM = '''module t;
+use std::vec;
+fn doble(x: i32) -> i32 = x * 2
+fn texto(x: i32) -> str = to_str(x)
+fn par(x: i32) -> bool = x % 2 == 0
+fn mayor3(x: i32) -> bool = x > 3
+fn main() -> i32 {
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    v.push(4);
+
+    let d = v.map(doble);
+    if d.len() != 4 { return 1; }
+    if d[0] != 2 || d[1] != 4 || d[2] != 6 || d[3] != 8 { return 2; }
+
+    let s = v.map(texto);
+    if s[0] != "1" || s[3] != "4" { return 3; }
+
+    let p = v.filter(par);
+    if p.len() != 2 || p[0] != 2 || p[1] != 4 { return 4; }
+
+    if v.sum() != 10 { return 5; }
+
+    if !v.any(mayor3) { return 6; }
+    if v.all(mayor3) { return 7; }
+    if v.all(par) { return 8; }
+
+    mut w: Vec<f64> = Vec<f64>::nuevo();
+    w.push(1.5f64);
+    w.push(2.5f64);
+    if w.sum() != 4.0f64 { return 9; }
+
+    println("iter ok");
+    return 0;
+}
+'''
+
+PROG_VEC_ITER_CLOSURE = '''module t;
+use std::vec;
+fn main() -> i32 {
+    let k = 3;
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    v.push(1);
+    v.push(3);
+    v.push(5);
+    let m = v.map(|x: i32| x + k);
+    if m[0] != 4 || m[1] != 6 || m[2] != 8 { return 1; }
+    let f = v.filter(|x: i32| x >= k);
+    if f.len() != 2 || f[0] != 3 || f[1] != 5 { return 2; }
+    if !v.any(|x: i32| x == k) { return 3; }
+    if !v.all(|x: i32| x < 10) { return 4; }
+    println("iter closure ok");
+    return 0;
+}
+'''
+
+PROG_VEC_ITER_ALIAS = '''module t;
+use std::vec;
+fn doble(x: i32) -> i32 = x * 2
+fn par(x: i32) -> bool = x % 2 == 0
+fn main() -> i32 {
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    let m = v.mapear(doble);
+    if m[2] != 6 { return 1; }
+    let f = v.filtrar(par);
+    if f.len() != 1 || f[0] != 2 { return 2; }
+    if v.sumar() != 6 { return 3; }
+    if !v.cualquiera(par) { return 4; }
+    if !v.todos(|x: i32| x > 0) { return 5; }
+    println("iter alias ok");
+    return 0;
+}
+'''
+
 NEGATIVOS = [
     ('Vec elemento no soportado',
      '''module t;
@@ -524,6 +603,53 @@ fn main() -> i32 {
     return 0;
 }
 ''', 'espera 1 argumentos, le das 0'),
+    ('Vec map resultado bool no soportado',
+     '''module t;
+use std::vec;
+fn mal(x: i32) -> bool = x > 0
+fn main() -> i32 {
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    let r = v.map(mal);
+    return 0;
+}
+''', 'tipo de resultado no soportado bool'),
+    ('Vec filter retorno incorrecto',
+     '''module t;
+use std::vec;
+fn mal(x: i32) -> i32 = x
+fn main() -> i32 {
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    let r = v.filter(mal);
+    return 0;
+}
+''', 'esperaba fn(i32) -> bool'),
+    ('Vec sum tipo no soportado',
+     '''module t;
+use std::vec;
+fn main() -> i32 {
+    mut v: Vec<str> = Vec<str>::nuevo();
+    return v.sum();
+}
+''', 'suma solo para Vec<i32>'),
+    ('Vec any argumento de tipo incorrecto',
+     '''module t;
+use std::vec;
+fn mal(x: str) -> bool = x == "a"
+fn main() -> i32 {
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    if v.any(mal) { return 1; }
+    return 0;
+}
+''', 'esperaba fn(i32) -> bool'),
+    ('Vec all sin argumento',
+     '''module t;
+use std::vec;
+fn main() -> i32 {
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    if v.all() { return 1; }
+    return 0;
+}
+''', 'espera 1 argumentos, le das 0'),
 ]
 
 
@@ -716,6 +842,9 @@ def main():
         ('Vec.sort_by f64', PROG_SORT_BY_F64, 'sort_by f64 ok\n'),
         ('Vec.sort_by closure capturada', PROG_SORT_BY_CLOSURE, 'sort_by closure ok\n'),
         ('Vec.sort_by vector vacio y unitario', PROG_SORT_BY_VACIO, 'sort_by vacio ok\n'),
+        ('Vec.map/filter/sum/any/all', PROG_VEC_MAP_FILTER_SUM, 'iter ok\n'),
+        ('Vec.map/filter/any/all con closure capturada', PROG_VEC_ITER_CLOSURE, 'iter closure ok\n'),
+        ('Vec.mapear/filtrar/sumar/cualquiera/todos alias', PROG_VEC_ITER_ALIAS, 'iter alias ok\n'),
     ):
         try:
             info_sb = prepara(prog)
