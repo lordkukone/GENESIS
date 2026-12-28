@@ -117,28 +117,28 @@ def actual_pases_ssa():
     return res
 
 
+def optimizador_de_texto(texto):
+    p_out, p_n = pliega_ssa(texto)
+    a_out, a_n = propaga_alias_ssa(texto)
+    d_out, d_n = elimina_muertos_ssa(texto)
+    i_out, i_n = inline_ssa(texto)
+    e_out, e_n = aplica_egraph_ssa(texto)
+    return {
+        'pliega': {'texto': p_out, 'cambios': p_n},
+        'alias': {'texto': a_out, 'cambios': a_n},
+        'muertos': {'texto': d_out, 'cambios': d_n},
+        'inline': {'texto': i_out, 'cambios': i_n},
+        'egraph': {'texto': e_out, 'cambios': e_n},
+        'optimiza_sin_inline': optimiza_ssa(texto, inline=False, usar_ia=False),
+        'optimiza_con_inline': optimiza_ssa(texto, inline=True, usar_ia=False),
+        'optimiza_ia': optimiza_ssa(texto, inline=True, usar_ia=True),
+    }
+
+
 def actual_optimizador():
     res = {}
     for ruta in _archivos('ssa/opt_*.ssa'):
-        texto = _leer(ruta)
-        p_out, p_n = pliega_ssa(texto)
-        a_out, a_n = propaga_alias_ssa(texto)
-        d_out, d_n = elimina_muertos_ssa(texto)
-        i_out, i_n = inline_ssa(texto)
-        e_out, e_n = aplica_egraph_ssa(texto)
-        o1 = optimiza_ssa(texto, inline=False, usar_ia=False)
-        o2 = optimiza_ssa(texto, inline=True, usar_ia=False)
-        o_ia = optimiza_ssa(texto, inline=True, usar_ia=True)
-        res[os.path.basename(ruta)] = {
-            'pliega': {'texto': p_out, 'cambios': p_n},
-            'alias': {'texto': a_out, 'cambios': a_n},
-            'muertos': {'texto': d_out, 'cambios': d_n},
-            'inline': {'texto': i_out, 'cambios': i_n},
-            'egraph': {'texto': e_out, 'cambios': e_n},
-            'optimiza_sin_inline': o1,
-            'optimiza_con_inline': o2,
-            'optimiza_ia': o_ia,
-        }
+        res[os.path.basename(ruta)] = optimizador_de_texto(_leer(ruta))
     return res
 
 

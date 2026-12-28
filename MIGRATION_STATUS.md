@@ -1,6 +1,6 @@
 # Estado de la migración Python -> GENESIS
 
-Fecha: 28/12/2026 · Rama: `buffy/p0-ssa-completa` · Último commit de fase: `34256c9`
+Fecha: 28/12/2026 · Rama: `buffy/p0-ssa-completa` · Último commit de fase: `b957178`
 
 ## Resumen ejecutivo
 
@@ -33,9 +33,9 @@ significa subconjunto/corpus; "Pendiente" significa sin implementación GENESIS.
 | Verificador de IR | `src/ir/gen_verificador.py` | `stage1/gen_verificador.gen` | Parcial | 117/117 ficheros; 76/78 códigos; falta conectar IR108/IR109 con efectos |
 | Sistema de efectos | `src/semantica/gen_efectos.py` | `stage1/gen_efectos.gen` | Parcial | 3/3 corpus; faltan API JSON/CLI y cobertura completa |
 | Optimizador de slots | `src/ir/gen_opt.py` | — | Pendiente | No portado |
-| Optimizador SSA | `src/ir/gen_opt_ssa.py` | `stage1/gen_opt_ssa.gen` | Parcial | 3/3 corpus `opt_*.ssa`; faltan API completa y verificación con efectos |
+| Optimizador SSA | `src/ir/gen_opt_ssa.py` | `stage1/gen_opt_ssa.gen` | Parcial | 8/8 casos (3 corpus `opt_*.ssa` + 5 extra en `stage1/casos_opt/`); faltan API completa y verificación con efectos |
 | E-Graphs | `src/ir/mini_egraph.py` | embebido en `gen_opt_ssa.gen` | Parcial | Sin comparador independiente |
-| Análisis de alias | `src/ir/gen_opt_ssa.py`, `gen_efectos.py` | alias SSA en `gen_opt_ssa.gen` | Parcial | Corpus 3/3; sin API completa |
+| Análisis de alias | `src/ir/gen_opt_ssa.py`, `gen_efectos.py` | alias SSA en `gen_opt_ssa.gen` | Parcial | Casos 8/8 (3 corpus + 5 extra); sin API completa |
 | Escape analysis | `src/semantica/gen_tipos.py` / runtime | — | Pendiente | No existe módulo separado en Python; la gestión de entornos/closure está en semántica/IR/backend |
 | Backend C | `src/compiler/gen_c.py` | — | Pendiente (crítico) | Sin generador C; gcc es toolchain nativo |
 | Backend LLVM | `src/compiler/gen_llvm.py`, `gen_llvm_pipeline.py` | — | Pendiente (crítico para paridad LLVM) | Sin `llvm_de_ir`/pipeline en Stage1 |
@@ -63,12 +63,13 @@ significa subconjunto/corpus; "Pendiente" significa sin implementación GENESIS.
 | SSA | `stage1/gen_ssa.gen` | `paridad_ssa.py` | 14/14 |
 | Verificador | `stage1/gen_verificador.gen` | `paridad_verificador.py` | 117/117 |
 | Pases SSA | `stage1/gen_pases_ssa.gen` | `paridad_pases.py` | 3/3 |
-| Optimizador SSA | `stage1/gen_opt_ssa.gen` | `paridad_opt.py` | 3/3 |
-| Pipeline | `stage1/gen_pipeline.gen` | `paridad_pipeline.py` + `tests/paridad_buffy.py` | 7/7; negativas 7/7 |
+| Optimizador SSA | `stage1/gen_opt_ssa.gen` | `paridad_opt.py` | 8/8 (3 corpus + 5 extra) |
+| Pipeline | `stage1/gen_pipeline.gen` | `paridad_pipeline.py` + `tests/paridad_buffy.py` | 7/7; negativas 7/7; `optimizador=8` |
 
 ## Commits de fase
 
 - `34256c9` — Stage1 Fases 3-5: verificador, optimizador SSA y pipeline unificado.
+- `b957178` — Stage1 Fase 4/5: 5 casos extra del optimizador (8/8), regeneración del pipeline y README con hashes actuales.
 - Pendiente de commit al cerrar este hito: `stage1/gen_tipos_ir.gen` y
   `stage1/paridad_tipos_ir.py` (paridad 63/63) más documentación de migración.
 

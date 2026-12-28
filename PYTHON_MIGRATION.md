@@ -41,7 +41,7 @@ fuera del camino mínimo de auto-hospedaje.
 | `src/ir/gen_verificador.py` | 1502 | `analizar_ir`, `verificar_ir`, `exige_ir_valida`, diagnósticos IR001..IR117 | `stage1/gen_verificador.gen` | Parcial: 117/117 ficheros; 76/78 códigos implementados; IR108/IR109 requieren resumen de efectos externo no conectado |
 | `src/ir/gen_pases_ssa.py` | 668 | SCCP, CSE/GVN dominador, `resumen_ssa` | `stage1/gen_pases_ssa.gen` | **Portado**: 3/3 corpus `ssa/pass_*.ssa` |
 | `src/ir/gen_opt.py` | 302 | optimizador sobre IR de slots, DCE con efectos, copias | — | Pendiente |
-| `src/ir/gen_opt_ssa.py` | 1000 | plegado, alias/phi, DCE, inlining, e-graph, `optimiza_ssa` con IA/efectos | `stage1/gen_opt_ssa.gen` | Parcial: 3/3 corpus `ssa/opt_*.ssa`; sin integración completa de efectos/verificador ni API completa (`pruebas_internas`, `max_vueltas`, etc.) |
+| `src/ir/gen_opt_ssa.py` | 1000 | plegado, alias/phi, DCE, inlining, e-graph, `optimiza_ssa` con IA/efectos | `stage1/gen_opt_ssa.gen` | Parcial: 8/8 casos (3 corpus `ssa/opt_*.ssa` + 5 extra en `stage1/casos_opt/`); sin integración completa de efectos/verificador ni API completa (`pruebas_internas`, `max_vueltas`, etc.) |
 | `src/ir/gen_ir.py` | 3153 | bajada AST tipado -> IR textual, closures, agregados, referencias, genéricos | — | Pendiente (bloqueo crítico) |
 | `src/ir/gen_gpu_ir.py` | 195 | descriptores `gpu_map`/`gpu_matmul`/`gpu_nop` | — | Pendiente |
 | `src/ir/gen_stdlib_rt.py` | 4886 | plantillas/runtime C-LLVM de `std` y helpers de memoria | — | Pendiente (bloqueo crítico para ejecutables) |
@@ -150,4 +150,5 @@ Un módulo Python solo se marca sustituido cuando el port GENESIS coincide con
 él en las pruebas de regresión permanentes y en los casos negativos. Los
 comparadores de Stage1 ya miden: lexer 108/108, parser (programa de control),
 efectos 3/3, CFG 6/6, SSA 14/14, verificador 117/117, pases 3/3, optimizador
-3/3, pipeline 7/7 (negativas 7/7) y tipos compartidos 63/63.
+8/8 (3 corpus + 5 extra), pipeline 7/7 (negativas 7/7; `optimizador=8`) y
+tipos compartidos 63/63.

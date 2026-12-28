@@ -7,9 +7,8 @@
   SSA, optimizador, backend C o LLVM y llama a `gcc`/`clang`/`nvcc`.
 - Compila los ports Stage1 (`stage1/*.gen`) y los ejecuta con `--via c` o
   LLVM/SSA; también permite `check`.
-- Limitaciones conocidas del árbol: 5 suites fuera de los conteos verdes por
-  `fn_retorno_fn.gen` (`__gen_mem_free_ptr`) y el golden desactualizado de
-  `closure_anidada.gen`. No afectan a la paridad Stage1 medida.
+- Estado del árbol: 32/32 suites en verde (0 fallos), incluido `fn_retorno_fn.gen`
+  y el golden de tipos IR (84/84). La paridad Stage1 medida se mantiene.
 
 ## Stage1 (port GENESIS compilado por Stage0)
 
@@ -18,7 +17,8 @@
 - Estado: ports verificados de lexer/parser parcial, arena/firmas, tipos
   compartidos, efectos parcial, CFG, SSA, verificador, pases SSA, optimizador
   SSA y flujo encadenado. Paridades: 108/108, 3/3, 6/6, 14/14, 117/117,
-  3/3, 3/3, 7/7, 63/63.
+  3/3, 8/8 (optimizador; 3 corpus + 5 extra), 7/7 (pipeline; negativas 7/7;
+  `optimizador=8`), 63/63.
 - Lo que **no** es Stage1 todavía: no compila `.gen` a IR ni a C/LLVM; no
   ejecuta un backend nativo; no tiene CLI propio ni resuelve módulos/rutas;
   no puede compilarse a sí mismo.

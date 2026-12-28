@@ -11993,16 +11993,6 @@ fn opt_es_etiqueta(s: str) -> bool {
     return true;
 }
 
-fn opt_es_label_punto(s: str) -> bool {
-    if s.len() < 3 || !s.starts_with(".") || !s.ends_with(":") { return false; }
-    let mut i = 1;
-    while i < s.len() - 1 {
-        if !opt_es_word_c(s.char_at(i)) { return false; }
-        i = i + 1;
-    }
-    return true;
-}
-
 fn opt_ultimo_indice(s: str, pat: str) -> i32 {
     let mut i = s.len() - pat.len();
     while i >= 0 {
@@ -12163,15 +12153,6 @@ fn opt_lista_contiene(lista: &Vec<str>, tok: str) -> bool {
         i = i + 1;
     }
     return false;
-}
-
-fn opt_lista_indice(lista: &Vec<str>, tok: str) -> i32 {
-    let mut i = 0;
-    while i < lista.len() {
-        if lista[i] == tok { return i; }
-        i = i + 1;
-    }
-    return -1;
 }
 
 fn opt_es_asig(s: str) -> bool {
@@ -13198,7 +13179,7 @@ fn opt_clave_cse(s: str, dest: &mut str) -> str {
     return "";
 }
 
-struct opt_CseDom { reach: Vec<i32>, idom: Vec<i32>, hijos: Vec<str> }
+struct opt_CseDom { reach: Vec<i32>, hijos: Vec<str> }
 
 fn opt_cse_ord_ascii(c: str) -> i32 {
     mut s: String = String::nuevo();
@@ -13332,7 +13313,7 @@ fn opt_cse_dominadores(c: &opt_Cfg) -> opt_CseDom {
         }
         bi = bi + 1;
     }
-    return opt_CseDom { reach: reach, idom: idom, hijos: hijos };
+    return opt_CseDom { reach: reach, hijos: hijos };
 }
 
 fn opt_cse_recorre(c: &opt_Cfg, bi: i32, du: &opt_CseDom, claves: &mut Vec<str>, dests: &mut Vec<str>, textos: &mut Vec<str>) -> i32 {
@@ -13468,51 +13449,6 @@ fn opt_procesa_cse(texto: str) -> opt_Res {
     return opt_Res { texto: opt_une_lineas(&out), cambios: cambios };
 }
 
-fn opt_contiene_llamada(s: str) -> bool {
-    let mut desde = 0;
-    while desde < s.len() {
-        let p = opt_trozo(s, desde, s.len() - desde).index_of("call ");
-        if p < 0 { return false; }
-        let inicio = desde + p;
-        let mut i = inicio + 5;
-        while i < s.len() && s.char_at(i) == " " { i = i + 1; }
-        let ini = i;
-        while i < s.len() && opt_es_word_c(s.char_at(i)) { i = i + 1; }
-        if i > ini && i < s.len() && s.char_at(i) == "(" { return true; }
-        desde = inicio + 1;
-    }
-    return false;
-}
-
-struct opt_Resumen {
-    lineas: i32, bloques: i32, phis: i32, alias: i32,
-    ramas: i32, saltos: i32, funciones: i32, llamadas: i32
-}
-
-fn opt_resumen_ssa(texto: str) -> opt_Resumen {
-    let mut r = opt_Resumen { lineas: 0, bloques: 0, phis: 0, alias: 0, ramas: 0, saltos: 0, funciones: 0, llamadas: 0 };
-    let ls = opt_lineas_texto(texto);
-    let mut i = 0;
-    while i < ls.len() {
-        let s = opt_recorta(ls[i]);
-        if s == "" || s.starts_with(";") || s.starts_with("#") || s == "}" {
-        } else if s.starts_with("fn ") {
-            r.funciones = r.funciones + 1;
-        } else if opt_es_label_punto(s) {
-            r.bloques = r.bloques + 1;
-        } else {
-            r.lineas = r.lineas + 1;
-            if s.index_of(" = phi ") >= 0 { r.phis = r.phis + 1; }
-            else if s.index_of(" = alias ") >= 0 { r.alias = r.alias + 1; }
-            else if s.starts_with("brfalse ") { r.ramas = r.ramas + 1; }
-            else if s.starts_with("jump ") { r.saltos = r.saltos + 1; }
-            if opt_contiene_llamada(s) { r.llamadas = r.llamadas + 1; }
-        }
-        i = i + 1;
-    }
-    return r;
-}
-
 fn opt_emitir(s: str) {
     let mut z: String = String::nuevo();
     z.push_str(s);
@@ -13524,15 +13460,6 @@ fn opt_emitir1(pref: str, a: str) {
     z.push_str(pref);
     z.push_str(a);
     opt_emitir(z.to_str());
-}
-
-fn opt_emitir_texto(pref: str, texto: str) {
-    let ls = opt_lineas_de_txt(texto);
-    let mut i = 0;
-    while i < ls.len() {
-        opt_emitir1(pref, ls[i]);
-        i = i + 1;
-    }
 }
 
 // ---------- helpers del optimizador SSA ----------
@@ -13845,12 +13772,6 @@ fn opt_es_op_pura(op: str) -> bool {
     return false;
 }
 
-fn opt_es_cadena_ir(s: str) -> bool {
-    let q = opt_comilla_txt();
-    if s.len() < 2 || s.char_at(0) != q || s.char_at(s.len() - 1) != q { return false; }
-    return true;
-}
-
 struct opt_PVal { ok: bool, num: i32, es_bool: bool }
 
 struct opt_PVals {
@@ -13859,15 +13780,6 @@ struct opt_PVals {
 
 fn opt_pvals_nuevo() -> opt_PVals {
     return opt_PVals { nom: Vec<str>::nuevo(), num: Vec<i32>::nuevo(), es_b: Vec<i32>::nuevo() };
-}
-
-fn opt_pvals_tiene(vs: &opt_PVals, nom: str) -> bool {
-    let mut i = 0;
-    while i < vs.nom.len() {
-        if vs.nom[i] == nom { return true; }
-        i = i + 1;
-    }
-    return false;
 }
 
 fn opt_pvals_set(vs: &mut opt_PVals, nom: str, num: i32, es_bool: bool) {
@@ -13917,15 +13829,6 @@ struct opt_PFlts {
 
 fn opt_pflts_nuevo() -> opt_PFlts {
     return opt_PFlts { nom: Vec<str>::nuevo(), tip: Vec<str>::nuevo(), val: Vec<f64>::nuevo() };
-}
-
-fn opt_pflts_tiene(fs: &opt_PFlts, nom: str) -> bool {
-    let mut i = 0;
-    while i < fs.nom.len() {
-        if fs.nom[i] == nom { return true; }
-        i = i + 1;
-    }
-    return false;
 }
 
 fn opt_pflts_set(fs: &mut opt_PFlts, nom: str, tip: str, val: f64) {
@@ -15897,30 +15800,25 @@ fn opt_procesa_texto_opt(rel: str, texto: str) {
     opt_emitir_opcion("optimiza_ia", opt_optimiza_ssa(texto, true, true));
 }
 
-fn opt_procesa_fichero_opt(rel: str) {
+fn opt_procesa_fichero_opt(base: str, rel: str) {
     let mut ruta: String = String::nuevo();
-    ruta.push_str("G:/GENESIS/tests/paridad_buffy/ssa/");
-    ruta.push_str(rel);
-    opt_procesa_texto_opt(rel, leer_fichero(ruta.to_str()));
-}
-
-fn opt_procesa_fichero_opt_extra(rel: str) {
-    let mut ruta: String = String::nuevo();
-    ruta.push_str("G:/GENESIS/stage1/casos_opt/");
+    ruta.push_str(base);
     ruta.push_str(rel);
     opt_procesa_texto_opt(rel, leer_fichero(ruta.to_str()));
 }
 
 fn opt_main_orig() -> i32 {
     opt_emitir("STAGE1_OPT_SSA");
-    opt_procesa_fichero_opt("opt_basico.ssa");
-    opt_procesa_fichero_opt("opt_flotantes.ssa");
-    opt_procesa_fichero_opt("opt_ia.ssa");
-    opt_procesa_fichero_opt_extra("opt_extra_alias.ssa");
-    opt_procesa_fichero_opt_extra("opt_extra_dce.ssa");
-    opt_procesa_fichero_opt_extra("opt_extra_egraph.ssa");
-    opt_procesa_fichero_opt_extra("opt_extra_ia.ssa");
-    opt_procesa_fichero_opt_extra("opt_extra_inline.ssa");
+    let corpus = "G:/GENESIS/tests/paridad_buffy/ssa/";
+    let extra = "G:/GENESIS/stage1/casos_opt/";
+    opt_procesa_fichero_opt(corpus, "opt_basico.ssa");
+    opt_procesa_fichero_opt(corpus, "opt_flotantes.ssa");
+    opt_procesa_fichero_opt(corpus, "opt_ia.ssa");
+    opt_procesa_fichero_opt(extra, "opt_extra_alias.ssa");
+    opt_procesa_fichero_opt(extra, "opt_extra_dce.ssa");
+    opt_procesa_fichero_opt(extra, "opt_extra_egraph.ssa");
+    opt_procesa_fichero_opt(extra, "opt_extra_ia.ssa");
+    opt_procesa_fichero_opt(extra, "opt_extra_inline.ssa");
     return 0;
 }
 
@@ -15952,8 +15850,7 @@ fn pipe_splitlines(txt: str) -> Vec<str> {
     while i < crudas.len() {
         let mut l = crudas[i];
         if l.ends_with("\r") { l = ssa_trozo(l, 0, l.len() - 1); }
-        if i == crudas.len() - 1 && l == "" {
-        } else {
+        if i != crudas.len() - 1 || l != "" {
             res.push(l);
         }
         i = i + 1;

@@ -23,29 +23,8 @@ def esperado_extra():
             if not nombre.endswith('.ssa'):
                 continue
             with open(os.path.join(CASOS_OPT, nombre), encoding='utf-8') as f:
-                res[nombre] = _resultado_python(f.read())
+                res[nombre] = paridad_buffy.optimizador_de_texto(f.read())
     return res
-
-
-def _resultado_python(texto):
-    p_out, p_n = paridad_buffy.pliega_ssa(texto)
-    a_out, a_n = paridad_buffy.propaga_alias_ssa(texto)
-    d_out, d_n = paridad_buffy.elimina_muertos_ssa(texto)
-    i_out, i_n = paridad_buffy.inline_ssa(texto)
-    e_out, e_n = paridad_buffy.aplica_egraph_ssa(texto)
-    return {
-        'pliega': {'texto': p_out, 'cambios': p_n},
-        'alias': {'texto': a_out, 'cambios': a_n},
-        'muertos': {'texto': d_out, 'cambios': d_n},
-        'inline': {'texto': i_out, 'cambios': i_n},
-        'egraph': {'texto': e_out, 'cambios': e_n},
-        'optimiza_sin_inline': paridad_buffy.optimiza_ssa(
-            texto, inline=False, usar_ia=False),
-        'optimiza_con_inline': paridad_buffy.optimiza_ssa(
-            texto, inline=True, usar_ia=False),
-        'optimiza_ia': paridad_buffy.optimiza_ssa(
-            texto, inline=True, usar_ia=True),
-    }
 
 
 def _texto(lineas, flag):

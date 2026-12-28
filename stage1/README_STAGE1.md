@@ -103,14 +103,14 @@ Resultados medidos:
     - `opt_extra_inline.ssa`: pliega=0 alias=0 muertos=1 inline=10 egraph=0
   - Igualdad exacta en `optimiza_sin_inline`, `optimiza_con_inline` y `optimiza_ia`.
 
-Hashes SHA-256 (actualizados tras corregir CSE en Fase 5 y anadir los casos
-extra; la paridad 3/3 de pases y 8/8 de optimizador se mantiene):
+Hashes SHA-256 (actualizados tras corregir CSE, anadir los casos extra y
+simplificar el codigo; la paridad 3/3 de pases y 8/8 de optimizador se mantiene):
 ```text
 3cf353f78d529960319dac5df578d643ce8ec033d8e840ff95a684d3d9dd7fdd  stage1/gen_pases_ssa.gen
 bbcf6fbc70c450a80646c6d121062f1f67fbf563ca2b7eb4c11819dde4665430  stage1/paridad_pases.py
 44d02a0deec4eb24a07518d549ee18c211a9c5eee75d23ad004f2135875c04be  tests/golden_buffy_pases_ssa.json
-cdd576ae4a4f1b05febf9cc2d4e1d20bae8b19dceae5af9b25455b9655237acd  stage1/gen_opt_ssa.gen
-35f5bbecf085d8cb279ceeb2489c387c2d8bc4b00ee0f329f91600e5bbb70ffd  stage1/paridad_opt.py
+5e1b2f5b9252947d8baf08fdb220fd4f39de2f187be0d91d8971c7e417f0ff2a  stage1/gen_opt_ssa.gen
+523c2dec1016f719fed6dbc9ab5d40a4a284bd1684b90e322e6857eb2a4ff85f  stage1/paridad_opt.py
 8ef856022e992fd05cc514a2e87a6d1458d725cb9da913eddd96821cd79f1d16  tests/golden_buffy_optimizador.json
 ```
 
@@ -157,11 +157,11 @@ Resultados medidos:
 Hashes SHA-256:
 ```text
 3cf353f78d529960319dac5df578d643ce8ec033d8e840ff95a684d3d9dd7fdd  stage1/gen_pases_ssa.gen
-cdd576ae4a4f1b05febf9cc2d4e1d20bae8b19dceae5af9b25455b9655237acd  stage1/gen_opt_ssa.gen
-06eab3581d4fb8b329f9a2d18778d4d39f1b9b80751c5d2ceff0ce1892e7ae69  stage1/genera_pipeline.py
-9a9ed0937c40b1ee5d2ec314f03f428d9086b1e15611c6b9c02578fd916b132e  stage1/gen_pipeline.gen
-5e22ddff5eea24d28b16fad9e79f977b6f29f3d4affb54f28d94bf6b2fa1ae5c  stage1/paridad_pipeline.py
-3fde698dc77f4f3afbe1dee546a3c47035665a1f158149575bef5d52fb5266fa  tests/paridad_buffy.py
+5e1b2f5b9252947d8baf08fdb220fd4f39de2f187be0d91d8971c7e417f0ff2a  stage1/gen_opt_ssa.gen
+f257255cec60c29b51fd4ec5cb1cc89a1a3c6759509e88c272e0255bd76c9672  stage1/genera_pipeline.py
+6ef95bc180f9a7056990216f1926213290ef30f215a1e16718d142b7ca8cabb1  stage1/gen_pipeline.gen
+1335c10965f6c53bd199885e03b66c85ec4cd52c5c3fd641cec723a42fde43af  stage1/paridad_pipeline.py
+45612d890a119551fb7bf8e3469f0b59d8bd5f53f7ccd9bc9fefc10dc865274c  tests/paridad_buffy.py
 dd8a8b0f0f68c7a2002de80abe83068ba7141ccbba47942be49c6b2ec0be2e80  tests/golden_buffy_pipeline.json
 ```
 

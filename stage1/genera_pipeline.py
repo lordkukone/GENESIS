@@ -50,8 +50,7 @@ fn pipe_splitlines(txt: str) -> Vec<str> {
     while i < crudas.len() {
         let mut l = crudas[i];
         if l.ends_with("\r") { l = ssa_trozo(l, 0, l.len() - 1); }
-        if i == crudas.len() - 1 && l == "" {
-        } else {
+        if i != crudas.len() - 1 || l != "" {
             res.push(l);
         }
         i = i + 1;

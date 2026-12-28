@@ -13,7 +13,9 @@ toolchain.
   comparadores exactos por línea/valor.
 - `stage1/genera_pipeline.py` regenera `stage1/gen_pipeline.gen` de forma
   idempotente. Medido el 28/12/2026:
-  SHA-256 antes y después = `035897a192a44ff5dde6f0d783f3164303090c6b7c3249a6c41d7293c7a0e500`.
+  SHA-256 antes y después = `6ef95bc180f9a7056990216f1926213290ef30f215a1e16718d142b7ca8cabb1`
+  (actualizado tras ampliar el optimizador a 8/8 casos, simplificar los ports y
+  regenerar el pipeline).
 - `PYTHONDONTWRITEBYTECODE=1` evita `.pyc` durante compilaciones/paridades.
 - Los ports y goldens se comparan con diferencia exacta (texto y JSON).
 - `stage1/gen_tipos_ir.gen` produce las mismas cadenas que `nombre_tipo`,

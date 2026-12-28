@@ -16,8 +16,8 @@
 
 | Etapa | Estado | Evidencia |
 |---|---|---|
-| Stage0 Python | Funcional (con 5 suites fuera de conteos verdes por `fn_retorno_fn.gen` / golden `closure_anidada.gen`; no es bloqueo de bootstrap) | `tests/correr_suites.py`, `MIGRATION_STATUS.md` |
-| Stage1 portado | Parcial | 11 ports `.gen` + pipeline; paridades 108/108, 3/3, 6/6, 14/14, 117/117, 3/3, 3/3, 7/7, 63/63 |
+| Stage0 Python | Funcional (32/32 suites en verde, 0 fallos; no es bloqueo de bootstrap) | `tests/correr_suites.py`, `MIGRATION_STATUS.md` |
+| Stage1 portado | Parcial | 11 ports `.gen` + pipeline; paridades 108/108, 3/3, 6/6, 14/14, 117/117, 3/3, 8/8 (optimizador; 3 corpus + 5 extra), 7/7 (pipeline; negativas 7/7; `optimizador=8`), 63/63 |
 | Stage1 compila Stage1 | **No** | Falta semántica, IR, backend C/runtime y CLI/proceso nativo |
 | Stage1 compila Stage2 | **No** | Bloqueado por lo anterior |
 | Stage2 compila Stage2 | **No** | No existe Stage2 |

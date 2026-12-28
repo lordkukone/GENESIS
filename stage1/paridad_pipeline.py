@@ -26,11 +26,8 @@ import paridad_verificador  # noqa: E402
 import paridad_pases  # noqa: E402
 import paridad_opt  # noqa: E402
 
-GOLDEN_DIR = os.path.join(RAIZ, 'tests')
-
-
 def _golden(nombre):
-    ruta = os.path.join(GOLDEN_DIR, nombre)
+    ruta = os.path.join(TESTS, nombre)
     with open(ruta, encoding='utf-8') as f:
         return json.load(f)
 
@@ -220,6 +217,7 @@ def main():
         else:
             print('OK    %-12s %d entradas' % (nombre, len(esperado)))
 
+    flujo = {}
     if 'flujo' not in modulos:
         print('FALLA flujo        falta seccion MODULO|flujo')
         fallos += 1
@@ -238,7 +236,7 @@ def main():
     for rel in ('ir/cfg_etiqueta_duplicada.ir', 'ir/cfg_salto_inexistente.ir',
                 'ssa/malo_phi.ssa', 'ssa/malo_slot_ssa.ssa'):
         neg_total += 1
-        item = flujo.get(rel, {}) if 'flujo' in modulos else {}
+        item = flujo.get(rel, {})
         ssa_err = (item.get('ssa') or {}).get('error')
         vdiag = item.get('verificador_ssa') or []
         if ssa_err or vdiag:
