@@ -1,0 +1,35 @@
+﻿module gen_ir_piloto;
+
+// Port inicial Stage1 de src/ir/gen_ir.py (AST -> IR).
+// Tramo 1: emisor IR minimo (funcion main con ret i32).
+
+fn gi_join_lineas(lineas: Vec<str>) -> str {
+    mut out: String = String::nuevo();
+    mut i = 0;
+    while i < lineas.len() {
+        out.push_str(lineas[i]);
+        out.push_str("\n");
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn gi_ir_main_ret_i32(valor: i32) -> str {
+    mut lineas: Vec<str> = Vec<str>::nuevo();
+    lineas.push("fn main() -> i32 {");
+    mut body: String = String::nuevo();
+    body.push_str("    ret ");
+    body.push_str(to_str(valor));
+    lineas.push(body.to_str());
+    lineas.push("}");
+    return gi_join_lineas(lineas);
+}
+
+fn main() -> i32 {
+    let ir = gi_ir_main_ret_i32(7);
+    if ir.contains("fn main() -> i32") && ir.contains("ret 7") {
+        println("gen_ir piloto ok");
+        return 0;
+    }
+    return 1;
+}
