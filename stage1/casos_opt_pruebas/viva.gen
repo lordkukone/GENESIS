@@ -1,0 +1,7 @@
+module optpruebas;
+
+fn viva() -> i32 = __rt_memoria_viva()
+fn main() -> i32 {
+    let x = viva();
+    return 0;
+}

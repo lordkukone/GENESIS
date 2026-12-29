@@ -3,7 +3,12 @@ module gen_opt_ssa_piloto;
 // Port piloto de src/ir/gen_opt_ssa.py a GENESIS.
 // Cubre el corpus tests/paridad_buffy/ssa/opt_*.ssa:
 // plegado, alias, DCE, inlining, e-graph, reglas IA y optimiza_ssa con
-// paridad exacta. Reutiliza SCCP/CSE/CFG del port de gen_pases_ssa.
+// paridad exacta en el corpus. Reutiliza SCCP/CSE/CFG del port de gen_pases_ssa.
+// La validacion final con efectos llama al verificador prefijado embebido al
+// final (`ver_verifica_con_efectos_pruebas`), por lo que rechaza `__rt_memoria_*`
+// sin flag y devuelve el primer diagnostico como `ERROR|codigo|mensaje`.
+// `tiene_ef` distingue ausencia de `.ef` de un `.ef` vacio: con `.ef` vacio se
+// ejecuta la validacion estructural completa, como `efectos={}` en Python.
 
 fn es_letra_c(c: str) -> bool {
     if c.len() != 1 { return false; }
@@ -192,16 +197,15 @@ fn tokens_csv(csv: str) -> Vec<str> {
     return res;
 }
 
-fn lineas_texto(texto: str) -> Vec<str> {
-    let crudas = texto.split("\n");
+fn splitlines_py(txt: str) -> Vec<str> {
     let mut res: Vec<str> = Vec<str>::nuevo();
+    if txt.len() == 0 { return res; }
+    let crudas = txt.split("\n");
     let mut i = 0;
     while i < crudas.len() {
         let mut l = crudas[i];
         if l.ends_with("\r") { l = trozo(l, 0, l.len() - 1); }
-        if i != crudas.len() - 1 || l != "" {
-            res.push(l);
-        }
+        if i != crudas.len() - 1 || l != "" { res.push(l); }
         i = i + 1;
     }
     return res;
@@ -1151,7 +1155,7 @@ fn transforma_sccp(header: str, cuerpo: &Vec<str>) -> Res {
 }
 
 fn procesa_sccp(texto: str) -> Res {
-    let ls = lineas_texto(texto);
+    let ls = splitlines_py(texto);
     let mut out: Vec<str> = Vec<str>::nuevo();
     let mut cambios = 0;
     let mut i = 0;
@@ -1505,7 +1509,7 @@ fn transforma_cse(cuerpo: &Vec<str>) -> Res {
 }
 
 fn procesa_cse(texto: str) -> Res {
-    let ls = lineas_texto(texto);
+    let ls = splitlines_py(texto);
     let mut out: Vec<str> = Vec<str>::nuevo();
     let mut cambios = 0;
     let mut i = 0;
@@ -1549,20 +1553,6 @@ fn emitir1(pref: str, a: str) {
 }
 
 // ---------- helpers del optimizador SSA ----------
-
-fn splitlines_py(txt: str) -> Vec<str> {
-    let mut res: Vec<str> = Vec<str>::nuevo();
-    if txt.len() == 0 { return res; }
-    let crudas = txt.split("\n");
-    let mut i = 0;
-    while i < crudas.len() {
-        let mut l = crudas[i];
-        if l.ends_with("\r") { l = trozo(l, 0, l.len() - 1); }
-        if i != crudas.len() - 1 || l != "" { res.push(l); }
-        i = i + 1;
-    }
-    return res;
-}
 
 fn comilla_txt() -> str {
     let mut s: String = String::nuevo();
@@ -2890,7 +2880,176 @@ fn firma_fn_nombre_sb(sb: str) -> str {
     return trozo(sb, ini, i - ini);
 }
 
-fn elimina_muertos_ssa(texto: str) -> Res {
+struct OptEf {
+    nom: Vec<str>, pura: Vec<i32>, io: Vec<i32>, ent: Vec<i32>,
+    pan: Vec<i32>, arit: Vec<i32>, ind: Vec<i32>, gpu: Vec<i32>,
+    bw: Vec<i32>, lli: Vec<i32>, lla: Vec<str>, escr: Vec<str>
+}
+
+fn opt_ef_nuevo() -> OptEf {
+    return OptEf {
+        nom: Vec<str>::nuevo(), pura: Vec<i32>::nuevo(), io: Vec<i32>::nuevo(),
+        ent: Vec<i32>::nuevo(), pan: Vec<i32>::nuevo(), arit: Vec<i32>::nuevo(),
+        ind: Vec<i32>::nuevo(), gpu: Vec<i32>::nuevo(), bw: Vec<i32>::nuevo(),
+        lli: Vec<i32>::nuevo(), lla: Vec<str>::nuevo(), escr: Vec<str>::nuevo()
+    };
+}
+
+fn opt_ef_entero(s: str) -> i32 {
+    if recorta(s) == "1" { return 1; }
+    return 0;
+}
+
+fn opt_ef_csv_tokens(csv: str) -> Vec<str> {
+    let mut res: Vec<str> = Vec<str>::nuevo();
+    if csv == "" { return res; }
+    let partes = csv.split(",");
+    let mut i = 0;
+    while i < partes.len() {
+        if partes[i] != "" { res.push(partes[i]); }
+        i = i + 1;
+    }
+    return res;
+}
+
+fn opt_ef_idx(e: &OptEf, nom: str) -> i32 {
+    let mut i = 0;
+    while i < e.nom.len() {
+        if e.nom[i] == nom { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn opt_ef_carga(txt: str) -> OptEf {
+    let mut e = opt_ef_nuevo();
+    let lineas = splitlines_py(txt);
+    let mut i = 0;
+    while i < lineas.len() {
+        let s = recorta(lineas[i]);
+        if s.starts_with("F|") {
+            let p = s.split("|");
+            if p.len() >= 17 {
+                e.nom.push(p[1]);
+                e.pura.push(opt_ef_entero(p[2]));
+                e.io.push(opt_ef_entero(p[3]));
+                e.ent.push(opt_ef_entero(p[4]));
+                e.pan.push(opt_ef_entero(p[5]));
+                e.arit.push(opt_ef_entero(p[6]));
+                e.ind.push(opt_ef_entero(p[7]));
+                e.gpu.push(opt_ef_entero(p[8]));
+                e.bw.push(opt_ef_entero(p[11]));
+                e.lli.push(opt_ef_entero(p[12]));
+                e.lla.push(p[13]);
+                e.escr.push(p[16]);
+            }
+        }
+        i = i + 1;
+    }
+    return e;
+}
+
+fn opt_ef_descartables(e: &OptEf) -> Vec<str> {
+    let mut seguras: Vec<str> = Vec<str>::nuevo();
+    let mut cambio = true;
+    while cambio {
+        cambio = false;
+        let mut i = 0;
+        while i < e.nom.len() {
+            let nom = e.nom[i];
+            if lista_contiene(&seguras, nom) { i = i + 1; continue; }
+            let mut ok = e.pura[i] == 1 && recorta(e.escr[i]) == ""
+                && e.arit[i] == 0 && e.ind[i] == 0 && e.io[i] == 0
+                && e.ent[i] == 0 && e.pan[i] == 0 && e.gpu[i] == 0
+                && e.lli[i] == 0 && e.bw[i] == 0;
+            if ok {
+                let llas = opt_ef_csv_tokens(e.lla[i]);
+                let mut k = 0;
+                while k < llas.len() && ok {
+                    let c = llas[k];
+                    if c == "println" || c == "lee" || c == "argv" {
+                        ok = false;
+                    } else if !lista_contiene(&seguras, c) {
+                        ok = false;
+                    }
+                    k = k + 1;
+                }
+            }
+            if ok {
+                seguras.push(nom);
+                cambio = true;
+            }
+            i = i + 1;
+        }
+    }
+    return seguras;
+}
+
+fn opt_ef_con_panico(e: &OptEf) -> Vec<str> {
+    let mut pan: Vec<str> = Vec<str>::nuevo();
+    let mut i = 0;
+    while i < e.nom.len() {
+        if e.arit[i] == 1 { pan.push(e.nom[i]); }
+        i = i + 1;
+    }
+    let mut cambio = true;
+    while cambio {
+        cambio = false;
+        i = 0;
+        while i < e.nom.len() {
+            let nom = e.nom[i];
+            if !lista_contiene(&pan, nom) {
+                let llas = opt_ef_csv_tokens(e.lla[i]);
+                let mut k = 0;
+                let mut tiene = false;
+                while k < llas.len() && !tiene {
+                    if lista_contiene(&pan, llas[k]) { tiene = true; }
+                    k = k + 1;
+                }
+                if tiene {
+                    pan.push(nom);
+                    cambio = true;
+                }
+            }
+            i = i + 1;
+        }
+    }
+    return pan;
+}
+
+fn opt_ef_es_arit_panico(op: str) -> bool {
+    if op == "+" || op == "-" || op == "*" || op == "/" || op == "%" { return true; }
+    if op == "<<" || op == ">>" || op == "add" || op == "sub" || op == "mul" { return true; }
+    if op == "div" || op == "mod" || op == "shl" || op == "ashr" { return true; }
+    if op == "cast" || op == "cast_i32_f32" || op == "cast_i32_f64" { return true; }
+    if op == "cast_f32_i32" || op == "cast_f64_i32" || op == "cast_f32_f64" { return true; }
+    if op == "cast_f64_f32" || op == "sitofp_f32" || op == "sitofp_f64" { return true; }
+    if op == "fptosi_f32" || op == "fptosi_f64" || op == "fpext" { return true; }
+    if op == "fptrunc" || op == "bitcast" { return true; }
+    if op == "fadd" || op == "fsub" || op == "fmul" || op == "fdiv" { return true; }
+    if op == "dadd" || op == "dsub" || op == "dmul" || op == "ddiv" { return true; }
+    if op == "fneg" || op == "dneg" || op == "f+" || op == "f-" { return true; }
+    if op == "f*" || op == "f/" || op == "d+" || op == "d-" || op == "d*" || op == "d/" { return true; }
+    return false;
+}
+
+fn nombre_fn_cab(s: str) -> str {
+    if !s.starts_with("fn ") { return ""; }
+    let mut i = 3;
+    while i < s.len() && es_espacio_c(s.char_at(i)) { i = i + 1; }
+    let ini = i;
+    while i < s.len() && es_word_c(s.char_at(i)) { i = i + 1; }
+    if i == ini { return ""; }
+    return trozo(s, ini, i - ini);
+}
+
+fn elimina_muertos_ssa_base(texto: str, con_ef: bool, ef: &OptEf) -> Res {
+    let mut descartables: Vec<str> = Vec<str>::nuevo();
+    let mut panico: Vec<str> = Vec<str>::nuevo();
+    if con_ef {
+        descartables = opt_ef_descartables(ef);
+        panico = opt_ef_con_panico(ef);
+    }
     let lineas = splitlines_py(texto);
     let mut salida: Vec<str> = Vec<str>::nuevo();
     let mut cambios = 0;
@@ -2903,6 +3062,7 @@ fn elimina_muertos_ssa(texto: str) -> Res {
             i = i + 1;
             continue;
         }
+        let actual_fn = nombre_fn_cab(s);
         let mut j = i + 1;
         let mut cuerpo: Vec<str> = Vec<str>::nuevo();
         while j < lineas.len() && recorta(lineas[j]) != "}" {
@@ -2928,7 +3088,9 @@ fn elimina_muertos_ssa(texto: str) -> Res {
             while ci < cuerpo.len() {
                 let bl = cuerpo[ci];
                 let def = parse_def(bl);
+                let mut tratado = false;
                 if def.ok && def.rhs.len() > 0 {
+                    tratado = true;
                     let dest = def.dest;
                     if !lista_contiene(&usados, dest) {
                         let op = primer_token(def.rhs);
@@ -2937,9 +3099,29 @@ fn elimina_muertos_ssa(texto: str) -> Res {
                             op_base = trozo(op, 0, 1);
                         }
                         if es_op_pura(op_base) {
-                            a_quitar.push(ci);
-                            if !lista_contiene(&eliminados, dest) { eliminados.push(dest); }
+                            let mut conserva = false;
+                            if con_ef && opt_ef_es_arit_panico(op_base) {
+                                if opt_ef_idx(ef, actual_fn) < 0 || lista_contiene(&panico, actual_fn) {
+                                    conserva = true;
+                                }
+                            }
+                            if !conserva {
+                                a_quitar.push(ci);
+                                if !lista_contiene(&eliminados, dest) { eliminados.push(dest); }
+                            }
+                        } else if op_base == "call" {
+                            let cl = parse_call_linea(bl);
+                            if cl.ok && lista_contiene(&descartables, cl.callee) {
+                                a_quitar.push(ci);
+                                if !lista_contiene(&eliminados, dest) { eliminados.push(dest); }
+                            }
                         }
+                    }
+                }
+                if !tratado && !def.ok {
+                    let cl = parse_call_linea(bl);
+                    if cl.ok && cl.dest == "" && lista_contiene(&descartables, cl.callee) {
+                        a_quitar.push(ci);
                     }
                 }
                 ci = ci + 1;
@@ -2977,6 +3159,16 @@ fn elimina_muertos_ssa(texto: str) -> Res {
         i = j + 1;
     }
     return Res { texto: une_lineas(&salida), cambios: cambios };
+}
+
+fn elimina_muertos_ssa(texto: str) -> Res {
+    let ef = opt_ef_nuevo();
+    return elimina_muertos_ssa_base(texto, false, &ef);
+}
+
+fn elimina_muertos_ssa_ef(texto: str, efectos_txt: str) -> Res {
+    let ef = opt_ef_carga(efectos_txt);
+    return elimina_muertos_ssa_base(texto, true, &ef);
 }
 
 struct ConstExact { ok: bool, dest: str, val: i32 }
@@ -3783,11 +3975,31 @@ fn inline_ssa(texto: str) -> Res {
     return Res { texto: concat2(rstrip_ws(joined), "\n"), cambios: cambios };
 }
 
-fn optimiza_ssa(texto: str, inline: bool, usar_ia: bool) -> str {
+fn opt_error_rechazo(codigo: str, msg: str) -> str {
+    let mut z: String = String::nuevo();
+    z.push_str("ERROR|"); z.push_str(codigo); z.push_str("|"); z.push_str(msg);
+    return z.to_str();
+}
+
+fn opt_error_de_diagnostico(d: str) -> str {
+    let a = d.index_of("|");
+    if a < 0 { return opt_error_rechazo("?", d); }
+    let r1 = trozo(d, a + 1, d.len() - a - 1);
+    let b = r1.index_of("|");
+    if b < 0 { return opt_error_rechazo("?", d); }
+    let r2 = trozo(r1, b + 1, r1.len() - b - 1);
+    let c = r2.index_of("|");
+    if c < 0 { return opt_error_rechazo("?", d); }
+    return opt_error_rechazo(trozo(r2, 0, c), trozo(r2, c + 1, r2.len() - c - 1));
+}
+
+fn optimiza_ssa(texto: str, efectos_txt: str, inline: bool, max_vueltas: i32, usar_ia: bool, pruebas_internas: bool, tiene_ef: bool) -> str {
+    let con_ef = tiene_ef;
+    let ef = opt_ef_carga(efectos_txt);
     let mut actual = texto;
     let mut total = 0;
     let mut vueltas = 0;
-    while vueltas < 6 {
+    while vueltas < max_vueltas {
         let mut cambios = 0;
         let mut r = pliega_ssa(actual);
         actual = r.texto;
@@ -3817,12 +4029,12 @@ fn optimiza_ssa(texto: str, inline: bool, usar_ia: bool) -> str {
             actual = r.texto;
             cambios = cambios + r.cambios;
         }
-        r = elimina_muertos_ssa(actual);
+        r = elimina_muertos_ssa_base(actual, con_ef, &ef);
         actual = r.texto;
         cambios = cambios + r.cambios;
         total = total + cambios;
         if cambios == 0 {
-            vueltas = 6;
+            vueltas = max_vueltas;
         } else {
             vueltas = vueltas + 1;
         }
@@ -3833,7 +4045,11 @@ fn optimiza_ssa(texto: str, inline: bool, usar_ia: bool) -> str {
         z.push_str(entero_a_texto(total));
         z.push_str(" cambios\n");
         z.push_str(actual);
-        return z.to_str();
+        actual = z.to_str();
+    }
+    if con_ef {
+        let ds = ver_verifica_con_efectos_pruebas(actual, true, efectos_txt, pruebas_internas);
+        if ds.len() > 0 { return opt_error_de_diagnostico(ds[0]); }
     }
     return actual;
 }
@@ -3881,9 +4097,13 @@ fn procesa_texto_opt(rel: str, texto: str) {
     emitir_seccion("muertos", elimina_muertos_ssa(texto));
     emitir_seccion("inline", inline_ssa(texto));
     emitir_seccion("egraph", aplica_egraph_ssa(texto));
-    emitir_opcion("optimiza_sin_inline", optimiza_ssa(texto, false, false));
-    emitir_opcion("optimiza_con_inline", optimiza_ssa(texto, true, false));
-    emitir_opcion("optimiza_ia", optimiza_ssa(texto, true, true));
+    emitir_opcion("optimiza_sin_inline", optimiza_ssa(texto, "", false, 6, false, false, false));
+    emitir_opcion("optimiza_con_inline", optimiza_ssa(texto, "", true, 6, false, false, false));
+    emitir_opcion("optimiza_ia", optimiza_ssa(texto, "", true, 6, true, false, false));
+    emitir_opcion("optimiza_sin_inline_ia", optimiza_ssa(texto, "", false, 6, true, false, false));
+    emitir_opcion("optimiza_max0", optimiza_ssa(texto, "", true, 0, true, false, false));
+    emitir_opcion("optimiza_max1", optimiza_ssa(texto, "", true, 1, true, false, false));
+    emitir_opcion("optimiza_max_neg", optimiza_ssa(texto, "", true, -1, true, false, false));
 }
 
 fn procesa_fichero_opt(base: str, rel: str) {
@@ -3893,17 +4113,4125 @@ fn procesa_fichero_opt(base: str, rel: str) {
     procesa_texto_opt(rel, leer_fichero(ruta.to_str()));
 }
 
+fn procesa_fichero_opt_ef(base: str, nom: str) {
+    let mut rssa: String = String::nuevo();
+    rssa.push_str(base); rssa.push_str(nom); rssa.push_str(".ssa");
+    let mut ref: String = String::nuevo();
+    ref.push_str(base); ref.push_str(nom); ref.push_str(".ef");
+    let texto = leer_fichero(rssa.to_str());
+    let ef_txt = leer_fichero(ref.to_str());
+    emitir1("FICHERO|", concat2(nom, ".ssa"));
+    emitir_seccion("muertos", elimina_muertos_ssa_ef(texto, ef_txt));
+    emitir_opcion("optimiza_ef", optimiza_ssa(texto, ef_txt, true, 6, true, false, true));
+    emitir_opcion("optimiza_ef_sin_inline", optimiza_ssa(texto, ef_txt, false, 6, false, false, true));
+    emitir_opcion("optimiza_ef_sin_ia", optimiza_ssa(texto, ef_txt, true, 6, false, false, true));
+    emitir_opcion("optimiza_ef_max0", optimiza_ssa(texto, ef_txt, true, 0, true, false, true));
+    emitir_opcion("optimiza_ef_max1", optimiza_ssa(texto, ef_txt, true, 1, true, false, true));
+    emitir_opcion("optimiza_ef_max_neg", optimiza_ssa(texto, ef_txt, true, -1, true, false, true));
+}
+
+fn opt_procesa_indice_archivos(base: str, indice: str) {
+    let txt_ind = leer_fichero(indice);
+    let lin_ind = txt_ind.split("\n");
+    let mut ci = 0;
+    while ci < lin_ind.len() {
+        let nom = recorta(lin_ind[ci]);
+        if nom != "" && !nom.starts_with(";") {
+            procesa_fichero_opt(base, nom);
+        }
+        ci = ci + 1;
+    }
+}
+
+fn opt_procesa_indice_ef(base: str, indice: str) {
+    let txt_ind = leer_fichero(indice);
+    let lin_ind = txt_ind.split("\n");
+    let mut ci = 0;
+    while ci < lin_ind.len() {
+        let nom = recorta(lin_ind[ci]);
+        if nom != "" && !nom.starts_with(";") {
+            procesa_fichero_opt_ef(base, nom);
+        }
+        ci = ci + 1;
+    }
+}
+
+fn procesa_neg_pruebas() {
+    let texto = leer_fichero("stage1/casos_opt_pruebas/viva.ssa");
+    let texto_aridad = leer_fichero("stage1/casos_opt_pruebas/viva_aridad.ssa");
+    let ef_txt = leer_fichero("stage1/casos_opt_pruebas/viva.ef");
+    let ef_sin_memoria = leer_fichero("stage1/casos_opt_pruebas/viva_sin_memoria.ef");
+    emitir1("FICHERO|", "pruebas_neg/viva.ssa");
+    emitir_opcion("optimiza_ef", optimiza_ssa(texto, ef_txt, true, 6, true, false, true));
+    emitir_opcion("optimiza_ef_pruebas", optimiza_ssa(texto, ef_txt, true, 6, true, true, true));
+    emitir_opcion("optimiza_ef_pruebas_sin_memoria", optimiza_ssa(texto, ef_sin_memoria, true, 6, true, true, true));
+    emitir_opcion("optimiza_ef_pruebas_aridad", optimiza_ssa(texto_aridad, ef_txt, true, 6, true, true, true));
+    let texto_liberar = leer_fichero("stage1/casos_opt_pruebas/liberar.ssa");
+    let ef_liberar = leer_fichero("stage1/casos_opt_pruebas/liberar.ef");
+    emitir1("FICHERO|", "pruebas_neg/liberar.ssa");
+    emitir_opcion("optimiza_ef", optimiza_ssa(texto_liberar, ef_liberar, true, 6, true, false, true));
+    emitir_opcion("optimiza_ef_pruebas", optimiza_ssa(texto_liberar, ef_liberar, true, 6, true, true, true));
+    let texto_estructural = leer_fichero("stage1/casos_opt_pruebas/estructural.ssa");
+    let texto_valido = leer_fichero("stage1/casos_opt_pruebas/valido_min.ssa");
+    let ef_vacio = leer_fichero("stage1/casos_opt_pruebas/vacio.ef");
+    emitir1("FICHERO|", "pruebas_neg/vacio_ef.ssa");
+    emitir_opcion("optimiza_sin_ef_invalido", optimiza_ssa(texto_estructural, "", true, 6, true, false, false));
+    emitir_opcion("optimiza_ef_vacio", optimiza_ssa(texto_valido, ef_vacio, true, 6, true, false, true));
+    emitir_opcion("optimiza_ef_vacio_estructural", optimiza_ssa(texto_estructural, ef_vacio, true, 6, true, false, true));
+}
+
 fn main() -> i32 {
     emitir("STAGE1_OPT_SSA");
-    let corpus = "G:/GENESIS/tests/paridad_buffy/ssa/";
-    let extra = "G:/GENESIS/stage1/casos_opt/";
-    procesa_fichero_opt(corpus, "opt_basico.ssa");
-    procesa_fichero_opt(corpus, "opt_flotantes.ssa");
-    procesa_fichero_opt(corpus, "opt_ia.ssa");
-    procesa_fichero_opt(extra, "opt_extra_alias.ssa");
-    procesa_fichero_opt(extra, "opt_extra_dce.ssa");
-    procesa_fichero_opt(extra, "opt_extra_egraph.ssa");
-    procesa_fichero_opt(extra, "opt_extra_ia.ssa");
-    procesa_fichero_opt(extra, "opt_extra_inline.ssa");
+    opt_procesa_indice_archivos("tests/paridad_buffy/ssa/", "tests/paridad_buffy/ssa/_indice_opt.txt");
+    opt_procesa_indice_archivos("stage1/casos_opt/", "stage1/casos_opt/_indice.txt");
+    opt_procesa_indice_ef("stage1/casos_opt_ef/", "stage1/casos_opt_ef/_indice.txt");
+    procesa_neg_pruebas();
     return 0;
 }
+
+// INICIO verificador embebido (generado; no editar a mano)
+// Port de src/ir/gen_verificador.py a GENESIS.
+// Cubre el corpus tests/paridad_buffy/{ir,ssa} con paridad exacta:
+// analisis de IR, CFG basico, tipos, operandos, etiquetas, ret y SSA.
+
+fn ver_es_letra_c(c: str) -> bool {
+    if c.len() != 1 { return false; }
+    mut s: String = String::nuevo();
+    s.push_str("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_");
+    return s.contains(c);
+}
+
+fn ver_es_digito_c(c: str) -> bool {
+    if c.len() != 1 { return false; }
+    mut s: String = String::nuevo();
+    s.push_str("0123456789");
+    return s.contains(c);
+}
+
+fn ver_es_word_c(c: str) -> bool {
+    return ver_es_letra_c(c) || ver_es_digito_c(c);
+}
+
+fn ver_es_comilla(c: str) -> bool {
+    mut s: String = String::nuevo();
+    s.push(34);
+    return s.contains(c);
+}
+
+fn ver_es_espacio_c(c: str) -> bool {
+    mut w: String = String::nuevo();
+    w.push(32);
+    w.push(9);
+    w.push(10);
+    w.push(13);
+    return w.contains(c);
+}
+
+fn ver_recorta(s: str) -> str {
+    mut out: String = String::nuevo();
+    if s.len() == 0 { return out.to_str(); }
+    mut ini = 0;
+    while ini < s.len() && ver_es_espacio_c(s.char_at(ini)) { ini = ini + 1; }
+    mut fin = s.len() - 1;
+    while fin >= ini && ver_es_espacio_c(s.char_at(fin)) { fin = fin - 1; }
+    mut i = ini;
+    while i <= fin {
+        out.push_str(s.char_at(i));
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn ver_trozo(s: str, ini: i32, largo: i32) -> str {
+    mut out: String = String::nuevo();
+    if ini < 0 || largo <= 0 { return out.to_str(); }
+    mut i = ini;
+    let fin = ini + largo;
+    while i < fin && i < s.len() {
+        out.push_str(s.char_at(i));
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn ver_es_nombre_label(s: str) -> bool {
+    if s.len() == 0 { return false; }
+    if s.starts_with(".") {
+        if s.len() < 2 { return false; }
+        mut i = 1;
+        while i < s.len() {
+            if !ver_es_word_c(s.char_at(i)) { return false; }
+            i = i + 1;
+        }
+        return true;
+    }
+    if !ver_es_letra_c(s.char_at(0)) { return false; }
+    mut j = 1;
+    while j < s.len() {
+        if !ver_es_word_c(s.char_at(j)) { return false; }
+        j = j + 1;
+    }
+    return true;
+}
+
+fn ver_es_etiqueta(s: str) -> bool {
+    if s.len() < 2 || !s.ends_with(":") { return false; }
+    return ver_es_nombre_label(ver_trozo(s, 0, s.len() - 1));
+}
+
+
+fn ver_digito_texto(d: i32) -> str {
+    mut s: String = String::nuevo();
+    s.push_str("0123456789");
+    return s.char_at(d);
+}
+
+fn ver_entero_a_texto(v: i32) -> str {
+    if v == ver_i32_min() { return "-2147483648"; }
+    mut out: String = String::nuevo();
+    mut neg = false;
+    mut x = v;
+    if x < 0 { neg = true; x = -x; }
+    mut digs: Vec<str> = Vec<str>::nuevo();
+    if x == 0 { digs.push("0"); }
+    while x > 0 { digs.push(ver_digito_texto(x % 10)); x = x / 10; }
+    if neg { out.push_str("-"); }
+    mut i = digs.len() - 1;
+    while i >= 0 { out.push_str(digs[i]); i = i - 1; }
+    return out.to_str();
+}
+
+fn ver_csv_patron(tok: str) -> str {
+    mut s: String = String::nuevo();
+    s.push_str(",");
+    s.push_str(tok);
+    s.push_str(",");
+    return s.to_str();
+}
+
+fn ver_csv_anade(csv: str, tok: str) -> str {
+    if csv == "" { return ver_csv_patron(tok); }
+    if csv.index_of(ver_csv_patron(tok)) >= 0 { return csv; }
+    mut s: String = String::nuevo();
+    s.push_str(csv);
+    s.push_str(tok);
+    s.push_str(",");
+    return s.to_str();
+}
+
+fn ver_csv_pon(csv: str, tok: str) -> str {
+    if csv == "" { return ver_csv_patron(tok); }
+    mut s: String = String::nuevo();
+    s.push_str(csv);
+    s.push_str(tok);
+    s.push_str(",");
+    return s.to_str();
+}
+
+fn ver_csv_sin_bordes(csv: str) -> str {
+    if csv.len() < 2 { return ""; }
+    return ver_trozo(csv, 1, csv.len() - 2);
+}
+
+fn ver_tokens_csv(csv: str) -> Vec<str> {
+    mut res: Vec<str> = Vec<str>::nuevo();
+    let s = ver_csv_sin_bordes(csv);
+    if s == "" { return res; }
+    let partes = s.split(",");
+    mut i = 0;
+    while i < partes.len() {
+        if partes[i] != "" { res.push(partes[i]); }
+        i = i + 1;
+    }
+    return res;
+}
+
+fn ver_lista_contiene(lista: &Vec<str>, tok: str) -> bool {
+    mut i = 0;
+    while i < lista.len() {
+        if lista[i] == tok { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ver_lineas_texto(texto: str) -> Vec<str> {
+    let crudas = texto.split("\n");
+    let mut res: Vec<str> = Vec<str>::nuevo();
+    let mut i = 0;
+    while i < crudas.len() {
+        let mut l = crudas[i];
+        if l.ends_with("\r") { l = ver_trozo(l, 0, l.len() - 1); }
+        if i == crudas.len() - 1 && l == "" {
+        } else {
+            res.push(l);
+        }
+        i = i + 1;
+    }
+    return res;
+}
+
+fn ver_es_entero_txt(s: str) -> bool {
+    let t = ver_recorta(s);
+    if t.len() == 0 { return false; }
+    let mut i = 0;
+    if t.char_at(0) == "-" {
+        if t.len() == 1 { return false; }
+        i = 1;
+    }
+    while i < t.len() {
+        if !ver_es_digito_c(t.char_at(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn ver_es_flotante_txt(s: str) -> bool {
+    let t = ver_recorta(s);
+    if t.len() < 3 { return false; }
+    let mut i = 0;
+    if t.char_at(0) == "-" { i = 1; }
+    let mut hay_d = false;
+    while i < t.len() && ver_es_digito_c(t.char_at(i)) { hay_d = true; i = i + 1; }
+    if !hay_d { return false; }
+    if i >= t.len() || t.char_at(i) != "." { return false; }
+    i = i + 1;
+    let mut hay_f = false;
+    while i < t.len() && ver_es_digito_c(t.char_at(i)) { hay_f = true; i = i + 1; }
+    if !hay_f { return false; }
+    if i < t.len() && (t.char_at(i) == "e" || t.char_at(i) == "E") {
+        i = i + 1;
+        if i < t.len() && (t.char_at(i) == "+" || t.char_at(i) == "-") { i = i + 1; }
+        let mut hay_e = false;
+        while i < t.len() && ver_es_digito_c(t.char_at(i)) { hay_e = true; i = i + 1; }
+        if !hay_e { return false; }
+    }
+    return i == t.len();
+}
+
+fn ver_es_tvar_txt(s: str) -> bool {
+    let t = ver_recorta(s);
+    if t.len() < 3 { return false; }
+    if !t.starts_with("%t") { return false; }
+    let mut i = 2;
+    while i < t.len() {
+        if !ver_es_digito_c(t.char_at(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn ver_nombre_label(s: str) -> str {
+    return ver_trozo(s, 0, s.len() - 1);
+}
+
+struct ver_Prog {
+    fn_nom: Vec<str>, fn_ret: Vec<str>, fn_pn: Vec<str>, fn_pt: Vec<str>,
+    fn_gen: Vec<str>, fn_linea: Vec<i32>,
+    st_nom: Vec<str>, st_linea: Vec<i32>, st_ini: Vec<i32>, st_fin: Vec<i32>,
+    st_cn: Vec<str>, st_ct: Vec<str>,
+    fi_nom: Vec<str>, fi_ret: Vec<str>, fi_par: Vec<str>,
+    fi_gen: Vec<str>, fi_firma: Vec<str>,
+    diags: Vec<str>
+}
+
+struct ver_FV {
+    es_ssa: bool,
+    fn_nombre: str,
+    pn: Vec<str>, pt: Vec<str>, ret_fn: str, linea_fn: i32,
+    genericos: Vec<str>,
+    ltxt: Vec<str>, lnum: Vec<i32>,
+    slot_nom: Vec<str>, slot_tipo: Vec<str>,
+    def_nom: Vec<str>, def_tipo: Vec<str>, def_blk: Vec<str>, def_idx: Vec<i32>,
+    etiquetas: Vec<str>,
+    blk_nom: Vec<str>, blk_ini: Vec<i32>, blk_fin: Vec<i32>,
+    blk_pred: Vec<str>, blk_reach: Vec<i32>, blk_succ: Vec<str>, dom: Vec<str>,
+    ff_nom: Vec<str>, ff_ret: Vec<str>, ff_par: Vec<str>, ff_firma: Vec<str>,
+    fv_nom: Vec<str>, fv_sig: Vec<str>,
+    const_nom: Vec<str>, const_val: Vec<i32>
+}
+
+struct ver_Cl {
+    ok: bool, op: str, dest: str, tipo: str, valor: str,
+    base: str, campo: str, ptr: str, indice: str, idx_arg: str,
+    fn: str, target: str, args: Vec<str>,
+    preds_n: Vec<str>, preds_v: Vec<str>,
+    sim: str, cast_op: str, cast_src: str, cast_dst: str, void: bool,
+    gpu_kind: str, gpu_unidad: str, gpu_n: i32, gpu_op: str
+}
+
+struct ver_ArrInfo { ok: bool, elem: str, n: i32 }
+struct ver_IV { ok: bool, v: i32 }
+struct ver_Hdr { ok: bool, nom: str, ret: str, pn: str, pt: str, err: str }
+
+
+
+fn ver_diag(p: &mut ver_Prog, nro: i32, cod: str, msg: str) {
+    mut s: String = String::nuevo();
+    s.push_str(ver_entero_a_texto(nro));
+    s.push_str("|1|");
+    s.push_str(cod);
+    s.push_str("|");
+    s.push_str(msg);
+    p.diags.push(s.to_str());
+}
+
+
+
+
+fn ver_def_presente(f: &ver_FV, nom: str) -> bool {
+    let mut i = 0;
+    while i < f.def_nom.len() {
+        if f.def_nom[i] == nom { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ver_def_get(f: &ver_FV, nom: str) -> str {
+    let mut i = 0;
+    while i < f.def_nom.len() {
+        if f.def_nom[i] == nom { return f.def_tipo[i]; }
+        i = i + 1;
+    }
+    return "";
+}
+
+
+fn ver_def_set_meta(f: &mut ver_FV, nom: str, blk: str, idx: i32, tipo: str) {
+    let mut i = 0;
+    while i < f.def_nom.len() {
+        if f.def_nom[i] == nom {
+            f.def_tipo.set(i, tipo);
+            f.def_blk.set(i, blk);
+            f.def_idx.set(i, idx);
+            return;
+        }
+        i = i + 1;
+    }
+    f.def_nom.push(nom);
+    f.def_tipo.push(tipo);
+    f.def_blk.push(blk);
+    f.def_idx.push(idx);
+}
+
+fn ver_slot_presente(f: &ver_FV, nom: str) -> bool {
+    let mut i = 0;
+    while i < f.slot_nom.len() {
+        if f.slot_nom[i] == nom { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ver_slot_get(f: &ver_FV, nom: str) -> str {
+    let mut i = 0;
+    while i < f.slot_nom.len() {
+        if f.slot_nom[i] == nom { return f.slot_tipo[i]; }
+        i = i + 1;
+    }
+    return "";
+}
+
+fn ver_slot_set(f: &mut ver_FV, nom: str, tipo: str) {
+    let mut i = 0;
+    while i < f.slot_nom.len() {
+        if f.slot_nom[i] == nom {
+            f.slot_tipo.set(i, tipo);
+            return;
+        }
+        i = i + 1;
+    }
+    f.slot_nom.push(nom);
+    f.slot_tipo.push(tipo);
+}
+
+
+
+
+fn ver_ops_bin(sim: str) -> bool {
+    if sim == "+" || sim == "-" || sim == "*" || sim == "/" || sim == "%" { return true; }
+    if sim == "<<" || sim == ">>" || sim == "&" || sim == "|" || sim == "^" { return true; }
+    if sim == "==" || sim == "!=" || sim == "<" || sim == ">" || sim == "<=" || sim == ">=" { return true; }
+    if sim == "&&" || sim == "||" { return true; }
+    return false;
+}
+
+
+
+
+
+
+
+
+
+fn ver_tipo_literal(v: str) -> str {
+    let t = ver_recorta(v);
+    if t == "true" || t == "false" { return "bool"; }
+    if t == "null" { return "str"; }
+    if ver_es_entero_txt(t) { return "i32"; }
+    if ver_es_flotante_txt(t) { return "f32"; }
+    return "";
+}
+
+
+
+
+
+
+
+fn ver_blk_idx(f: &ver_FV, nom: str) -> i32 {
+    let mut i = 0;
+    while i < f.blk_nom.len() {
+        if f.blk_nom[i] == nom { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn ver_add_pred(f: &mut ver_FV, dst: str, src: str) {
+    let k = ver_blk_idx(f, dst);
+    if k < 0 { return; }
+    let ac = f.blk_pred[k];
+    let nc = ver_csv_anade(ac, src);
+    f.blk_pred.set(k, nc);
+}
+
+
+fn ver_peso_c(c: str) -> i32 {
+    mut ord: String = String::nuevo();
+    ord.push_str(".0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz");
+    return ord.index_of(c);
+}
+
+fn ver_menor_str(a: str, b: str) -> bool {
+    let mut n = a.len();
+    if b.len() < n { n = b.len(); }
+    let mut i = 0;
+    while i < n {
+        let ca = a.char_at(i);
+        let cb = b.char_at(i);
+        if ca != cb { return ver_peso_c(ca) < ver_peso_c(cb); }
+        i = i + 1;
+    }
+    return a.len() < b.len();
+}
+
+
+fn ver_lista_py(v: &Vec<str>) -> str {
+    let mut out: String = String::nuevo();
+    out.push_str("[");
+    let mut i = 0;
+    while i < v.len() {
+        if i > 0 { out.push_str(", "); }
+        out.push_str("'");
+        out.push_str(v[i]);
+        out.push_str("'");
+        i = i + 1;
+    }
+    out.push_str("]");
+    return out.to_str();
+}
+
+
+
+fn ver_blk_de_linea(f: &ver_FV, idx: i32) -> i32 {
+    let mut i = 0;
+    while i < f.blk_nom.len() {
+        if idx >= f.blk_ini[i] && idx < f.blk_fin[i] { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+
+fn ver_ordena_strs(v: &mut Vec<str>) {
+    let mut i = 1;
+    while i < v.len() {
+        let mut j = i;
+        while j > 0 && ver_menor_str(v[j], v[j - 1]) {
+            let a = v[j - 1];
+            let b = v[j];
+            v.set(j - 1, b);
+            v.set(j, a);
+            j = j - 1;
+        }
+        i = i + 1;
+    }
+}
+
+
+
+
+
+
+
+
+fn ver_prog_nuevo() -> ver_Prog {
+    return ver_Prog {
+        fn_nom: Vec<str>::nuevo(), fn_ret: Vec<str>::nuevo(),
+        fn_pn: Vec<str>::nuevo(), fn_pt: Vec<str>::nuevo(),
+        fn_gen: Vec<str>::nuevo(), fn_linea: Vec<i32>::nuevo(),
+        st_nom: Vec<str>::nuevo(), st_linea: Vec<i32>::nuevo(),
+        st_ini: Vec<i32>::nuevo(), st_fin: Vec<i32>::nuevo(),
+        st_cn: Vec<str>::nuevo(), st_ct: Vec<str>::nuevo(),
+        fi_nom: Vec<str>::nuevo(), fi_ret: Vec<str>::nuevo(),
+        fi_par: Vec<str>::nuevo(), fi_gen: Vec<str>::nuevo(),
+        fi_firma: Vec<str>::nuevo(),
+        diags: Vec<str>::nuevo()
+    };
+}
+
+fn ver_fv_nuevo(es_ssa: bool) -> ver_FV {
+    return ver_FV {
+        es_ssa: es_ssa, fn_nombre: "", pn: Vec<str>::nuevo(), pt: Vec<str>::nuevo(),
+        ret_fn: "", linea_fn: 0, genericos: Vec<str>::nuevo(),
+        ltxt: Vec<str>::nuevo(), lnum: Vec<i32>::nuevo(),
+        slot_nom: Vec<str>::nuevo(), slot_tipo: Vec<str>::nuevo(),
+        def_nom: Vec<str>::nuevo(), def_tipo: Vec<str>::nuevo(),
+        def_blk: Vec<str>::nuevo(), def_idx: Vec<i32>::nuevo(),
+        etiquetas: Vec<str>::nuevo(),
+        blk_nom: Vec<str>::nuevo(), blk_ini: Vec<i32>::nuevo(), blk_fin: Vec<i32>::nuevo(),
+        blk_pred: Vec<str>::nuevo(), blk_reach: Vec<i32>::nuevo(),
+        blk_succ: Vec<str>::nuevo(), dom: Vec<str>::nuevo(),
+        ff_nom: Vec<str>::nuevo(), ff_ret: Vec<str>::nuevo(),
+        ff_par: Vec<str>::nuevo(), ff_firma: Vec<str>::nuevo(),
+        fv_nom: Vec<str>::nuevo(), fv_sig: Vec<str>::nuevo(),
+        const_nom: Vec<str>::nuevo(), const_val: Vec<i32>::nuevo()
+    };
+}
+
+fn ver_es_word_txt(s: str) -> bool {
+    if s.len() == 0 { return false; }
+    let mut i = 0;
+    while i < s.len() {
+        if !ver_es_word_c(s.char_at(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn ver_es_pred_txt(s: str) -> bool {
+    if s.len() == 0 { return false; }
+    let mut i = 0;
+    while i < s.len() {
+        let c = s.char_at(i);
+        if c != "." && !ver_es_word_c(c) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn ver_es_dot_word_txt(s: str) -> bool {
+    if s.len() < 2 || s.char_at(0) != "." { return false; }
+    let mut i = 1;
+    while i < s.len() {
+        if !ver_es_word_c(s.char_at(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn ver_es_espacio_ws(c: str) -> bool {
+    if c == " " { return true; }
+    return ver_es_espacio_c(c);
+}
+
+fn ver_tokens_plain(v: &Vec<str>) -> str {
+    mut out: String = String::nuevo();
+    let mut i = 0;
+    while i < v.len() {
+        if i > 0 { out.push_str(","); }
+        out.push_str(v[i]);
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn ver_plain_a_borde(s: str) -> str {
+    if s == "" { return ""; }
+    mut out: String = String::nuevo();
+    out.push_str(",");
+    out.push_str(s);
+    out.push_str(",");
+    return out.to_str();
+}
+
+fn ver_firma_canon(ret: str, par_csv: str) -> str {
+    let v = ver_tokens_csv(par_csv);
+    let plain = ver_tokens_plain(&v);
+    return ret + "|" + plain;
+}
+
+fn ver_firma_texto(sig: str) -> str {
+    let p = sig.index_of("|");
+    if p < 0 { return sig; }
+    let ret = ver_trozo(sig, 0, p);
+    let par = ver_trozo(sig, p + 1, sig.len() - p - 1);
+    if par == "" { return ret + "()"; }
+    let partes = par.split(",");
+    mut out: String = String::nuevo();
+    out.push_str(ret);
+    out.push_str("(");
+    let mut i = 0;
+    while i < partes.len() {
+        if i > 0 { out.push_str(", "); }
+        out.push_str(partes[i]);
+        i = i + 1;
+    }
+    out.push_str(")");
+    return out.to_str();
+}
+
+fn ver_firma_ret(sig: str) -> str {
+    let p = sig.index_of("|");
+    if p < 0 { return sig; }
+    return ver_trozo(sig, 0, p);
+}
+
+fn ver_firma_par_claro(sig: str) -> str {
+    let p = sig.index_of("|");
+    if p < 0 { return ""; }
+    return ver_trozo(sig, p + 1, sig.len() - p - 1);
+}
+
+fn ver_firma_sin_primero(sig: str) -> str {
+    let par = ver_firma_par_claro(sig);
+    if par == "" { return ""; }
+    let partes = par.split(",");
+    mut v: Vec<str> = Vec<str>::nuevo();
+    let mut i = 1;
+    while i < partes.len() {
+        if partes[i] != "" { v.push(partes[i]); }
+        i = i + 1;
+    }
+    let plain = ver_tokens_plain(&v);
+    return ver_firma_ret(sig) + "|" + plain;
+}
+
+fn ver_conj_tiene(csv: str, tok: str) -> bool {
+    if tok == "" { return false; }
+    return csv.index_of(ver_csv_patron(tok)) >= 0;
+}
+
+fn ver_conj_interseccion(a: str, b: str) -> str {
+    let va = ver_tokens_csv(a);
+    mut out = "";
+    let mut i = 0;
+    while i < va.len() {
+        if ver_conj_tiene(b, va[i]) { out = ver_csv_anade(out, va[i]); }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ver_conj_igual(a: str, b: str) -> bool {
+    let va = ver_tokens_csv(a);
+    let vb = ver_tokens_csv(b);
+    if va.len() != vb.len() { return false; }
+    let mut i = 0;
+    while i < va.len() {
+        if !ver_conj_tiene(b, va[i]) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn ver_es_primitivo(t: str) -> bool {
+    if t == "i32" || t == "f32" || t == "f64" { return true; }
+    if t == "bool" || t == "str" || t == "void" || t == "fn" { return true; }
+    return false;
+}
+
+fn ver_base_ref(t: str) -> str {
+    if t.starts_with("ref__") { return ver_trozo(t, 5, t.len() - 5); }
+    return t;
+}
+
+fn ver_parsea_digitos(s: str) -> ver_IV {
+    if s.len() == 0 { return ver_IV { ok: false, v: 0 }; }
+    let mut i = 0;
+    let mut neg = false;
+    if s.char_at(0) == "-" {
+        if s.len() == 1 { return ver_IV { ok: false, v: 0 }; }
+        neg = true;
+        i = 1;
+    }
+    let mut acc = 0;
+    let mut hay = false;
+    while i < s.len() {
+        let c = s.char_at(i);
+        if !ver_es_digito_c(c) { return ver_IV { ok: false, v: 0 }; }
+        hay = true;
+        let mut ds: String = String::nuevo();
+        ds.push_str("0123456789");
+        let d = ds.index_of(c);
+        if neg {
+            let nd = -d;
+            if acc < -214748364 || (acc == -214748364 && nd < -8) {
+                return ver_IV { ok: false, v: 0 };
+            }
+            acc = acc * 10 + nd;
+        } else {
+            if acc > 214748364 || (acc == 214748364 && d > 7) {
+                return ver_IV { ok: false, v: 0 };
+            }
+            acc = acc * 10 + d;
+        }
+        i = i + 1;
+    }
+    if !hay { return ver_IV { ok: false, v: 0 }; }
+    return ver_IV { ok: true, v: acc };
+}
+
+fn ver_info_array_tipo(t: str) -> ver_ArrInfo {
+    let mut res = ver_ArrInfo { ok: false, elem: "", n: 0 };
+    if t.len() == 0 { return res; }
+    if t.starts_with("array__") {
+        let base = ver_trozo(t, 7, t.len() - 7);
+        let mut pos = -1;
+        let mut i = 0;
+        while i + 1 < base.len() {
+            if base.char_at(i) == "_" && base.char_at(i + 1) == "_" { pos = i; }
+            i = i + 1;
+        }
+        if pos <= 0 { return res; }
+        let elem = ver_trozo(base, 0, pos);
+        let ns = ver_trozo(base, pos + 2, base.len() - pos - 2);
+        let iv = ver_parsea_digitos(ns);
+        if iv.ok {
+            res.ok = true;
+            res.elem = elem;
+            res.n = iv.v;
+        }
+        return res;
+    }
+    if t.starts_with("array:") {
+        let p1 = t.index_of(":");
+        let resto = ver_trozo(t, p1 + 1, t.len() - p1 - 1);
+        let p2 = resto.index_of(":");
+        if p2 >= 0 {
+            let elem = ver_trozo(resto, 0, p2);
+            let resto2 = ver_trozo(resto, p2 + 1, resto.len() - p2 - 1);
+            let p3 = resto2.index_of(":");
+            let ns = if p3 >= 0 { ver_trozo(resto2, 0, p3) } else { resto2 };
+            let iv = ver_parsea_digitos(ns);
+            if iv.ok {
+                res.ok = true;
+                res.elem = elem;
+                res.n = iv.v;
+            }
+        }
+    }
+    return res;
+}
+
+fn ver_st_buscar(p: &ver_Prog, nom: str) -> i32 {
+    let mut i = p.st_nom.len() - 1;
+    while i >= 0 {
+        if p.st_nom[i] == nom { return i; }
+        i = i - 1;
+    }
+    return -1;
+}
+
+fn ver_st_tiene_campo(p: &ver_Prog, nom: str, campo: str) -> bool {
+    let k = ver_st_buscar(p, nom);
+    if k < 0 { return false; }
+    let mut j = p.st_ini[k];
+    while j < p.st_fin[k] {
+        if p.st_cn[j] == campo { return true; }
+        j = j + 1;
+    }
+    return false;
+}
+
+fn ver_st_tipo_campo(p: &ver_Prog, nom: str, campo: str) -> str {
+    let k = ver_st_buscar(p, nom);
+    if k < 0 { return ""; }
+    let mut out = "";
+    let mut j = p.st_ini[k];
+    while j < p.st_fin[k] {
+        if p.st_cn[j] == campo { out = p.st_ct[j]; }
+        j = j + 1;
+    }
+    return out;
+}
+
+fn ver_tipo_array_conocido(p: &ver_Prog, t: str) -> bool {
+    let ai = ver_info_array_tipo(t);
+    if !ai.ok { return false; }
+    if ver_info_array_tipo(ai.elem).ok { return ver_tipo_array_conocido(p, ai.elem); }
+    if ver_es_primitivo(ai.elem) { return true; }
+    if ver_st_buscar(p, ai.elem) >= 0 { return true; }
+    return false;
+}
+
+fn ver_es_array_malformado(t: str) -> bool {
+    let b = ver_base_ref(t);
+    if !b.starts_with("array__") { return false; }
+    let ai = ver_info_array_tipo(b);
+    return !ai.ok;
+}
+
+fn ver_conocido_firma(p: &ver_Prog, t: str) -> bool {
+    let b = ver_base_ref(t);
+    if ver_es_primitivo(b) { return true; }
+    if ver_st_buscar(p, b) >= 0 { return true; }
+    let ai = ver_info_array_tipo(b);
+    if ai.ok { return true; }
+    return false;
+}
+
+fn ver_tiene_gen(f: &ver_FV, t: str) -> bool {
+    let mut i = 0;
+    while i < f.genericos.len() {
+        if f.genericos[i] == t { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ver_conocido(p: &ver_Prog, f: &ver_FV, t: str) -> bool {
+    let mut x = t;
+    let mut prof = 0;
+    while prof < 8 {
+        if x.starts_with("ref__") {
+            x = ver_trozo(x, 5, x.len() - 5);
+            prof = prof + 1;
+            continue;
+        }
+        let ai = ver_info_array_tipo(x);
+        if ai.ok {
+            if ver_es_primitivo(ai.elem) { return true; }
+            if ver_st_buscar(p, ai.elem) >= 0 { return true; }
+            if ver_tiene_gen(f, ai.elem) { return true; }
+            x = ai.elem;
+            prof = prof + 1;
+            continue;
+        }
+        if ver_es_primitivo(x) { return true; }
+        if ver_st_buscar(p, x) >= 0 { return true; }
+        if ver_tiene_gen(f, x) { return true; }
+        return false;
+    }
+    return false;
+}
+
+fn ver_fi_idx(p: &ver_Prog, nom: str) -> i32 {
+    let mut i = 0;
+    while i < p.fi_nom.len() {
+        if p.fi_nom[i] == nom { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn ver_fi_add_csv(p: &mut ver_Prog, nom: str, ret: str, par_csv: str, gen_csv: str) {
+    let ftxt = ver_firma_canon(ret, par_csv);
+    let k = ver_fi_idx(p, nom);
+    if k >= 0 {
+        p.fi_ret.set(k, ret);
+        p.fi_par.set(k, par_csv);
+        p.fi_gen.set(k, gen_csv);
+        p.fi_firma.set(k, ftxt);
+        return;
+    }
+    p.fi_nom.push(nom);
+    p.fi_ret.push(ret);
+    p.fi_par.push(par_csv);
+    p.fi_gen.push(gen_csv);
+    p.fi_firma.push(ftxt);
+}
+
+fn ver_fi_add_plain(p: &mut ver_Prog, nom: str, ret: str, par_plain: str) {
+    let par_csv = ver_plain_a_borde(par_plain);
+    ver_fi_add_csv(p, nom, ret, par_csv, "");
+}
+
+fn ver_fi_buscar(p: &ver_Prog, nom: str) -> i32 { return ver_fi_idx(p, nom); }
+
+fn ver_fi_nparams(p: &ver_Prog, idx: i32) -> i32 {
+    if idx < 0 { return 0; }
+    let v = ver_tokens_csv(p.fi_par[idx]);
+    return v.len();
+}
+
+fn ver_fi_param(p: &ver_Prog, idx: i32, k: i32) -> str {
+    if idx < 0 { return ""; }
+    let v = ver_tokens_csv(p.fi_par[idx]);
+    if k < 0 || k >= v.len() { return ""; }
+    return v[k];
+}
+
+fn ver_fi_tiene_gen(p: &ver_Prog, idx: i32) -> bool {
+    if idx < 0 { return false; }
+    let v = ver_tokens_csv(p.fi_gen[idx]);
+    return v.len() > 0;
+}
+
+fn ver_fi_es_gen(p: &ver_Prog, idx: i32, t: str) -> bool {
+    if idx < 0 { return false; }
+    let v = ver_tokens_csv(p.fi_gen[idx]);
+    return ver_lista_contiene(&v, t);
+}
+
+fn ver_i32_max() -> i32 { return 2147483647; }
+fn ver_i32_min() -> i32 { return -2147483647 - 1; }
+
+fn ver_desplazamiento_valido(b: i32) -> bool {
+    return b >= 0 && b <= 31;
+}
+
+fn ver_op_suma(a: i32, b: i32) -> ver_IV {
+    let mx = ver_i32_max();
+    let mn = ver_i32_min();
+    if b > 0 && a > mx - b { return ver_IV { ok: false, v: 0 }; }
+    if b < 0 && a < mn - b { return ver_IV { ok: false, v: 0 }; }
+    return ver_IV { ok: true, v: a + b };
+}
+
+fn ver_op_resta(a: i32, b: i32) -> ver_IV {
+    let mx = ver_i32_max();
+    let mn = ver_i32_min();
+    if b < 0 && a > mx + b { return ver_IV { ok: false, v: 0 }; }
+    if b > 0 && a < mn + b { return ver_IV { ok: false, v: 0 }; }
+    return ver_IV { ok: true, v: a - b };
+}
+
+fn ver_op_mul(a: i32, b: i32) -> ver_IV {
+    if a == 0 || b == 0 { return ver_IV { ok: true, v: 0 }; }
+    let mx = ver_i32_max();
+    let mn = ver_i32_min();
+    if a == -1 && b == mn { return ver_IV { ok: false, v: 0 }; }
+    if b == -1 && a == mn { return ver_IV { ok: false, v: 0 }; }
+    if a == mn {
+        if b == 1 { return ver_IV { ok: true, v: mn }; }
+        return ver_IV { ok: false, v: 0 };
+    }
+    if b == mn {
+        if a == 1 { return ver_IV { ok: true, v: mn }; }
+        return ver_IV { ok: false, v: 0 };
+    }
+    let pa = if a < 0 { -a } else { a };
+    let pb = if b < 0 { -b } else { b };
+    if pa > mx / pb { return ver_IV { ok: false, v: 0 }; }
+    let p = pa * pb;
+    let neg = (a < 0) != (b < 0);
+    if neg { return ver_IV { ok: true, v: -p }; }
+    return ver_IV { ok: true, v: p };
+}
+
+fn ver_op_shl(a: i32, b: i32) -> ver_IV {
+    let mut r = a;
+    let mut k = 0;
+    while k < b {
+        let iv = ver_op_mul(r, 2);
+        if !iv.ok { return ver_IV { ok: false, v: 0 }; }
+        r = iv.v;
+        k = k + 1;
+    }
+    return ver_IV { ok: true, v: r };
+}
+
+fn ver_op_shr(a: i32, b: i32) -> ver_IV {
+    return ver_IV { ok: true, v: a >> b };
+}
+
+fn ver_valor_constante(f: &ver_FV, v: str) -> ver_IV {
+    let t = ver_recorta(v);
+    if t == "" { return ver_IV { ok: false, v: 0 }; }
+    let mut solo_ints = true;
+    let mut i = 0;
+    if t.char_at(0) == "-" {
+        if t.len() == 1 { solo_ints = false; }
+        i = 1;
+    }
+    while i < t.len() {
+        if !ver_es_digito_c(t.char_at(i)) { solo_ints = false; }
+        i = i + 1;
+    }
+    if solo_ints {
+        let iv = ver_parsea_digitos(t);
+        if iv.ok { return iv; }
+    }
+    let mut k = 0;
+    while k < f.const_nom.len() {
+        if f.const_nom[k] == t { return ver_IV { ok: true, v: f.const_val[k] }; }
+        k = k + 1;
+    }
+    return ver_IV { ok: false, v: 0 };
+}
+
+fn ver_const_tiene(f: &ver_FV, nom: str) -> bool {
+    let mut i = 0;
+    while i < f.const_nom.len() {
+        if f.const_nom[i] == nom { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ver_const_pon(f: &mut ver_FV, nom: str, v: i32) {
+    let mut i = 0;
+    while i < f.const_nom.len() {
+        if f.const_nom[i] == nom {
+            f.const_val.set(i, v);
+            return;
+        }
+        i = i + 1;
+    }
+    f.const_nom.push(nom);
+    f.const_val.push(v);
+}
+
+fn ver_cl_de(op: str) -> ver_Cl {
+    return ver_Cl {
+        ok: true, op: op, dest: "", tipo: "", valor: "",
+        base: "", campo: "", ptr: "", indice: "", idx_arg: "",
+        fn: "", target: "", args: Vec<str>::nuevo(),
+        preds_n: Vec<str>::nuevo(), preds_v: Vec<str>::nuevo(),
+        sim: "", cast_op: "", cast_src: "", cast_dst: "", void: false,
+        gpu_kind: "", gpu_unidad: "", gpu_n: 0, gpu_op: ""
+    };
+}
+
+fn ver_cl_fail() -> ver_Cl {
+    let mut c = ver_cl_de("");
+    c.ok = false;
+    return c;
+}
+
+fn ver_es_ptr_word(t: str) -> bool {
+    if t.len() < 2 || t.char_at(0) != "%" { return false; }
+    let mut i = 1;
+    while i < t.len() {
+        if !ver_es_word_c(t.char_at(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn ver_args_de_dentro(inner: str) -> Vec<str> {
+    let mut res: Vec<str> = Vec<str>::nuevo();
+    let t = ver_recorta(inner);
+    if t == "" { return res; }
+    let partes = t.split(",");
+    let mut i = 0;
+    while i < partes.len() {
+        let a = ver_recorta(partes[i]);
+        if a != "" { res.push(a); }
+        i = i + 1;
+    }
+    return res;
+}
+
+fn ver_divide_primer_cs(s: str) -> Vec<str> {
+    let mut res: Vec<str> = Vec<str>::nuevo();
+    let cp = s.index_of(",");
+    if cp <= 0 || cp + 1 >= s.len() { return res; }
+    if s.char_at(cp + 1) != " " { return res; }
+    let a = ver_trozo(s, 0, cp);
+    let b = ver_trozo(s, cp + 2, s.len() - cp - 2);
+    res.push(a);
+    res.push(b);
+    return res;
+}
+
+fn ver_divide_ultimo_cs(s: str) -> Vec<str> {
+    let mut res: Vec<str> = Vec<str>::nuevo();
+    let mut pos = -1;
+    let mut i = 0;
+    while i + 1 < s.len() {
+        if s.char_at(i) == "," && s.char_at(i + 1) == " " { pos = i; }
+        i = i + 1;
+    }
+    if pos <= 0 { return res; }
+    let b = ver_trozo(s, pos + 2, s.len() - pos - 2);
+    if b.len() == 0 { return res; }
+    let a = ver_trozo(s, 0, pos);
+    res.push(a);
+    res.push(b);
+    return res;
+}
+
+fn ver_parse_dest_parte(s: str) -> Vec<str> {
+    let mut res: Vec<str> = Vec<str>::nuevo();
+    res.push("0");
+    res.push("");
+    res.push("");
+    if s.len() < 5 || s.char_at(0) != "%" { return res; }
+    let mut j = 1;
+    while j < s.len() && ver_es_word_c(s.char_at(j)) { j = j + 1; }
+    if j == 1 || j + 3 > s.len() { return res; }
+    if s.char_at(j) != " " || s.char_at(j + 1) != "=" || s.char_at(j + 2) != " " { return res; }
+    if j + 3 >= s.len() { return res; }
+    let dest = ver_trozo(s, 0, j);
+    let resto = ver_recorta(ver_trozo(s, j + 3, s.len() - j - 3));
+    if resto == "" { return res; }
+    res.set(0, "1");
+    res.set(1, dest);
+    res.set(2, resto);
+    return res;
+}
+
+fn ver_parse_call_txt(t: str) -> ver_Cl {
+    if !t.starts_with("call ") { return ver_cl_fail(); }
+    let n = t.len();
+    if n < 8 { return ver_cl_fail(); }
+    let mut i = 5;
+    if t.char_at(5) == "%" { i = 6; }
+    let ini_fn = 5;
+    let mut j = i;
+    while j < n && ver_es_word_c(t.char_at(j)) { j = j + 1; }
+    if j == i { return ver_cl_fail(); }
+    let fn_s = ver_trozo(t, ini_fn, j - ini_fn);
+    if j >= n || t.char_at(j) != "(" { return ver_cl_fail(); }
+    if t.char_at(n - 1) != ")" || n - 1 < j { return ver_cl_fail(); }
+    let inner = ver_trozo(t, j + 1, n - j - 2);
+    let mut c = ver_cl_de("call");
+    c.fn = fn_s;
+    c.args = ver_args_de_dentro(inner);
+    return c;
+}
+
+fn ver_parse_phi_txt(resto: str, dest: str) -> ver_Cl {
+    if !resto.starts_with("phi ") { return ver_cl_fail(); }
+    let r = resto;
+    if r.len() <= 5 { return ver_cl_fail(); }
+    let mut j = 4;
+    while j < r.len() && !ver_es_espacio_ws(r.char_at(j)) { j = j + 1; }
+    if j == 4 || j >= r.len() { return ver_cl_fail(); }
+    let tipo = ver_trozo(r, 4, j - 4);
+    if j + 1 > r.len() - 1 { return ver_cl_fail(); }
+    let cola = ver_trozo(r, j + 1, r.len() - j - 1);
+    if cola.len() == 0 { return ver_cl_fail(); }
+    let mut c = ver_cl_de("phi");
+    c.dest = dest;
+    c.tipo = tipo;
+    let pares = cola.split(",");
+    let mut i = 0;
+    while i < pares.len() {
+        let par = pares[i];
+        let cp = par.index_of(":");
+        if cp < 0 { return ver_cl_fail(); }
+        let pred = ver_recorta(ver_trozo(par, 0, cp));
+        let val = ver_recorta(ver_trozo(par, cp + 1, par.len() - cp - 1));
+        if pred == "" || val == "" || !ver_es_pred_txt(pred) { return ver_cl_fail(); }
+        c.preds_n.push(pred);
+        c.preds_v.push(val);
+        c.args.push(val);
+        i = i + 1;
+    }
+    return c;
+}
+
+fn ver_parse_setindex_rest(t: str, dest: str) -> ver_Cl {
+    if t.len() < 2 || t.char_at(0) != "%" { return ver_cl_fail(); }
+    let mut j = 1;
+    while j < t.len() && ver_es_word_c(t.char_at(j)) { j = j + 1; }
+    if j == 1 || j >= t.len() || t.char_at(j) != "," { return ver_cl_fail(); }
+    let base = ver_trozo(t, 1, j - 1);
+    if j + 2 >= t.len() || t.char_at(j + 1) != " " { return ver_cl_fail(); }
+    let ini_idx = j + 2;
+    let mut k = ini_idx;
+    while k < t.len() && t.char_at(k) != "," { k = k + 1; }
+    if k == ini_idx || k >= t.len() || k + 2 > t.len() { return ver_cl_fail(); }
+    let idx_txt = ver_recorta(ver_trozo(t, ini_idx, k - ini_idx));
+    if t.char_at(k) != "," { return ver_cl_fail(); }
+    if k + 1 >= t.len() || t.char_at(k + 1) != " " { return ver_cl_fail(); }
+    let val = ver_recorta(ver_trozo(t, k + 2, t.len() - k - 2));
+    if val == "" { return ver_cl_fail(); }
+    let mut c = ver_cl_de("setindex");
+    c.dest = dest;
+    c.base = base;
+    c.args.push(val);
+    let iv = ver_parsea_digitos(idx_txt);
+    if iv.ok { c.indice = idx_txt; } else { c.idx_arg = idx_txt; }
+    return c;
+}
+
+fn ver_parse_setfield_rest(t: str, dest: str) -> ver_Cl {
+    if t.len() < 2 || t.char_at(0) != "%" { return ver_cl_fail(); }
+    let mut j = 1;
+    while j < t.len() && ver_es_word_c(t.char_at(j)) { j = j + 1; }
+    if j == 1 || j >= t.len() || t.char_at(j) != "," { return ver_cl_fail(); }
+    let base = ver_trozo(t, 1, j - 1);
+    if j + 2 >= t.len() || t.char_at(j + 1) != " " { return ver_cl_fail(); }
+    let ini_c = j + 2;
+    let mut k = ini_c;
+    while k < t.len() && t.char_at(k) != "," { k = k + 1; }
+    if k == ini_c || k >= t.len() { return ver_cl_fail(); }
+    let campo = ver_trozo(t, ini_c, k - ini_c);
+    if !ver_es_word_txt(campo) { return ver_cl_fail(); }
+    if k + 1 >= t.len() || t.char_at(k + 1) != " " { return ver_cl_fail(); }
+    let val = ver_recorta(ver_trozo(t, k + 2, t.len() - k - 2));
+    if val == "" { return ver_cl_fail(); }
+    let mut c = ver_cl_de("setfield");
+    c.dest = dest;
+    c.base = base;
+    c.campo = campo;
+    c.args.push(val);
+    return c;
+}
+
+fn ver_parse_gpu_linea(s: str) -> ver_Cl {
+    if !s.starts_with("gpu_") { return ver_cl_fail(); }
+    if s.starts_with("gpu_nop") {
+        if s.len() > 7 && !ver_es_espacio_c(s.char_at(7)) { return ver_cl_de("gpu_malformada"); }
+        if s.len() <= 7 { return ver_cl_de("gpu_malformada"); }
+        let u = ver_recorta(ver_trozo(s, 7, s.len() - 7));
+        if u != "cuda" && u != "tensor" && u != "rt" { return ver_cl_de("gpu_malformada"); }
+        let mut c = ver_cl_de("gpu_nop");
+        c.gpu_kind = "nop";
+        c.gpu_unidad = u;
+        c.gpu_n = 0;
+        return c;
+    }
+    if s.starts_with("gpu_map") {
+        if s.len() <= 7 || !ver_es_espacio_c(s.char_at(7)) { return ver_cl_de("gpu_malformada"); }
+        let rest = ver_recorta(ver_trozo(s, 7, s.len() - 7));
+        let ps = rest.split(",");
+        if ps.len() != 6 { return ver_cl_de("gpu_malformada"); }
+        let u = ver_recorta(ps[0]);
+        let c1 = ver_recorta(ps[1]);
+        let a = ver_recorta(ps[2]);
+        let b = ver_recorta(ps[3]);
+        let nt = ver_recorta(ps[4]);
+        let op = ver_recorta(ps[5]);
+        if u != "cuda" && u != "rt" { return ver_cl_de("gpu_malformada"); }
+        if !ver_es_word_txt(c1) || !ver_es_word_txt(a) || !ver_es_word_txt(b) { return ver_cl_de("gpu_malformada"); }
+        let iv = ver_parsea_digitos(nt);
+        if !iv.ok { return ver_cl_de("gpu_malformada"); }
+        if op.len() != 1 { return ver_cl_de("gpu_malformada"); }
+        let oc = op.char_at(0);
+        if oc != "+" && oc != "-" && oc != "*" && oc != "/" { return ver_cl_de("gpu_malformada"); }
+        let mut c = ver_cl_de("gpu_map");
+        c.gpu_kind = "map";
+        c.gpu_unidad = u;
+        c.gpu_n = iv.v;
+        c.gpu_op = op;
+        return c;
+    }
+    if s.starts_with("gpu_matmul") {
+        if s.len() <= 10 || !ver_es_espacio_c(s.char_at(10)) { return ver_cl_de("gpu_malformada"); }
+        let rest = ver_recorta(ver_trozo(s, 10, s.len() - 10));
+        let ps = rest.split(",");
+        if ps.len() != 4 && ps.len() != 5 { return ver_cl_de("gpu_malformada"); }
+        let u = ver_recorta(ps[0]);
+        let c1 = ver_recorta(ps[1]);
+        let a = ver_recorta(ps[2]);
+        let b = ver_recorta(ps[3]);
+        if u != "tensor" { return ver_cl_de("gpu_malformada"); }
+        if !ver_es_word_txt(c1) || !ver_es_word_txt(a) || !ver_es_word_txt(b) { return ver_cl_de("gpu_malformada"); }
+        let mut n = 512;
+        if ps.len() == 5 {
+            let iv = ver_parsea_digitos(ver_recorta(ps[4]));
+            if !iv.ok { return ver_cl_de("gpu_malformada"); }
+            n = iv.v;
+        }
+        let mut c = ver_cl_de("gpu_matmul");
+        c.gpu_kind = "matmul";
+        c.gpu_unidad = u;
+        c.gpu_n = n;
+        return c;
+    }
+    return ver_cl_de("gpu_malformada");
+}
+
+fn ver_clasifica_linea(s: str) -> ver_Cl {
+    if s.starts_with("gpu_") { return ver_parse_gpu_linea(s); }
+    if ver_es_etiqueta(s) { return ver_cl_de("label"); }
+    if s.starts_with("jump ") {
+        let t = ver_trozo(s, 5, s.len() - 5);
+        if ver_es_dot_word_txt(t) {
+            let mut c = ver_cl_de("jump");
+            c.target = t;
+            return c;
+        }
+        return ver_cl_fail();
+    }
+    if s.starts_with("brfalse ") {
+        let mut pos = -1;
+        let mut i = 0;
+        while i + 1 < s.len() {
+            if s.char_at(i) == "," && s.char_at(i + 1) == " " { pos = i; }
+            i = i + 1;
+        }
+        if pos < 9 { return ver_cl_fail(); }
+        let dest = ver_trozo(s, pos + 2, s.len() - pos - 2);
+        if !ver_es_dot_word_txt(dest) { return ver_cl_fail(); }
+        let cond = ver_recorta(ver_trozo(s, 8, pos - 8));
+        let mut c = ver_cl_de("brfalse");
+        c.target = dest;
+        c.args.push(cond);
+        return c;
+    }
+    if s == "ret" {
+        let mut c = ver_cl_de("ret");
+        c.void = true;
+        return c;
+    }
+    if s.len() > 3 && s.starts_with("ret") && ver_es_espacio_c(s.char_at(3)) {
+        let val = ver_recorta(ver_trozo(s, 3, s.len() - 3));
+        if val != "" {
+            let mut c = ver_cl_de("ret");
+            if val == "void" { c.void = true; } else { c.void = false; c.args.push(val); }
+            return c;
+        }
+    }
+    if s.starts_with("assert ") {
+        let v = ver_recorta(ver_trozo(s, 7, s.len() - 7));
+        let mut c = ver_cl_de("assert");
+        c.args.push(v);
+        return c;
+    }
+    if s.starts_with("panic ") {
+        let v = ver_recorta(ver_trozo(s, 6, s.len() - 6));
+        let mut c = ver_cl_de("panic");
+        c.args.push(v);
+        return c;
+    }
+    if s.starts_with("println ") {
+        let v = ver_recorta(ver_trozo(s, 8, s.len() - 8));
+        let mut c = ver_cl_de("println");
+        c.args.push(v);
+        return c;
+    }
+    if s.starts_with("printf ") {
+        let v = ver_trozo(s, 7, s.len() - 7);
+        let mut c = ver_cl_de("printf");
+        let partes = v.split(",");
+        let mut i = 0;
+        while i < partes.len() {
+            c.args.push(ver_recorta(partes[i]));
+            i = i + 1;
+        }
+        return c;
+    }
+    if s.starts_with("argv ") {
+        let v = ver_recorta(ver_trozo(s, 5, s.len() - 5));
+        let mut c = ver_cl_de("argv");
+        c.args.push(v);
+        return c;
+    }
+    if s.starts_with("firma_fn ") {
+        let p1 = s.index_of(": ");
+        if p1 <= 9 { return ver_cl_fail(); }
+        let nom = ver_trozo(s, 9, p1 - 9);
+        if !ver_es_word_txt(nom) { return ver_cl_fail(); }
+        let resto = ver_trozo(s, p1 + 2, s.len() - p1 - 2);
+        let par = resto.index_of("(");
+        if par <= 0 { return ver_cl_fail(); }
+        let ret = ver_trozo(resto, 0, par);
+        if !ver_es_word_txt(ret) { return ver_cl_fail(); }
+        if !resto.ends_with(")") || resto.len() - 1 < par { return ver_cl_fail(); }
+        let inner = ver_trozo(resto, par + 1, resto.len() - par - 2);
+        let mut c = ver_cl_de("firma_fn");
+        c.fn = nom;
+        c.tipo = ret;
+        let partes = inner.split(",");
+        let mut i = 0;
+        while i < partes.len() {
+            let a = ver_recorta(partes[i]);
+            if a != "" { c.args.push(a); }
+            i = i + 1;
+        }
+        return c;
+    }
+    if s.starts_with("slot array ") {
+        let rest = ver_trozo(s, 11, s.len() - 11);
+        let ab = rest.index_of("[");
+        let cb = rest.index_of("]");
+        if ab <= 0 || cb <= ab { return ver_cl_fail(); }
+        let elem = ver_trozo(rest, 0, ab);
+        if !ver_es_word_txt(elem) { return ver_cl_fail(); }
+        let ns = ver_trozo(rest, ab + 1, cb - ab - 1);
+        let iv = ver_parsea_digitos(ns);
+        if !iv.ok { return ver_cl_fail(); }
+        if cb + 3 >= rest.len() || rest.char_at(cb + 1) != " " || rest.char_at(cb + 2) != "%" { return ver_cl_fail(); }
+        let nom = ver_trozo(rest, cb + 3, rest.len() - cb - 3);
+        if !ver_es_word_txt(nom) { return ver_cl_fail(); }
+        let mut c = ver_cl_de("slot");
+        c.base = nom;
+        c.tipo = "array__" + elem + "__" + ns;
+        return c;
+    }
+    if s.starts_with("slot ") {
+        let rest = ver_trozo(s, 5, s.len() - 5);
+        let sp = rest.index_of(" %");
+        if sp <= 0 { return ver_cl_fail(); }
+        let tip = ver_trozo(rest, 0, sp);
+        let nom = ver_trozo(rest, sp + 2, rest.len() - sp - 2);
+        if !ver_es_word_txt(tip) || !ver_es_word_txt(nom) { return ver_cl_fail(); }
+        let mut c = ver_cl_de("slot");
+        c.base = nom;
+        c.tipo = tip;
+        return c;
+    }
+    if s.starts_with("setindex %") {
+        return ver_parse_setindex_rest(ver_trozo(s, 9, s.len() - 9), "");
+    }
+    if s.starts_with("setfield %") {
+        return ver_parse_setfield_rest(ver_trozo(s, 9, s.len() - 9), "");
+    }
+    if s.starts_with("store %") {
+        let rest = ver_trozo(s, 7, s.len() - 7);
+        let mut j = 0;
+        while j < rest.len() && ver_es_word_c(rest.char_at(j)) { j = j + 1; }
+        if j == 0 || j + 2 >= rest.len() || rest.char_at(j) != "," || rest.char_at(j + 1) != " " { return ver_cl_fail(); }
+        let base = ver_trozo(rest, 0, j);
+        let val = ver_recorta(ver_trozo(rest, j + 2, rest.len() - j - 2));
+        if val == "" { return ver_cl_fail(); }
+        let mut c = ver_cl_de("store");
+        c.base = base;
+        c.args.push(val);
+        return c;
+    }
+    if s.starts_with("call ") {
+        return ver_parse_call_txt(s);
+    }
+    if s.starts_with("deref_store %") {
+        let rest = ver_trozo(s, 12, s.len() - 12);
+        let mut j = 1;
+        while j < rest.len() && ver_es_word_c(rest.char_at(j)) { j = j + 1; }
+        if j == 1 || j + 2 >= rest.len() || rest.char_at(j) != "," || rest.char_at(j + 1) != " " { return ver_cl_fail(); }
+        let ptr = ver_trozo(rest, 0, j);
+        let val = ver_recorta(ver_trozo(rest, j + 2, rest.len() - j - 2));
+        if val == "" { return ver_cl_fail(); }
+        let mut c = ver_cl_de("deref_store");
+        c.ptr = ptr;
+        c.args.push(val);
+        return c;
+    }
+    if s.starts_with("liberar ") {
+        let rest = ver_trozo(s, 8, s.len() - 8);
+        if !ver_es_ptr_word(rest) { return ver_cl_fail(); }
+        let mut c = ver_cl_de("liberar");
+        c.ptr = rest;
+        return c;
+    }
+    let dp = ver_parse_dest_parte(s);
+    if dp[0] != "1" { return ver_cl_fail(); }
+    let dest = dp[1];
+    let resto = dp[2];
+    if resto.starts_with("phi ") {
+        return ver_parse_phi_txt(resto, dest);
+    }
+    if resto.starts_with("call ") {
+        let mut c = ver_parse_call_txt(resto);
+        if c.ok { c.dest = dest; }
+        return c;
+    }
+    if resto.starts_with("const ") {
+        let val = ver_trozo(resto, 6, resto.len() - 6);
+        if val.len() == 0 { return ver_cl_fail(); }
+        if val.len() >= 2 && ver_es_comilla(val.char_at(0)) && ver_es_comilla(val.char_at(val.len() - 1)) {
+            let mut c = ver_cl_de("const");
+            c.dest = dest;
+            c.tipo = "str";
+            c.valor = val;
+            return c;
+        }
+        let iv = ver_parsea_digitos(val);
+        if iv.ok {
+            let mut c = ver_cl_de("const");
+            c.dest = dest;
+            c.tipo = "i32";
+            c.valor = val;
+            return c;
+        }
+        return ver_cl_fail();
+    }
+    if resto.starts_with("fconst ") {
+        let val = ver_trozo(resto, 7, resto.len() - 7);
+        if val.len() == 0 { return ver_cl_fail(); }
+        let mut c = ver_cl_de("const");
+        c.dest = dest;
+        c.tipo = "f32";
+        c.valor = val;
+        return c;
+    }
+    if resto.starts_with("dconst ") {
+        let val = ver_trozo(resto, 7, resto.len() - 7);
+        if val.len() == 0 { return ver_cl_fail(); }
+        let mut c = ver_cl_de("const");
+        c.dest = dest;
+        c.tipo = "f64";
+        c.valor = val;
+        return c;
+    }
+    if resto == "boolconst 0" || resto == "boolconst 1" {
+        let mut c = ver_cl_de("const");
+        c.dest = dest;
+        c.tipo = "bool";
+        return c;
+    }
+    if resto.starts_with("alloc ") {
+        let tip = ver_trozo(resto, 6, resto.len() - 6);
+        if !ver_es_word_txt(tip) { return ver_cl_fail(); }
+        let mut c = ver_cl_de("alloc");
+        c.dest = dest;
+        c.tipo = tip;
+        return c;
+    }
+    if resto.starts_with("deref ") {
+        let p = ver_trozo(resto, 6, resto.len() - 6);
+        if !ver_es_ptr_word(p) { return ver_cl_fail(); }
+        let mut c = ver_cl_de("deref");
+        c.dest = dest;
+        c.ptr = p;
+        return c;
+    }
+    if resto.starts_with("ref_field ") {
+        let r = ver_trozo(resto, 10, resto.len() - 10);
+        let cs = ver_divide_primer_cs(r);
+        if cs.len() != 2 { return ver_cl_fail(); }
+        let ptr = cs[0];
+        let campo = ver_recorta(cs[1]);
+        if !ver_es_ptr_word(ptr) || !ver_es_word_txt(campo) { return ver_cl_fail(); }
+        let mut c = ver_cl_de("ref_field");
+        c.dest = dest;
+        c.ptr = ptr;
+        c.campo = campo;
+        return c;
+    }
+    if resto.starts_with("ref_index ") {
+        let r = ver_trozo(resto, 10, resto.len() - 10);
+        let cs = ver_divide_primer_cs(r);
+        if cs.len() != 2 { return ver_cl_fail(); }
+        let ptr = cs[0];
+        let val = ver_recorta(cs[1]);
+        if !ver_es_ptr_word(ptr) || val == "" { return ver_cl_fail(); }
+        let mut c = ver_cl_de("ref_index");
+        c.dest = dest;
+        c.ptr = ptr;
+        c.args.push(val);
+        return c;
+    }
+    if resto.starts_with("load %") {
+        let base = ver_trozo(resto, 6, resto.len() - 6);
+        if !ver_es_word_txt(base) { return ver_cl_fail(); }
+        let mut c = ver_cl_de("load");
+        c.dest = dest;
+        c.base = base;
+        return c;
+    }
+    if resto.starts_with("getindex %") {
+        let r = ver_trozo(resto, 10, resto.len() - 10);
+        let cs = ver_divide_primer_cs(r);
+        if cs.len() != 2 { return ver_cl_fail(); }
+        let base = cs[0];
+        let val = ver_recorta(cs[1]);
+        if !ver_es_word_txt(base) || val == "" { return ver_cl_fail(); }
+        let mut c = ver_cl_de("getindex");
+        c.dest = dest;
+        c.base = base;
+        c.args.push(val);
+        return c;
+    }
+    if resto.starts_with("getfield %") {
+        let r = ver_trozo(resto, 10, resto.len() - 10);
+        let cs = ver_divide_primer_cs(r);
+        if cs.len() != 2 { return ver_cl_fail(); }
+        let base = cs[0];
+        let campo = ver_recorta(cs[1]);
+        if !ver_es_word_txt(base) || !ver_es_word_txt(campo) { return ver_cl_fail(); }
+        let mut c = ver_cl_de("getfield");
+        c.dest = dest;
+        c.base = base;
+        c.campo = campo;
+        return c;
+    }
+    if resto.starts_with("setindex %") {
+        return ver_parse_setindex_rest(ver_trozo(resto, 9, resto.len() - 9), dest);
+    }
+    if resto.starts_with("setfield %") {
+        return ver_parse_setfield_rest(ver_trozo(resto, 9, resto.len() - 9), dest);
+    }
+    if resto.starts_with("zero ") {
+        let tip = ver_trozo(resto, 5, resto.len() - 5);
+        if tip.len() == 0 || tip.index_of(" ") >= 0 { return ver_cl_fail(); }
+        let mut c = ver_cl_de("zero");
+        c.dest = dest;
+        c.tipo = tip;
+        return c;
+    }
+    if resto == "lee" {
+        let mut c = ver_cl_de("lee");
+        c.dest = dest;
+        return c;
+    }
+    if resto == "loadarg" {
+        let mut c = ver_cl_de("loadarg");
+        c.dest = dest;
+        return c;
+    }
+    if resto.starts_with("alias ") {
+        let r = ver_trozo(resto, 6, resto.len() - 6);
+        if r.len() == 0 { return ver_cl_fail(); }
+        let mut c = ver_cl_de("alias");
+        c.dest = dest;
+        c.args.push(ver_recorta(r));
+        return c;
+    }
+    if resto.starts_with("streq ") {
+        let r = ver_trozo(resto, 6, resto.len() - 6);
+        let cs = ver_divide_primer_cs(r);
+        if cs.len() != 2 { return ver_cl_fail(); }
+        let mut c = ver_cl_de("streq");
+        c.dest = dest;
+        c.args.push(ver_recorta(cs[0]));
+        c.args.push(ver_recorta(cs[1]));
+        return c;
+    }
+    if resto.starts_with("global %") {
+        let fn_s = ver_trozo(resto, 8, resto.len() - 8);
+        if !ver_es_word_txt(fn_s) { return ver_cl_fail(); }
+        let mut c = ver_cl_de("global");
+        c.dest = dest;
+        c.fn = fn_s;
+        return c;
+    }
+    if resto.starts_with("make_closure %") {
+        let r = ver_trozo(resto, 14, resto.len() - 14);
+        let cs = ver_divide_primer_cs(r);
+        if cs.len() != 2 { return ver_cl_fail(); }
+        let fn_s = cs[0];
+        let arg = ver_recorta(cs[1]);
+        if !ver_es_word_txt(fn_s) || !ver_es_ptr_word(arg) { return ver_cl_fail(); }
+        let mut c = ver_cl_de("make_closure");
+        c.dest = dest;
+        c.fn = fn_s;
+        c.args.push(arg);
+        return c;
+    }
+    if resto.starts_with("fadd ") || resto.starts_with("fsub ") || resto.starts_with("fmul ") || resto.starts_with("fdiv ") || resto.starts_with("dadd ") || resto.starts_with("dsub ") || resto.starts_with("dmul ") || resto.starts_with("ddiv ") {
+        let r = ver_trozo(resto, 5, resto.len() - 5);
+        let cs = ver_divide_ultimo_cs(r);
+        if cs.len() != 2 { return ver_cl_fail(); }
+        let mut c = ver_cl_de("arith_f");
+        c.dest = dest;
+        if resto.char_at(0) == "d" { c.tipo = "f64"; } else { c.tipo = "f32"; }
+        c.args.push(ver_recorta(cs[0]));
+        c.args.push(ver_recorta(cs[1]));
+        return c;
+    }
+    if resto.starts_with("fneg ") || resto.starts_with("dneg ") {
+        let r = ver_trozo(resto, 5, resto.len() - 5);
+        if r.len() == 0 { return ver_cl_fail(); }
+        let mut c = ver_cl_de("neg_f");
+        c.dest = dest;
+        if resto.char_at(0) == "d" { c.tipo = "f64"; } else { c.tipo = "f32"; }
+        c.args.push(ver_recorta(r));
+        return c;
+    }
+    if resto.starts_with("fcmp_") || resto.starts_with("dcmp_") {
+        let mut p = 5;
+        while p < resto.len() && !ver_es_espacio_ws(resto.char_at(p)) { p = p + 1; }
+        if p == 5 || p >= resto.len() { return ver_cl_fail(); }
+        let pred = ver_trozo(resto, 5, p - 5);
+        if !ver_es_word_txt(pred) { return ver_cl_fail(); }
+        let r = ver_trozo(resto, p + 1, resto.len() - p - 1);
+        let cs = ver_divide_ultimo_cs(r);
+        if cs.len() != 2 { return ver_cl_fail(); }
+        let mut c = ver_cl_de("cmp_f");
+        c.dest = dest;
+        if resto.char_at(0) == "d" { c.tipo = "f64"; } else { c.tipo = "f32"; }
+        c.sim = pred;
+        c.args.push(ver_recorta(cs[0]));
+        c.args.push(ver_recorta(cs[1]));
+        return c;
+    }
+    if resto.starts_with("sitofp_f32 ") || resto.starts_with("sitofp_f64 ") || resto.starts_with("fptosi_f32 ") || resto.starts_with("fptosi_f64 ") || resto.starts_with("fpext ") || resto.starts_with("fptrunc ") || resto.starts_with("bitcast ") {
+        let sp = resto.index_of(" ");
+        let op = ver_trozo(resto, 0, sp);
+        let r = ver_trozo(resto, sp + 1, resto.len() - sp - 1);
+        if r.len() == 0 { return ver_cl_fail(); }
+        let mut c = ver_cl_de("cast");
+        c.dest = dest;
+        c.cast_op = op;
+        if op == "sitofp_f32" { c.cast_src = "i32"; c.cast_dst = "f32"; }
+        else if op == "sitofp_f64" { c.cast_src = "i32"; c.cast_dst = "f64"; }
+        else if op == "fptosi_f32" { c.cast_src = "f32"; c.cast_dst = "i32"; }
+        else if op == "fptosi_f64" { c.cast_src = "f64"; c.cast_dst = "i32"; }
+        else if op == "fpext" { c.cast_src = "f32"; c.cast_dst = "f64"; }
+        else if op == "fptrunc" { c.cast_src = "f64"; c.cast_dst = "f32"; }
+        else { c.cast_src = ""; c.cast_dst = ""; }
+        c.args.push(ver_recorta(r));
+        return c;
+    }
+    if resto.starts_with("!") || resto.starts_with("~") || resto.starts_with("-") {
+        let sym = ver_trozo(resto, 0, 1);
+        let arg = ver_trozo(resto, 1, resto.len() - 1);
+        if ver_es_ptr_word(arg) {
+            let mut c = ver_cl_de("unop");
+            c.dest = dest;
+            c.sim = sym;
+            c.args.push(arg);
+            return c;
+        }
+    }
+    let sp = resto.index_of(" ");
+    if sp > 0 {
+        let sym = ver_trozo(resto, 0, sp);
+        if ver_ops_bin(sym) {
+            let r = ver_trozo(resto, sp + 1, resto.len() - sp - 1);
+            if r.len() == 0 { return ver_cl_fail(); }
+            let cp = r.index_of(",");
+            if cp < 0 { return ver_cl_fail(); }
+            let mut c = ver_cl_de("binop");
+            c.dest = dest;
+            c.sim = sym;
+            c.args.push(ver_recorta(ver_trozo(r, 0, cp)));
+            c.args.push(ver_recorta(ver_trozo(r, cp + 1, r.len() - cp - 1)));
+            return c;
+        }
+    }
+    return ver_cl_fail();
+}
+
+fn ver_buscar_sub(s: str, needle: str, desde: i32) -> i32 {
+    let mut i = desde;
+    let ls = s.len();
+    let ln = needle.len();
+    while i + ln <= ls {
+        if ver_trozo(s, i, ln) == needle { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn ver_parsea_fn_header(s: str) -> ver_Hdr {
+    let mut h = ver_Hdr { ok: false, nom: "", ret: "", pn: "", pt: "", err: "" };
+    if !s.starts_with("fn ") { return h; }
+    let par = s.index_of("(");
+    if par <= 3 { return h; }
+    let nom = ver_trozo(s, 3, par - 3);
+    if !ver_es_word_txt(nom) { return h; }
+    let fin_par = ver_buscar_sub(s, ") -> ", par + 1);
+    if fin_par < 0 { return h; }
+    let params_txt = ver_trozo(s, par + 1, fin_par - par - 1);
+    let ini_ret = fin_par + 5;
+    let mut re = ini_ret;
+    while re < s.len() && !ver_es_espacio_ws(s.char_at(re)) && s.char_at(re) != "{" { re = re + 1; }
+    if re == ini_ret { return h; }
+    let ret = ver_trozo(s, ini_ret, re - ini_ret);
+    if re + 1 >= s.len() || s.char_at(re) != " " || s.char_at(re + 1) != "{" { return h; }
+    let mut pn = "";
+    let mut pt = "";
+    if ver_recorta(params_txt) != "" {
+        let pares = params_txt.split(",");
+        let mut i = 0;
+        while i < pares.len() {
+            let par_i = ver_recorta(pares[i]);
+            let cp = par_i.index_of(":");
+            if cp < 0 { h.err = par_i; h.ok = true; return h; }
+            let nomp = ver_recorta(ver_trozo(par_i, 0, cp));
+            let tipp = ver_recorta(ver_trozo(par_i, cp + 1, par_i.len() - cp - 1));
+            pn = ver_csv_pon(pn, nomp);
+            pt = ver_csv_pon(pt, tipp);
+            i = i + 1;
+        }
+    }
+    h.ok = true;
+    h.nom = nom;
+    h.ret = ret;
+    h.pn = pn;
+    h.pt = pt;
+    return h;
+}
+
+fn ver_carga_rt_firmas(p: &mut ver_Prog) {
+    ver_fi_add_plain(p, "__rt_buf_nuevo", "str", "");
+    ver_fi_add_plain(p, "__rt_buf_desde", "str", "str");
+    ver_fi_add_plain(p, "__rt_buf_clone", "str", "str");
+    ver_fi_add_plain(p, "__rt_buf_push_str", "void", "str,str");
+    ver_fi_add_plain(p, "__rt_buf_push_char", "void", "str,i32");
+    ver_fi_add_plain(p, "__rt_buf_len", "i32", "str");
+    ver_fi_add_plain(p, "__rt_buf_limpiar", "void", "str");
+    ver_fi_add_plain(p, "__rt_buf_pon", "void", "str,str");
+    ver_fi_add_plain(p, "__rt_buf_a_str", "str", "str");
+    ver_fi_add_plain(p, "__rt_buf_char_en", "str", "str,i32");
+    ver_fi_add_plain(p, "__rt_buf_substr", "str", "str,i32,i32");
+    ver_fi_add_plain(p, "__rt_buf_trim", "str", "str");
+    ver_fi_add_plain(p, "__rt_buf_empieza", "bool", "str,str");
+    ver_fi_add_plain(p, "__rt_buf_termina", "bool", "str,str");
+    ver_fi_add_plain(p, "__rt_buf_indice", "i32", "str,str");
+    ver_fi_add_plain(p, "__rt_buf_reemplaza", "str", "str,str,str");
+    ver_fi_add_plain(p, "__rt_buf_mayus", "str", "str");
+    ver_fi_add_plain(p, "__rt_buf_minus", "str", "str");
+    ver_fi_add_plain(p, "__rt_tarea_lanzar_i32", "str", "fn");
+    ver_fi_add_plain(p, "__rt_tarea_lanzar_arg_i32", "str", "fn,i32");
+    ver_fi_add_plain(p, "__rt_tarea_esperar_i32", "i32", "str");
+    ver_fi_add_plain(p, "__rt_mutex_nuevo_i32", "str", "i32");
+    ver_fi_add_plain(p, "__rt_mutex_cargar_i32", "i32", "str");
+    ver_fi_add_plain(p, "__rt_mapa_nuevo", "str", "");
+    ver_fi_add_plain(p, "__rt_mapa_insertar_i32", "void", "str,i32,i32");
+    ver_fi_add_plain(p, "__rt_mapa_obtener_i32", "i32", "str,i32");
+    ver_fi_add_plain(p, "__rt_mapa_contiene_i32", "bool", "str,i32");
+    ver_fi_add_plain(p, "__rt_mapa_quitar_i32", "i32", "str,i32");
+    ver_fi_add_plain(p, "__rt_mapa_len_i32", "i32", "str");
+    ver_fi_add_plain(p, "__rt_mapa_insertar_str_i32", "void", "str,str,i32");
+    ver_fi_add_plain(p, "__rt_mapa_obtener_str_i32", "i32", "str,str");
+    ver_fi_add_plain(p, "__rt_mapa_contiene_str_i32", "bool", "str,str");
+    ver_fi_add_plain(p, "__rt_mapa_quitar_str_i32", "i32", "str,str");
+    ver_fi_add_plain(p, "__rt_mapa_len_str_i32", "i32", "str");
+    ver_fi_add_plain(p, "__rt_mapa_insertar_str_str", "void", "str,str,str");
+    ver_fi_add_plain(p, "__rt_mapa_obtener_str_str", "str", "str,str");
+    ver_fi_add_plain(p, "__rt_mapa_contiene_str_str", "bool", "str,str");
+    ver_fi_add_plain(p, "__rt_mapa_quitar_str_str", "str", "str,str");
+    ver_fi_add_plain(p, "__rt_mapa_len_str_str", "i32", "str");
+    ver_fi_add_plain(p, "__rt_mapa_insertar_i32_str", "void", "str,i32,str");
+    ver_fi_add_plain(p, "__rt_mapa_obtener_i32_str", "str", "str,i32");
+    ver_fi_add_plain(p, "__rt_mapa_contiene_i32_str", "bool", "str,i32");
+    ver_fi_add_plain(p, "__rt_mapa_quitar_i32_str", "str", "str,i32");
+    ver_fi_add_plain(p, "__rt_mapa_len_i32_str", "i32", "str");
+    ver_fi_add_plain(p, "__rt_mutex_guardar_i32", "void", "str,i32");
+    ver_fi_add_plain(p, "__rt_str_concat", "str", "str,str");
+    ver_fi_add_plain(p, "__rt_i32_a_str", "str", "i32");
+    ver_fi_add_plain(p, "__rt_i32_a_f64", "f64", "i32");
+    ver_fi_add_plain(p, "__rt_i32_a_f32", "f32", "i32");
+    ver_fi_add_plain(p, "__rt_f64_a_i32", "i32", "f64");
+    ver_fi_add_plain(p, "__rt_buf_contiene", "bool", "str,str");
+    ver_fi_add_plain(p, "__rt_buf_igual", "bool", "str,str");
+    ver_fi_add_plain(p, "__rt_buf_vacio", "bool", "str");
+    ver_fi_add_plain(p, "__rt_buf_libre", "void", "str");
+    ver_fi_add_plain(p, "__rt_str_eq", "bool", "str,str");
+    ver_fi_add_plain(p, "__rt_str_len", "i32", "str");
+    ver_fi_add_plain(p, "__rt_str_indice", "i32", "str,str");
+    ver_fi_add_plain(p, "__rt_str_contiene", "bool", "str,str");
+    ver_fi_add_plain(p, "__rt_str_empieza", "bool", "str,str");
+    ver_fi_add_plain(p, "__rt_str_termina", "bool", "str,str");
+    ver_fi_add_plain(p, "__rt_str_parse_i32", "i32", "str");
+    ver_fi_add_plain(p, "__rt_str_parse_f64", "f64", "str");
+    ver_fi_add_plain(p, "__rt_vec_rev", "void", "str");
+    ver_fi_add_plain(p, "__rt_vec_join_str", "str", "str,str");
+    ver_fi_add_plain(p, "__rt_vec_extend", "void", "str,str");
+    ver_fi_add_plain(p, "__rt_u32_add", "i32", "i32,i32");
+    ver_fi_add_plain(p, "__rt_u32_shr", "i32", "i32,i32");
+    ver_fi_add_plain(p, "__rt_u32_shl", "i32", "i32,i32");
+    ver_fi_add_plain(p, "__rt_u32_rotr", "i32", "i32,i32");
+    ver_fi_add_plain(p, "__rt_ord", "i32", "str");
+    ver_fi_add_plain(p, "__rt_str_char_at", "str", "str,i32");
+    ver_fi_add_plain(p, "__rt_str_split", "str", "str,str");
+    ver_fi_add_plain(p, "__rt_vec_nuevo", "str", "");
+    ver_fi_add_plain(p, "__rt_vec_clone", "str", "str");
+    ver_fi_add_plain(p, "__rt_vec_len", "i32", "str");
+    ver_fi_add_plain(p, "__rt_vec_limpiar", "void", "str");
+    ver_fi_add_plain(p, "__rt_vec_libre", "void", "str");
+    ver_fi_add_plain(p, "__rt_canal_nuevo", "str", "");
+    ver_fi_add_plain(p, "__rt_canal_enviar_i32", "void", "str,i32");
+    ver_fi_add_plain(p, "__rt_canal_recibir_i32", "i32", "str");
+    ver_fi_add_plain(p, "__rt_canal_enviar_str", "void", "str,str");
+    ver_fi_add_plain(p, "__rt_canal_recibir_str", "str", "str");
+    ver_fi_add_plain(p, "__rt_canal_enviar_f64", "void", "str,f64");
+    ver_fi_add_plain(p, "__rt_canal_recibir_f64", "f64", "str");
+    ver_fi_add_plain(p, "__rt_canal_enviar_f32", "void", "str,f32");
+    ver_fi_add_plain(p, "__rt_canal_recibir_f32", "f32", "str");
+    ver_fi_add_plain(p, "__rt_atomico_nuevo_i32", "str", "i32");
+    ver_fi_add_plain(p, "__rt_atomico_sumar_i32", "void", "str,i32");
+    ver_fi_add_plain(p, "__rt_atomico_cargar_i32", "i32", "str");
+    ver_fi_add_plain(p, "__rt_atomico_cargar_relajado_i32", "i32", "str");
+    ver_fi_add_plain(p, "__rt_atomico_cargar_adquirir_i32", "i32", "str");
+    ver_fi_add_plain(p, "__rt_atomico_guardar_i32", "void", "str,i32");
+    ver_fi_add_plain(p, "__rt_atomico_guardar_liberar_i32", "void", "str,i32");
+    ver_fi_add_plain(p, "__rt_atomico_sumar_relajado_i32", "void", "str,i32");
+    ver_fi_add_plain(p, "__rt_math_abs_i32", "i32", "i32");
+    ver_fi_add_plain(p, "__rt_math_abs_f32", "f32", "f32");
+    ver_fi_add_plain(p, "__rt_math_abs_f64", "f64", "f64");
+    ver_fi_add_plain(p, "__rt_math_min_i32", "i32", "i32,i32");
+    ver_fi_add_plain(p, "__rt_math_min_f32", "f32", "f32,f32");
+    ver_fi_add_plain(p, "__rt_math_min_f64", "f64", "f64,f64");
+    ver_fi_add_plain(p, "__rt_math_max_i32", "i32", "i32,i32");
+    ver_fi_add_plain(p, "__rt_math_max_f32", "f32", "f32,f32");
+    ver_fi_add_plain(p, "__rt_math_max_f64", "f64", "f64,f64");
+    ver_fi_add_plain(p, "__rt_math_clamp_i32", "i32", "i32,i32,i32");
+    ver_fi_add_plain(p, "__rt_math_clamp_f32", "f32", "f32,f32,f32");
+    ver_fi_add_plain(p, "__rt_math_clamp_f64", "f64", "f64,f64,f64");
+    ver_fi_add_plain(p, "__rt_math_sqrt_f32", "f32", "f32");
+    ver_fi_add_plain(p, "__rt_math_sqrt_f64", "f64", "f64");
+    ver_fi_add_plain(p, "__rt_math_floor_f32", "f32", "f32");
+    ver_fi_add_plain(p, "__rt_math_floor_f64", "f64", "f64");
+    ver_fi_add_plain(p, "__rt_math_ceil_f32", "f32", "f32");
+    ver_fi_add_plain(p, "__rt_math_ceil_f64", "f64", "f64");
+    ver_fi_add_plain(p, "__rt_math_pow_f32", "f32", "f32,f32");
+    ver_fi_add_plain(p, "__rt_math_pow_f64", "f64", "f64,f64");
+    ver_fi_add_plain(p, "__rt_fs_leer", "str", "str");
+    ver_fi_add_plain(p, "__rt_fs_escribir", "i32", "str,str");
+    ver_fi_add_plain(p, "__rt_fs_anexar", "i32", "str,str");
+    ver_fi_add_plain(p, "__rt_fs_existe", "bool", "str");
+    ver_fi_add_plain(p, "__rt_fs_borrar", "i32", "str");
+    ver_fi_add_plain(p, "__rt_fs_error", "i32", "");
+    let mut k = 0;
+    let mut sfx: Vec<str> = Vec<str>::nuevo();
+    sfx.push("i32"); sfx.push("str"); sfx.push("f64"); sfx.push("f32");
+    while k < sfx.len() {
+        let s = sfx[k];
+        ver_fi_add_plain(p, "__rt_vec_push_" + s, "void", "str," + s);
+        ver_fi_add_plain(p, "__rt_vec_contiene_" + s, "bool", "str," + s);
+        ver_fi_add_plain(p, "__rt_vec_sort_" + s, "void", "str");
+        ver_fi_add_plain(p, "__rt_vec_insert_" + s, "void", "str,i32," + s);
+        ver_fi_add_plain(p, "__rt_vec_remove_" + s, s, "str,i32");
+        ver_fi_add_plain(p, "__rt_vec_get_" + s, s, "str,i32");
+        ver_fi_add_plain(p, "__rt_vec_set_" + s, "void", "str,i32," + s);
+        ver_fi_add_plain(p, "__rt_vec_pop_" + s, s, "str");
+        k = k + 1;
+    }
+}
+
+fn ver_check_structs(p: &mut ver_Prog) {
+    let mut i = 0;
+    while i < p.st_nom.len() {
+        let nom = p.st_nom[i];
+        let lin = p.st_linea[i];
+        let mut ya = false;
+        let mut a = 0;
+        while a < i {
+            if p.st_nom[a] == nom { ya = true; }
+            a = a + 1;
+        }
+        if ya {
+            ver_diag(p, lin, "IR010", "struct duplicado: " + nom);
+        }
+        let ini = p.st_ini[i];
+        let fin = p.st_fin[i];
+        let mut j = ini;
+        while j < fin {
+            let mut dup = false;
+            let mut k = ini;
+            while k < j {
+                if p.st_cn[k] == p.st_cn[j] { dup = true; }
+                k = k + 1;
+            }
+            if dup {
+                let campo_dup = p.st_cn[j];
+                ver_diag(p, lin, "IR011", "campo duplicado " + nom + "." + campo_dup);
+            }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    i = 0;
+    while i < p.st_nom.len() {
+        let nom = p.st_nom[i];
+        let lin = p.st_linea[i];
+        let mut j = p.st_ini[i];
+        while j < p.st_fin[i] {
+            let ct = p.st_ct[j];
+            let cn = p.st_cn[j];
+            let cbase = ver_base_ref(ct);
+            if !ver_es_primitivo(cbase) && ver_st_buscar(p, cbase) < 0 && !ver_tipo_array_conocido(p, cbase) {
+                ver_diag(p, lin, "IR012", "struct " + nom + ": tipo desconocido " + ct + " en " + cn);
+            }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+}
+
+fn ver_check_dup_funcs(p: &mut ver_Prog) {
+    let mut i = 0;
+    while i < p.fn_nom.len() {
+        let mut ya = false;
+        let mut k = 0;
+        while k < i {
+            if p.fn_nom[k] == p.fn_nom[i] { ya = true; }
+            k = k + 1;
+        }
+        if ya {
+            let lin_fn = p.fn_linea[i];
+            let nom_fn = p.fn_nom[i];
+            ver_diag(p, lin_fn, "IR020", "funcion duplicada: " + nom_fn);
+        }
+        i = i + 1;
+    }
+}
+
+fn ver_prepara_firmas(p: &mut ver_Prog, pruebas_internas: bool) {
+    ver_carga_rt_firmas(p);
+    if pruebas_internas {
+        ver_fi_add_plain(p, "__rt_memoria_viva", "i32", "");
+        ver_fi_add_plain(p, "__rt_memoria_liberar", "void", "");
+    }
+    let mut i = 0;
+    while i < p.fn_nom.len() {
+        let mut gen_csv = "";
+        let ptoks = ver_tokens_csv(p.fn_pt[i]);
+        let mut k = 0;
+        while k < ptoks.len() {
+            let pt = ptoks[k];
+            if !ver_es_array_malformado(pt) && !ver_conocido_firma(p, pt) {
+                gen_csv = ver_csv_anade(gen_csv, pt);
+            }
+            k = k + 1;
+        }
+        let rt = p.fn_ret[i];
+        if !ver_es_array_malformado(rt) && !ver_conocido_firma(p, rt) {
+            gen_csv = ver_csv_anade(gen_csv, rt);
+        }
+        p.fn_gen.push(gen_csv);
+        let nom_i = p.fn_nom[i];
+        let pt_i = p.fn_pt[i];
+        ver_fi_add_csv(p, nom_i, rt, pt_i, gen_csv);
+        i = i + 1;
+    }
+}
+
+fn ver_primer_pase(p: &mut ver_Prog, ls: &Vec<str>) -> bool {
+    let mut i = 0;
+    let mut en = false;
+    let mut nom = "";
+    let mut lin = 0;
+    while i < ls.len() {
+        let s = ver_recorta(ls[i]);
+        if s == "" || s.starts_with(";") || s.starts_with("#") { i = i + 1; continue; }
+        if en {
+            if s == "}" { en = false; }
+            i = i + 1;
+            continue;
+        }
+        if s.starts_with("struct ") {
+            let mut j = 7;
+            while j < s.len() && ver_es_word_c(s.char_at(j)) { j = j + 1; }
+            let mut ok = false;
+            let mut st_nom = "";
+            let mut campos = "";
+            if j > 7 && j + 2 < s.len() && s.char_at(j) == " " && s.char_at(j + 1) == "{" && s.char_at(j + 2) == " " {
+                if s.len() >= 2 && s.char_at(s.len() - 2) == " " && s.char_at(s.len() - 1) == "}" {
+                    let ini_c = j + 3;
+                    let fin_c = s.len() - 2;
+                    if fin_c >= ini_c {
+                        ok = true;
+                        st_nom = ver_trozo(s, 7, j - 7);
+                        campos = ver_trozo(s, ini_c, fin_c - ini_c);
+                    }
+                }
+            }
+            if !ok {
+                let mut m: String = String::nuevo();
+                m.push_str("linea inesperada fuera de funcion: '");
+                m.push_str(s);
+                m.push_str("'");
+                ver_diag(p, i + 1, "IR003", m.to_str());
+                return false;
+            }
+            if ver_recorta(campos) != "" {
+                let pares = campos.split(",");
+                let mut k = 0;
+                while k < pares.len() {
+                    let par = ver_recorta(pares[k]);
+                    if par.index_of(":") < 0 {
+                        let mut m: String = String::nuevo();
+                        m.push_str("campo de struct mal formado: '");
+                        m.push_str(par);
+                        m.push_str("'");
+                        ver_diag(p, i + 1, "IR001", m.to_str());
+                        return false;
+                    }
+                    k = k + 1;
+                }
+            }
+            p.st_nom.push(st_nom);
+            p.st_linea.push(i + 1);
+            p.st_ini.push(p.st_cn.len());
+            if ver_recorta(campos) != "" {
+                let pares = campos.split(",");
+                let mut k = 0;
+                while k < pares.len() {
+                    let par = ver_recorta(pares[k]);
+                    let cp = par.index_of(":");
+                    let cn = ver_recorta(ver_trozo(par, 0, cp));
+                    let ct = ver_recorta(ver_trozo(par, cp + 1, par.len() - cp - 1));
+                    p.st_cn.push(cn);
+                    p.st_ct.push(ct);
+                    k = k + 1;
+                }
+            }
+            p.st_fin.push(p.st_cn.len());
+            i = i + 1;
+            continue;
+        }
+        if s.starts_with("fn ") {
+            let h = ver_parsea_fn_header(s);
+            if !h.ok {
+                let mut m: String = String::nuevo();
+                m.push_str("linea inesperada fuera de funcion: '");
+                m.push_str(s);
+                m.push_str("'");
+                ver_diag(p, i + 1, "IR003", m.to_str());
+                return false;
+            }
+            if h.err != "" {
+                let mut m: String = String::nuevo();
+                m.push_str("parametro mal formado: '");
+                m.push_str(h.err);
+                m.push_str("'");
+                ver_diag(p, i + 1, "IR002", m.to_str());
+                return false;
+            }
+            nom = h.nom;
+            p.fn_nom.push(h.nom);
+            p.fn_ret.push(h.ret);
+            p.fn_pn.push(h.pn);
+            p.fn_pt.push(h.pt);
+            p.fn_linea.push(i + 1);
+            lin = i + 1;
+            en = true;
+            i = i + 1;
+            continue;
+        }
+        let mut m: String = String::nuevo();
+        m.push_str("linea inesperada fuera de funcion: '");
+        m.push_str(s);
+        m.push_str("'");
+        ver_diag(p, i + 1, "IR003", m.to_str());
+        return false;
+    }
+    if en {
+        ver_diag(p, lin, "IR004", "funcion sin cerrar: " + nom);
+        return false;
+    }
+    return true;
+}
+
+fn ver_inicializa_defs(f: &mut ver_FV) {
+    let mut entrada = "entry";
+    if ver_blk_idx(f, "entry") < 0 && f.blk_nom.len() > 0 { entrada = f.blk_nom[0]; }
+    let mut i = 0;
+    while i < f.pn.len() {
+        let nom = f.pn[i];
+        let tip = f.pt[i];
+        let mut pct: String = String::nuevo();
+        pct.push_str("%");
+        pct.push_str(nom);
+        ver_def_set_meta(f, pct.to_str(), entrada, -1, tip);
+        ver_slot_set(f, nom, tip);
+        i = i + 1;
+    }
+}
+
+fn ver_ff_idx(f: &ver_FV, nom: str) -> i32 {
+    let mut i = 0;
+    while i < f.ff_nom.len() {
+        if f.ff_nom[i] == nom { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn ver_ff_add(f: &mut ver_FV, nom: str, ret: str, nombre_args: &Vec<str>) {
+    let mut par = "";
+    let mut i = 0;
+    while i < nombre_args.len() {
+        par = ver_csv_pon(par, nombre_args[i]);
+        i = i + 1;
+    }
+    let firma = ver_firma_canon(ret, par);
+    f.ff_nom.push(nom);
+    f.ff_ret.push(ret);
+    f.ff_par.push(par);
+    f.ff_firma.push(firma);
+}
+
+fn ver_fv_get(f: &ver_FV, nom: str) -> str {
+    let mut i = 0;
+    while i < f.fv_nom.len() {
+        if f.fv_nom[i] == nom { return f.fv_sig[i]; }
+        i = i + 1;
+    }
+    return "";
+}
+
+fn ver_fv_pon(f: &mut ver_FV, nom: str, sig: str) {
+    let mut i = 0;
+    while i < f.fv_nom.len() {
+        if f.fv_nom[i] == nom {
+            f.fv_sig.set(i, sig);
+            return;
+        }
+        i = i + 1;
+    }
+    f.fv_nom.push(nom);
+    f.fv_sig.push(sig);
+}
+
+fn ver_tipo_de(f: &ver_FV, v: str) -> str {
+    let t = ver_recorta(v);
+    if t.len() == 0 { return ""; }
+    if t.char_at(0) == "%" {
+        if ver_def_presente(f, t) { return ver_def_get(f, t); }
+        return "";
+    }
+    if ver_es_comilla(t.char_at(0)) { return "str"; }
+    return ver_tipo_literal(t);
+}
+
+fn ver_tipo_base(f: &ver_FV, base: str) -> str {
+    if ver_slot_presente(f, base) { return ver_slot_get(f, base); }
+    let mut pct: String = String::nuevo();
+    pct.push_str("%");
+    pct.push_str(base);
+    let clave = pct.to_str();
+    if ver_def_presente(f, clave) { return ver_def_get(f, clave); }
+    return "";
+}
+
+fn ver_segundo_pase(p: &mut ver_Prog, ls: &Vec<str>, es_ssa: bool) {
+    let mut i = 0;
+    let mut en = false;
+    let mut fidx = 0;
+    let mut fv = ver_fv_nuevo(es_ssa);
+    while i < ls.len() {
+        let s = ver_recorta(ls[i]);
+        if s == "" || s.starts_with(";") || s.starts_with("#") { i = i + 1; continue; }
+        if !en {
+            if s.starts_with("fn ") {
+                fv = ver_fv_nuevo(es_ssa);
+                fv.fn_nombre = p.fn_nom[fidx];
+                fv.pn = ver_tokens_csv(p.fn_pn[fidx]);
+                fv.pt = ver_tokens_csv(p.fn_pt[fidx]);
+                fv.ret_fn = p.fn_ret[fidx];
+                fv.linea_fn = p.fn_linea[fidx];
+                fv.genericos = ver_tokens_csv(p.fn_gen[fidx]);
+                fidx = fidx + 1;
+                en = true;
+            }
+        } else {
+            if s == "}" {
+                ver_verifica_func(p, &mut fv);
+                en = false;
+            } else {
+                fv.lnum.push(i + 1);
+                fv.ltxt.push(s);
+            }
+        }
+        i = i + 1;
+    }
+}
+
+struct ver_VefMapa {
+    nom: Vec<str>, pura: Vec<i32>, io: Vec<i32>, ent: Vec<i32>,
+    pan: Vec<i32>, arit: Vec<i32>, gpu: Vec<i32>, mem: Vec<i32>,
+    lli: Vec<i32>, lla: Vec<str>, linea: Vec<i32>, con_for: Vec<str>
+}
+
+fn ver_vef_nuevo() -> ver_VefMapa {
+    return ver_VefMapa {
+        nom: Vec<str>::nuevo(), pura: Vec<i32>::nuevo(), io: Vec<i32>::nuevo(),
+        ent: Vec<i32>::nuevo(), pan: Vec<i32>::nuevo(), arit: Vec<i32>::nuevo(),
+        gpu: Vec<i32>::nuevo(), mem: Vec<i32>::nuevo(), lli: Vec<i32>::nuevo(),
+        lla: Vec<str>::nuevo(), linea: Vec<i32>::nuevo(), con_for: Vec<str>::nuevo()
+    };
+}
+
+fn ver_vef_bool_txt(v: bool) -> str {
+    if v { return "True"; }
+    return "False";
+}
+
+fn ver_vef_entero(s: str) -> i32 {
+    if ver_recorta(s) == "1" { return 1; }
+    return 0;
+}
+
+fn ver_vef_csv_anade(csv: str, tok: str) -> str {
+    if tok == "" { return csv; }
+    let mut s: String = String::nuevo();
+    s.push_str(csv);
+    s.push_str(tok);
+    s.push_str(",");
+    return s.to_str();
+}
+
+fn ver_vef_csv_tokens(csv: str) -> Vec<str> {
+    let mut res: Vec<str> = Vec<str>::nuevo();
+    if csv == "" { return res; }
+    let partes = csv.split(",");
+    let mut i = 0;
+    while i < partes.len() {
+        if partes[i] != "" { res.push(partes[i]); }
+        i = i + 1;
+    }
+    return res;
+}
+
+fn ver_vef_idx(m: &ver_VefMapa, nom: str) -> i32 {
+    let mut i = 0;
+    while i < m.nom.len() {
+        if m.nom[i] == nom { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn ver_vef_carga(txt: str) -> ver_VefMapa {
+    let mut m = ver_vef_nuevo();
+    let ls = ver_lineas_texto(txt);
+    let mut i = 0;
+    while i < ls.len() {
+        let s = ver_recorta(ls[i]);
+        if s.starts_with("F|") {
+            let p = s.split("|");
+            if p.len() >= 17 {
+                m.nom.push(p[1]);
+                m.pura.push(ver_vef_entero(p[2]));
+                m.io.push(ver_vef_entero(p[3]));
+                m.ent.push(ver_vef_entero(p[4]));
+                m.pan.push(ver_vef_entero(p[5]));
+                m.arit.push(ver_vef_entero(p[6]));
+                m.gpu.push(ver_vef_entero(p[8]));
+                m.mem.push(ver_vef_entero(p[9]));
+                m.lli.push(ver_vef_entero(p[12]));
+                m.lla.push(p[13]);
+                m.linea.push(0);
+            }
+        } else if s.starts_with("B|") {
+            let p = s.split("|");
+            if p.len() >= 4 && p[2] == "for" && !ver_lista_contiene(&m.con_for, p[3]) {
+                m.con_for.push(p[3]);
+            }
+        }
+        i = i + 1;
+    }
+    return m;
+}
+
+fn ver_vef_cierra(m: &mut ver_VefMapa) {
+    let mut cambio = true;
+    while cambio {
+        cambio = false;
+        let mut i = 0;
+        while i < m.nom.len() {
+            let llas = ver_vef_csv_tokens(m.lla[i]);
+            let mut k = 0;
+            while k < llas.len() {
+                let j = ver_vef_idx(m, llas[k]);
+                if j >= 0 {
+                    if m.io[j] == 1 && m.io[i] == 0 { m.io.set(i, 1); cambio = true; }
+                    if m.ent[j] == 1 && m.ent[i] == 0 { m.ent.set(i, 1); cambio = true; }
+                    if m.pan[j] == 1 && m.pan[i] == 0 { m.pan.set(i, 1); cambio = true; }
+                    if m.arit[j] == 1 && m.arit[i] == 0 { m.arit.set(i, 1); cambio = true; }
+                    if m.gpu[j] == 1 && m.gpu[i] == 0 { m.gpu.set(i, 1); cambio = true; }
+                    if m.mem[j] == 1 && m.mem[i] == 0 { m.mem.set(i, 1); cambio = true; }
+                    if m.lli[j] == 1 && m.lli[i] == 0 { m.lli.set(i, 1); cambio = true; }
+                }
+                k = k + 1;
+            }
+            i = i + 1;
+        }
+    }
+}
+
+fn ver_vef_es_rt_pura(fn: str) -> bool {
+    if fn == "__rt_str_concat" || fn == "__rt_i32_a_str" || fn == "__rt_str_len" { return true; }
+    if fn.starts_with("__rt_vec_") { return true; }
+    return false;
+}
+
+fn ver_vef_es_rt_pruebas(fn: str) -> bool {
+    return fn == "__rt_memoria_viva" || fn == "__rt_memoria_liberar";
+}
+
+fn ver_vef_resumen_ir(p: &ver_Prog, ls: &Vec<str>, cf: &Vec<str>, pruebas_internas: bool) -> ver_VefMapa {
+    let mut r = ver_vef_nuevo();
+    let mut i = 0;
+    while i < p.fn_nom.len() {
+        let nom = p.fn_nom[i];
+        if ver_vef_idx(&r, nom) < 0 {
+            r.nom.push(nom);
+            r.pura.push(0);
+            r.io.push(0);
+            r.ent.push(0);
+            r.pan.push(0);
+            r.arit.push(0);
+            r.gpu.push(0);
+            r.mem.push(0);
+            r.lli.push(0);
+            r.lla.push("");
+            r.linea.push(p.fn_linea[i]);
+        }
+        i = i + 1;
+    }
+    let mut vistos: Vec<str> = Vec<str>::nuevo();
+    let mut cur = -1;
+    i = 0;
+    while i < ls.len() {
+        let s = ver_recorta(ls[i]);
+        if s.starts_with("fn ") {
+            let h = ver_parsea_fn_header(s);
+            cur = -1;
+            if h.ok && !ver_lista_contiene(&vistos, h.nom) {
+                let idx = ver_vef_idx(&r, h.nom);
+                if idx >= 0 {
+                    vistos.push(h.nom);
+                    cur = idx;
+                }
+            }
+            i = i + 1;
+            continue;
+        }
+        if s == "}" {
+            cur = -1;
+            i = i + 1;
+            continue;
+        }
+        if cur >= 0 {
+            let c = ver_clasifica_linea(s);
+            if c.ok {
+                let op = c.op;
+                if op == "println" || op == "printf" || op == "lee" { r.io.set(cur, 1); }
+                if op == "argv" || op == "loadarg" || op == "lee" { r.ent.set(cur, 1); }
+                if op == "panic" || op == "assert" { r.pan.set(cur, 1); }
+                if op == "gpu_map" || op == "gpu_matmul" || op == "gpu_nop" { r.gpu.set(cur, 1); }
+                if op == "binop" {
+                    let sym = c.sim;
+                    if sym == "+" || sym == "-" || sym == "*" || sym == "/" || sym == "%" || sym == "<<" || sym == ">>" {
+                        let mut sintetico = false;
+                        if sym == "+" && c.args.len() == 2 && ver_recorta(c.args[1]) == "1" {
+                            if ver_lista_contiene(cf, r.nom[cur]) { sintetico = true; }
+                        }
+                        if !sintetico { r.arit.set(cur, 1); }
+                    }
+                } else if op == "unop" {
+                    if c.sim == "-" { r.arit.set(cur, 1); }
+                } else if op == "cast" {
+                    r.arit.set(cur, 1);
+                } else if op == "call" {
+                    let fn = c.fn;
+                    if pruebas_internas && ver_vef_es_rt_pruebas(fn) {
+                        r.mem.set(cur, 1);
+                    } else if fn.starts_with("%") || ver_vef_idx(&r, fn) < 0 {
+                        if !ver_vef_es_rt_pura(fn) { r.lli.set(cur, 1); }
+                    } else if !ver_vef_es_rt_pura(fn) {
+                        r.lla.set(cur, ver_vef_csv_anade(r.lla[cur], fn));
+                    }
+                }
+            }
+        }
+        i = i + 1;
+    }
+    return r;
+}
+
+fn ver_vef_agrega(p: &mut ver_Prog, ls: &Vec<str>, efectos_txt: str, pruebas_internas: bool) {
+    let mut esp = ver_vef_carga(efectos_txt);
+    if esp.nom.len() == 0 { return; }
+    ver_vef_cierra(&mut esp);
+    let mut real = ver_vef_resumen_ir(p, ls, &esp.con_for, pruebas_internas);
+    ver_vef_cierra(&mut real);
+    let mut nombres: Vec<str> = Vec<str>::nuevo();
+    let mut i = 0;
+    while i < esp.nom.len() {
+        nombres.push(esp.nom[i]);
+        i = i + 1;
+    }
+    ver_ordena_strs(&mut nombres);
+    i = 0;
+    while i < nombres.len() {
+        let nom = nombres[i];
+        let ei = ver_vef_idx(&esp, nom);
+        let ri = ver_vef_idx(&real, nom);
+        if ei >= 0 && ri >= 0 {
+            let nro = real.linea[ri];
+            if esp.io[ei] != real.io[ri] {
+                ver_diag(p, nro, "IR108", "efectos de " + nom + ": io en analisis=" + ver_vef_bool_txt(esp.io[ei] == 1) + ", en IR=" + ver_vef_bool_txt(real.io[ri] == 1));
+            }
+            if esp.ent[ei] != real.ent[ri] {
+                ver_diag(p, nro, "IR108", "efectos de " + nom + ": entorno en analisis=" + ver_vef_bool_txt(esp.ent[ei] == 1) + ", en IR=" + ver_vef_bool_txt(real.ent[ri] == 1));
+            }
+            if esp.pan[ei] != real.pan[ri] {
+                ver_diag(p, nro, "IR108", "efectos de " + nom + ": panico en analisis=" + ver_vef_bool_txt(esp.pan[ei] == 1) + ", en IR=" + ver_vef_bool_txt(real.pan[ri] == 1));
+            }
+            if esp.lli[ei] != real.lli[ri] {
+                ver_diag(p, nro, "IR108", "efectos de " + nom + ": llamada_indirecta en analisis=" + ver_vef_bool_txt(esp.lli[ei] == 1) + ", en IR=" + ver_vef_bool_txt(real.lli[ri] == 1));
+            }
+            if esp.gpu[ei] != real.gpu[ri] {
+                ver_diag(p, nro, "IR108", "efectos de " + nom + ": gpu en analisis=" + ver_vef_bool_txt(esp.gpu[ei] == 1) + ", en IR=" + ver_vef_bool_txt(real.gpu[ri] == 1));
+            }
+            if esp.mem[ei] != real.mem[ri] {
+                ver_diag(p, nro, "IR108", "efectos de " + nom + ": memoria en analisis=" + ver_vef_bool_txt(esp.mem[ei] == 1) + ", en IR=" + ver_vef_bool_txt(real.mem[ri] == 1));
+            }
+            if real.arit[ri] == 1 && esp.arit[ei] == 0 {
+                ver_diag(p, nro, "IR108", "efectos de " + nom + ": panico_aritmetico en IR no previsto por el analisis");
+            }
+            let pura_ir = real.io[ri] == 0 && real.ent[ri] == 0 && real.pan[ri] == 0
+                && real.gpu[ri] == 0 && real.mem[ri] == 0 && real.lli[ri] == 0;
+            let pura_esp = esp.pura[ei] == 1;
+            if esp.gpu[ei] == 0 && pura_esp != pura_ir {
+                let mut msg: String = String::nuevo();
+                msg.push_str("pureza de "); msg.push_str(nom);
+                msg.push_str(": en analisis="); msg.push_str(ver_vef_bool_txt(pura_esp));
+                msg.push_str(", en IR="); msg.push_str(ver_vef_bool_txt(pura_ir));
+                ver_diag(p, nro, "IR109", msg.to_str());
+            }
+        }
+        i = i + 1;
+    }
+}
+
+fn ver_verifica_con_efectos_pruebas(texto: str, es_ssa: bool, efectos_txt: str, pruebas_internas: bool) -> Vec<str> {
+    let mut p = ver_prog_nuevo();
+    let ls = ver_lineas_texto(texto);
+    if !ver_primer_pase(&mut p, &ls) { return p.diags; }
+    ver_check_structs(&mut p);
+    ver_check_dup_funcs(&mut p);
+    ver_prepara_firmas(&mut p, pruebas_internas);
+    ver_segundo_pase(&mut p, &ls, es_ssa);
+    ver_vef_agrega(&mut p, &ls, efectos_txt, pruebas_internas);
+    return p.diags;
+}
+
+
+
+fn ver_es_term(s: str) -> bool {
+    let c = ver_clasifica_linea(s);
+    if !c.ok { return false; }
+    return c.op == "jump" || c.op == "brfalse" || c.op == "ret" || c.op == "panic";
+}
+
+fn ver_construir_cfg(f: &mut ver_FV) {
+    let n = f.ltxt.len();
+    if n == 0 { return; }
+    let mut lid: Vec<i32> = Vec<i32>::nuevo();
+    let mut z = 0;
+    while z < n { lid.push(0); z = z + 1; }
+    lid.set(0, 1);
+    let mut i = 0;
+    while i < n {
+        if ver_es_etiqueta(f.ltxt[i]) { lid.set(i, 1); }
+        if ver_es_term(f.ltxt[i]) && i + 1 < n { lid.set(i + 1, 1); }
+        i = i + 1;
+    }
+    let mut leaders: Vec<i32> = Vec<i32>::nuevo();
+    i = 0;
+    while i < n {
+        if lid[i] == 1 { leaders.push(i); }
+        i = i + 1;
+    }
+    let mut usados: Vec<str> = Vec<str>::nuevo();
+    let mut bi = 0;
+    while bi < leaders.len() {
+        let ini = leaders[bi];
+        let fin = if bi + 1 < leaders.len() { leaders[bi + 1] } else { n };
+        if ini < fin && ver_es_etiqueta(f.ltxt[ini]) {
+            let nm = ver_nombre_label(f.ltxt[ini]);
+            usados.push(nm);
+            f.blk_nom.push(nm);
+            f.blk_ini.push(ini + 1);
+            f.blk_fin.push(fin);
+        } else if ini == 0 {
+            usados.push("entry");
+            f.blk_nom.push("entry");
+            f.blk_ini.push(ini);
+            f.blk_fin.push(fin);
+        } else {
+            f.blk_nom.push("");
+            f.blk_ini.push(ini);
+            f.blk_fin.push(fin);
+        }
+        bi = bi + 1;
+    }
+    let nb = f.blk_nom.len();
+    let mut cont = 0;
+    bi = 0;
+    while bi < nb {
+        if f.blk_nom[bi] == "" {
+            let mut hecha = false;
+            while !hecha {
+                cont = cont + 1;
+                let mut cand: String = String::nuevo();
+                cand.push_str(".B");
+                cand.push_str(ver_entero_a_texto(cont));
+                let cs = cand.to_str();
+                if !ver_lista_contiene(&usados, cs) {
+                    f.blk_nom.set(bi, cs);
+                    usados.push(cs);
+                    hecha = true;
+                }
+            }
+        }
+        bi = bi + 1;
+    }
+    let mut bsucc: Vec<str> = Vec<str>::nuevo();
+    bi = 0;
+    while bi < nb {
+        let ini_l = f.blk_ini[bi];
+        let fin = f.blk_fin[bi];
+        let mut scsv = "";
+        let mut hay_term = false;
+        let mut term = "";
+        let mut j = ini_l;
+        while j < fin && !hay_term {
+            if ver_es_term(f.ltxt[j]) { term = f.ltxt[j]; hay_term = true; }
+            j = j + 1;
+        }
+        if hay_term {
+            if term.starts_with("jump ") {
+                let c = ver_clasifica_linea(term);
+                if c.ok { scsv = ver_csv_anade(scsv, c.target); }
+            } else if term.starts_with("brfalse ") {
+                let c = ver_clasifica_linea(term);
+                if c.ok {
+                    scsv = ver_csv_anade(scsv, c.target);
+                    if bi + 1 < nb {
+                        let sig = f.blk_nom[bi + 1];
+                        if sig != c.target { scsv = ver_csv_anade(scsv, sig); }
+                    }
+                }
+            }
+        } else if bi + 1 < nb {
+            scsv = ver_csv_anade(scsv, f.blk_nom[bi + 1]);
+        }
+        bsucc.push(scsv);
+        bi = bi + 1;
+    }
+    bi = 0;
+    while bi < nb { f.blk_succ.push(bsucc[bi]); bi = bi + 1; }
+    bi = 0;
+    while bi < nb { f.blk_pred.push(""); bi = bi + 1; }
+    bi = 0;
+    while bi < nb {
+        let toks = ver_tokens_csv(bsucc[bi]);
+        let mut ti = 0;
+        while ti < toks.len() {
+            let dst = toks[ti];
+            let src = f.blk_nom[bi];
+            ver_add_pred(f, dst, src);
+            ti = ti + 1;
+        }
+        bi = bi + 1;
+    }
+    bi = 0;
+    while bi < nb { f.blk_reach.push(0); bi = bi + 1; }
+    let mut entrada = ver_blk_idx(f, "entry");
+    if entrada < 0 { entrada = 0; }
+    let mut pila: Vec<i32> = Vec<i32>::nuevo();
+    pila.push(entrada);
+    f.blk_reach.set(entrada, 1);
+    while pila.len() > 0 {
+        let k = pila[pila.len() - 1];
+        pila.remove(pila.len() - 1);
+        let toks = ver_tokens_csv(bsucc[k]);
+        let mut ti = 0;
+        while ti < toks.len() {
+            let dst = ver_blk_idx(f, toks[ti]);
+            if dst >= 0 && f.blk_reach[dst] == 0 {
+                f.blk_reach.set(dst, 1);
+                pila.push(dst);
+            }
+            ti = ti + 1;
+        }
+    }
+}
+
+fn ver_calcula_dominadores(f: &mut ver_FV) {
+    let nb = f.blk_nom.len();
+    if nb == 0 { return; }
+    let mut todos = "";
+    let mut i = 0;
+    while i < nb {
+        if f.blk_reach[i] == 1 { todos = ver_csv_anade(todos, f.blk_nom[i]); }
+        i = i + 1;
+    }
+    i = 0;
+    while i < nb {
+        if f.blk_reach[i] == 1 { f.dom.push(todos); } else { f.dom.push(""); }
+        i = i + 1;
+    }
+    let mut entrada = ver_blk_idx(f, "entry");
+    if entrada < 0 { entrada = 0; }
+    f.dom.set(entrada, ver_csv_patron(f.blk_nom[entrada]));
+    let mut cambio = true;
+    while cambio {
+        cambio = false;
+        let mut bi = 0;
+        while bi < nb {
+            if f.blk_reach[bi] == 1 && bi != entrada {
+                let preds = ver_tokens_csv(f.blk_pred[bi]);
+                let mut inter = "";
+                let mut hay = false;
+                let mut k = 0;
+                while k < preds.len() {
+                    let pi = ver_blk_idx(f, preds[k]);
+                    if pi >= 0 && f.blk_reach[pi] == 1 {
+                        if !hay { inter = f.dom[pi]; hay = true; }
+                        else { inter = ver_conj_interseccion(inter, f.dom[pi]); }
+                    }
+                    k = k + 1;
+                }
+                let mut nuevo = "";
+                if !hay { nuevo = ver_csv_patron(f.blk_nom[bi]); }
+                else { nuevo = ver_csv_anade(inter, f.blk_nom[bi]); }
+                if !ver_conj_igual(f.dom[bi], nuevo) {
+                    f.dom.set(bi, nuevo);
+                    cambio = true;
+                }
+            }
+            bi = bi + 1;
+        }
+    }
+}
+
+fn ver_dom_tiene(f: &ver_FV, bi: i32, nombre: str) -> bool {
+    if bi < 0 || bi >= f.dom.len() { return false; }
+    return ver_conj_tiene(f.dom[bi], nombre);
+}
+
+fn ver_def_pon_tipo(f: &mut ver_FV, nom: str, tipo: str) {
+    let mut i = 0;
+    while i < f.def_nom.len() {
+        if f.def_nom[i] == nom {
+            f.def_tipo.set(i, tipo);
+            return;
+        }
+        i = i + 1;
+    }
+}
+
+fn ver_slot_es(f: &ver_FV, nom: str, tipo: str) -> bool {
+    if !ver_slot_presente(f, nom) { return false; }
+    return ver_slot_get(f, nom) == tipo;
+}
+
+fn ver_check_slots_pass(p: &mut ver_Prog, f: &mut ver_FV) {
+    let mut i = 0;
+    while i < f.ltxt.len() {
+        let s = f.ltxt[i];
+        let nro = f.lnum[i];
+        let c = ver_clasifica_linea(s);
+        if !c.ok {
+            ver_diag(p, nro, "IR040", "instruccion invalida: '" + s + "'");
+            i = i + 1;
+            continue;
+        }
+        if c.op == "label" { i = i + 1; continue; }
+        if c.op == "slot" {
+            let nom = c.base;
+            let tipo = c.tipo;
+            if ver_slot_presente(f, nom) {
+                ver_diag(p, nro, "IR041", "slot duplicado: %" + nom);
+            } else {
+                let mut pct: String = String::nuevo();
+                pct.push_str("%");
+                pct.push_str(nom);
+                if ver_def_presente(f, pct.to_str()) {
+                    ver_diag(p, nro, "IR044", "temporal redefinido: " + pct.to_str());
+                }
+            }
+            if !ver_conocido(p, f, tipo) {
+                ver_diag(p, nro, "IR042", "tipo de slot desconocido: " + tipo);
+            }
+            if f.es_ssa {
+                ver_diag(p, nro, "IR105", "slot %" + nom + " prohibido en modo SSA");
+            }
+            ver_slot_set(f, nom, tipo);
+            i = i + 1;
+            continue;
+        }
+        if c.dest != "" {
+            let dest = c.dest;
+            if !ver_es_tvar_txt(dest) {
+                ver_diag(p, nro, "IR043", "temporal con nombre reservado o invalido: " + dest);
+            }
+            let mut colision = false;
+            if !ver_def_presente(f, dest) {
+                let sin = ver_trozo(dest, 1, dest.len() - 1);
+                if ver_slot_presente(f, sin) { colision = true; }
+            }
+            if ver_def_presente(f, dest) || colision {
+                ver_diag(p, nro, "IR044", "temporal redefinido: " + dest);
+            }
+            if !ver_def_presente(f, dest) {
+                let bi = ver_blk_de_linea(f, i);
+                let mut bn = "";
+                if bi >= 0 { bn = f.blk_nom[bi]; }
+                ver_def_set_meta(f, dest, bn, i, "");
+            }
+        }
+        i = i + 1;
+    }
+}
+
+fn ver_firma_tipos_actual(f: &ver_FV) -> str {
+    let mut ns: Vec<str> = Vec<str>::nuevo();
+    let mut ts: Vec<str> = Vec<str>::nuevo();
+    let mut i = 0;
+    while i < f.def_nom.len() {
+        if f.def_tipo[i] != "" {
+            ns.push(f.def_nom[i]);
+            ts.push(f.def_tipo[i]);
+        }
+        i = i + 1;
+    }
+    let mut a = 0;
+    while a < ns.len() {
+        let mut b = a + 1;
+        while b < ns.len() {
+            if ver_menor_str(ns[b], ns[a]) {
+                let tn = ns[a]; let tt = ts[a];
+                ns.set(a, ns[b]); ts.set(a, ts[b]);
+                ns.set(b, tn); ts.set(b, tt);
+            }
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+    mut out: String = String::nuevo();
+    i = 0;
+    while i < ns.len() {
+        out.push_str(ns[i]);
+        out.push_str("=");
+        out.push_str(ts[i]);
+        out.push_str(";");
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn ver_binds_get(ns: &Vec<str>, ts: &Vec<str>, nom: str) -> str {
+    let mut i = 0;
+    while i < ns.len() {
+        if ns[i] == nom { return ts[i]; }
+        i = i + 1;
+    }
+    return "";
+}
+
+fn ver_infiere(f: &mut ver_FV, p: &ver_Prog) {
+    let mut vistos: Vec<str> = Vec<str>::nuevo();
+    let mut cambio = true;
+    while cambio {
+        cambio = false;
+        let firma = ver_firma_tipos_actual(f);
+        let mut ya = false;
+        let mut vi = 0;
+        while vi < vistos.len() {
+            if vistos[vi] == firma { ya = true; }
+            vi = vi + 1;
+        }
+        if ya { break; }
+        vistos.push(firma);
+        let mut i = 0;
+        while i < f.ltxt.len() {
+            let s = f.ltxt[i];
+            let c = ver_clasifica_linea(s);
+            if c.ok && c.dest != "" && ver_def_presente(f, c.dest) {
+                let dest = c.dest;
+                let prev = ver_def_get(f, dest);
+                let mut tipo = prev;
+                let op = c.op;
+                if op == "const" { tipo = c.tipo; }
+                else if op == "arith_f" { tipo = c.tipo; }
+                else if op == "neg_f" { tipo = c.tipo; }
+                else if op == "cmp_f" { tipo = "bool"; }
+                else if op == "binop" {
+                    let sim = c.sim;
+                    if sim == "==" || sim == "!=" || sim == "<" || sim == ">" || sim == "<=" || sim == ">=" || sim == "&&" || sim == "||" { tipo = "bool"; }
+                    else { tipo = "i32"; }
+                }
+                else if op == "unop" {
+                    if c.sim == "!" { tipo = "bool"; } else { tipo = "i32"; }
+                }
+                else if op == "cast" {
+                    if c.cast_op == "bitcast" { tipo = ver_tipo_de(f, c.args[0]); }
+                    else { tipo = c.cast_dst; }
+                }
+                else if op == "alloc" {
+                    if ver_conocido(p, f, c.tipo) { tipo = "ref__" + c.tipo; } else { tipo = ""; }
+                }
+                else if op == "deref" {
+                    let tp = ver_tipo_de(f, c.ptr);
+                    if tp.starts_with("ref__") { tipo = ver_trozo(tp, 5, tp.len() - 5); }
+                }
+                else if op == "ref_field" {
+                    let tp = ver_tipo_de(f, c.ptr);
+                    if tp.starts_with("ref__") {
+                        let st = ver_trozo(tp, 5, tp.len() - 5);
+                        if ver_st_buscar(p, st) >= 0 && ver_st_tiene_campo(p, st, c.campo) {
+                            tipo = "ref__" + ver_st_tipo_campo(p, st, c.campo);
+                        }
+                    }
+                }
+                else if op == "ref_index" {
+                    let tp = ver_tipo_de(f, c.ptr);
+                    if tp.starts_with("ref__") {
+                        let st = ver_trozo(tp, 5, tp.len() - 5);
+                        let ai = ver_info_array_tipo(st);
+                        if ai.ok { tipo = "ref__" + ai.elem; }
+                    }
+                }
+                else if op == "load" {
+                    if ver_slot_presente(f, c.base) { tipo = ver_slot_get(f, c.base); }
+                    else { tipo = ""; }
+                }
+                else if op == "getindex" {
+                    let st = ver_tipo_base(f, c.base);
+                    let ai = ver_info_array_tipo(st);
+                    if ai.ok { tipo = ai.elem; }
+                }
+                else if op == "getfield" {
+                    let st = ver_tipo_base(f, c.base);
+                    if ver_st_buscar(p, st) >= 0 && ver_st_tiene_campo(p, st, c.campo) {
+                        tipo = ver_st_tipo_campo(p, st, c.campo);
+                    }
+                }
+                else if op == "setindex" {
+                    let st = ver_tipo_base(f, c.base);
+                    if ver_info_array_tipo(st).ok { tipo = st; }
+                }
+                else if op == "setfield" {
+                    let st = ver_tipo_base(f, c.base);
+                    if ver_st_buscar(p, st) >= 0 && ver_st_tiene_campo(p, st, c.campo) { tipo = st; }
+                }
+                else if op == "zero" {
+                    if ver_conocido(p, f, c.tipo) { tipo = c.tipo; } else { tipo = ""; }
+                }
+                else if op == "call" {
+                    let fs = ver_fi_buscar(p, c.fn);
+                    if fs >= 0 {
+                        let mut bns: Vec<str> = Vec<str>::nuevo();
+                        let mut bts: Vec<str> = Vec<str>::nuevo();
+                        let np = ver_fi_nparams(p, fs);
+                        let mut k = 0;
+                        while k < c.args.len() && k < np {
+                            let pt = ver_fi_param(p, fs, k);
+                            let ta = ver_tipo_de(f, c.args[k]);
+                            if ver_fi_es_gen(p, fs, pt) && ta != "" {
+                                if ver_binds_get(&bns, &bts, pt) == "" {
+                                    bns.push(pt);
+                                    bts.push(ta);
+                                }
+                            }
+                            k = k + 1;
+                        }
+                        let ret_t = p.fi_ret[fs];
+                        if ver_fi_es_gen(p, fs, ret_t) { tipo = ver_binds_get(&bns, &bts, ret_t); }
+                        else { tipo = ret_t; }
+                    } else if c.fn.len() > 0 && c.fn.char_at(0) == "%" {
+                        let sig = ver_fv_get(f, c.fn);
+                        if sig != "" {
+                            let ret_v = ver_firma_ret(sig);
+                            if ret_v != "" && ret_v != "void" { tipo = ret_v; } else { tipo = ""; }
+                        } else { tipo = ""; }
+                    } else if ver_slot_es(f, c.fn, "fn") {
+                        let ff = ver_ff_idx(f, c.fn);
+                        if ff >= 0 {
+                            let ret_v = f.ff_ret[ff];
+                            if ret_v != "" && ret_v != "void" { tipo = ret_v; } else { tipo = ""; }
+                        } else { tipo = ""; }
+                    } else { tipo = ""; }
+                }
+                else if op == "global" { tipo = "fn"; }
+                else if op == "make_closure" { tipo = "fn"; }
+                else if op == "lee" { tipo = "i32"; }
+                else if op == "loadarg" { tipo = "i32"; }
+                else if op == "alias" { tipo = ver_tipo_de(f, c.args[0]); }
+                else if op == "streq" { tipo = "bool"; }
+                else if op == "phi" {
+                    if c.tipo != "array" { tipo = c.tipo; } else { tipo = ""; }
+                }
+                if tipo != "" && tipo != prev {
+                    ver_def_pon_tipo(f, dest, tipo);
+                    cambio = true;
+                }
+            }
+            i = i + 1;
+        }
+    }
+}
+
+fn ver_calcula_valores_const(f: &mut ver_FV) {
+    let mut i = 0;
+    while i < f.ltxt.len() {
+        let c = ver_clasifica_linea(f.ltxt[i]);
+        if c.ok && c.op == "const" && c.tipo == "i32" && c.dest != "" {
+            let iv = ver_parsea_digitos(c.valor);
+            if iv.ok { ver_const_pon(f, c.dest, iv.v); }
+        }
+        i = i + 1;
+    }
+    let lim = f.blk_nom.len() * 8 + 8;
+    let mut v = 0;
+    while v < lim {
+        let mut cambio = false;
+        i = 0;
+        while i < f.ltxt.len() {
+            let c = ver_clasifica_linea(f.ltxt[i]);
+            if c.ok && c.dest != "" && !ver_const_tiene(f, c.dest) {
+                let mut res = ver_IV { ok: false, v: 0 };
+                if c.op == "unop" && c.sim == "-" {
+                    let x = ver_valor_constante(f, c.args[0]);
+                    if x.ok { res = ver_op_resta(0, x.v); }
+                } else if c.op == "binop" {
+                    let sim = c.sim;
+                    if sim == "+" || sim == "-" || sim == "*" || sim == "/" || sim == "%" || sim == "<<" || sim == ">>" {
+                        let a = ver_valor_constante(f, c.args[0]);
+                        let b = ver_valor_constante(f, c.args[1]);
+                        if a.ok && b.ok {
+                            if (sim == "/" || sim == "%") && (b.v == 0 || (a.v == ver_i32_min() && b.v == -1)) {
+                            } else if sim == "<<" || sim == ">>" {
+                                if ver_desplazamiento_valido(b.v) {
+                                    if sim == "<<" { res = ver_op_shl(a.v, b.v); }
+                                    else { res = ver_op_shr(a.v, b.v); }
+                                }
+                            } else if sim == "+" { res = ver_op_suma(a.v, b.v); }
+                            else if sim == "-" { res = ver_op_resta(a.v, b.v); }
+                            else if sim == "*" { res = ver_op_mul(a.v, b.v); }
+                            else if sim == "/" { res = ver_IV { ok: true, v: a.v / b.v }; }
+                            else if sim == "%" { res = ver_IV { ok: true, v: a.v % b.v }; }
+                        }
+                    }
+                }
+                if res.ok {
+                    ver_const_pon(f, c.dest, res.v);
+                    cambio = true;
+                }
+            }
+            i = i + 1;
+        }
+        if !cambio { break; }
+        v = v + 1;
+    }
+}
+
+fn ver_construye_firmas_valor(f: &mut ver_FV, p: &ver_Prog) {
+    let mut i = 0;
+    while i < f.pn.len() {
+        if f.pt[i] == "fn" {
+            let pn_i = f.pn[i];
+            let ff = ver_ff_idx(f, pn_i);
+            if ff >= 0 {
+                let sig_i = f.ff_firma[ff];
+                let mut pct: String = String::nuevo();
+                pct.push_str("%");
+                pct.push_str(pn_i);
+                ver_fv_pon(f, pct.to_str(), sig_i);
+            }
+        }
+        i = i + 1;
+    }
+    i = 0;
+    while i < f.ff_nom.len() {
+        let n = f.ff_nom[i];
+        let mut pct: String = String::nuevo();
+        pct.push_str("%");
+        pct.push_str(n);
+        if ver_def_presente(f, pct.to_str()) || ver_slot_es(f, n, "fn") {
+            let sig_i = f.ff_firma[i];
+            ver_fv_pon(f, pct.to_str(), sig_i);
+        }
+        i = i + 1;
+    }
+    let mut cambio = true;
+    while cambio {
+        cambio = false;
+        i = 0;
+        while i < f.ltxt.len() {
+            let c = ver_clasifica_linea(f.ltxt[i]);
+            if c.ok && c.dest != "" {
+                let dest = c.dest;
+                let mut sig = "";
+                if c.op == "global" {
+                    let fs = ver_fi_buscar(p, c.fn);
+                    if fs >= 0 && !ver_fi_tiene_gen(p, fs) { sig = p.fi_firma[fs]; }
+                } else if c.op == "make_closure" {
+                    let fs = ver_fi_buscar(p, c.fn);
+                    if fs >= 0 && !ver_fi_tiene_gen(p, fs) && ver_fi_nparams(p, fs) > 0 {
+                        sig = ver_firma_sin_primero(p.fi_firma[fs]);
+                    }
+                } else if c.op == "alias" {
+                    sig = ver_fv_get(f, ver_recorta(c.args[0]));
+                } else if c.op == "load" {
+                    if ver_slot_es(f, c.base, "fn") {
+                        let ff = ver_ff_idx(f, c.base);
+                        if ff >= 0 { sig = f.ff_firma[ff]; }
+                    }
+                } else if c.op == "phi" && c.tipo == "fn" {
+                    let mut todos = true;
+                    let mut primero = "";
+                    let mut k = 0;
+                    while k < c.preds_v.len() {
+                        let s = ver_fv_get(f, ver_recorta(c.preds_v[k]));
+                        if s == "" { todos = false; }
+                        else if k == 0 { primero = s; }
+                        else if s != primero { todos = false; }
+                        k = k + 1;
+                    }
+                    if todos && c.preds_v.len() > 0 { sig = primero; }
+                }
+                if sig != "" && ver_fv_get(f, dest) != sig {
+                    ver_fv_pon(f, dest, sig);
+                    cambio = true;
+                }
+            }
+            i = i + 1;
+        }
+    }
+}
+
+fn ver_comprueba_arg(p: &mut ver_Prog, f: &ver_FV, v: str, esperado: str, ctx: str, nro: i32) -> str {
+    let t = ver_recorta(v);
+    let mut tipo = "";
+    let mut es_flt = false;
+    if t.len() == 0 {
+        ver_diag(p, nro, "IR052", ctx + ": operando invalido ''");
+        return "";
+    }
+    if t.char_at(0) == "%" {
+        if !ver_def_presente(f, t) {
+            ver_diag(p, nro, "IR051", ctx + ": valor no definido " + t);
+            return "";
+        }
+        tipo = ver_def_get(f, t);
+        if tipo == "" {
+            ver_diag(p, nro, "IR050", ctx + ": tipo desconocido de " + t);
+            return "";
+        }
+    } else if ver_es_comilla(t.char_at(0)) {
+        tipo = "str";
+    } else if t == "null" {
+        tipo = "str";
+    } else if t == "true" || t == "false" {
+        tipo = "bool";
+    } else if ver_es_entero_txt(t) {
+        tipo = "i32";
+    } else if ver_es_flotante_txt(t) {
+        tipo = "f32";
+        es_flt = true;
+    } else {
+        ver_diag(p, nro, "IR052", ctx + ": operando invalido '" + t + "'");
+        return "";
+    }
+    if esperado != "" {
+        let mut ok = false;
+        if tipo == esperado { ok = true; }
+        else if ver_tiene_gen(f, esperado) { ok = true; }
+        else if es_flt && (esperado == "f32" || esperado == "f64") { ok = true; }
+        if !ok {
+            ver_diag(p, nro, "IR053", ctx + ": esperaba " + esperado + ", recibe " + tipo);
+        }
+    }
+    return tipo;
+}
+
+fn ver_ord_char(c: str) -> i32 {
+    let mut s: String = String::nuevo();
+    let mut i = 32;
+    while i < 127 { s.push(i); i = i + 1; }
+    return s.index_of(c);
+}
+
+fn ver_menor_ascii(a: str, b: str) -> bool {
+    let mut n = a.len();
+    if b.len() < n { n = b.len(); }
+    let mut i = 0;
+    while i < n {
+        let ca = a.char_at(i);
+        let cb = b.char_at(i);
+        if ca != cb { return ver_ord_char(ca) < ver_ord_char(cb); }
+        i = i + 1;
+    }
+    return a.len() < b.len();
+}
+
+fn ver_ordena_ascii(v: &mut Vec<str>) {
+    let mut i = 1;
+    while i < v.len() {
+        let mut j = i;
+        while j > 0 && ver_menor_ascii(v[j], v[j - 1]) {
+            let a = v[j - 1];
+            let b = v[j];
+            v.set(j - 1, b);
+            v.set(j, a);
+            j = j - 1;
+        }
+        i = i + 1;
+    }
+}
+
+fn ver_lista_ordenada_ascii(v: &Vec<str>) -> Vec<str> {
+    let mut res: Vec<str> = Vec<str>::nuevo();
+    let mut i = 0;
+    while i < v.len() { res.push(v[i]); i = i + 1; }
+    ver_ordena_ascii(&mut res);
+    return res;
+}
+
+fn ver_unicos_ordenados_ascii(v: &Vec<str>) -> Vec<str> {
+    let mut u: Vec<str> = Vec<str>::nuevo();
+    let mut i = 0;
+    while i < v.len() {
+        if !ver_lista_contiene(&u, v[i]) { u.push(v[i]); }
+        i = i + 1;
+    }
+    return ver_lista_ordenada_ascii(&u);
+}
+
+fn ver_binds_set(ns: &mut Vec<str>, ts: &mut Vec<str>, nom: str, val: str) {
+    let mut i = 0;
+    while i < ns.len() {
+        if ns[i] == nom {
+            ts.set(i, val);
+            return;
+        }
+        i = i + 1;
+    }
+    ns.push(nom);
+    ts.push(val);
+}
+
+fn ver_def_blk_de(f: &ver_FV, nom: str) -> str {
+    let mut i = 0;
+    while i < f.def_nom.len() {
+        if f.def_nom[i] == nom { return f.def_blk[i]; }
+        i = i + 1;
+    }
+    return "";
+}
+
+fn ver_def_idx_de(f: &ver_FV, nom: str) -> i32 {
+    let mut i = 0;
+    while i < f.def_nom.len() {
+        if f.def_nom[i] == nom { return f.def_idx[i]; }
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn ver_es_gen_lista(gen_csv: str, t: str) -> bool {
+    let v = ver_tokens_csv(gen_csv);
+    return ver_lista_contiene(&v, t);
+}
+
+fn ver_check_phi_inst(p: &mut ver_Prog, f: &ver_FV, c: &ver_Cl, nro: i32, line_idx: i32) {
+    let dest = c.dest;
+    let ft = c.tipo;
+    if !ver_conocido(p, f, ft) {
+        ver_diag(p, nro, "IR068", "phi con tipo desconocido: " + ft);
+    }
+    if ft == "fn" {
+        let mut sigs: Vec<str> = Vec<str>::nuevo();
+        let mut k = 0;
+        while k < c.preds_v.len() {
+            let sig = ver_fv_get(f, ver_recorta(c.preds_v[k]));
+            if sig != "" && !ver_lista_contiene(&sigs, sig) { sigs.push(sig); }
+            k = k + 1;
+        }
+        if sigs.len() > 1 {
+            let mut txts: Vec<str> = Vec<str>::nuevo();
+            k = 0;
+            while k < sigs.len() { txts.push(ver_firma_texto(sigs[k])); k = k + 1; }
+            ver_ordena_ascii(&mut txts);
+            mut j: String = String::nuevo();
+            k = 0;
+            while k < txts.len() {
+                if k > 0 { j.push_str(", "); }
+                j.push_str(txts[k]);
+                k = k + 1;
+            }
+            ver_diag(p, nro, "IR100", "phi " + dest + ": firmas fn incompatibles: " + j.to_str());
+        }
+    }
+    if f.es_ssa {
+        let bi = ver_blk_de_linea(f, line_idx);
+        let mut k = f.blk_ini[bi];
+        while bi >= 0 && k < line_idx {
+            let ck = ver_clasifica_linea(f.ltxt[k]);
+            if ck.ok && ck.op != "phi" && ck.op != "label" {
+                ver_diag(p, nro, "IR069", "phi despues de instrucciones en " + f.blk_nom[bi]);
+                k = line_idx;
+            } else { k = k + 1; }
+        }
+        let mut preds_ir: Vec<str> = Vec<str>::nuevo();
+        k = 0;
+        while k < c.preds_n.len() {
+            let pred = c.preds_n[k];
+            let val = c.preds_v[k];
+            if ver_blk_idx(f, pred) < 0 {
+                ver_diag(p, nro, "IR070", "phi con predecesor inexistente: " + pred);
+            } else {
+                preds_ir.push(pred);
+                ver_comprueba_arg(p, f, val, ft, "phi " + dest, nro);
+                if val.starts_with("%") && ver_def_presente(f, ver_recorta(val)) {
+                    let db = ver_def_blk_de(f, ver_recorta(val));
+                    let pi = ver_blk_idx(f, pred);
+                    if db != pred && !ver_dom_tiene(f, pi, db) {
+                        ver_diag(p, nro, "IR071", "phi " + dest + ": " + val + " no domina al predecesor " + pred);
+                    }
+                }
+            }
+            k = k + 1;
+        }
+        let mut dup = false;
+        let mut a = 0;
+        while a < preds_ir.len() {
+            let mut b = a + 1;
+            while b < preds_ir.len() {
+                if preds_ir[a] == preds_ir[b] { dup = true; }
+                b = b + 1;
+            }
+            a = a + 1;
+        }
+        if dup {
+            ver_diag(p, nro, "IR090", "phi " + dest + ": predecesor duplicado");
+        }
+        let mut reales: Vec<str> = Vec<str>::nuevo();
+        if bi >= 0 {
+            let rp = ver_tokens_csv(f.blk_pred[bi]);
+            k = 0;
+            while k < rp.len() {
+                let pi = ver_blk_idx(f, rp[k]);
+                if pi >= 0 && f.blk_reach[pi] == 1 {
+                    if !ver_lista_contiene(&reales, rp[k]) { reales.push(rp[k]); }
+                }
+                k = k + 1;
+            }
+        }
+        let u_ir = ver_unicos_ordenados_ascii(&preds_ir);
+        let u_re = ver_unicos_ordenados_ascii(&reales);
+        if ver_lista_py(&u_ir) != ver_lista_py(&u_re) {
+            ver_diag(p, nro, "IR072", "phi " + dest + ": predecesores " + ver_lista_py(&u_ir) + " no coinciden con el CFG " + ver_lista_py(&u_re));
+        }
+    } else {
+        let mut k = 0;
+        while k < c.preds_v.len() {
+            ver_comprueba_arg(p, f, c.preds_v[k], ft, "phi " + dest, nro);
+            k = k + 1;
+        }
+    }
+}
+
+fn ver_check_call_inst(p: &mut ver_Prog, f: &ver_FV, c: &ver_Cl, nro: i32) {
+    let fnm = c.fn;
+    let mut ret_t = "";
+    let mut par_csv = "";
+    let mut gen_csv = "";
+    let mut fi = ver_fi_buscar(p, fnm);
+    if fi >= 0 {
+        ret_t = p.fi_ret[fi];
+        par_csv = p.fi_par[fi];
+        gen_csv = p.fi_gen[fi];
+    } else if fnm.len() > 0 && fnm.char_at(0) == "%" {
+        if !ver_def_presente(f, fnm) {
+            ver_diag(p, nro, "IR051", "call " + fnm + ": valor no definido");
+            return;
+        }
+        if ver_def_get(f, fnm) != "fn" {
+            ver_diag(p, nro, "IR093", "call indirecto " + fnm + " no es un valor fn");
+            return;
+        }
+        let sig = ver_fv_get(f, fnm);
+        if sig != "" {
+            ret_t = ver_firma_ret(sig);
+            par_csv = ver_plain_a_borde(ver_firma_par_claro(sig));
+            gen_csv = "";
+        } else {
+            let mut k = 0;
+            while k < c.args.len() {
+                ver_comprueba_arg(p, f, c.args[k], "", "call " + fnm, nro);
+                k = k + 1;
+            }
+            ver_diag(p, nro, "IR093", "call indirecto " + fnm + " sin firma_fn");
+            return;
+        }
+    } else if ver_slot_es(f, fnm, "fn") {
+        let ff = ver_ff_idx(f, fnm);
+        if ff >= 0 {
+            ret_t = f.ff_ret[ff];
+            par_csv = f.ff_par[ff];
+            gen_csv = "";
+        } else {
+            let mut k = 0;
+            while k < c.args.len() {
+                ver_comprueba_arg(p, f, c.args[k], "", "call " + fnm, nro);
+                k = k + 1;
+            }
+            ver_diag(p, nro, "IR093", "call indirecto " + fnm + " sin firma_fn");
+            return;
+        }
+    } else {
+        ver_diag(p, nro, "IR073", "funcion no declarada: " + fnm);
+        return;
+    }
+    let params = ver_tokens_csv(par_csv);
+    if c.dest != "" && ret_t == "void" {
+        ver_diag(p, nro, "IR088", "call " + fnm + " devuelve void, no se puede asignar a " + c.dest);
+    }
+    if c.args.len() != params.len() {
+        ver_diag(p, nro, "IR074", fnm + " espera " + ver_entero_a_texto(params.len()) + " argumentos, recibe " + ver_entero_a_texto(c.args.len()));
+    }
+    let mut bns: Vec<str> = Vec<str>::nuevo();
+    let mut bts: Vec<str> = Vec<str>::nuevo();
+    let mut k = 0;
+    while k < c.args.len() {
+        let ta = ver_comprueba_arg(p, f, c.args[k], "", "call " + fnm, nro);
+        if k < params.len() {
+            let pt = params[k];
+            if ta != "" {
+                if ver_es_gen_lista(gen_csv, pt) {
+                    let prev = ver_binds_get(&bns, &bts, pt);
+                    if prev != "" && prev != ta {
+                        ver_diag(p, nro, "IR075", "generico " + pt + " inconsistente en " + fnm + " (" + prev + " vs " + ta + ")");
+                    }
+                    ver_binds_set(&mut bns, &mut bts, pt, ta);
+                } else if ta != pt {
+                    ver_diag(p, nro, "IR053", "call " + fnm + " arg " + ver_entero_a_texto(k + 1) + ": esperaba " + pt + ", recibe " + ta);
+                }
+            }
+        }
+        k = k + 1;
+    }
+    let mut ret_f = ret_t;
+    if ver_es_gen_lista(gen_csv, ret_f) {
+        ret_f = ver_binds_get(&bns, &bts, ret_f);
+    }
+    if c.dest != "" && ret_f != "" && ret_f != "void" {
+        if ver_def_presente(f, c.dest) {
+            let dt = ver_def_get(f, c.dest);
+            if dt != "" && dt != ret_f {
+                ver_diag(p, nro, "IR076", "call " + fnm + " devuelve " + ret_f + ", asignado a " + c.dest + " (" + dt + ")");
+            }
+        }
+    }
+}
+
+fn ver_check_instrucciones(p: &mut ver_Prog, f: &mut ver_FV) {
+    let nb = f.blk_nom.len();
+    let mut bi = 0;
+    while bi < nb {
+        let ini = f.blk_ini[bi];
+        let fin = f.blk_fin[bi];
+        let mut i = ini;
+        while i < fin {
+            let s = f.ltxt[i];
+            let nro = f.lnum[i];
+            let c = ver_clasifica_linea(s);
+            if !c.ok { i = i + 1; continue; }
+            let op = c.op;
+            if op == "label" || op == "slot" { i = i + 1; continue; }
+            if op == "gpu_malformada" {
+                ver_diag(p, nro, "IR110", "instruccion GPU mal formada: " + s);
+                i = i + 1;
+                continue;
+            }
+            if op == "gpu_map" {
+                if c.gpu_unidad != "cuda" && c.gpu_unidad != "rt" {
+                    ver_diag(p, nro, "IR111", "gpu_map: unidad no soportada: " + c.gpu_unidad);
+                }
+                if c.gpu_n <= 0 {
+                    ver_diag(p, nro, "IR112", "gpu_map: N debe ser positivo: " + ver_entero_a_texto(c.gpu_n));
+                }
+                if c.gpu_op != "+" && c.gpu_op != "-" && c.gpu_op != "*" && c.gpu_op != "/" {
+                    ver_diag(p, nro, "IR113", "gpu_map: operador no soportado: " + c.gpu_op);
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "gpu_matmul" {
+                if c.gpu_unidad != "tensor" {
+                    ver_diag(p, nro, "IR111", "gpu_matmul: unidad no soportada: " + c.gpu_unidad);
+                }
+                if c.gpu_n <= 0 {
+                    ver_diag(p, nro, "IR112", "gpu_matmul: N debe ser positivo: " + ver_entero_a_texto(c.gpu_n));
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "gpu_nop" { i = i + 1; continue; }
+            if op == "firma_fn" {
+                let nom_f = c.fn;
+                let es_slot_fn = ver_slot_es(f, nom_f, "fn");
+                let mut pct: String = String::nuevo();
+                pct.push_str("%");
+                pct.push_str(nom_f);
+                let vf = pct.to_str();
+                let es_valor_fn = ver_def_presente(f, vf) && ver_def_get(f, vf) == "fn";
+                if !es_slot_fn && !es_valor_fn {
+                    ver_diag(p, nro, "IR098", "firma_fn " + nom_f + ": no hay slot o parametro fn con ese nombre");
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "alloc" {
+                if !ver_conocido(p, f, c.tipo) {
+                    ver_diag(p, nro, "IR068", "alloc con tipo desconocido: " + c.tipo);
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "deref" {
+                ver_comprueba_arg(p, f, c.ptr, "", "deref", nro);
+                let tp = ver_tipo_de(f, c.ptr);
+                if tp != "" && !tp.starts_with("ref__") {
+                    ver_diag(p, nro, "IR114", "deref " + c.ptr + ": no es una referencia (" + tp + ")");
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "liberar" {
+                ver_comprueba_arg(p, f, c.ptr, "", "liberar", nro);
+                i = i + 1;
+                continue;
+            }
+            if op == "deref_store" {
+                ver_comprueba_arg(p, f, c.ptr, "", "deref_store", nro);
+                let tp = ver_tipo_de(f, c.ptr);
+                if tp != "" {
+                    if !tp.starts_with("ref__") {
+                        ver_diag(p, nro, "IR114", "deref_store " + c.ptr + ": no es una referencia (" + tp + ")");
+                    } else {
+                        let base_r = ver_trozo(tp, 5, tp.len() - 5);
+                        let v = ver_recorta(c.args[0]);
+                        if base_r == "bool" && (v == "0" || v == "1") {
+                        } else {
+                            ver_comprueba_arg(p, f, c.args[0], base_r, "deref_store " + c.ptr, nro);
+                        }
+                    }
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "ref_field" {
+                ver_comprueba_arg(p, f, c.ptr, "", "ref_field", nro);
+                let tp = ver_tipo_de(f, c.ptr);
+                if tp != "" {
+                    if !tp.starts_with("ref__") {
+                        ver_diag(p, nro, "IR115", "ref_field " + c.ptr + ": no es una referencia (" + tp + ")");
+                    } else {
+                        let st = ver_trozo(tp, 5, tp.len() - 5);
+                        if ver_st_buscar(p, st) < 0 {
+                            ver_diag(p, nro, "IR116", "ref_field sobre algo que no es struct: " + st);
+                        } else if !ver_st_tiene_campo(p, st, c.campo) {
+                            ver_diag(p, nro, "IR063", st + " no tiene el campo " + c.campo);
+                        }
+                    }
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "ref_index" {
+                ver_comprueba_arg(p, f, c.ptr, "", "ref_index", nro);
+                let tp = ver_tipo_de(f, c.ptr);
+                if tp != "" {
+                    if !tp.starts_with("ref__") {
+                        ver_diag(p, nro, "IR117", "ref_index " + c.ptr + ": no es una referencia (" + tp + ")");
+                    } else {
+                        let st = ver_trozo(tp, 5, tp.len() - 5);
+                        let ai = ver_info_array_tipo(st);
+                        if !ai.ok {
+                            ver_diag(p, nro, "IR117", "ref_index sobre algo que no es array: " + st);
+                        } else {
+                            let idx_txt = ver_recorta(c.args[0]);
+                            let idx = if f.es_ssa { ver_parsea_digitos(idx_txt) } else { ver_valor_constante(f, idx_txt) };
+                            if idx.ok && (idx.v < 0 || idx.v >= ai.n) {
+                                ver_diag(p, nro, "IR094", "ref_index " + c.ptr + ": indice " + ver_entero_a_texto(idx.v) + " fuera de limites para array[" + ver_entero_a_texto(ai.n) + "]");
+                            }
+                            ver_comprueba_arg(p, f, idx_txt, "i32", "ref_index", nro);
+                        }
+                    }
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "store" {
+                let base = c.base;
+                if f.es_ssa {
+                    ver_diag(p, nro, "IR106", "store %" + base + " prohibido en modo SSA");
+                    i = i + 1;
+                    continue;
+                }
+                if !ver_slot_presente(f, base) {
+                    ver_diag(p, nro, "IR060", "store sobre slot no declarado: %" + base);
+                } else {
+                    let st = ver_slot_get(f, base);
+                    let v = c.args[0];
+                    let vs = ver_recorta(v);
+                    if !(st == "bool" && (vs == "0" || vs == "1")) {
+                        ver_comprueba_arg(p, f, v, st, "store %" + base, nro);
+                    }
+                    if st == "fn" {
+                        let ff = ver_ff_idx(f, base);
+                        if ff >= 0 {
+                            let sig = ver_fv_get(f, vs);
+                            if sig != "" && sig != f.ff_firma[ff] {
+                                ver_diag(p, nro, "IR099", "store %" + base + ": firma " + ver_firma_texto(sig) + " no coincide con firma_fn " + base + ": " + ver_firma_texto(f.ff_firma[ff]));
+                            }
+                        }
+                    }
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "setindex" {
+                let base = c.base;
+                if f.es_ssa && c.dest == "" {
+                    ver_diag(p, nro, "IR107", "setindex en memoria prohibido en modo SSA: %" + base);
+                    i = i + 1;
+                    continue;
+                }
+                let st = ver_tipo_base(f, base);
+                let ai = ver_info_array_tipo(st);
+                if !ai.ok {
+                    ver_diag(p, nro, "IR061", "setindex sobre algo que no es array: %" + base);
+                } else {
+                    if c.indice != "" {
+                        let iv = ver_parsea_digitos(c.indice);
+                        if iv.ok && (iv.v < 0 || iv.v >= ai.n) {
+                            ver_diag(p, nro, "IR094", "setindex %" + base + ": indice " + ver_entero_a_texto(iv.v) + " fuera de limites para array[" + ver_entero_a_texto(ai.n) + "]");
+                        }
+                    } else {
+                        ver_comprueba_arg(p, f, c.idx_arg, "i32", "setindex %" + base, nro);
+                        if !f.es_ssa {
+                            let iv = ver_valor_constante(f, c.idx_arg);
+                            if iv.ok && (iv.v < 0 || iv.v >= ai.n) {
+                                ver_diag(p, nro, "IR094", "setindex %" + base + ": indice " + ver_entero_a_texto(iv.v) + " fuera de limites para array[" + ver_entero_a_texto(ai.n) + "]");
+                            }
+                        }
+                    }
+                    ver_comprueba_arg(p, f, c.args[0], ai.elem, "setindex %" + base, nro);
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "setfield" {
+                let base = c.base;
+                if f.es_ssa && c.dest == "" {
+                    ver_diag(p, nro, "IR107", "setfield en memoria prohibido en modo SSA: %" + base);
+                    i = i + 1;
+                    continue;
+                }
+                let st = ver_tipo_base(f, base);
+                if ver_st_buscar(p, st) < 0 {
+                    ver_diag(p, nro, "IR062", "setfield sobre algo que no es struct: %" + base);
+                } else if !ver_st_tiene_campo(p, st, c.campo) {
+                    ver_diag(p, nro, "IR063", st + " no tiene el campo " + c.campo);
+                } else {
+                    let ct = ver_st_tipo_campo(p, st, c.campo);
+                    ver_comprueba_arg(p, f, c.args[0], ct, "setfield %" + base + "." + c.campo, nro);
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "jump" {
+                if ver_blk_idx(f, c.target) < 0 {
+                    ver_diag(p, nro, "IR064", "salto a etiqueta inexistente: " + c.target);
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "brfalse" {
+                ver_comprueba_arg(p, f, c.args[0], "bool", "brfalse", nro);
+                if ver_blk_idx(f, c.target) < 0 {
+                    ver_diag(p, nro, "IR065", "salto a etiqueta inexistente: " + c.target);
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "assert" {
+                ver_comprueba_arg(p, f, c.args[0], "bool", "assert", nro);
+                i = i + 1;
+                continue;
+            }
+            if op == "panic" {
+                ver_comprueba_arg(p, f, c.args[0], "str", "panic", nro);
+                i = i + 1;
+                continue;
+            }
+            if op == "println" {
+                ver_comprueba_arg(p, f, c.args[0], "str", "println", nro);
+                i = i + 1;
+                continue;
+            }
+            if op == "printf" {
+                ver_comprueba_arg(p, f, c.args[0], "str", "printf formato", nro);
+                let mut k = 1;
+                while k < c.args.len() {
+                    ver_comprueba_arg(p, f, c.args[k], "", "printf", nro);
+                    k = k + 1;
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "argv" {
+                ver_comprueba_arg(p, f, c.args[0], "i32", "argv", nro);
+                i = i + 1;
+                continue;
+            }
+            if op == "ret" {
+                if f.ret_fn == "void" {
+                    if !c.void {
+                        ver_diag(p, nro, "IR066", "ret con valor en funcion void");
+                    }
+                } else {
+                    if c.void {
+                        ver_diag(p, nro, "IR067", "ret sin valor en funcion -> " + f.ret_fn);
+                    } else {
+                        let rt_f = f.ret_fn;
+                        ver_comprueba_arg(p, f, c.args[0], rt_f, "ret", nro);
+                    }
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "phi" {
+                ver_check_phi_inst(p, f, &c, nro, i);
+                i = i + 1;
+                continue;
+            }
+            if op == "call" {
+                ver_check_call_inst(p, f, &c, nro);
+                i = i + 1;
+                continue;
+            }
+            if op == "global" {
+                if ver_fi_buscar(p, c.fn) < 0 {
+                    ver_diag(p, nro, "IR092", "global de funcion no declarada: " + c.fn);
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "make_closure" {
+                let fs = ver_fi_buscar(p, c.fn);
+                if fs < 0 {
+                    ver_diag(p, nro, "IR092", "make_closure de funcion no declarada: " + c.fn);
+                } else if ver_fi_nparams(p, fs) == 0 {
+                    ver_diag(p, nro, "IR053", "make_closure " + c.fn + " no tiene parametro de entorno");
+                } else {
+                    let pt0 = ver_fi_param(p, fs, 0);
+                    ver_comprueba_arg(p, f, c.args[0], pt0, "make_closure", nro);
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "load" {
+                if !ver_slot_presente(f, c.base) {
+                    ver_diag(p, nro, "IR077", "load de slot no declarado: %" + c.base);
+                } else if f.es_ssa {
+                    ver_diag(p, nro, "IR078", "load %" + c.base + " prohibido en modo SSA");
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "getindex" {
+                let st = ver_tipo_base(f, c.base);
+                let ai = ver_info_array_tipo(st);
+                if !ai.ok {
+                    ver_diag(p, nro, "IR079", "getindex sobre algo que no es array: %" + c.base);
+                } else {
+                    let idx_txt = ver_recorta(c.args[0]);
+                    let idx = if f.es_ssa { ver_parsea_digitos(idx_txt) } else { ver_valor_constante(f, idx_txt) };
+                    if idx.ok && (idx.v < 0 || idx.v >= ai.n) {
+                        ver_diag(p, nro, "IR095", "getindex %" + c.base + ": indice " + ver_entero_a_texto(idx.v) + " fuera de limites para array[" + ver_entero_a_texto(ai.n) + "]");
+                    }
+                }
+                ver_comprueba_arg(p, f, c.args[0], "i32", "getindex", nro);
+                i = i + 1;
+                continue;
+            }
+            if op == "getfield" {
+                let st = ver_tipo_base(f, c.base);
+                if ver_st_buscar(p, st) < 0 {
+                    ver_diag(p, nro, "IR080", "getfield sobre algo que no es struct: %" + c.base);
+                } else if !ver_st_tiene_campo(p, st, c.campo) {
+                    ver_diag(p, nro, "IR081", st + " no tiene el campo " + c.campo);
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "zero" {
+                if !ver_conocido(p, f, c.tipo) {
+                    ver_diag(p, nro, "IR068", "zero con tipo desconocido: " + c.tipo);
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "const" || op == "lee" || op == "loadarg" { i = i + 1; continue; }
+            if op == "alias" {
+                ver_comprueba_arg(p, f, c.args[0], "", "alias", nro);
+                i = i + 1;
+                continue;
+            }
+            if op == "streq" {
+                ver_comprueba_arg(p, f, c.args[0], "str", "streq", nro);
+                ver_comprueba_arg(p, f, c.args[1], "str", "streq", nro);
+                i = i + 1;
+                continue;
+            }
+            if op == "arith_f" {
+                let mut k = 0;
+                while k < c.args.len() {
+                    ver_comprueba_arg(p, f, c.args[k], c.tipo, "operacion " + s, nro);
+                    k = k + 1;
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "neg_f" {
+                ver_comprueba_arg(p, f, c.args[0], c.tipo, "negacion", nro);
+                i = i + 1;
+                continue;
+            }
+            if op == "cmp_f" {
+                let pred = c.sim;
+                if pred != "lt" && pred != "gt" && pred != "eq" && pred != "ne" && pred != "le" && pred != "ge" {
+                    ver_diag(p, nro, "IR089", "predicado de comparacion flotante invalido: " + pred);
+                }
+                let mut k = 0;
+                while k < c.args.len() {
+                    ver_comprueba_arg(p, f, c.args[k], c.tipo, "comparacion", nro);
+                    k = k + 1;
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "cast" {
+                ver_comprueba_arg(p, f, c.args[0], c.cast_src, "cast " + c.cast_op, nro);
+                i = i + 1;
+                continue;
+            }
+            if op == "unop" {
+                if c.sim == "!" {
+                    ver_comprueba_arg(p, f, c.args[0], "bool", "!", nro);
+                } else if c.sim == "~" {
+                    ver_comprueba_arg(p, f, c.args[0], "i32", "~", nro);
+                } else {
+                    ver_comprueba_arg(p, f, c.args[0], "i32", "-", nro);
+                    if !f.es_ssa {
+                        let x = ver_valor_constante(f, c.args[0]);
+                        if x.ok && !ver_op_resta(0, x.v).ok {
+                            ver_diag(p, nro, "IR103", "desbordamiento aritmetico constante: -(" + ver_entero_a_texto(x.v) + ")");
+                        }
+                    }
+                }
+                i = i + 1;
+                continue;
+            }
+            if op == "binop" {
+                let sim = c.sim;
+                let va = c.args[0];
+                let vb = c.args[1];
+                if sim == "+" || sim == "-" || sim == "*" || sim == "/" || sim == "%" || sim == "<<" || sim == ">>" || sim == "&" || sim == "|" || sim == "^" {
+                    ver_comprueba_arg(p, f, va, "i32", "operacion " + sim, nro);
+                    ver_comprueba_arg(p, f, vb, "i32", "operacion " + sim, nro);
+                    if !f.es_ssa {
+                        let ca = ver_valor_constante(f, va);
+                        let cb = ver_valor_constante(f, vb);
+                        if sim == "/" || sim == "%" {
+                            let nombre_op = if sim == "/" { "division" } else { "modulo" };
+                            if cb.ok && cb.v == 0 {
+                                ver_diag(p, nro, "IR101", nombre_op + " por cero constante");
+                            } else if ca.ok && cb.ok && ca.v == ver_i32_min() && cb.v == -1 {
+                                ver_diag(p, nro, "IR102", "desbordamiento en " + nombre_op + " constante");
+                            }
+                        } else if (sim == "+" || sim == "-" || sim == "*") && ca.ok && cb.ok {
+                            let mut r = ver_IV { ok: false, v: 0 };
+                            if sim == "+" { r = ver_op_suma(ca.v, cb.v); }
+                            else if sim == "-" { r = ver_op_resta(ca.v, cb.v); }
+                            else { r = ver_op_mul(ca.v, cb.v); }
+                            if !r.ok {
+                                ver_diag(p, nro, "IR103", "desbordamiento aritmetico constante: " + ver_entero_a_texto(ca.v) + " " + sim + " " + ver_entero_a_texto(cb.v));
+                            }
+                        } else if (sim == "<<" || sim == ">>") && cb.ok && !ver_desplazamiento_valido(cb.v) {
+                            ver_diag(p, nro, "IR104", "desplazamiento fuera de rango 0..31: " + sim + " " + ver_entero_a_texto(cb.v));
+                        }
+                    }
+                } else if sim == "&&" || sim == "||" {
+                    ver_comprueba_arg(p, f, va, "bool", "operacion " + sim, nro);
+                    ver_comprueba_arg(p, f, vb, "bool", "operacion " + sim, nro);
+                } else {
+                    let ta = ver_comprueba_arg(p, f, va, "", "comparacion " + sim, nro);
+                    if ta != "" {
+                        ver_comprueba_arg(p, f, vb, ta, "comparacion " + sim, nro);
+                    }
+                }
+                i = i + 1;
+                continue;
+            }
+            i = i + 1;
+        }
+        let mut hay_term = false;
+        let mut term = "";
+        let mut j = ini;
+        while j < fin && !hay_term {
+            if ver_es_term(f.ltxt[j]) { term = f.ltxt[j]; hay_term = true; }
+            j = j + 1;
+        }
+        let mut last = f.linea_fn;
+        if fin > ini { last = f.lnum[fin - 1]; }
+        if !hay_term && ver_tokens_csv(f.blk_succ[bi]).len() == 0 {
+            ver_diag(p, last, "IR084", "bloque " + f.blk_nom[bi] + " sin terminador");
+        } else if hay_term && term.starts_with("brfalse ") && bi == nb - 1 {
+            ver_diag(p, last, "IR091", "brfalse sin bloque de caida en " + f.blk_nom[bi]);
+        }
+        bi = bi + 1;
+    }
+    bi = 0;
+    while bi < nb {
+        if f.blk_reach[bi] == 1 {
+            let mut i = f.blk_ini[bi];
+            while i < f.blk_fin[bi] {
+                let c = ver_clasifica_linea(f.ltxt[i]);
+                let nro = f.lnum[i];
+                if c.ok {
+                    let mut us: Vec<str> = Vec<str>::nuevo();
+                    let mut k = 0;
+                    while k < c.args.len() { us.push(c.args[k]); k = k + 1; }
+                    let op = c.op;
+                    if op == "getfield" || op == "getindex" || op == "setfield" || op == "setindex" {
+                        us.push("%" + c.base);
+                    }
+                    if op == "deref" || op == "deref_store" || op == "ref_field" || op == "ref_index" {
+                        us.push(c.ptr);
+                    }
+                    if op == "setindex" && c.idx_arg != "" { us.push(c.idx_arg); }
+                    if op == "call" && c.fn.len() > 0 && c.fn.char_at(0) == "%" { us.push(c.fn); }
+                    let mut ui = 0;
+                    while ui < us.len() {
+                        let a = ver_recorta(us[ui]);
+                        if a.len() > 0 && a.char_at(0) == "%" && ver_def_presente(f, a) {
+                            let tip = ver_def_get(f, a);
+                            if tip != "" && op != "phi" {
+                                let db = ver_def_blk_de(f, a);
+                                let didx = ver_def_idx_de(f, a);
+                                if db == f.blk_nom[bi] {
+                                    if didx >= i {
+                                        ver_diag(p, nro, "IR082", "uso de " + a + " antes de su definicion en " + f.blk_nom[bi]);
+                                    }
+                                } else if !ver_dom_tiene(f, bi, db) {
+                                    ver_diag(p, nro, "IR083", "definicion de " + a + " (" + db + ") no domina su uso en " + f.blk_nom[bi]);
+                                }
+                            }
+                        }
+                        ui = ui + 1;
+                    }
+                }
+                i = i + 1;
+            }
+        }
+        bi = bi + 1;
+    }
+    if f.ret_fn != "void" {
+        let mut hay = false;
+        bi = 0;
+        while bi < nb {
+            if f.blk_reach[bi] == 1 {
+                let mut j = f.blk_ini[bi];
+                while j < f.blk_fin[bi] {
+                    let s = f.ltxt[j];
+                    if s.starts_with("ret") && s.len() > 3 && ver_es_espacio_c(s.char_at(3)) { hay = true; }
+                    if s.starts_with("panic") && s.len() > 5 && ver_es_espacio_c(s.char_at(5)) { hay = true; }
+                    j = j + 1;
+                }
+            }
+            bi = bi + 1;
+        }
+        if !hay {
+            ver_diag(p, f.linea_fn, "IR085", "funcion " + f.fn_nombre + " -> " + f.ret_fn + " sin ningun ret");
+        }
+    }
+    bi = 0;
+    while bi < nb {
+        let toks = ver_tokens_csv(f.blk_succ[bi]);
+        let mut k = 0;
+        while k < toks.len() {
+            if ver_blk_idx(f, toks[k]) < 0 {
+                let mut last = f.linea_fn;
+                if f.blk_fin[bi] > f.blk_ini[bi] { last = f.lnum[f.blk_fin[bi] - 1]; }
+                ver_diag(p, last, "IR086", "sucesor inexistente " + toks[k]);
+            }
+            k = k + 1;
+        }
+        bi = bi + 1;
+    }
+}
+
+fn ver_verifica_func(p: &mut ver_Prog, f: &mut ver_FV) {
+    let mut vistos: Vec<str> = Vec<str>::nuevo();
+    let mut i = 0;
+    while i < f.pn.len() {
+        let pn = f.pn[i];
+        let pt = f.pt[i];
+        if ver_lista_contiene(&vistos, pn) {
+            ver_diag(p, f.linea_fn, "IR021", "parametro duplicado: " + pn);
+        }
+        vistos.push(pn);
+        if !ver_conocido(p, f, pt) {
+            ver_diag(p, f.linea_fn, "IR022", "tipo desconocido en parametro " + pn + ": " + pt);
+        }
+        i = i + 1;
+    }
+    let ret_fn_v = f.ret_fn;
+    if ret_fn_v != "void" && !ver_conocido(p, f, ret_fn_v) {
+        ver_diag(p, f.linea_fn, "IR023", "tipo de retorno desconocido: " + ret_fn_v);
+    }
+    i = 0;
+    while i < f.ltxt.len() {
+        let c = ver_clasifica_linea(f.ltxt[i]);
+        if c.ok && c.op == "firma_fn" {
+            let nro = f.lnum[i];
+            if !ver_conocido(p, f, c.tipo) {
+                ver_diag(p, nro, "IR097", "firma_fn " + c.fn + ": tipo de retorno invalido: " + c.tipo);
+            }
+            let mut k = 0;
+            while k < c.args.len() {
+                let pt = c.args[k];
+                if pt == "void" || !ver_conocido(p, f, pt) {
+                    ver_diag(p, nro, "IR097", "firma_fn " + c.fn + ": tipo invalido en parametro " + ver_entero_a_texto(k + 1) + ": " + pt);
+                }
+                k = k + 1;
+            }
+            if ver_ff_idx(f, c.fn) >= 0 {
+                ver_diag(p, nro, "IR096", "firma_fn duplicada: " + c.fn);
+            } else {
+                ver_ff_add(f, c.fn, c.tipo, &c.args);
+            }
+        }
+        i = i + 1;
+    }
+    if f.ltxt.len() > 0 && !ver_es_etiqueta(f.ltxt[0]) {
+        f.etiquetas.push("entry");
+    }
+    let mut dup = false;
+    i = 0;
+    while i < f.ltxt.len() {
+        let s = f.ltxt[i];
+        if ver_es_etiqueta(s) {
+            let nm = ver_nombre_label(s);
+            let mut ya = false;
+            let mut e = 0;
+            while e < f.etiquetas.len() {
+                if f.etiquetas[e] == nm { ya = true; }
+                e = e + 1;
+            }
+            if ya {
+                dup = true;
+                ver_diag(p, f.lnum[i], "IR087", "etiqueta duplicada: " + nm);
+            }
+            f.etiquetas.push(nm);
+        }
+        i = i + 1;
+    }
+    if dup { return; }
+    if f.ltxt.len() == 0 {
+        ver_diag(p, f.linea_fn, "IR084", "funcion " + f.fn_nombre + " sin bloques");
+        return;
+    }
+    ver_construir_cfg(f);
+    if f.blk_nom.len() == 0 {
+        ver_diag(p, f.linea_fn, "IR084", "funcion " + f.fn_nombre + " sin bloques");
+        return;
+    }
+    ver_calcula_dominadores(f);
+    ver_inicializa_defs(f);
+    ver_check_slots_pass(p, f);
+    ver_construye_firmas_valor(f, p);
+    ver_infiere(f, p);
+    ver_calcula_valores_const(f);
+    ver_check_instrucciones(p, f);
+}
+
+
+
+
+// FIN verificador embebido

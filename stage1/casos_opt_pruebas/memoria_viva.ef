@@ -1,0 +1,5 @@
+F|contador|0|0|0|0|0|0|0|1|0|0|0|__rt_memoria_viva|||
+F|libera|0|0|0|0|0|0|0|1|0|0|0|__rt_memoria_liberar|||
+F|llama|0|0|0|0|0|0|0|0|0|0|0|contador|||
+F|main|0|0|0|0|0|0|0|0|0|0|0|libera,llama|||
+R|4|0|0|0

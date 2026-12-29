@@ -141,19 +141,22 @@ Ruta Python: `src/ir/gen_verificador.py`.
 
 ### Port Stage1 (`stage1/gen_verificador.gen`)
 
-- Paridad exacta con `verificar_ir(texto, exigir_ssa)` en `normal` y `ssa` sobre
-  el corpus y `stage1/casos_verificador/` (100 casos extra, indice en
-  `_indice.txt`): `TOTAL=117 FALLOS=0` con
+- Paridad exacta con `verificar_ir(texto, exigir_ssa, efectos, pruebas_internas)`
+  en `normal` y `ssa` sobre el corpus y `stage1/casos_verificador/` (100 casos
+  extra, indice en `_indice.txt`), `stage1/casos_verificador_ef/` (6 con
+  efectos) y `pruebas/` (2 de `pruebas_internas`): `TOTAL=125 FALLOS=0` con
   `PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_verificador.py`.
-- Cobertura medida: 76/78 codigos `IRnnn` en el port; 74/78 ejercitados por los
-  casos. Implementa firmas de usuario/genericos, `firma_fn`/valores `fn`
+- Cobertura medida: 78/78 codigos `IRnnn` implementados; 76/78 ejercitados por
+  los casos. Implementa firmas de usuario/genericos, `firma_fn`/valores `fn`
   (IR096..IR100), referencias/alloc/arrays/structs (IR094/IR114..IR117),
   dominancia y CFG (IR069..IR072, IR082/IR083/IR085/IR086), constantes i32
-  (IR101..IR104), GPU (IR110/IR112) y reglas SSA (IR105..IR107).
-- Limite medido: `IR108`/`IR109` requieren un resumen `efectos` externo (como el
-  parametro `efectos` de Python); el port solo recibe texto IR y `es_ssa`, asi
-  que no los comprueba. `IR111`/`IR113` son comprobaciones defensivas no
-  alcanzables desde IR textual porque el parser GPU restringe unidad y operador.
+  (IR101..IR104), GPU (IR110/IR112), reglas SSA (IR105..IR107), efectos
+  (IR108/IR109 con `verifica_con_efectos`) y `pruebas_internas` para
+  `__rt_memoria_viva`/`__rt_memoria_liberar`.
+- Limite medido: `IR108`/`IR109` requieren el resumen `efectos` externo y se
+  activan con `verifica_con_efectos`; `IR111`/`IR113` son comprobaciones
+  defensivas no alcanzables desde IR textual porque el parser GPU restringe
+  unidad y operador.
 
 ## 3. `gen_cfg.py`
 
@@ -232,14 +235,54 @@ Ruta Python: `src/ir/gen_opt_ssa.py`. Depende de `gen_tipos_ir`, `gen_opt`,
 - `aplica_egraph_ssa(texto) -> (texto_ssa, cambios:int)`
   - Simplifica `x+0`, `x*1`, `x*0`, `x-0`; si `mini_egraph` no existe devuelve
     `(texto, 0)`. No aliasa literales.
-- `optimiza_ssa(texto, efectos=None, inline=True, max_vueltas=6, usar_ia=True) -> texto_ssa`
+- `optimiza_ssa(texto, efectos=None, inline=True, max_vueltas=6, usar_ia=True, pruebas_internas=False) -> texto_ssa`
   - Bucle de pases: `pliega_ssa`, `sccp_ssa`, `propaga_alias_ssa`, `aplica_ia_ssa`
     (si `usar_ia`), `aplica_egraph_ssa`, `inline_ssa` (si `inline`) y
     `elimina_muertos_ssa` hasta punto fijo.
   - Si hay cambios antepone `; opt-ssa: <total> cambios\n`.
-  - Con `efectos` dict llama a `exige_ir_valida(..., exigir_ssa=True, efectos=efectos)`;
-    puede lanzar `ErrorIR` con codigos del verificador (IR108/IR109, etc.).
+  - Con `efectos` dict llama a `exige_ir_valida(..., exigir_ssa=True, efectos=efectos,
+    pruebas_internas=pruebas_internas)`; puede lanzar `ErrorIR` con codigos del
+    verificador (IR108/IR109, etc.).
 - Sin codigos de error propios.
+
+### Port Stage1 (`stage1/gen_opt_ssa.gen`)
+
+- Paridad de corpus: 15/15 casos (3 corpus + 7 extra + 5 con efectos) y contratos
+  de `pruebas_internas` (`viva` y `liberar`) y de `.ef` vacio (`vacio_ef`) en
+  `paridad_opt.py` (`TOTAL=18 FALLOS=0`, `NEGATIVAS=3/3`).
+- El port aislado usa `pruebas_internas` cuando recibe `.ef`: la validacion
+  final llama al verificador embebido (`ver_verifica_con_efectos_pruebas` con
+  `exigir_ssa=true`), que comprueba estructura, efectos y helpers internos.
+  `optimiza_ssa` recibe `tiene_ef` explicito: con `.ef` (incluso vacio) ejecuta
+  la validacion estructural completa, como `efectos={}` en Python; sin `.ef`
+  (`tiene_ef=false`) no valida, como con `efectos=None` en Python.
+- `pruebas_neg/vacio_ef.ssa` comprueba ambos lados: sin `.ef` la salida
+  coincide exactamente con Python; con `.ef` vacio una SSA estructuralmente
+  invalida devuelve el mismo primer diagnostico (`IR051`).
+- La API devuelve un unico `ERROR|codigo|mensaje` con el primer diagnostico
+  (Python lanza `ErrorIR` con la lista completa). El pipeline unificado propaga
+  `pruebas_internas` en `pipe_flujo_ef` a efectos, verificador y optimizador;
+  los casos base y `opt_ef`/`verificador_ef` usan `false`, y
+  `pruebas_ef/viva.ssa`, `pruebas_ef/memoria_viva.ssa` y `pruebas_ef/liberar.ssa`
+  usan `true`. El generador regenera el bloque embebido y lo quita al componer
+  el pipeline para usar el verificador prefijado `ver_`.
+- Caso de paridad `stage1/casos_opt_pruebas/viva` (`_indice.txt`, llamada
+  `__rt_memoria_viva`): con `pruebas_internas=true` se compara la salida
+  optimizada exacta; con `false` se compara exactamente el primer diagnostico
+  de Python (`IR073`, `funcion no declarada: __rt_memoria_viva`).
+  `viva_aridad.ssa` compara el mensaje exacto del diagnostico `IR074` (`espera
+  0 argumentos, recibe 1`). La negativa de memoria (`viva_sin_memoria.ef`)
+  compara exactamente el primer `IR108` de Python.
+- Caso `stage1/casos_opt_pruebas/liberar` (`__rt_memoria_liberar`): con
+  `pruebas_internas=false` compara el primer diagnostico `IR073` de Python y
+  con `true` la salida optimizada exacta; tambien entra en el pipeline como
+  `pruebas_ef/liberar.ssa`.
+- Caso real del pipeline `stage1/casos_opt_pruebas/memoria_viva`: `.gen` con
+  `__rt_memoria_viva` y `__rt_memoria_liberar` en llamadas transitivas
+  (`contador`, `libera`, `llama`, `main`), `.ssa` generada desde el `.gen` y
+  `.ef`; entra como `pruebas_ef/memoria_viva.ssa` con `pruebas_internas=true`,
+  sin diagnosticos y con optimizacion y verificacion final exactas frente a
+  Python.
 
 ## 6. `gen_ssa.py`
 
@@ -280,6 +323,8 @@ Goldens:
 - `tests/golden_buffy_pases_ssa.json`
 - `tests/golden_buffy_optimizador.json`
 - `tests/golden_buffy_verificador.json`
+- `tests/golden_buffy_pipeline.json`
+- `tests/golden_buffy_pipeline_ef.json`
 
 Comparacion exacta contra Python:
 
@@ -295,7 +340,7 @@ python tests/paridad_buffy.py --actualizar
 
 Cada golden guarda la salida completa de la referencia Python para cada entrada.
 La comparacion usa igualdad por valor y tipos; las listas y el texto IR/SSA se
-comparan en orden exacto. El script devuelve codigo 0 solo si los seis modulos
+comparan en orden exacto. El script devuelve codigo 0 solo si los siete modulos
 coinciden.
 
 ## Orden de migracion acordado
@@ -311,14 +356,19 @@ Piloto `gen_cfg.py -> gen_cfg.gen`: hecho.
 - Port: `stage1/gen_cfg.gen` (CFG, alcanzables, dominadores, idom, fronteras y
   arbol dominador sobre `tests/paridad_buffy/ir/cfg_*.ir`).
 - Comparador de paridad contra `gen_cfg.py`: `PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_cfg.py`.
-- Resultado: `TOTAL=2 FALLOS=0` (`cfg_basico.ir`, `cfg_bucle.ir`).
+- Resultado: `TOTAL=6 FALLOS=0` (6 ficheros `ir/cfg_*.ir`).
 
 Piloto `gen_efectos.py -> gen_efectos.gen`: hecho.
 - Port: `stage1/gen_efectos.gen` (parser S-expr, hoist de lambdas, monomorfizacion de genericos, pureza y motivos de bucles sobre `tests/paridad_buffy/efectos/*.gen`).
 - Comparador de paridad contra `gen_efectos.py`: `PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_efectos.py`.
-- Resultado: `TOTAL=3 FALLOS=0` (`base.gen`, `indice.gen`, `metodos.gen`).
+- Resultado: `TOTAL=10 FALLOS=0` (3 corpus + 5 efectos + `pruebas/viva_false.gen` y `viva_true.gen`).
 
 Piloto `gen_ssa.py -> gen_ssa.gen`: hecho.
-- Port: `stage1/gen_ssa.gen` (CFG, dominancia, slots, phis, renombrado Cytron y ensamblado sobre `tests/paridad_buffy/ir/cfg_*.ir` y `tests/paridad_buffy/ssa/*.ssa`).
+- Port: `stage1/gen_ssa.gen` (CFG, dominancia, slots, phis, renombrado Cytron y ensamblado sobre `tests/paridad_buffy/ir/cfg_*.ir`, `ir/malo_*.ir` y `tests/paridad_buffy/ssa/*.ssa`).
 - Comparador de paridad contra `gen_ssa.py`: `PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_ssa.py`.
-- Resultado: `TOTAL=14 FALLOS=0` (6 IR + 8 SSA).
+- Resultado: `TOTAL=17 FALLOS=0` (6 cfg + 3 malo + 8 SSA).
+
+Piloto pipeline integrado (`stage1/gen_pipeline.gen`):
+- Generador oficial `stage1/genera_pipeline.gen` + GLUE en `stage1/pipeline_glue.txt`.
+- `paridad_genera_pipeline.py`: `TOTAL=3 FALLOS=0` (deriva, determinismo y paridad GENESIS==Python).
+- `paridad_pipeline.py`: `TOTAL=21 FALLOS=0`, `NEGATIVAS=12/12`, cadena de 31 entradas (17 base + 14 con efectos, incluidos `pruebas_ef/viva.ssa`, `pruebas_ef/memoria_viva.ssa` y `pruebas_ef/liberar.ssa` con `pruebas_internas=true`).
