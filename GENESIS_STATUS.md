@@ -4,7 +4,7 @@ Fecha de auditoría: 29/12/2026. Rama: `buffy/p0-ssa-completa`. Commit base: `91
 
 ## Estado del árbol
 
-- Commit de esta sesión: `d0a067a70ecf510936fc301c146ea4d7817d09cd` (`stage1/semantica: añade patrones de tupla en match con paridad Python`), limitado a `stage1/semantica.gen`, `stage1/casos_semantica/`, `stage1/paridad_semantica.py` y `stage1/README_STAGE1.md`.
+- Commits de esta sesión: `d0a067a` (`stage1/semantica: añade patrones de tupla en match con paridad Python`), `a8f9b8a` (`docs: registra auditoría Stage0 y estado de paridad semántica`) y `cf183bd` (`stage1/optimizador: distingue .ef vacío de ausencia de .ef`).
 - El checkout conserva cambios previos sin confirmar en otros ficheros y directorios Stage1; no se han incluido en este commit.
 - No se han tocado `benchmarks/omega_graphics.cpp`, `tests/correr_graphics_vulkan.py` ni `src/compiler/gen_llvm.py` en esta sesión.
 
@@ -75,7 +75,7 @@ Todas ejecutadas con `PYTHONDONTWRITEBYTECODE=1` y salida `RC=0`:
 | `paridad_ssa.py` | 17/17, 0 fallos |
 | `paridad_verificador.py` | 125/125, 0 fallos |
 | `paridad_pases.py` | 3/3, 0 fallos |
-| `paridad_opt.py` | 17/17, 0 fallos, negativas 2/2 |
+| `paridad_opt.py` | 18/18, 0 fallos, negativas 3/3 |
 | `paridad_genera_pipeline.py` | 3/3, 0 fallos, determinismo y paridad SHA-256 |
 | `paridad_pipeline.py` | 21/21, 0 fallos, negativas 12/12, cadena 31 entradas (base=17 ef=14) |
 | `paridad_semantica.py` | 158/158, 0 fallos, 54 positivos, 104 negativas |
@@ -108,6 +108,7 @@ Añadidos 43 casos en `stage1/casos_semantica/` (15 positivos, 28 negativos) y a
 
 - **Tuplas y `let` destructuring (29/12):** `semantica.gen` representa tipos tupla `(T, U)` y `(T,)` en atomos S-expr protegidos, infiere literales, comprueba anotaciones, parametros, retorno y acceso `.0`/`.1`, y liga patrones de tupla anidados con `_`, `..`, anotacion y `mut`. Añadidos 16 casos (6 positivos, 10 negativos); `paridad_semantica.py` 150/150 y `paridad_firmas.py` en verde.
 - **Patrones de tupla en `match` (29/12):** `sem_match` de `semantica.gen` acepta patrones de tupla anidados con `_` y `..`, liga variables por brazo con su ambito y comprueba aridad, tipo de subpatrones, exhaustividad y ramas posteriores al patron exhaustivo con los mismos codigos/mensajes que Python. Añadidos 8 casos (3 positivos, 5 negativos); `paridad_semantica.py` queda en `TOTAL=158 FALLOS=0 POSITIVOS=54 NEGATIVAS=104` y `paridad_firmas.py` sigue en `FRS=175`. Commit: `d0a067a`.
+- **Optimizador, `.ef` vacío y validación estructural (29/12):** se añade `tiene_ef` a `optimiza_ssa` para distinguir ausencia de `.ef` de `.ef` vacío. Con `.ef` vacío se ejecuta el verificador embebido completo (`ver_verifica_con_efectos_pruebas`, equivalente a `exige_ir_valida` con `efectos={}`); sin `.ef` se mantiene la ruta sin validación de `efectos=None`. `pipeline_glue.txt` propaga `tiene_ef` en el flujo con efectos y en la cadena base. Se añaden `casos_opt_pruebas/estructural.ssa`, `valido_min.ssa`, `vacio.ef` y el contrato `vacio_ef`: `paridad_opt.py` queda en `TOTAL=18 FALLOS=0`, `NEGATIVAS=3/3`; `paridad_genera_pipeline.py` 3/3; `paridad_pipeline.py` `TOTAL=21 FALLOS=0`, `NEGATIVAS=12/12`, `cadena 31 entradas (base=17 ef=14)`. Commit: `cf183bd`.
 
 ## Matriz de estado
 
@@ -123,7 +124,7 @@ Categorías usadas: Implementado, Integrado, Validado. "Stage0" es el compilador
 | CFG / SSA | Implementado | Implementado | Parcial sobre IR textual | Validado por paridades |
 | Verificador de IR | Implementado | Implementado | Conectado al pipeline Stage1 | Validado 125/125 |
 | Efectos | Implementado | Implementado | Conectado al pipeline Stage1 | Validado 10/10 |
-| Optimizador SSA | Implementado | Implementado | Conectado al pipeline Stage1 | Validado 17/17 + negativas 2/2 |
+| Optimizador SSA | Implementado | Implementado | Conectado al pipeline Stage1 | Validado 18/18 + negativas 3/3 |
 | Pases SSA | Implementado | Implementado | Conectado al pipeline Stage1 | Validado 3/3 |
 | Backend C | Implementado | No implementado | No | No validado en Stage1 |
 | Backend LLVM | Implementado | No implementado | No | No validado en Stage1 |
