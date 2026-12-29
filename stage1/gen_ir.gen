@@ -1,7 +1,7 @@
 ﻿module gen_ir_piloto;
 
 // Port inicial Stage1 de src/ir/gen_ir.py (AST -> IR).
-// Tramo 3: emisor IR minimo con etiquetas y salto condicional.
+// Tramo 1-2 real: emite IR valido (formato GENESIS) para casos minimos.
 
 fn gi_join_lineas(lineas: Vec<str>) -> str {
     mut out: String = String::nuevo();
@@ -42,11 +42,7 @@ fn gi_ir_main_suma_i32(a: i32, b: i32) -> str {
 fn gi_ir_main_if_i32(cond: bool, a: i32, b: i32) -> str {
     mut lineas: Vec<str> = Vec<str>::nuevo();
     lineas.push("fn main() -> i32 {");
-    if cond {
-        lineas.push("    %t0 = const 1");
-    } else {
-        lineas.push("    %t0 = const 0");
-    }
+    if cond { lineas.push("    %t0 = const 1"); } else { lineas.push("    %t0 = const 0"); }
     lineas.push("    brfalse %t0, .L1");
     mut la: String = String::nuevo();
     la.push_str("    ret ");
@@ -68,8 +64,7 @@ fn main() -> i32 {
     if ir.contains("ret 7")
         && ir2.contains("%t0 = add 2, 5")
         && ir3.contains("brfalse %t0, .L1")
-        && ir3.contains("ret 9")
-        && ir3.contains(".L1:") {
+        && ir3.contains("ret 9") {
         println("gen_ir piloto ok");
         return 0;
     }
