@@ -1827,6 +1827,8 @@ class Baja:
                                        info.get('elem_out'))
         if canon == 'retain':
             return self._baja_vec_retain(p, args[0], elem)
+        if canon == 'index_of':
+            return self._baja_vec_index_of(p, args[0], elem)
         if canon == 'insert':
             self._llama_rt('__rt_vec_insert_' + sfx, [p, args[0], args[1]], 'void')
             return ''
@@ -2102,6 +2104,37 @@ class Baja:
         self.lineas.append(l_pop_end + ':')
         return ''
 
+
+    def _baja_vec_index_of(self, p, buscado, elem):
+        sfx = ELEM_SFX.get(elem, 'i32')
+        def k(n):
+            t=self.temp(); self.emite('%s = const %d' % (t,n)); self.tipos[t]='i32'; return t
+        def bip(op,a,b,tipo='i32'):
+            t=self.temp(); self.emite('%s = %s %s, %s' % (t,op,a,b)); self.tipos[t]='bool' if op in ('==','!=','<','>','<=','>=') else tipo; return t
+        def ld(slot,tipo):
+            t=self.temp(); self.emite('%s = load %%%s' % (t,slot)); self.tipos[t]=tipo; return t
+        len_slot=self._crea_slot_oculto('i32','io_len')
+        i_slot=self._crea_slot_oculto('i32','io_i')
+        r_slot=self._crea_slot_oculto('i32','io_r')
+        self.emite('store %%%s, %s' % (len_slot, self._llama_rt('__rt_vec_len',[p],'i32')))
+        self.emite('store %%%s, %s' % (i_slot, k(0)))
+        self.emite('store %%%s, %s' % (r_slot, k(-1)))
+        l_loop=self.etiqueta(); l_end=self.etiqueta(); l_next=self.etiqueta()
+        self.lineas.append(l_loop+':')
+        self.emite('brfalse %s, %s' % (bip('<', ld(i_slot,'i32'), ld(len_slot,'i32')), l_end))
+        v=self._llama_rt('__rt_vec_get_'+sfx,[p, ld(i_slot,'i32')], elem)
+        if elem=='str':
+            eq=self.temp(); self.emite('%s = streq %s, %s' % (eq,v,buscado)); self.tipos[eq]='bool'
+            self.emite('brfalse %s, %s' % (eq,l_next))
+        else:
+            self.emite('brfalse %s, %s' % (bip('==', v, buscado), l_next))
+        self.emite('store %%%s, %s' % (r_slot, ld(i_slot,'i32')))
+        self.emite('jump '+l_end)
+        self.lineas.append(l_next+':')
+        self.emite('store %%%s, %s' % (i_slot, bip('+', ld(i_slot,'i32'), k(1))))
+        self.emite('jump '+l_loop)
+        self.lineas.append(l_end+':')
+        return ld(r_slot,'i32')
     def _baja_metodo_canal(self, n, fn, info):
         p = self._extrae_ptr_struct(fn.attrs['base'])
         args = [self.baja_expr(a) for a in n.attrs['args']]

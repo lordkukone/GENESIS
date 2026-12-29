@@ -107,6 +107,8 @@ VEC_METODOS = {
     'contar': ('count', 'i32', ['PREDFN']),
     'retain': ('retain', 'void', ['PREDFN']),
     'retener': ('retain', 'void', ['PREDFN']),
+    'index_of': ('index_of', 'i32', ['T']),
+    'indice_de': ('index_of', 'i32', ['T']),
     'insert': ('insert', 'void', ['i32', 'T']),
     'insertar': ('insert', 'void', ['i32', 'T']),
     'remove': ('remove', 'T', ['i32']),
