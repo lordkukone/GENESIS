@@ -1,7 +1,7 @@
 ﻿module gen_ir_piloto;
 
 // Port inicial Stage1 de src/ir/gen_ir.py (AST -> IR).
-// Tramo 2: emisor IR minimo para main con suma de enteros.
+// Tramo 3: emisor IR minimo con etiquetas y salto condicional.
 
 fn gi_join_lineas(lineas: Vec<str>) -> str {
     mut out: String = String::nuevo();
@@ -39,10 +39,37 @@ fn gi_ir_main_suma_i32(a: i32, b: i32) -> str {
     return gi_join_lineas(lineas);
 }
 
+fn gi_ir_main_if_i32(cond: bool, a: i32, b: i32) -> str {
+    mut lineas: Vec<str> = Vec<str>::nuevo();
+    lineas.push("fn main() -> i32 {");
+    if cond {
+        lineas.push("    %t0 = const 1");
+    } else {
+        lineas.push("    %t0 = const 0");
+    }
+    lineas.push("    brfalse %t0, .L1");
+    mut la: String = String::nuevo();
+    la.push_str("    ret ");
+    la.push_str(to_str(a));
+    lineas.push(la.to_str());
+    lineas.push(".L1:");
+    mut lb: String = String::nuevo();
+    lb.push_str("    ret ");
+    lb.push_str(to_str(b));
+    lineas.push(lb.to_str());
+    lineas.push("}");
+    return gi_join_lineas(lineas);
+}
+
 fn main() -> i32 {
     let ir = gi_ir_main_ret_i32(7);
     let ir2 = gi_ir_main_suma_i32(2, 5);
-    if ir.contains("ret 7") && ir2.contains("%t0 = add 2, 5") && ir2.contains("ret %t0") {
+    let ir3 = gi_ir_main_if_i32(true, 9, 3);
+    if ir.contains("ret 7")
+        && ir2.contains("%t0 = add 2, 5")
+        && ir3.contains("brfalse %t0, .L1")
+        && ir3.contains("ret 9")
+        && ir3.contains(".L1:") {
         println("gen_ir piloto ok");
         return 0;
     }
