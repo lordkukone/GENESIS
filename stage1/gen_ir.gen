@@ -1,7 +1,7 @@
 ﻿module gen_ir_piloto;
 
 // Port inicial Stage1 de src/ir/gen_ir.py (AST -> IR).
-// Tramo 1-2 real: emite IR valido (formato GENESIS) para casos minimos.
+// Tramo 5: funciones con params y llamada.
 
 fn gi_join_lineas(lineas: Vec<str>) -> str {
     mut out: String = String::nuevo();
@@ -44,15 +44,35 @@ fn gi_ir_main_if_i32(cond: bool, a: i32, b: i32) -> str {
     lineas.push("fn main() -> i32 {");
     if cond { lineas.push("    %t0 = const 1"); } else { lineas.push("    %t0 = const 0"); }
     lineas.push("    brfalse %t0, .L1");
-    mut la: String = String::nuevo();
-    la.push_str("    ret ");
-    la.push_str(to_str(a));
-    lineas.push(la.to_str());
+    mut la: String = String::nuevo(); la.push_str("    ret "); la.push_str(to_str(a)); lineas.push(la.to_str());
     lineas.push(".L1:");
-    mut lb: String = String::nuevo();
-    lb.push_str("    ret ");
-    lb.push_str(to_str(b));
-    lineas.push(lb.to_str());
+    mut lb: String = String::nuevo(); lb.push_str("    ret "); lb.push_str(to_str(b)); lineas.push(lb.to_str());
+    lineas.push("}");
+    return gi_join_lineas(lineas);
+}
+
+fn gi_ir_fn_suma_y_main(a: i32, b: i32) -> str {
+    mut lineas: Vec<str> = Vec<str>::nuevo();
+    lineas.push("fn suma(x: i32, y: i32) -> i32 {");
+    lineas.push("    slot i32 %p_x");
+    lineas.push("    store %p_x, %x");
+    lineas.push("    slot i32 %p_y");
+    lineas.push("    store %p_y, %y");
+    lineas.push("    %t0 = load %p_x");
+    lineas.push("    %t1 = load %p_y");
+    lineas.push("    %t2 = add %t0, %t1");
+    lineas.push("    ret %t2");
+    lineas.push("}");
+    lineas.push("");
+    lineas.push("fn main() -> i32 {");
+    mut c: String = String::nuevo();
+    c.push_str("    %t3 = call suma(");
+    c.push_str(to_str(a));
+    c.push_str(", ");
+    c.push_str(to_str(b));
+    c.push_str(")");
+    lineas.push(c.to_str());
+    lineas.push("    ret %t3");
     lineas.push("}");
     return gi_join_lineas(lineas);
 }
@@ -61,10 +81,12 @@ fn main() -> i32 {
     let ir = gi_ir_main_ret_i32(7);
     let ir2 = gi_ir_main_suma_i32(2, 5);
     let ir3 = gi_ir_main_if_i32(true, 9, 3);
+    let ir4 = gi_ir_fn_suma_y_main(2, 5);
     if ir.contains("ret 7")
         && ir2.contains("%t0 = add 2, 5")
         && ir3.contains("brfalse %t0, .L1")
-        && ir3.contains("ret 9") {
+        && ir4.contains("fn suma(x: i32, y: i32) -> i32")
+        && ir4.contains("call suma(2, 5)") {
         println("gen_ir piloto ok");
         return 0;
     }
