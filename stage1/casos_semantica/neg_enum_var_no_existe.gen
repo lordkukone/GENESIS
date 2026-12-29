@@ -1,0 +1,6 @@
+module t;
+enum E { A }
+fn main() -> i32 {
+    let e = E::B;
+    return 0;
+}

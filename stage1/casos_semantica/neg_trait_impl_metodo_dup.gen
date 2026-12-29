@@ -1,0 +1,16 @@
+module t;
+struct P { x: i32 }
+trait S {
+    fn saluda(self) -> i32;
+}
+impl S for P {
+    fn saluda(self) -> i32 {
+        return self.x;
+    }
+    fn saluda(self) -> i32 {
+        return 0;
+    }
+}
+fn main() -> i32 {
+    return 0;
+}

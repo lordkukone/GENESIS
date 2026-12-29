@@ -1,0 +1,9 @@
+module t;
+fn f() -> i32 {
+    if true {
+        panic("x");
+    }
+}
+fn main() -> i32 {
+    return f();
+}

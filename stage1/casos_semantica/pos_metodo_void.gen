@@ -1,0 +1,11 @@
+module t;
+struct A { v: i32 }
+impl A {
+    fn nada(self) {
+    }
+}
+fn main() -> i32 {
+    let a = A { v: 1 };
+    a.nada();
+    return 0;
+}

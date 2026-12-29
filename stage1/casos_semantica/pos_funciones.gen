@@ -1,0 +1,9 @@
+module t;
+fn suma(a: i32, b: i32) -> i32 {
+    let t = a + b;
+    return t;
+}
+fn main() -> i32 {
+    let r = suma(2, 3);
+    return r;
+}

@@ -1,0 +1,6 @@
+module t;
+fn main() -> i32 {
+    let a = 1.5;
+    let b: f64 = a as f64;
+    return 0;
+}

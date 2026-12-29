@@ -1,0 +1,7 @@
+module t;
+struct S { x: i32 }
+fn main() -> i32 {
+    let s = S { x: 1 };
+    let a = s as i32;
+    return 0;
+}

@@ -1,0 +1,5 @@
+module t;
+fn main() -> i32 {
+    for i in 0..5 {}
+    return i;
+}

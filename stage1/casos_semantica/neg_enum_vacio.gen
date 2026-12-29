@@ -1,0 +1,5 @@
+module t;
+enum E { }
+fn main() -> i32 {
+    return 0;
+}

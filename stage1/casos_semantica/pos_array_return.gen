@@ -1,0 +1,8 @@
+module t;
+fn par() -> [i32; 2] {
+    return [2, 3];
+}
+fn main() -> i32 {
+    let p = par();
+    return p[0];
+}

@@ -1,0 +1,11 @@
+module t;
+struct A { v: i32 }
+impl A {
+    fn f() -> i32 {
+        return 1;
+    }
+}
+fn main() -> i32 {
+    let a = A { v: 2 };
+    return a.f();
+}

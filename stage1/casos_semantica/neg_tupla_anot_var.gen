@@ -1,0 +1,3 @@
+module t;
+fn f() -> i32 { let t = (1, 2); let (a, b): (i32, bool) = t; return a; }
+fn main() -> i32 { return f(); }

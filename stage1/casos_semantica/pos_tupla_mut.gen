@@ -1,0 +1,8 @@
+module t;
+fn f() -> i32 {
+    mut (a, b) = (1, 2);
+    a = 3;
+    b = a + 1;
+    return b;
+}
+fn main() -> i32 { return f(); }

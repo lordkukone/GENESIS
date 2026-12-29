@@ -1,0 +1,5 @@
+module t;
+fn f(p: (i32, bool)) -> i32 {
+    return p.0;
+}
+fn main() -> i32 { return f((1, true)); }

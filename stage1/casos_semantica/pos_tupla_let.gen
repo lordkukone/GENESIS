@@ -1,0 +1,7 @@
+module t;
+fn f() -> i32 {
+    let (a, b) = (1, true);
+    let (x, (y, z)) = (a, (b, 2));
+    return x + z;
+}
+fn main() -> i32 { return f(); }
