@@ -1,0 +1,6 @@
+module t;
+const PAR: [i32; 2] = [2, 4];
+const BASE: [i32; 2] = PAR;
+fn main() -> i32 {
+    return PAR[0] + BASE[1];
+}

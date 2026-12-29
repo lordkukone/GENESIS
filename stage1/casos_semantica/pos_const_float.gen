@@ -1,0 +1,9 @@
+module t;
+const PI: f64 = 3.5f64;
+const DOBLE: f32 = 1.25;
+const REDONDEADO: f32 = 1.5f64;
+fn main() -> f64 {
+    let x: f32 = DOBLE + 0.5;
+    let y: f32 = REDONDEADO;
+    return PI + 1.0f64;
+}

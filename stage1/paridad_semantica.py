@@ -18,7 +18,10 @@ por defecto), enums no genericos (unit/tupla), `match` de sentencia sobre escala
 tuplas (literales, comodin `_`, variantes y ligado de campos, patrones de tupla
 anidados con `_` y `..`) y tuplas con literales,
 tipos `(T, U)`, acceso `.0`/`.1` y destructuring en `let` (anidado, `_`, `..`,
-anotacion y `mut`). No incluye arrays abiertos en parametros/retorno,
+anotacion y `mut`), y constantes globales `const` escalares (`i32`, `f32`,
+`f64`, `bool`, `str`) y arrays fijos `[T; N]` con referencias cruzadas,
+evaluacion de operadores y deteccion de duplicados, colisiones, ciclos, tipos
+no soportados y modificacion. No incluye arrays abiertos en parametros/retorno,
 genericos, traits/enums genericos, patrones de struct o variantes anidadas en
 `match`, `match` de expresion, referencias, ownership, prestamos, lifetimes,
 closures ni monomorfizacion.

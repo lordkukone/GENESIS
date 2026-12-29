@@ -1353,9 +1353,15 @@ fn parsea_sexpr(tok: &Vec<str>) -> str {
 
 struct SemIV { ok: bool, v: i32 }
 struct SemFV { ok: bool, v: f64, tipo: str }
+struct SemCI { ok: bool, v: i32, err: str }
+struct SemCF { ok: bool, v: f64, tipo: str }
+struct SemCB { ok: bool, v: i32 }
+struct SemCS { ok: bool, v: str }
 
 struct SemCtx {
     txt: Vec<str>, hij: Vec<i32>, her: Vec<i32>,
+    co_nom: Vec<str>, co_tip: Vec<str>, co_nodo: Vec<i32>, co_est: Vec<i32>,
+    co_ival: Vec<i32>, co_fval: Vec<f64>, co_bval: Vec<i32>, co_sval: Vec<str>,
     fn_nom: Vec<str>, fn_ret: Vec<str>, fn_par: Vec<i32>, fn_cuer: Vec<i32>,
     st_nom: Vec<str>, st_nodo: Vec<i32>,
     v_nom: Vec<str>, v_tip: Vec<str>, v_mut: Vec<i32>, v_niv: Vec<i32>,
@@ -1376,6 +1382,10 @@ struct SemCtx {
 fn sem_nuevo_ctx() -> SemCtx {
     return SemCtx {
         txt: Vec<str>::nuevo(), hij: Vec<i32>::nuevo(), her: Vec<i32>::nuevo(),
+        co_nom: Vec<str>::nuevo(), co_tip: Vec<str>::nuevo(),
+        co_nodo: Vec<i32>::nuevo(), co_est: Vec<i32>::nuevo(),
+        co_ival: Vec<i32>::nuevo(), co_fval: Vec<f64>::nuevo(),
+        co_bval: Vec<i32>::nuevo(), co_sval: Vec<str>::nuevo(),
         fn_nom: Vec<str>::nuevo(), fn_ret: Vec<str>::nuevo(),
         fn_par: Vec<i32>::nuevo(), fn_cuer: Vec<i32>::nuevo(),
         st_nom: Vec<str>::nuevo(), st_nodo: Vec<i32>::nuevo(),
@@ -1600,11 +1610,534 @@ fn sem_compatible(esperado: str, real: str) -> bool {
     return false;
 }
 
+fn sem_co_busca(c: &mut SemCtx, nombre: str) -> i32 {
+    let mut i = 0;
+    while i < c.co_nom.len() {
+        if c.co_nom[i] == nombre { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn sem_co_es_lit_txt(t: str) -> bool {
+    if t == "true" || t == "false" { return true; }
+    if t.len() == 0 { return false; }
+    let c0 = t.char_at(0);
+    if c0 == ch_com() { return true; }
+    if es_digito(c0) { return true; }
+    return false;
+}
+
+fn sem_co_escalar(t: str) -> bool {
+    return t == "i32" || t == "f32" || t == "f64" || t == "bool" || t == "str";
+}
+
+fn sem_co_array_abierto(t: str) -> bool {
+    if !sem_es_tipo_array(t) { return false; }
+    if sem_array_len(t) < 0 { return true; }
+    return sem_co_array_abierto(sem_array_elem(t));
+}
+
+fn sem_co_tipo_valido(t: str) -> bool {
+    if sem_co_escalar(t) { return true; }
+    if sem_es_tipo_array(t) {
+        if sem_array_len(t) < 0 { return false; }
+        return sem_co_tipo_valido(sem_array_elem(t));
+    }
+    return false;
+}
+
+fn sem_co_pow2(b: i32) -> f64 {
+    let mut r: f64 = 1.0f64;
+    let mut i = 0;
+    while i < b { r = r * 2.0f64; i = i + 1; }
+    return r;
+}
+
+fn sem_co_forma(c: &mut SemCtx, n: i32, nombre: str) -> bool {
+    if n < 0 {
+        sem_falla(c, "SEM001", "const " + nombre + ": el valor debe ser una constante");
+        return false;
+    }
+    if !sem_es_nodo(c, n) {
+        let t = c.txt[n];
+        if sem_co_es_lit_txt(t) { return true; }
+        let ci = sem_co_busca(c, t);
+        if ci < 0 {
+            sem_falla(c, "SEM001", "const " + nombre + ": " + t + " no es una constante");
+            return false;
+        }
+        return sem_co_resuelve(c, ci);
+    }
+    let k = sem_kind(c, n);
+    let nh = sem_nhijos(c, n);
+    if (k == "-" || k == "!" || k == "~") && nh == 2 {
+        let h1 = sem_hijo(c, n, 1);
+        return sem_co_forma(c, h1, nombre);
+    }
+    if (k == "+" || k == "-" || k == "*" || k == "/" || k == "%" || k == "<<" || k == ">>" || k == "&" || k == "|" || k == "^" || k == "&&" || k == "||" || k == "==" || k == "!=" || k == "<" || k == ">" || k == "<=" || k == ">=") && nh == 3 {
+        let h1 = sem_hijo(c, n, 1);
+        if !sem_co_forma(c, h1, nombre) { return false; }
+        let h2 = sem_hijo(c, n, 2);
+        return sem_co_forma(c, h2, nombre);
+    }
+    if k == "arraylit" {
+        let mut i = 1;
+        while i < nh {
+            let hi = sem_hijo(c, n, i);
+            if !sem_co_forma(c, hi, nombre) { return false; }
+            i = i + 1;
+        }
+        return true;
+    }
+    sem_falla(c, "SEM001", "const " + nombre + ": el valor debe ser una constante");
+    return false;
+}
+
+fn sem_co_i32(c: &mut SemCtx, n: i32) -> SemCI {
+    if n < 0 { return SemCI { ok: false, v: 0, err: "" }; }
+    if !sem_es_nodo(c, n) {
+        let t = c.txt[n];
+        if t.len() == 0 { return SemCI { ok: false, v: 0, err: "" }; }
+        if es_digito(t.char_at(0)) {
+            let mut i = 0;
+            let mut val: f64 = 0.0f64;
+            while i < t.len() {
+                if !es_digito(t.char_at(i)) { return SemCI { ok: false, v: 0, err: "" }; }
+                val = val * 10.0f64 + sem_a_f64_i32(ord_ascii(t.char_at(i)) - 48);
+                i = i + 1;
+            }
+            if val > 2147483647.0f64 {
+                return SemCI { ok: false, v: 0, err: "desbordamiento i32 en " + t };
+            }
+            return SemCI { ok: true, v: val as i32, err: "" };
+        }
+        let ci = sem_co_busca(c, t);
+        if ci < 0 { return SemCI { ok: false, v: 0, err: "" }; }
+        if !sem_co_resuelve(c, ci) { return SemCI { ok: false, v: 0, err: "" }; }
+        if c.co_tip[ci] != "i32" { return SemCI { ok: false, v: 0, err: "" }; }
+        return SemCI { ok: true, v: c.co_ival[ci], err: "" };
+    }
+    let k = sem_kind(c, n);
+    let nh = sem_nhijos(c, n);
+    if k == "-" && nh == 2 {
+        let h1 = sem_hijo(c, n, 1);
+        let a = sem_co_i32(c, h1);
+        if a.err != "" { return SemCI { ok: false, v: 0, err: a.err }; }
+        if !a.ok { return SemCI { ok: false, v: 0, err: "" }; }
+        let r: f64 = -(a.v as f64);
+        if r < -2147483648.0f64 || r > 2147483647.0f64 {
+            return SemCI { ok: false, v: 0, err: "desbordamiento aritmetico" };
+        }
+        return SemCI { ok: true, v: r as i32, err: "" };
+    }
+    if nh == 3 && (k == "+" || k == "-" || k == "*" || k == "/" || k == "%" || k == "<<" || k == ">>") {
+        let h1 = sem_hijo(c, n, 1);
+        let a = sem_co_i32(c, h1);
+        if a.err != "" { return SemCI { ok: false, v: 0, err: a.err }; }
+        let h2 = sem_hijo(c, n, 2);
+        let b = sem_co_i32(c, h2);
+        if b.err != "" { return SemCI { ok: false, v: 0, err: b.err }; }
+        if (k == "/" || k == "%") && b.ok && b.v == 0 {
+            if k == "/" { return SemCI { ok: false, v: 0, err: "division por cero" }; }
+            return SemCI { ok: false, v: 0, err: "modulo por cero" };
+        }
+        if (k == "<<" || k == ">>") && b.ok && (b.v < 0 || b.v > 31) {
+            return SemCI { ok: false, v: 0, err: "desplazamiento fuera de rango 0..31" };
+        }
+        if !a.ok || !b.ok { return SemCI { ok: false, v: 0, err: "" }; }
+        if (k == "/" || k == "%") && (a.v as f64) == -2147483648.0f64 && b.v == -1 {
+            if k == "/" { return SemCI { ok: false, v: 0, err: "desbordamiento en division" }; }
+            return SemCI { ok: false, v: 0, err: "desbordamiento en modulo" };
+        }
+        if k == "/" { return SemCI { ok: true, v: a.v / b.v, err: "" }; }
+        if k == "%" { return SemCI { ok: true, v: a.v % b.v, err: "" }; }
+        if k == "<<" {
+            let r: f64 = (a.v as f64) * sem_co_pow2(b.v);
+            if r < -2147483648.0f64 || r > 2147483647.0f64 { return SemCI { ok: false, v: 0, err: "" }; }
+            return SemCI { ok: true, v: r as i32, err: "" };
+        }
+        if k == ">>" {
+            let r: f64 = (a.v as f64) / sem_co_pow2(b.v);
+            let mut t = r as i32;
+            if r < 0.0f64 && (t as f64) > r { t = t - 1; }
+            return SemCI { ok: true, v: t, err: "" };
+        }
+        let af: f64 = a.v as f64;
+        let bf: f64 = b.v as f64;
+        let mut r: f64 = 0.0f64;
+        if k == "+" { r = af + bf; }
+        else if k == "-" { r = af - bf; }
+        else if k == "*" { r = af * bf; }
+        if r < -2147483648.0f64 || r > 2147483647.0f64 {
+            return SemCI { ok: false, v: 0, err: "desbordamiento aritmetico" };
+        }
+        return SemCI { ok: true, v: r as i32, err: "" };
+    }
+    return SemCI { ok: false, v: 0, err: "" };
+}
+
+fn sem_co_float(c: &mut SemCtx, n: i32) -> SemCF {
+    if n < 0 { return SemCF { ok: false, v: 0.0f64, tipo: "" }; }
+    if !sem_es_nodo(c, n) {
+        let t = c.txt[n];
+        if t.len() > 0 && !es_digito(t.char_at(0)) {
+            let ci = sem_co_busca(c, t);
+            if ci < 0 { return SemCF { ok: false, v: 0.0f64, tipo: "" }; }
+            if !sem_co_resuelve(c, ci) { return SemCF { ok: false, v: 0.0f64, tipo: "" }; }
+            if c.co_tip[ci] != "f32" && c.co_tip[ci] != "f64" {
+                return SemCF { ok: false, v: 0.0f64, tipo: "" };
+            }
+            return SemCF { ok: true, v: c.co_fval[ci], tipo: c.co_tip[ci] };
+        }
+        if t.len() == 0 || !es_digito(t.char_at(0)) { return SemCF { ok: false, v: 0.0f64, tipo: "" }; }
+        if t.index_of(".") < 0 { return SemCF { ok: false, v: 0.0f64, tipo: "" }; }
+        let mut num = t;
+        let mut tipo = "f32";
+        if t.ends_with("f64") {
+            tipo = "f64";
+            num = sem_trozo(t, 0, t.len() - 3);
+        } else if t.ends_with("f32") {
+            num = sem_trozo(t, 0, t.len() - 3);
+        }
+        let mut v = sem_parse_float(num);
+        if tipo == "f32" { v = sem_ronda_f32(v); }
+        return SemCF { ok: true, v: v, tipo: tipo };
+    }
+    let k = sem_kind(c, n);
+    let nh = sem_nhijos(c, n);
+    if k == "-" && nh == 2 {
+        let h1 = sem_hijo(c, n, 1);
+        let a = sem_co_float(c, h1);
+        if !a.ok { return SemCF { ok: false, v: 0.0f64, tipo: "" }; }
+        return SemCF { ok: true, v: -a.v, tipo: a.tipo };
+    }
+    if nh == 3 && (k == "+" || k == "-" || k == "*" || k == "/") {
+        let h1 = sem_hijo(c, n, 1);
+        let a = sem_co_float(c, h1);
+        if !a.ok { return SemCF { ok: false, v: 0.0f64, tipo: "" }; }
+        let h2 = sem_hijo(c, n, 2);
+        let b = sem_co_float(c, h2);
+        if !b.ok || a.tipo != b.tipo { return SemCF { ok: false, v: 0.0f64, tipo: "" }; }
+        let mut r: f64 = 0.0f64;
+        if k == "/" {
+            if b.v == 0.0f64 {
+                if a.v == 0.0f64 || a.v != a.v { r = sem_nan(); }
+                else {
+                    let mut s = 1.0f64;
+                    if sem_negativo(a.v) != sem_negativo(b.v) { s = -1.0f64; }
+                    r = sem_inf() * s;
+                }
+            } else { r = a.v / b.v; }
+        } else if k == "+" { r = a.v + b.v; }
+        else if k == "-" { r = a.v - b.v; }
+        else { r = a.v * b.v; }
+        if a.tipo == "f32" { r = sem_ronda_f32(r); }
+        return SemCF { ok: true, v: r, tipo: a.tipo };
+    }
+    return SemCF { ok: false, v: 0.0f64, tipo: "" };
+}
+
+fn sem_co_bool_directo(c: &mut SemCtx, n: i32) -> SemCB {
+    if n < 0 || sem_es_nodo(c, n) { return SemCB { ok: false, v: 0 }; }
+    let t = c.txt[n];
+    if t == "true" { return SemCB { ok: true, v: 1 }; }
+    if t == "false" { return SemCB { ok: true, v: 0 }; }
+    let ci = sem_co_busca(c, t);
+    if ci < 0 { return SemCB { ok: false, v: 0 }; }
+    if !sem_co_resuelve(c, ci) { return SemCB { ok: false, v: 0 }; }
+    if c.co_tip[ci] != "bool" { return SemCB { ok: false, v: 0 }; }
+    return SemCB { ok: true, v: c.co_bval[ci] };
+}
+
+fn sem_co_str_directo(c: &mut SemCtx, n: i32) -> SemCS {
+    if n < 0 || sem_es_nodo(c, n) { return SemCS { ok: false, v: "" }; }
+    let t = c.txt[n];
+    if t.len() > 0 && t.char_at(0) == ch_com() { return SemCS { ok: true, v: t }; }
+    let ci = sem_co_busca(c, t);
+    if ci < 0 { return SemCS { ok: false, v: "" }; }
+    if !sem_co_resuelve(c, ci) { return SemCS { ok: false, v: "" }; }
+    if c.co_tip[ci] != "str" { return SemCS { ok: false, v: "" }; }
+    return SemCS { ok: true, v: c.co_sval[ci] };
+}
+
+fn sem_co_bool(c: &mut SemCtx, n: i32) -> SemCB {
+    if n < 0 { return SemCB { ok: false, v: 0 }; }
+    if !sem_es_nodo(c, n) { return sem_co_bool_directo(c, n); }
+    let k = sem_kind(c, n);
+    let nh = sem_nhijos(c, n);
+    if k == "!" && nh == 2 {
+        let h1 = sem_hijo(c, n, 1);
+        let a = sem_co_bool(c, h1);
+        if !a.ok { return SemCB { ok: false, v: 0 }; }
+        let mut v = 1;
+        if a.v != 0 { v = 0; }
+        return SemCB { ok: true, v: v };
+    }
+    if nh == 3 && (k == "&&" || k == "||") {
+        let h1 = sem_hijo(c, n, 1);
+        let a = sem_co_bool(c, h1);
+        if !a.ok { return SemCB { ok: false, v: 0 }; }
+        let h2 = sem_hijo(c, n, 2);
+        let b = sem_co_bool(c, h2);
+        if !b.ok { return SemCB { ok: false, v: 0 }; }
+        let mut v = 0;
+        if k == "&&" { if a.v != 0 && b.v != 0 { v = 1; } }
+        else { if a.v != 0 || b.v != 0 { v = 1; } }
+        return SemCB { ok: true, v: v };
+    }
+    if nh == 3 && (k == "==" || k == "!=" || k == "<" || k == ">" || k == "<=" || k == ">=") {
+        let l = sem_hijo(c, n, 1);
+        let r = sem_hijo(c, n, 2);
+        let sa = sem_co_str_directo(c, l);
+        let sb = sem_co_str_directo(c, r);
+        if sa.ok && sb.ok {
+            if k == "==" { if sa.v == sb.v { return SemCB { ok: true, v: 1 }; } return SemCB { ok: true, v: 0 }; }
+            if k == "!=" { if sa.v != sb.v { return SemCB { ok: true, v: 1 }; } return SemCB { ok: true, v: 0 }; }
+            return SemCB { ok: false, v: 0 };
+        }
+        let ba = sem_co_bool_directo(c, l);
+        let bb = sem_co_bool_directo(c, r);
+        if ba.ok && bb.ok {
+            if k == "==" { if ba.v == bb.v { return SemCB { ok: true, v: 1 }; } return SemCB { ok: true, v: 0 }; }
+            if k == "!=" { if ba.v != bb.v { return SemCB { ok: true, v: 1 }; } return SemCB { ok: true, v: 0 }; }
+            return SemCB { ok: false, v: 0 };
+        }
+        let ia = sem_co_i32(c, l);
+        let ib = sem_co_i32(c, r);
+        if !ia.ok || !ib.ok { return SemCB { ok: false, v: 0 }; }
+        let mut res = 0;
+        if k == "==" && ia.v == ib.v { res = 1; }
+        if k == "!=" && ia.v != ib.v { res = 1; }
+        if k == "<" && ia.v < ib.v { res = 1; }
+        if k == ">" && ia.v > ib.v { res = 1; }
+        if k == "<=" && ia.v <= ib.v { res = 1; }
+        if k == ">=" && ia.v >= ib.v { res = 1; }
+        return SemCB { ok: true, v: res };
+    }
+    return SemCB { ok: false, v: 0 };
+}
+
+fn sem_co_str(c: &mut SemCtx, n: i32) -> SemCS {
+    if n < 0 { return SemCS { ok: false, v: "" }; }
+    if !sem_es_nodo(c, n) { return sem_co_str_directo(c, n); }
+    let k = sem_kind(c, n);
+    let nh = sem_nhijos(c, n);
+    if k == "+" && nh == 3 {
+        let h1 = sem_hijo(c, n, 1);
+        let a = sem_co_str(c, h1);
+        if !a.ok { return SemCS { ok: false, v: "" }; }
+        let h2 = sem_hijo(c, n, 2);
+        let b = sem_co_str(c, h2);
+        if !b.ok { return SemCS { ok: false, v: "" }; }
+        let mut s = String::nuevo();
+        s.push_str(a.v); s.push_str(b.v);
+        return SemCS { ok: true, v: s.to_str() };
+    }
+    return SemCS { ok: false, v: "" };
+}
+
+fn sem_co_valida_valor(c: &mut SemCtx, vn: i32, tp: str, nombre: str, idx: i32) -> bool {
+    if sem_es_tipo_array(tp) {
+        if vn >= 0 && !sem_es_nodo(c, vn) && !sem_co_es_lit_txt(c.txt[vn]) {
+            let t = c.txt[vn];
+            let ci = sem_co_busca(c, t);
+            if ci < 0 {
+                sem_falla(c, "SEM001", "const " + nombre + ": " + t + " no es constante");
+                return false;
+            }
+            if !sem_co_resuelve(c, ci) { return false; }
+            let tr = c.co_tip[ci];
+            if !sem_compatible(tp, tr) {
+                sem_falla(c, "SEM007", "const " + nombre + ": tipo " + tp + " no cuadra con el valor (" + tr + ")");
+                return false;
+            }
+            return true;
+        }
+        if vn < 0 || !sem_es_nodo(c, vn) || sem_kind(c, vn) != "arraylit" {
+            sem_falla(c, "SEM007", "const " + nombre + ": el valor debe ser un literal de array");
+            return false;
+        }
+        let items = sem_nhijos(c, vn) - 1;
+        let ln = sem_array_len(tp);
+        if items != ln {
+            sem_falla(c, "SEM007", "const " + nombre + ": array de longitud " + entero_a_texto(ln) + ", das " + entero_a_texto(items));
+            return false;
+        }
+        let elem = sem_array_elem(tp);
+        let mut i = 1;
+        while i <= items {
+            let hi = sem_hijo(c, vn, i);
+            if !sem_co_valida_valor(c, hi, elem, nombre, -1) { return false; }
+            i = i + 1;
+        }
+        return true;
+    }
+    if vn >= 0 && !sem_es_nodo(c, vn) && !sem_co_es_lit_txt(c.txt[vn]) {
+        let t = c.txt[vn];
+        let ci = sem_co_busca(c, t);
+        if ci < 0 {
+            sem_falla(c, "SEM001", "const " + nombre + ": " + t + " no es constante");
+            return false;
+        }
+        if !sem_co_resuelve(c, ci) { return false; }
+        let tr = c.co_tip[ci];
+        if (tp == "f32" || tp == "f64") && (tr == "f32" || tr == "f64") {
+            if idx >= 0 { c.co_fval[idx] = c.co_fval[ci]; }
+            return true;
+        }
+        if tr != tp {
+            sem_falla(c, "SEM007", "const " + nombre + ": tipo " + tp + " no cuadra con el valor (" + tr + ")");
+            return false;
+        }
+        if idx >= 0 {
+            if tp == "i32" { c.co_ival[idx] = c.co_ival[ci]; }
+            else if tp == "bool" { c.co_bval[idx] = c.co_bval[ci]; }
+            else if tp == "str" { c.co_sval[idx] = c.co_sval[ci]; }
+        }
+        return true;
+    }
+    if !sem_co_forma(c, vn, nombre) { return false; }
+    if tp == "i32" {
+        let r = sem_co_i32(c, vn);
+        if r.ok {
+            if idx >= 0 { c.co_ival[idx] = r.v; }
+            return true;
+        }
+        if r.err != "" {
+            sem_falla(c, "SEM001", "const " + nombre + ": " + r.err);
+        } else {
+            sem_falla(c, "SEM007", "const " + nombre + ": el valor debe ser una constante de tipo i32");
+        }
+        return false;
+    }
+    if tp == "f32" || tp == "f64" {
+        let r = sem_co_float(c, vn);
+        if !r.ok {
+            sem_falla(c, "SEM007", "const " + nombre + ": el valor debe ser una constante de tipo " + tp);
+            return false;
+        }
+        let mut v = r.v;
+        if tp == "f32" { v = sem_ronda_f32(v); }
+        if idx >= 0 { c.co_fval[idx] = v; }
+        return true;
+    }
+    if tp == "bool" {
+        let r = sem_co_bool(c, vn);
+        if !r.ok {
+            sem_falla(c, "SEM007", "const " + nombre + ": el valor debe ser una constante de tipo bool");
+            return false;
+        }
+        if idx >= 0 { c.co_bval[idx] = r.v; }
+        return true;
+    }
+    if tp == "str" {
+        let r = sem_co_str(c, vn);
+        if !r.ok {
+            sem_falla(c, "SEM007", "const " + nombre + ": el valor debe ser una constante de tipo str");
+            return false;
+        }
+        if idx >= 0 { c.co_sval[idx] = r.v; }
+        return true;
+    }
+    return false;
+}
+
+fn sem_co_resuelve(c: &mut SemCtx, idx: i32) -> bool {
+    if idx < 0 { return false; }
+    if c.co_est[idx] == 2 { return true; }
+    let nombre = c.co_nom[idx];
+    if c.co_est[idx] == 1 {
+        sem_falla(c, "SEM003", "const " + nombre + ": referencia circular");
+        return false;
+    }
+    c.co_est[idx] = 1;
+    let tp = c.co_tip[idx];
+    if sem_co_array_abierto(tp) {
+        sem_falla(c, "SEM007", "const " + nombre + ": los arrays necesitan longitud fija ([T; N])");
+        return false;
+    }
+    if !sem_co_tipo_valido(tp) {
+        sem_falla(c, "SEM007", "const " + nombre + ": tipo no soportado en constantes globales: " + tp);
+        return false;
+    }
+    let x = c.co_nodo[idx];
+    let vn = sem_hijo(c, x, 3);
+    let mut ok = false;
+    if sem_es_tipo_array(tp) { ok = sem_co_valida_valor(c, vn, tp, nombre, -1); }
+    else { ok = sem_co_valida_valor(c, vn, tp, nombre, idx); }
+    if c.fallo { return false; }
+    if !ok { return false; }
+    c.co_est[idx] = 2;
+    return true;
+}
+
+fn sem_recolecta_consts(c: &mut SemCtx, root: i32) {
+    let mut x = c.hij[root];
+    while x >= 0 && !c.fallo {
+        if sem_es_nodo(c, x) && sem_kind(c, x) == "const" {
+            let nombre = sem_atom_h(c, x, 1);
+            if sem_co_busca(c, nombre) >= 0 {
+                sem_falla(c, "SEM002", "const duplicado: " + nombre);
+                return;
+            }
+            let tn = sem_hijo(c, x, 2);
+            let mut tp = "";
+            if tn >= 0 && sem_es_nodo(c, tn) { tp = sem_atom_h(c, tn, 1); }
+            c.co_nom.push(nombre);
+            c.co_tip.push(tp);
+            c.co_nodo.push(x);
+            c.co_est.push(0);
+            c.co_ival.push(0);
+            c.co_fval.push(0.0f64);
+            c.co_bval.push(0);
+            c.co_sval.push("");
+        }
+        x = c.her[x];
+    }
+    if c.fallo { return; }
+    let mut i = 0;
+    while i < c.co_nom.len() && !c.fallo {
+        let co = c.co_nom[i];
+        let mut y = c.hij[root];
+        while y >= 0 {
+            if sem_es_nodo(c, y) {
+                let k = sem_kind(c, y);
+                if k == "fn" || k == "struct" || k == "enum" || k == "trait" {
+                    let mut off = 1;
+                    if k == "fn" && sem_atom_h(c, y, 1) == "async" { off = 2; }
+                    if sem_atom_h(c, y, off) == co {
+                        sem_falla(c, "SEM002", "const " + co + ": nombre ya declarado");
+                        return;
+                    }
+                }
+            }
+            y = c.her[y];
+        }
+        i = i + 1;
+    }
+    if c.fallo { return; }
+    let mut j = 0;
+    while j < c.co_nom.len() && !c.fallo {
+        sem_co_resuelve(c, j);
+        j = j + 1;
+    }
+}
+
 fn sem_const_i32(c: &mut SemCtx, n: i32) -> SemIV {
     if n < 0 { return SemIV { ok: false, v: 0 }; }
     if !sem_es_nodo(c, n) {
         let t = c.txt[n];
         if t.len() == 0 { return SemIV { ok: false, v: 0 }; }
+        if !es_digito(t.char_at(0)) {
+            if t == "true" || t == "false" { return SemIV { ok: false, v: 0 }; }
+            if sem_var_busca(c, t) >= 0 { return SemIV { ok: false, v: 0 }; }
+            let ci = sem_co_busca(c, t);
+            if ci >= 0 && c.co_tip[ci] == "i32" && c.co_est[ci] == 2 {
+                return SemIV { ok: true, v: c.co_ival[ci] };
+            }
+            return SemIV { ok: false, v: 0 };
+        }
         let mut v = 0;
         let mut i = 0;
         while i < t.len() {
@@ -1693,6 +2226,14 @@ fn sem_const_float(c: &mut SemCtx, n: i32) -> SemFV {
     if n < 0 { return SemFV { ok: false, v: 0.0f64, tipo: "" }; }
     if !sem_es_nodo(c, n) {
         let t = c.txt[n];
+        if t.len() > 0 && !es_digito(t.char_at(0)) {
+            if sem_var_busca(c, t) >= 0 { return SemFV { ok: false, v: 0.0f64, tipo: "" }; }
+            let ci = sem_co_busca(c, t);
+            if ci >= 0 && c.co_est[ci] == 2 && (c.co_tip[ci] == "f32" || c.co_tip[ci] == "f64") {
+                return SemFV { ok: true, v: c.co_fval[ci], tipo: c.co_tip[ci] };
+            }
+            return SemFV { ok: false, v: 0.0f64, tipo: "" };
+        }
         if t.len() == 0 || !es_digito(t.char_at(0)) { return SemFV { ok: false, v: 0.0f64, tipo: "" }; }
         if t.index_of(".") < 0 { return SemFV { ok: false, v: 0.0f64, tipo: "" }; }
         let mut num = t;
@@ -2174,6 +2715,8 @@ fn sem_recolecta_enum(c: &mut SemCtx, x: i32) {
 }
 
 fn sem_recolecta(c: &mut SemCtx, root: i32) {
+    sem_recolecta_consts(c, root);
+    if c.fallo { return; }
     sem_recolecta_traits(c, root);
     if c.fallo { return; }
     let mut x = c.hij[root];
@@ -2261,6 +2804,8 @@ fn sem_expr(c: &mut SemCtx, n: i32) -> str {
         }
         let vi = sem_var_busca(c, t);
         if vi >= 0 { return c.v_tip[vi]; }
+        let ci = sem_co_busca(c, t);
+        if ci >= 0 { return c.co_tip[ci]; }
         sem_falla(c, "SEM001", "no declarado: " + t);
         return "";
     }
@@ -2778,7 +3323,11 @@ fn sem_stmt(c: &mut SemCtx, s: i32) -> i32 {
                 nombre = c.txt[hb];
                 vi = sem_var_busca(c, nombre);
                 if vi < 0 {
-                    sem_falla(c, "SEM001", "no declarado: " + nombre);
+                    if sem_co_busca(c, nombre) >= 0 {
+                        sem_falla(c, "SEM001", "no se puede modificar la constante global: " + nombre);
+                    } else {
+                        sem_falla(c, "SEM001", "no declarado: " + nombre);
+                    }
                     return 0;
                 }
                 tt = sem_expr(c, tgt);
@@ -2797,7 +3346,11 @@ fn sem_stmt(c: &mut SemCtx, s: i32) -> i32 {
                 nombre = c.txt[raiz];
                 vi = sem_var_busca(c, nombre);
                 if vi < 0 {
-                    sem_falla(c, "SEM001", "no declarado: " + nombre);
+                    if sem_co_busca(c, nombre) >= 0 {
+                        sem_falla(c, "SEM001", "no se puede modificar la constante global: " + nombre);
+                    } else {
+                        sem_falla(c, "SEM001", "no declarado: " + nombre);
+                    }
                     return 0;
                 }
                 tt = sem_expr(c, tgt);
@@ -2814,7 +3367,11 @@ fn sem_stmt(c: &mut SemCtx, s: i32) -> i32 {
             nombre = c.txt[tgt];
             vi = sem_var_busca(c, nombre);
             if vi < 0 {
-                sem_falla(c, "SEM001", "no declarado: " + nombre);
+                if sem_co_busca(c, nombre) >= 0 {
+                    sem_falla(c, "SEM001", "no se puede modificar la constante global: " + nombre);
+                } else {
+                    sem_falla(c, "SEM001", "no declarado: " + nombre);
+                }
                 return 0;
             }
             tt = c.v_tip[vi];

@@ -1,0 +1,5 @@
+module t;
+const A: f32 = 1;
+fn main() -> f32 {
+    return A;
+}

@@ -1,0 +1,6 @@
+module t;
+const SALUDO: str = "hola" + "-" + "mundo";
+fn main() -> i32 {
+    let s = SALUDO;
+    return 0;
+}

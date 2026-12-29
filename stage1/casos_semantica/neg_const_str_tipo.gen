@@ -1,0 +1,6 @@
+module t;
+const A: str = 1;
+fn main() -> i32 {
+    let s = A;
+    return 0;
+}

@@ -1,0 +1,5 @@
+module t;
+const A: i32 = 1 << 32;
+fn main() -> i32 {
+    return A;
+}
