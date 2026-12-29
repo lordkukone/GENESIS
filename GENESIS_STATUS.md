@@ -4,7 +4,7 @@ Fecha de auditoría: 29/12/2026. Rama: `buffy/p0-ssa-completa`. Commit base: `91
 
 ## Estado del árbol
 
-- Commits de esta sesión: `d0a067a` (`stage1/semantica: añade patrones de tupla en match con paridad Python`), `a8f9b8a` (`docs: registra auditoría Stage0 y estado de paridad semántica`) y `cf183bd` (`stage1/optimizador: distingue .ef vacío de ausencia de .ef`).
+- Commits de esta sesión: `d0a067a` (`stage1/semantica: añade patrones de tupla en match con paridad Python`), `a8f9b8a` (`docs: registra auditoría Stage0 y estado de paridad semántica`) `cf183bd` (`stage1/optimizador: distingue .ef vacío de ausencia de .ef`) y `ddd94ef` (`stage1/semantica: añade constantes globales const con paridad Python`).
 - El checkout conserva cambios previos sin confirmar en otros ficheros y directorios Stage1; no se han incluido en este commit.
 - No se han tocado `benchmarks/omega_graphics.cpp`, `tests/correr_graphics_vulkan.py` ni `src/compiler/gen_llvm.py` en esta sesión.
 
@@ -78,7 +78,7 @@ Todas ejecutadas con `PYTHONDONTWRITEBYTECODE=1` y salida `RC=0`:
 | `paridad_opt.py` | 18/18, 0 fallos, negativas 3/3 |
 | `paridad_genera_pipeline.py` | 3/3, 0 fallos, determinismo y paridad SHA-256 |
 | `paridad_pipeline.py` | 21/21, 0 fallos, negativas 12/12, cadena 31 entradas (base=17 ef=14) |
-| `paridad_semantica.py` | 158/158, 0 fallos, 54 positivos, 104 negativas |
+| `paridad_semantica.py` | 187/187, 0 fallos, 60 positivos, 127 negativas |
 | `tests/paridad_buffy.py` | 7/7, 0 fallos |
 
 ## Trabajo realizado en esta sesión
@@ -107,6 +107,7 @@ Incrementos semánticos en `stage1/semantica.gen`:
 Añadidos 43 casos en `stage1/casos_semantica/` (15 positivos, 28 negativos) y actualizado `_indice.txt`. Documentación y hashes actualizados en `stage1/README_STAGE1.md`, `stage1/paridad_semantica.py`, `MIGRATION_STATUS.md`, `PYTHON_MIGRATION.md` y `BOOTSTRAP.md`. `git diff --check`: OK. Bloque de hashes del README: 45/45 válidos.
 
 - **Tuplas y `let` destructuring (29/12):** `semantica.gen` representa tipos tupla `(T, U)` y `(T,)` en atomos S-expr protegidos, infiere literales, comprueba anotaciones, parametros, retorno y acceso `.0`/`.1`, y liga patrones de tupla anidados con `_`, `..`, anotacion y `mut`. Añadidos 16 casos (6 positivos, 10 negativos); `paridad_semantica.py` 150/150 y `paridad_firmas.py` en verde.
+- **Constantes globales `const` (29/12):** `semantica.gen` recolecta y resuelve `const` globales escalares (`i32`, `f32`, `f64`, `bool`, `str`) y arrays fijos `[T; N]`, con referencias cruzadas, detección de ciclos, evaluación de operadores constantes, uso en expresiones e índices constantes y rechazo de duplicados, colisiones, tipos no soportados y modificación con los códigos/mensajes de Python. Añadidos 29 casos (6 positivos, 23 negativos); `paridad_semantica.py` queda en `TOTAL=187 FALLOS=0 POSITIVOS=60 NEGATIVAS=127` y `paridad_firmas.py` sigue en `FRS=175`. Commit: `ddd94ef`.
 - **Patrones de tupla en `match` (29/12):** `sem_match` de `semantica.gen` acepta patrones de tupla anidados con `_` y `..`, liga variables por brazo con su ambito y comprueba aridad, tipo de subpatrones, exhaustividad y ramas posteriores al patron exhaustivo con los mismos codigos/mensajes que Python. Añadidos 8 casos (3 positivos, 5 negativos); `paridad_semantica.py` queda en `TOTAL=158 FALLOS=0 POSITIVOS=54 NEGATIVAS=104` y `paridad_firmas.py` sigue en `FRS=175`. Commit: `d0a067a`.
 - **Optimizador, `.ef` vacío y validación estructural (29/12):** se añade `tiene_ef` a `optimiza_ssa` para distinguir ausencia de `.ef` de `.ef` vacío. Con `.ef` vacío se ejecuta el verificador embebido completo (`ver_verifica_con_efectos_pruebas`, equivalente a `exige_ir_valida` con `efectos={}`); sin `.ef` se mantiene la ruta sin validación de `efectos=None`. `pipeline_glue.txt` propaga `tiene_ef` en el flujo con efectos y en la cadena base. Se añaden `casos_opt_pruebas/estructural.ssa`, `valido_min.ssa`, `vacio.ef` y el contrato `vacio_ef`: `paridad_opt.py` queda en `TOTAL=18 FALLOS=0`, `NEGATIVAS=3/3`; `paridad_genera_pipeline.py` 3/3; `paridad_pipeline.py` `TOTAL=21 FALLOS=0`, `NEGATIVAS=12/12`, `cadena 31 entradas (base=17 ef=14)`. Commit: `cf183bd`.
 
@@ -119,7 +120,7 @@ Categorías usadas: Implementado, Integrado, Validado. "Stage0" es el compilador
 | Lexer | Implementado | Implementado | Stage1 independiente | Validado por paridad 108/108 |
 | Parser a S-expr | Implementado | Implementado | Stage1 independiente | Validado por paridad exacta |
 | Arena y firmas | Implementado | Implementado | Stage1 independiente | Validado FRS=175/176 con diferencia permitida |
-| Semántica Fase 2 | Implementado | Parcial | No conectada al pipeline de compilación | Validado por paridad 158/158 |
+| Semántica Fase 2 | Implementado | Parcial | No conectada al pipeline de compilación | Validado por paridad 187/187 |
 | Bajada AST → IR (`gen_ir`) | Implementado | No implementado | No | No validado en Stage1 |
 | CFG / SSA | Implementado | Implementado | Parcial sobre IR textual | Validado por paridades |
 | Verificador de IR | Implementado | Implementado | Conectado al pipeline Stage1 | Validado 125/125 |
