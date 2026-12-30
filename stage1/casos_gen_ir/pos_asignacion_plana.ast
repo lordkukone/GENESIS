@@ -1,0 +1,14 @@
+AST|CASE|pos_asignacion_plana.gen
+AST|PROG
+AST|FN|main|i32|0
+AST|BLOCK|4
+AST|LET|x|i32|1
+AST|NUM|4|i32
+AST|ASSIGN|x|=|i32
+AST|BINOP|+|i32
+AST|ID|x|i32
+AST|NUM|6|i32
+AST|ASSIGN|x|+=|i32
+AST|NUM|5|i32
+AST|RETURN|i32
+AST|ID|x|i32

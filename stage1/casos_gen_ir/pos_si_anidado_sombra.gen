@@ -1,0 +1,14 @@
+fn main(a: i32) -> i32 {
+    let mut x = a;
+    if x > 0 {
+        let x = x - 1;
+        if x == 0 {
+            return 1;
+        } else {
+            return 2;
+        }
+    } else {
+        x = 0 - x;
+    }
+    return x;
+}

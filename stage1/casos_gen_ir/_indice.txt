@@ -1,0 +1,8 @@
+; Corpus de paridad directa AST tipado -> IR del frente gen_ir
+pos_asignacion_plana.gen
+pos_bool_literales.gen
+pos_void_exprstmt.gen
+pos_si_anidado_sombra.gen
+pos_bucle_break_continue.gen
+pos_bitops_unarios.gen
+pos_llamada_multiparams.gen

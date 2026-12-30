@@ -1,0 +1,15 @@
+AST|CASE|pos_bool_literales.gen
+AST|PROG
+AST|FN|main|bool|0
+AST|BLOCK|3
+AST|LET|a|bool|0
+AST|BOOL|1|bool
+AST|LET|b|bool|0
+AST|BOOL|0|bool
+AST|RETURN|bool
+AST|BINOP|LOR|bool
+AST|BINOP|&&|bool
+AST|ID|a|bool
+AST|UNOP|!|bool
+AST|ID|b|bool
+AST|ID|b|bool

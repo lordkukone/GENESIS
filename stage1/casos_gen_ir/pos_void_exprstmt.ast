@@ -1,0 +1,13 @@
+AST|CASE|pos_void_exprstmt.gen
+AST|PROG
+AST|FN|avisa|void|1
+AST|PARAM|x|i32
+AST|BLOCK|1
+AST|RETURN|void
+AST|FN|main|i32|0
+AST|BLOCK|2
+AST|EXPRSTMT|void
+AST|CALL|avisa|void|1
+AST|NUM|3|i32
+AST|RETURN|i32
+AST|NUM|9|i32

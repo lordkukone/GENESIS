@@ -1,0 +1,7 @@
+fn avisa(x: i32) -> void {
+    return;
+}
+fn main() -> i32 {
+    avisa(3);
+    return 9;
+}
