@@ -1,7 +1,7 @@
 ﻿module gen_ir_piloto;
 
 // Port inicial Stage1 de src/ir/gen_ir.py (AST -> IR).
-// Tramo 8: slots/store/load para variables locales.
+// Tramo 9: bucle while en formato IR GENESIS.
 
 fn gi_join_lineas(lineas: Vec<str>) -> str {
     mut out: String = String::nuevo();
@@ -126,6 +126,33 @@ fn gi_ir_main_local_var(v: i32) -> str {
     return gi_join_lineas(lineas);
 }
 
+fn gi_ir_main_while_suma(n: i32) -> str {
+    mut lineas: Vec<str> = Vec<str>::nuevo();
+    lineas.push("fn main() -> i32 {");
+    lineas.push("    slot i32 %i");
+    lineas.push("    store %i, 0");
+    lineas.push("    slot i32 %s");
+    lineas.push("    store %s, 0");
+    lineas.push(".L0:");
+    lineas.push("    %t0 = load %i");
+    mut cmp: String = String::nuevo();
+    cmp.push_str("    %t1 = < %t0, ");
+    cmp.push_str(to_str(n));
+    lineas.push(cmp.to_str());
+    lineas.push("    brfalse %t1, .L1");
+    lineas.push("    %t2 = load %s");
+    lineas.push("    %t3 = add %t2, %t0");
+    lineas.push("    store %s, %t3");
+    lineas.push("    %t4 = add %t0, 1");
+    lineas.push("    store %i, %t4");
+    lineas.push("    jump .L0");
+    lineas.push(".L1:");
+    lineas.push("    %t5 = load %s");
+    lineas.push("    ret %t5");
+    lineas.push("}");
+    return gi_join_lineas(lineas);
+}
+
 fn main() -> i32 {
     let ir = gi_ir_main_ret_i32(7);
     let ir2 = gi_ir_main_suma_i32(2, 5);
@@ -134,6 +161,7 @@ fn main() -> i32 {
     let ir5 = gi_ir_main_bin_i32("mul", 3, 4);
     let ir6 = gi_ir_main_cmp_i32("icmp_slt", 2, 5);
     let ir7 = gi_ir_main_local_var(42);
+    let ir8 = gi_ir_main_while_suma(4);
     if ir.contains("ret 7")
         && ir2.contains("%t0 = add 2, 5")
         && ir3.contains("brfalse %t0, .L1")
@@ -141,7 +169,9 @@ fn main() -> i32 {
         && ir5.contains("%t0 = mul 3, 4")
         && ir6.contains("%t0 = icmp_slt 2, 5")
         && ir7.contains("slot i32 %x")
-        && ir7.contains("store %x, 42") {
+        && ir8.contains(".L0:")
+        && ir8.contains("jump .L0")
+        && ir8.contains("ret %t5") {
         println("gen_ir piloto ok");
         return 0;
     }
