@@ -6,3 +6,4 @@ pos_si_anidado_sombra.gen
 pos_bucle_break_continue.gen
 pos_bitops_unarios.gen
 pos_llamada_multiparams.gen
+pos_for_rango.gen
