@@ -1,0 +1,383 @@
+module gen_c;
+
+// Backend C minimo para IR Stage1 (subconjunto). Lee IR desde archivo
+// pasado por argumento (o stage1/casos_ir_c/_input.ir) y emite C por stdout.
+// Soporte: fn params i32/bool/void, slot/store/load, const/boolconst,
+// binop (+ - * / % < > <= >= == != && ||), brfalse/jump/label, call, ret.
+
+fn gc_recorta(s: str) -> str {
+    mut ini = 0;
+    let mut fin = s.len() - 1;
+    while ini < s.len() && (s.char_at(ini) == " " || s.char_at(ini) == "\t" || s.char_at(ini) == "\r") { ini = ini + 1; }
+    while fin >= ini && (s.char_at(fin) == " " || s.char_at(fin) == "\t" || s.char_at(fin) == "\r") { fin = fin - 1; }
+    if fin < ini { return ""; }
+    mut out: String = String::nuevo();
+    let mut i = ini;
+    while i <= fin { out.push_str(s.char_at(i)); i = i + 1; }
+    return out.to_str();
+}
+
+fn gc_empieza(s: str, pref: str) -> bool {
+    if s.len() < pref.len() { return false; }
+    let mut i = 0;
+    while i < pref.len() {
+        if s.char_at(i) != pref.char_at(i) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn gc_contiene(s: str, sub: str) -> bool {
+    if sub.len() == 0 { return true; }
+    if s.len() < sub.len() { return false; }
+    let mut i = 0;
+    while i + sub.len() <= s.len() {
+        let mut ok = true;
+        let mut j = 0;
+        while j < sub.len() {
+            if s.char_at(i + j) != sub.char_at(j) { ok = false; j = sub.len(); }
+            else { j = j + 1; }
+        }
+        if ok { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn gc_indice(s: str, sub: str) -> i32 {
+    if sub.len() == 0 { return 0; }
+    if s.len() < sub.len() { return -1; }
+    let mut i = 0;
+    while i + sub.len() <= s.len() {
+        let mut ok = true;
+        let mut j = 0;
+        while j < sub.len() {
+            if s.char_at(i + j) != sub.char_at(j) { ok = false; j = sub.len(); }
+            else { j = j + 1; }
+        }
+        if ok { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn gc_sub(s: str, ini: i32, fin: i32) -> str {
+    mut out: String = String::nuevo();
+    let mut i = ini;
+    while i < fin && i < s.len() {
+        if i >= 0 { out.push_str(s.char_at(i)); }
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn gc_reemplaza(s: str, viejo: str, nuevo: str) -> str {
+    if viejo.len() == 0 { return s; }
+    mut out: String = String::nuevo();
+    let mut i = 0;
+    while i < s.len() {
+        let mut ok = false;
+        if i + viejo.len() <= s.len() {
+            ok = true;
+            let mut j = 0;
+            while j < viejo.len() {
+                if s.char_at(i + j) != viejo.char_at(j) { ok = false; j = viejo.len(); }
+                else { j = j + 1; }
+            }
+        }
+        if ok { out.push_str(nuevo); i = i + viejo.len(); }
+        else { out.push_str(s.char_at(i)); i = i + 1; }
+    }
+    return out.to_str();
+}
+
+fn gc_tipo_c(t: str) -> str {
+    if t == "i32" { return "int32_t"; }
+    if t == "bool" { return "int32_t"; }
+    if t == "void" { return "void"; }
+    return "int32_t";
+}
+
+fn gc_es_label(s: str) -> bool {
+    if s.len() < 2 { return false; }
+    if s.char_at(0) != "." { return false; }
+    return s.char_at(s.len() - 1) == ":";
+}
+
+fn gc_nombre_label(s: str) -> str {
+    // ".L1:" -> "L1", ".L2" -> "L2"
+    if s.len() < 2 { return s; }
+    if s.char_at(s.len() - 1) == ":" {
+        return gc_sub(s, 1, s.len() - 1);
+    }
+    return gc_sub(s, 1, s.len());
+}
+
+fn gc_tmp(s: str) -> str {
+    // "%t1" -> "t1", "%p_a" -> "p_a"
+    if s.len() > 0 && s.char_at(0) == "%" { return gc_sub(s, 1, s.len()); }
+    return s;
+}
+fn gc_split2(s: str, sep: str) -> Vec<str> {
+    mut out: Vec<str> = Vec<str>::nuevo();
+    let pos = gc_indice(s, sep);
+    if pos < 0 { out.push(s); return out; }
+    out.push(gc_sub(s, 0, pos));
+    out.push(gc_sub(s, pos + sep.len(), s.len()));
+    return out;
+}
+
+fn gc_args_csv(s: str) -> Vec<str> {
+    mut out: Vec<str> = Vec<str>::nuevo();
+    mut cur: String = String::nuevo();
+    let mut i = 0;
+    while i < s.len() {
+        let ch = s.char_at(i);
+        if ch == "," {
+            let t = gc_recorta(cur.to_str());
+            if t != "" { out.push(t); }
+            cur = String::nuevo();
+        } else {
+            cur.push_str(ch);
+        }
+        i = i + 1;
+    }
+    let t = gc_recorta(cur.to_str());
+    if t != "" { out.push(t); }
+    return out;
+}
+
+fn gc_parsea_fn(linea: str) -> Vec<str> {
+    // devuelve [nombre, ret, params...como "tipo nombre"]
+    mut out: Vec<str> = Vec<str>::nuevo();
+    // fn nombre(args) -> ret {
+    let sin_fn = gc_recorta(gc_sub(linea, 2, linea.len()));
+    let ppar = gc_indice(sin_fn, "(");
+    let ppar2 = gc_indice(sin_fn, ")");
+    let nombre = gc_recorta(gc_sub(sin_fn, 0, ppar));
+    let args = gc_sub(sin_fn, ppar + 1, ppar2);
+    let resto = gc_recorta(gc_sub(sin_fn, ppar2 + 1, sin_fn.len()));
+    let mut ret = "void";
+    let pf = gc_indice(resto, "->");
+    if pf >= 0 {
+        let r = gc_recorta(gc_sub(resto, pf + 2, resto.len()));
+        let pl = gc_indice(r, "{");
+        if pl >= 0 { ret = gc_recorta(gc_sub(r, 0, pl)); }
+        else { ret = r; }
+    }
+    out.push(nombre);
+    out.push(ret);
+    let partes = gc_args_csv(args);
+    let mut i = 0;
+    while i < partes.len() {
+        out.push(partes[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn gc_emite_linea(out: &mut Vec<str>, linea: str) {
+    let s = gc_recorta(linea);
+    if s == "" || s == "{" || s == "}" { return; }
+    if gc_es_label(s) {
+        out.push(gc_nombre_label(s) + ":;");
+        return;
+    }
+    if gc_empieza(s, "slot ") {
+        // slot i32 %x
+        let rest = gc_recorta(gc_sub(s, 5, s.len()));
+        let sp = gc_indice(rest, " ");
+        let tipo = gc_tipo_c(gc_recorta(gc_sub(rest, 0, sp)));
+        let nombre = gc_tmp(gc_recorta(gc_sub(rest, sp + 1, rest.len())));
+        out.push("    " + tipo + " " + nombre + " = 0;");
+        return;
+    }
+    if gc_empieza(s, "store ") {
+        // store %x, %t1
+        let rest = gc_recorta(gc_sub(s, 6, s.len()));
+        let partes = gc_split2(rest, ",");
+        let dst = gc_tmp(gc_recorta(partes[0]));
+        let src = gc_tmp(gc_recorta(partes[1]));
+        out.push("    " + dst + " = " + src + ";");
+        return;
+    }
+    if gc_empieza(s, "brfalse ") {
+        // brfalse %t, .L2
+        let rest = gc_recorta(gc_sub(s, 8, s.len()));
+        let partes = gc_split2(rest, ",");
+        let cond = gc_tmp(gc_recorta(partes[0]));
+        let lbl = gc_nombre_label(gc_recorta(partes[1]));
+        out.push("    if (!" + cond + ") goto " + lbl + ";");
+        return;
+    }
+    if gc_empieza(s, "jump ") {
+        let lbl = gc_nombre_label(gc_recorta(gc_sub(s, 5, s.len())));
+        out.push("    goto " + lbl + ";");
+        return;
+    }
+    if gc_empieza(s, "ret ") {
+        let v = gc_tmp(gc_recorta(gc_sub(s, 4, s.len())));
+        out.push("    return " + v + ";");
+        return;
+    }
+    if s == "ret" {
+        out.push("    return;");
+        return;
+    }
+    // asignacion: %t = ...
+    let eq = gc_indice(s, " = ");
+    if eq > 0 {
+        let dst = gc_tmp(gc_recorta(gc_sub(s, 0, eq)));
+        let rhs = gc_recorta(gc_sub(s, eq + 3, s.len()));
+        if gc_empieza(rhs, "const ") {
+            out.push("    int32_t " + dst + " = " + gc_recorta(gc_sub(rhs, 6, rhs.len())) + ";");
+            return;
+        }
+        if gc_empieza(rhs, "boolconst ") {
+            out.push("    int32_t " + dst + " = " + gc_recorta(gc_sub(rhs, 10, rhs.len())) + ";");
+            return;
+        }
+        if gc_empieza(rhs, "load ") {
+            let src = gc_tmp(gc_recorta(gc_sub(rhs, 5, rhs.len())));
+            out.push("    int32_t " + dst + " = " + src + ";");
+            return;
+        }
+        if gc_empieza(rhs, "call ") {
+            let rest = gc_recorta(gc_sub(rhs, 5, rhs.len()));
+            let ppar = gc_indice(rest, "(");
+            let ppar2 = gc_indice(rest, ")");
+            let nom = gc_recorta(gc_sub(rest, 0, ppar));
+            let args = gc_args_csv(gc_sub(rest, ppar + 1, ppar2));
+            mut call: String = String::nuevo();
+            call.push_str("    int32_t "); call.push_str(dst); call.push_str(" = "); call.push_str(nom); call.push_str("(");
+            let mut i = 0;
+            while i < args.len() {
+                if i > 0 { call.push_str(", "); }
+                call.push_str(gc_tmp(gc_recorta(args[i])));
+                i = i + 1;
+            }
+            call.push_str(");");
+            out.push(call.to_str());
+            return;
+        }
+        // binop: %t = < %a, %b  o  %t = + %a, %b
+        let partes = gc_args_csv(gc_sub(rhs, 2, rhs.len()));
+        let op = gc_recorta(gc_sub(rhs, 0, 2));
+        // mejor: primer token es op
+        let mut sp1 = gc_indice(rhs, " ");
+        let op2 = gc_recorta(gc_sub(rhs, 0, sp1));
+        let rest2 = gc_recorta(gc_sub(rhs, sp1 + 1, rhs.len()));
+        let args2 = gc_args_csv(rest2);
+        if args2.len() == 2 {
+            let a = gc_tmp(gc_recorta(args2[0]));
+            let b = gc_tmp(gc_recorta(args2[1]));
+            out.push("    int32_t " + dst + " = (" + a + " " + op2 + " " + b + ");");
+            return;
+        }
+        out.push("    /* sin soporte: " + s + " */");
+        return;
+    }
+    // call void: call nombre(args)
+    if gc_empieza(s, "call ") {
+        let rest = gc_recorta(gc_sub(s, 5, s.len()));
+        let ppar = gc_indice(rest, "(");
+        let ppar2 = gc_indice(rest, ")");
+        let nom = gc_recorta(gc_sub(rest, 0, ppar));
+        let args = gc_args_csv(gc_sub(rest, ppar + 1, ppar2));
+        mut call: String = String::nuevo();
+        call.push_str("    "); call.push_str(nom); call.push_str("(");
+        let mut i = 0;
+        while i < args.len() {
+            if i > 0 { call.push_str(", "); }
+            call.push_str(gc_tmp(gc_recorta(args[i])));
+            i = i + 1;
+        }
+        call.push_str(");");
+        out.push(call.to_str());
+        return;
+    }
+    out.push("    /* sin soporte: " + s + " */");
+}
+
+fn gc_emite(ir: str) -> str {
+    mut out: Vec<str> = Vec<str>::nuevo();
+    out.push("#include <stdint.h>");
+    out.push("#include <stdbool.h>");
+    out.push("#include <stdio.h>");
+    out.push("#include <stdlib.h>");
+    out.push("");
+
+    // split lines
+    mut lineas: Vec<str> = Vec<str>::nuevo();
+    mut cur: String = String::nuevo();
+    let mut i = 0;
+    while i < ir.len() {
+        let ch = ir.char_at(i);
+        if ch == "\n" {
+            lineas.push(cur.to_str());
+            cur = String::nuevo();
+        } else if ch != "\r" {
+            cur.push_str(ch);
+        }
+        i = i + 1;
+    }
+    lineas.push(cur.to_str());
+
+    let mut li = 0;
+    while li < lineas.len() {
+        let l = gc_recorta(lineas[li]);
+        if gc_empieza(l, "fn ") {
+            let info = gc_parsea_fn(l);
+            let nombre = info[0];
+            let ret = gc_tipo_c(info[1]);
+            mut sig: String = String::nuevo();
+            let mut cname = nombre;
+            if nombre == "main" { cname = "genesis_main"; }
+            sig.push_str(ret); sig.push_str(" "); sig.push_str(cname); sig.push_str("(");
+            let mut pi = 2;
+            let mut first = true;
+            while pi < info.len() {
+                let p = gc_recorta(info[pi]);
+                // "a: i32"
+                let dp = gc_indice(p, ":");
+                if dp >= 0 {
+                    let pn = gc_recorta(gc_sub(p, 0, dp));
+                    let pt = gc_tipo_c(gc_recorta(gc_sub(p, dp + 1, p.len())));
+                    if !first { sig.push_str(", "); }
+                    sig.push_str(pt); sig.push_str(" "); sig.push_str(pn);
+                    first = false;
+                }
+                pi = pi + 1;
+            }
+            sig.push_str(") {");
+            out.push(sig.to_str());
+            li = li + 1;
+            while li < lineas.len() {
+                let l2 = gc_recorta(lineas[li]);
+                if l2 == "}" { out.push("}"); out.push(""); li = li + 1; break; }
+                gc_emite_linea(&mut out, lineas[li]);
+                li = li + 1;
+            }
+        } else {
+            li = li + 1;
+        }
+    }
+
+    out.push("int main(void) { return (int)genesis_main(); }");
+
+    mut s: String = String::nuevo();
+    let mut j = 0;
+    while j < out.len() {
+        s.push_str(out[j]);
+        s.push_str("\n");
+        j = j + 1;
+    }
+    return s.to_str();
+}
+
+fn main() -> i32 {
+    let ir = leer_fichero("stage1/casos_ir_c/_input.ir");
+    let c = gc_emite(ir);
+    println("{}", c);
+    return 0;
+}
