@@ -75,7 +75,11 @@ def compila_backend(salida=None):
            '-I', os.path.join(sdk, 'Include'),
            '-I', VK_DIR,
            BENCH_SRC, lib, '-luser32', '-lgdi32', '-o', exe]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    env = dict(os.environ)
+    comp_dir = os.path.dirname(compilador())
+    if comp_dir:
+        env['PATH'] = comp_dir + os.pathsep + env.get('PATH', '')
+    r = subprocess.run(cmd, capture_output=True, text=True, env=env)
     log = (r.stdout or '') + (r.stderr or '')
     if r.returncode != 0 or not os.path.isfile(exe):
         raise RuntimeError('compilacion Vulkan fallo:\n' + log)
