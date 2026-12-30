@@ -35,11 +35,11 @@ from gen_opt_ssa import (  # noqa: E402
     propaga_alias_ssa, aplica_egraph_ssa, resumen_ssa)
 from gen_verificador import verificar_ir  # noqa: E402
 
-GCC = r'C:\msys64\mingw64\bin\gcc.exe'
-CLANG = r'C:\Program Files\LLVM\bin\clang.exe'
-ENV = dict(os.environ)
-ENV['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
-               + ENV.get('PATH', ''))
+from gen_entorno import gcc_path, clang_path, path_de, path_con, entorno_toolchain, flags_libm  # noqa: E402
+GCC = gcc_path()
+CLANG = clang_path()
+from gen_entorno import entorno_toolchain  # noqa: E402
+ENV = entorno_toolchain()
 
 
 def prepara_ssa(fuente):
@@ -57,7 +57,7 @@ def compila_ejecuta(codigo, ext, compilador, nombre):
         exe = os.path.join(d, nombre + '.exe')
         with open(src, 'w', encoding='utf-8') as f:
             f.write(codigo)
-        r = subprocess.run([compilador, src, '-o', exe],
+        r = subprocess.run([compilador, src, '-o', exe] + flags_libm(),
                            capture_output=True, text=True, env=ENV)
         if r.returncode != 0:
             return None, 'compilacion: ' + (r.stderr or '')[:260]

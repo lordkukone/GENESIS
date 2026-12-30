@@ -1,0 +1,19 @@
+module t;
+struct P { x: i32, y: i32 }
+fn id<T>(x: T) -> T = x
+fn primero<A, B>(a: A, b: B) -> A = a
+fn suma<T>(a: T, b: T) -> T = a + b
+fn main() -> i32 {
+    let p = P { x: 5, y: 6 };
+    let q = id(p);
+    let a = [1, 2, 3];
+    let b = id(a);
+    let c = [10, 20];
+    let d = primero(c, q);
+    let e = primero(p, a);
+    let f = suma(1.5f32, 2.5f32);
+    if id(true) {
+        return q.y + b[2] + d[0] + e.x + (f as i32);
+    }
+    return 0;
+}

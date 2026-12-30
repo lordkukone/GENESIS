@@ -1,0 +1,7 @@
+module t;
+fn nada() -> void { }
+fn f<T>(x: T) = nada()
+fn main() -> i32 {
+    let a = f(1);
+    return 0;
+}

@@ -1,0 +1,13 @@
+module caso;
+
+fn suma(v: [i32; 3]) -> i32 {
+    return v[0] + v[1] + v[2];
+}
+
+fn main() -> i32 {
+    mut v = [2, 3, 4];
+    v[1] = 7;
+    v[2] += 5;
+    let x = [1, 2][0];
+    return v[0] + v[1] + v[2] + x + suma(v) - 3;
+}

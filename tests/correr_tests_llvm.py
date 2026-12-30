@@ -23,8 +23,9 @@ from gen_tipos import ErrorTipos, analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_llvm import llvm_de_ir  # noqa: E402
 from arnes import argumentos, esperado, panico_correcto, ubicacion_correcta  # noqa: E402
+from gen_entorno import clang_path, path_con, flags_libm  # noqa: E402
 
-CLANG = r'C:\Program Files\LLVM\bin\clang.exe'
+CLANG = clang_path()
 CARPETA = os.path.join(RAIZ, 'programas')
 
 REGRESIONES = [
@@ -143,8 +144,8 @@ def ejecuta_llvm(ll, prefijo, args=()):
         exe = os.path.join(d, 'p.exe')
         open(src, 'w', encoding='utf-8').write(ll)
         env = dict(os.environ)
-        env['PATH'] = r'C:\Program Files\LLVM\bin;' + env.get('PATH', '')
-        r = subprocess.run([CLANG, src, '-o', exe], capture_output=True, text=True, env=env)
+        env['PATH'] = path_con(CLANG, base=env.get('PATH', ''))
+        r = subprocess.run([CLANG, src, '-o', exe] + flags_libm(), capture_output=True, text=True, env=env)
         if r.returncode != 0:
             motivo = [l for l in (r.stderr or '').splitlines() if 'error' in l]
             return None, 'clang: ' + (motivo[0] if motivo else (r.stderr or 'fallo')[:100]), ''

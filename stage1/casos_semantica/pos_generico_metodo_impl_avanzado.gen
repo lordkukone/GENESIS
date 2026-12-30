@@ -1,0 +1,21 @@
+module t;
+struct P { x: i32 }
+impl P {
+    fn id<T>(self, x: T) -> T = x
+    fn suma<T>(self, x: T, y: T) -> T = x + y
+    fn con_self<T>(self, x: T) -> T = self.id(x)
+    fn usa<A, B>(self, a: A, b: B) -> A = a
+}
+fn main() -> i32 {
+    let p = P { x: 5 };
+    let a = p.id(3);
+    let b = p.id(true);
+    let c = p.suma(2, 4);
+    let d = p.suma(1.5f32, 2.5f32);
+    let e = p.con_self(7);
+    let f = p.usa(9, false);
+    if b {
+        return a + c + (d as i32) + e + f + p.x;
+    }
+    return 0;
+}

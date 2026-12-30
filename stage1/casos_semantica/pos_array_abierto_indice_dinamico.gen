@@ -1,0 +1,15 @@
+module t;
+fn busca(a: [i32], k: i32) -> i32 {
+    mut r = 0;
+    for i in 0..4 {
+        if i == k {
+            r = a[i];
+        }
+    }
+    return r;
+}
+fn main() -> i32 {
+    let a: [i32; 4] = [5, 6, 7, 8];
+    let k = 2;
+    return busca(a, k);
+}

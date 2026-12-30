@@ -1,0 +1,10 @@
+module t;
+struct P { x: i32 }
+impl P {
+    fn id<T>(self, x: T) -> T = x
+}
+fn main() -> i32 {
+    let p = P { x: 1 };
+    let f = p.id;
+    return f(2);
+}

@@ -27,9 +27,10 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
 from gen_parser import parsear  # noqa: E402
 from gen_cuda import busca_gpu, genera_cuda  # noqa: E402
+from gen_entorno import nvcc_path, vcvars_path  # noqa: E402
 
-VCVARS = r'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat'
-NVCC = r'C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.4\bin\nvcc.exe'
+NVCC = nvcc_path()
+VCVARS = vcvars_path()
 CUDA_DIR = os.path.join(RAIZ, 'src', 'backends', 'cuda')
 BUILD = os.path.join(RAIZ, 'src', 'compiler', 'genesis_build.py')
 PROGRAMA_GPU = os.path.join(RAIZ, 'tests', 'programas', 'gpu_vec.gen')
@@ -51,15 +52,20 @@ def check(cond, nombre, detalle=''):
 
 def compila_con_nvcc(d, fuente, nombre_exe):
     exe = os.path.join(d, nombre_exe)
-    bat = os.path.join(d, 'build.bat')
-    with open(bat, 'w', encoding='utf-8') as f:
-        f.write('@echo off\r\n')
-        f.write('call "%s"\r\n' % VCVARS)
-        f.write('"%s" -std=c++17 -O3 -arch=sm_120 -I "%s" "%s" -o "%s"\r\n' % (
-            NVCC, CUDA_DIR, fuente, exe))
-        f.write('exit /b %errorlevel%\r\n')
-    r = subprocess.run(['cmd', '/c', bat], capture_output=True, text=True,
-                       encoding='utf-8', errors='replace', timeout=300)
+    if os.name == 'nt':
+        bat = os.path.join(d, 'build.bat')
+        with open(bat, 'w', encoding='utf-8') as f:
+            f.write('@echo off\r\n')
+            f.write('call "%s"\r\n' % VCVARS)
+            f.write('"%s" -std=c++17 -O3 -arch=sm_120 -I "%s" "%s" -o "%s"\r\n' % (
+                NVCC, CUDA_DIR, fuente, exe))
+            f.write('exit /b %errorlevel%\r\n')
+        r = subprocess.run(['cmd', '/c', bat], capture_output=True, text=True,
+                           encoding='utf-8', errors='replace', timeout=300)
+    else:
+        r = subprocess.run([NVCC, '-std=c++17', '-O3', '-arch=sm_120', '-I', CUDA_DIR,
+                            fuente, '-o', exe], capture_output=True, text=True,
+                           encoding='utf-8', errors='replace', timeout=300)
     return exe, r
 
 
@@ -71,7 +77,8 @@ def parse_json(salida):
 
 
 def hay_gpu():
-    if not (os.path.isfile(VCVARS) and os.path.isfile(NVCC)):
+    nvcc_ok = bool(shutil.which(NVCC) or os.path.isfile(NVCC))
+    if not nvcc_ok or (os.name == 'nt' and not VCVARS):
         return False
     try:
         r = subprocess.run(['nvidia-smi', '-L'], capture_output=True, text=True, timeout=20)

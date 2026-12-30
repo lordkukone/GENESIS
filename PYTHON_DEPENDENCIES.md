@@ -23,7 +23,7 @@ servicios externos. Se usa solo la biblioteca estándar de Python 3.12.9:
 | Tests de regresión | `tests/correr_*.py`, `tests/paridad_buffy.py` | Python ejecuta el compilador y compara resultados |
 | Stage1 | `stage1/*.gen` | **Para compilar/ejecutar Stage1 hoy se necesita `src/tools/gen_cli.py` Python**; los `.gen` no son ejecutables sin Stage0 |
 | Paridad Stage1 | `stage1/paridad_*.py` | Ejecutan `gen_cli.py`, importan módulos Python de `src/` como referencia y comparan |
-| Generador de pipeline | `stage1/genera_pipeline.py` | Script Python imprescindible para regenerar `stage1/gen_pipeline.gen` |
+| Generador de pipeline | `stage1/genera_pipeline.gen`, `stage1/pipeline_glue.txt` | Generador oficial en GENESIS (se ejecuta con `gen_cli.py`); `stage1/genera_pipeline.py` queda solo como oraculo Python opcional de paridad en `paridad_genera_pipeline.py` |
 | Corpus/goldens | `tests/paridad_buffy.py`, `tests/golden_buffy_*.json` | Python calcula/verifica la referencia |
 
 ## 3. Dependencias nativas permitidas (toolchain explícito)
@@ -43,18 +43,22 @@ servicios externos. Se usa solo la biblioteca estándar de Python 3.12.9:
    de backends (`genesis_build.py`, `gen_opencl.py`, etc.).
 2. Los comparadores `stage1/paridad_*.py` importan módulos de `src/` como
    oráculo; sirven mientras no se elimine la referencia Python.
-3. `stage1/gen_pipeline.gen` se genera con `genera_pipeline.py`; si se edita un
-   port hay que regenerar con Python (deuda de bootstrap).
-4. Los ports Stage1 leen rutas absolutas `G:/GENESIS/...` incrustadas en `.gen`;
-   una máquina limpia falla aunque tenga el ejecutable.
+3. `stage1/gen_pipeline.gen` se regenera con el generador GENESIS
+   `stage1/genera_pipeline.gen` (ejecutado con `gen_cli.py`) y el GLUE unico en
+   `stage1/pipeline_glue.txt`; `genera_pipeline.py` ya no es necesario para
+   construir Stage1 y solo se usa como oraculo opcional de paridad.
+4. Los ports Stage1 leían rutas absolutas de máquina incrustadas en `.gen`;
+   una máquina limpia fallaba aunque tuviera el ejecutable. Corregido en el
+   Bloque 0: usan rutas relativas al repositorio.
 
 ## 5. Qué eliminar al completar la migración
 
 - El camino crítico `texto .gen -> Python -> IR -> C/LLVM -> gcc/clang`.
 - Toda invocación a `sys.executable`, `python` o scripts `.py` desde el
   compilador final.
-- La dependencia de `genera_pipeline.py` para construir el compilador Stage1
-  (integrar el pipeline en fuente GENESIS mantenida).
+- La dependencia del oraculo Python `genera_pipeline.py` en
+  `paridad_genera_pipeline.py` cuando el pipeline generado quede congelado por
+  goldens; el generador oficial ya es `stage1/genera_pipeline.gen`.
 - El oráculo Python para aceptar un módulo: sustituir por goldens/regresiones
   permanentes cuando el módulo esté portado y congelado.
 - Los scripts Python imprescindibles para construir/ejecutar Stage1.

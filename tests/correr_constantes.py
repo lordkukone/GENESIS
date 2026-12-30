@@ -33,11 +33,11 @@ from gen_c import c_de_ir  # noqa: E402
 from gen_llvm import llvm_de_ir  # noqa: E402
 from gen_ssa import a_ssa  # noqa: E402
 
-GCC = r'C:\msys64\mingw64\bin\gcc.exe'
-CLANG = r'C:\Program Files\LLVM\bin\clang.exe'
-ENTORNO = dict(os.environ)
-ENTORNO['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
-                   + ENTORNO.get('PATH', ''))
+from gen_entorno import gcc_path, clang_path, path_de, path_con, entorno_toolchain, flags_libm  # noqa: E402
+GCC = gcc_path()
+CLANG = clang_path()
+from gen_entorno import entorno_toolchain  # noqa: E402
+ENTORNO = entorno_toolchain()
 
 SEMANTICA_MAL = [
     ('array_indice_suma', '''module t;
@@ -809,7 +809,7 @@ def _compila_y_ejecuta(compilador, fuente, ext, d, prefijo):
     src = os.path.join(d, prefijo + ext)
     exe = os.path.join(d, prefijo + '.exe')
     open(src, 'w', encoding='utf-8').write(fuente)
-    r = subprocess.run([compilador, src, '-o', exe], capture_output=True, text=True, env=ENTORNO)
+    r = subprocess.run([compilador, src, '-o', exe] + flags_libm(), capture_output=True, text=True, env=ENTORNO)
     if r.returncode != 0:
         raise RuntimeError('compilacion: ' + (r.stderr or r.stdout or '')[:400])
     r = subprocess.run([exe], input='', capture_output=True, text=True)

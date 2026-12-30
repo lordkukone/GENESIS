@@ -7,6 +7,7 @@ Devuelve rutas de ejecutable y carpeta de shaders compilados.
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -20,20 +21,15 @@ def sdk_dir():
         p = os.environ.get(k)
         if p and os.path.isfile(os.path.join(p, 'Include', 'vulkan', 'vulkan.h')):
             return p
-    for p in (r'C:\VulkanSDK\1.4.363.0',):
-        if os.path.isfile(os.path.join(p, 'Include', 'vulkan', 'vulkan.h')):
-            return p
-    raise RuntimeError('no encuentro Vulkan SDK')
+    raise RuntimeError('no encuentro Vulkan SDK (defina VULKAN_SDK o VK_SDK_PATH)')
 
 
 def compilador():
-    for name in ('g++',):
-        p = shutil.which(name)
-        if p:
-            return p
-    for p in (r'C:\msys64\mingw64\bin\g++.exe', r'C:\msys64\ucrt64\bin\g++.exe'):
-        if os.path.isfile(p):
-            return p
+    sys.path.insert(0, os.path.join(RAIZ, 'src'))
+    from gen_entorno import gxx_path
+    p = gxx_path()
+    if shutil.which(p) or os.path.isfile(p):
+        return p
     raise RuntimeError('no encuentro g++ para compilar Vulkan')
 
 

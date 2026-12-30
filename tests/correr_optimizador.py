@@ -34,7 +34,8 @@ from gen_opt_ssa import (  # noqa: E402
     propaga_alias_ssa)
 from gen_verificador import ErrorIR, exige_ir_valida, verificar_ir  # noqa: E402
 
-GCC = r'C:\msys64\mingw64\bin\gcc.exe'
+from gen_entorno import gcc_path, clang_path, path_de, path_con, entorno_toolchain, flags_libm  # noqa: E402
+GCC = gcc_path()
 
 
 def ir_de(fuente):
@@ -351,7 +352,7 @@ fn main() -> i32 {
         ruta = os.path.join(d, 'p.gen')
         open(ruta, 'w', encoding='utf-8').write(fuente)
         env = dict(os.environ)
-        env['PATH'] = r'C:\\msys64\\mingw64\\bin;' + env.get('PATH', '')
+        env['PATH'] = path_con(GCC, base=env.get('PATH', ''))
         r = subprocess.run([sys.executable, os.path.join(SRC, 'compiler', 'gen_c.py'), ruta],
                            capture_output=True, text=True, encoding='utf-8',
                            errors='replace', env=env)
@@ -477,8 +478,8 @@ def ejecuta_c_optimizada(opt):
         exe = os.path.join(d, 'p.exe')
         open(src, 'w', encoding='utf-8').write(c)
         env = dict(os.environ)
-        env['PATH'] = r'C:\msys64\mingw64\bin;' + env.get('PATH', '')
-        r = subprocess.run([GCC, src, '-o', exe], capture_output=True, text=True, env=env)
+        env['PATH'] = path_de(GCC) + os.pathsep + env.get('PATH', '')
+        r = subprocess.run([GCC, src, '-o', exe] + flags_libm(), capture_output=True, text=True, env=env)
         if r.returncode != 0:
             return False, 'gcc: ' + (r.stderr or '')[:300]
         r = subprocess.run([exe], capture_output=True, text=True)

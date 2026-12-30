@@ -32,9 +32,13 @@ fijos y tuplas, cache de especializaciones, recursion, `void` y anotaciones
 locales con el parametro de tipo), y structs genericos (literal, inferencia,
 anotacion, acceso a campos, match), enums genericos (constructores unit/tupla/
 struct, inferencia, anotacion, match exhaustivo y recursion) y metodos
-genericos en `impl` y traits. No incluye arrays abiertos en parametros/retorno,
-traits genericos de tipo, referencias, ownership, prestamos, lifetimes ni
-closures.
+genericos en `impl` y traits, arrays de longitud abierta en parametros/retorno
+(especializacion por longitud), tipos `fn(...) -> ...` y callbacks con arrays
+abiertos, y funciones genericas con retorno inferido en cuerpo de expresion.
+No incluye traits genericos de tipo, referencias, ownership, prestamos,
+lifetimes ni closures.
+
+Estado: TOTAL=355 FALLOS=0 POSITIVOS=126 NEGATIVAS=229.
 
 Comando exacto: PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_semantica.py
 """

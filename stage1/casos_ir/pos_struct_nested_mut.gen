@@ -1,0 +1,11 @@
+module caso;
+
+struct Punto { x: i32, y: i32 }
+struct Linea { a: Punto, b: Punto }
+
+fn main() -> i32 {
+    mut l = Linea { a: Punto { x: 1, y: 2 }, b: Punto { x: 3, y: 4 } };
+    l.a.x = 7;
+    l.b.y += 5;
+    return l.a.x + l.b.y;
+}

@@ -1,0 +1,12 @@
+module caso;
+
+fn main() -> i32 {
+    mut s = 0;
+    let n = 6;
+    for i in 0..n {
+        if i == 2 { continue; }
+        if i == 5 { break; }
+        s += i;
+    }
+    return s;
+}

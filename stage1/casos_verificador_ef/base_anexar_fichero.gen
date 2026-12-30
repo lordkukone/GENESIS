@@ -1,0 +1,7 @@
+module efver;
+
+fn anexa(ruta: str, texto: str) -> i32 = __rt_fs_anexar(ruta, texto)
+fn main() -> i32 {
+    let anadidos = anexa("datos.txt", "hola");
+    return anadidos;
+}

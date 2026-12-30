@@ -1,0 +1,6 @@
+module t;
+fn junto<T>(a: T, b: T) -> T = a
+fn main() -> i32 {
+    let x = junto([1, 2], [1, 2, 3]);
+    return x[0];
+}

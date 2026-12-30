@@ -1,0 +1,14 @@
+module t;
+struct P { x: i32 }
+fn id<T>(x: T) -> T = x
+impl P {
+    fn aplica<T>(self, x: T) -> T = id(x)
+    fn segundo<T>(self, x: T) -> i32 = x[1]
+}
+fn main() -> i32 {
+    let p = P { x: 1 };
+    let a = [10, 20, 30];
+    let b = p.aplica(a);
+    let c = p.aplica(p);
+    return b[1] + p.segundo(b) + c.x;
+}

@@ -19,7 +19,14 @@ sys.path.insert(0, SRC)
 from gen_entorno import gcc_path  # noqa: E402
 
 CLI = os.path.join(SRC, 'tools', 'gen_cli.py')
-OBJETIVOS = ['bucle_for.gen', 'bool_fn.gen', 'bucle_while.gen']
+OBJETIVOS = [
+    'bucle_for.gen', 'bool_fn.gen', 'bucle_while.gen', 'bitops.gen',
+    'condicional.gen', 'funcion.gen', 'logicos.gen', 'char_literal.gen',
+    'cortocircuito.gen', 'else_if.gen', 'llamada_simple.gen', 'negativos.gen',
+    'resta_asig.gen', 'suma_directa.gen', 'unario_not.gen', 'while_if.gen',
+    'anidado.gen', 'break_gen.gen', 'continue_gen.gen', 'assert_ok.gen',
+    'tipos_anotados.gen',
+]
 
 
 def _ejecuta(prog, args, timeout=600):

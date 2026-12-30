@@ -146,6 +146,16 @@
     "diag_ssa": [],
     "opt": null
   },
+  "verificador_ef/ok_anexar_fichero.ssa": {
+    "diag_opt": null,
+    "diag_ssa": [],
+    "opt": null
+  },
+  "verificador_ef/ok_borrar_fichero.ssa": {
+    "diag_opt": null,
+    "diag_ssa": [],
+    "opt": null
+  },
   "verificador_ef/ok_escribir_fichero.ssa": {
     "diag_opt": null,
     "diag_ssa": [],

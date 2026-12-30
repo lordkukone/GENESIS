@@ -1,0 +1,9 @@
+module t;
+struct Caja<T> { valor: T }
+fn main() -> i32 {
+    let c: Caja<Option<i32>> = Caja { valor: Some(6) };
+    match c.valor {
+        Some(x) => return x,
+        None => return 0,
+    }
+}

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # GENESIS - backend WebGL1 (v0): gpu(cuda) for simple -> HTML + GLSL ES 1.00 (render a textura float)
-import os, re, subprocess, sys, tempfile
+import os, re, shutil, subprocess, sys, tempfile
 
 HTML = r"""<!doctype html><meta charset="utf-8"><body><pre id="out"></pre><script>
 const W=@W@, H=@H@, N=W*H;
@@ -32,7 +32,14 @@ out.textContent += 'fb='+(st===36053?'COMPLETE':'0x'+st.toString(16))+' WEBGL1 r
 }
 </script></body>"""
 
-CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+def _chrome_path():
+    p = os.environ.get('GENESIS_CHROME') or shutil.which('chrome') or shutil.which('google-chrome') or shutil.which('chromium')
+    if p:
+        return p
+    base = os.environ.get('ProgramFiles', '')
+    return os.path.join(base, 'Google', 'Chrome', 'Application', 'chrome.exe') if base else 'chrome'
+
+CHROME = _chrome_path()
 
 def genera_webgl1_de_fuente(texto, desc=None):
     n = 1048576

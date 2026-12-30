@@ -41,9 +41,8 @@ from gen_cuda import (  # noqa: E402
     busca_gpu, genera_cuda, genera_cuda_desde_ir)
 from correr_diferencial import compara_vias  # noqa: E402
 
-ENV = dict(os.environ)
-ENV['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
-               + ENV.get('PATH', ''))
+from gen_entorno import entorno_toolchain  # noqa: E402
+ENV = entorno_toolchain()
 
 
 def prepara(fuente):

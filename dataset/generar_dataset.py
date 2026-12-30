@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
 """Genera el dataset de instruccion para la LoRA de GENESIS.
 Fuentes: tests/programas/*.gen (con su resultado esperado) y docs.
-Salida: G:\\GENESIS\\dataset\\dataset.jsonl (formato chat para unsloth)
+Salida: dataset/dataset.jsonl (formato chat para unsloth)
 """
 import json
 import os
 import re
 
-RAIZ = r'G:\GENESIS'
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROGS = os.path.join(RAIZ, 'tests', 'programas')
 DOCS = os.path.join(RAIZ, 'docs')
 SALIDA = os.path.join(RAIZ, 'dataset')

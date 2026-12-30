@@ -1,6 +1,6 @@
 # GENESIS — Auditoría y plan de arquitectura 10/10
 
-> **Nota de estado (30/12/2026):** documento histórico de la medición Stage0 del 28/12/2026; las menciones a "32/32 suites en verde" o "medición actual" son históricas y no el estado de Stage1. Estado actual: Stage1 **3/108** (`MARCADOR_STAGE1.md`), Bloque 0 aplicado y CI Windows/Linux aún no ejecutado en GitHub Actions; ver `README.md`.
+> **Nota de estado (30/12/2026):** documento histórico de la medición Stage0 del 28/12/2026; las menciones a "32/32 suites en verde" o "medición actual" son históricas y no el estado de Stage1. Estado actual: Stage1 **21/108** (`MARCADOR_STAGE1.md`), Bloque 0 aplicado y CI Windows/Linux aún no ejecutado en GitHub Actions; ver `README.md`.
 
 Fecha: 23/12/2026 · Rama de trabajo: `buffy/p0-ssa-completa` (base `feat/genesis-arquitectura-10`)
 

@@ -22,9 +22,11 @@ import tempfile
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+sys.path.insert(0, os.path.join(RAIZ, 'tests'))
+from gen_entorno import nvcc_path, vcvars_path  # noqa: E402
 
-VCVARS = r'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat'
-NVCC = r'C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.4\bin\nvcc.exe'
+NVCC = nvcc_path()
+VCVARS = vcvars_path()
 CUDA_DIR = os.path.join(RAIZ, 'src', 'backends', 'cuda')
 TENSOR_DIR = os.path.join(RAIZ, 'src', 'backends', 'tensor')
 MATMUL_DOBLEBUFFER = os.path.join(TENSOR_DIR, 'matmul_doblebuffer.cu')
@@ -107,15 +109,22 @@ def prueba_fuentes():
 
 def compila_con_nvcc(d, fuente, nombre_exe, libs=''):
     exe = os.path.join(d, nombre_exe)
-    bat = os.path.join(d, 'build.bat')
-    with open(bat, 'w', encoding='utf-8') as f:
-        f.write('@echo off\r\n')
-        f.write('call "%s"\r\n' % VCVARS)
-        f.write('"%s" -std=c++17 -O3 -arch=sm_120 -I "%s" "%s" -o "%s" %s\r\n' % (
-            NVCC, CUDA_DIR, fuente, exe, libs))
-        f.write('exit /b %errorlevel%\r\n')
-    r = subprocess.run(['cmd', '/c', bat], capture_output=True, text=True,
-                       encoding='utf-8', errors='replace', timeout=300)
+    if os.name == 'nt':
+        bat = os.path.join(d, 'build.bat')
+        with open(bat, 'w', encoding='utf-8') as f:
+            f.write('@echo off\r\n')
+            f.write('call "%s"\r\n' % VCVARS)
+            f.write('"%s" -std=c++17 -O3 -arch=sm_120 -I "%s" "%s" -o "%s" %s\r\n' % (
+                NVCC, CUDA_DIR, fuente, exe, libs))
+            f.write('exit /b %errorlevel%\r\n')
+        r = subprocess.run(['cmd', '/c', bat], capture_output=True, text=True,
+                           encoding='utf-8', errors='replace', timeout=300)
+    else:
+        cmd = [NVCC, '-std=c++17', '-O3', '-arch=sm_120', '-I', CUDA_DIR, fuente, '-o', exe]
+        if libs:
+            cmd.extend(libs.split())
+        r = subprocess.run(cmd, capture_output=True, text=True,
+                           encoding='utf-8', errors='replace', timeout=300)
     return exe, r
 
 
@@ -140,7 +149,8 @@ def compila(d, fuente, nombre_exe, nombre_prueba, libs=''):
 
 
 def hay_nvcc():
-    return os.path.isfile(VCVARS) and os.path.isfile(NVCC)
+    nvcc_ok = bool(shutil.which(NVCC) or os.path.isfile(NVCC))
+    return nvcc_ok and (os.name != 'nt' or bool(VCVARS))
 
 
 def hay_gpu():
@@ -286,6 +296,10 @@ def compara_con_cublas(muestras, refs):
 
 
 def main():
+    if os.environ.get('GENESIS_SIN_GPU') == '1':
+        print('SKIP: matmul GPU omitida explicitamente por GENESIS_SIN_GPU=1')
+        print('\nMatmul GPU: 0 pruebas · 0 fallos')
+        return 0
     fuentes_ok = prueba_fuentes()
     if not hay_gpu():
         print('SKIP: no hay nvcc/GPU disponible en esta maquina')

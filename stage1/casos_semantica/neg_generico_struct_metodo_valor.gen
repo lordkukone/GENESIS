@@ -1,0 +1,10 @@
+module t;
+struct Caja<T> { v: T }
+impl Caja<T> {
+    fn get<U>(self, x: U) -> U = x
+}
+fn main() -> i32 {
+    let c = Caja { v: 1 };
+    let f = c.get;
+    return f(2);
+}

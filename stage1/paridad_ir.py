@@ -5,8 +5,11 @@ Subconjunto minimo: funciones libres con parametros/retorno i32, bool o void,
 locales (`let`/`let mut`/`mut`), asignacion y asignacion compuesta, llamadas a
 funciones libres, aritmetica y comparaciones i32, operadores de bits,
 booleanos (`true`/`false`, `!`, `&&`, `||`), `return`, `if`/`else`, `while`,
-`break` y `continue`. No incluye structs, arrays, tuplas, enums, `match`,
-`for`, metodos, referencias, casts, floats, strings, closures ni genericos.
+`break`, `continue`, `for`, structs no genericos (declaracion, literal,
+lectura/escritura de campo, parametros y anidados), arrays fijos (literal,
+indice, asignacion, parametros), strings, `assert`, `panic`, `ifexpr` y
+`match` de literales/comodin. No incluye tuplas, enums/`match` de patrones,
+metodos, referencias, casts, floats, closures ni genericos.
 
 El oraculo Python ejecuta `parsear` + `analiza` + `a_ir` (y
 `parsear_archivo` + `analiza` + `a_ir` para los casos `enlace_*` de

@@ -17,18 +17,18 @@ toolchain.
   reescribir el artefacto generado como fuente, de forma determinista (dos
   ejecuciones y paridad byte a byte con el oraculo Python). Medido el
   30/12/2026: `gen_pipeline.gen` tiene 566 funciones (incluido `main`), 14219
-  lineas y 513527 bytes; `paridad_genera_pipeline.py` da `TOTAL=6 FALLOS=0`
+  lineas y 513647 bytes; `paridad_genera_pipeline.py` da `TOTAL=6 FALLOS=0`
   (deriva, determinismo y paridad GENESIS==Python de `gen_pipeline.gen` y de
   `gen_opt_ssa.gen` completos, base sin modificar y restauracion de ambos
   artefactos) y `paridad_pipeline.py` da `TOTAL=21 FALLOS=0`,
   `NEGATIVAS=12/12`. SHA-256 vigentes: `gen_pipeline.gen` =
-  `b16bb23d54c264be98540e2710a8a8e1e2b3387c0a3c7bf07e8729fa3446ae8a`,
+  `0286b5859a4daefbaded8b21928e006f8167fa4c9b28fb44d59cf38aa315321d`,
   `gen_opt_ssa_base.gen` =
   `0bf3f54c70c93ac9cdc7405aee49d9e92f1edcaf8e84a36f128e124f8881e6d3`,
   `gen_opt_ssa.gen` =
   `8cf223bb956d133b09d958e579299ff3c80b777e5863636248ff23265f897e6e`
   y bloque de verificador embebido =
-  `df429bfb8a7b8f8d9df3d7e4a70621c7a7dd0b9fbd29ce2daa4cf43605830cc3`.
+  `1634943742f8693b8701e52f9b43c8f378ad4c00eebad5efec918d030e9b4272`.
 - `PYTHONDONTWRITEBYTECODE=1` evita `.pyc` durante compilaciones/paridades.
 - Los ports y goldens se comparan con diferencia exacta (texto y JSON).
 - `stage1/gen_tipos_ir.gen` produce las mismas cadenas que `nombre_tipo`,

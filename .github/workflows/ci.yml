@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  suites:
+    name: ${{ matrix.os }} · Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        python: ['3.12']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Instalar toolchain (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc g++ clang lld
+
+      - name: Instalar toolchain (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-clang
+          path-type: inherit
+
+      - name: Comprobar compiladores
+        run: |
+          python -c "import sys; sys.path.insert(0, 'src'); from gen_entorno import gcc_path, clang_path; print('gcc:', gcc_path()); print('clang:', clang_path())"
+          gcc --version
+          clang --version
+
+      - name: Suites Windows y Linux (matmul GPU omitida sin GPU)
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+          PYTHONIOENCODING: utf-8
+          GENESIS_SIN_GPU: '1'
+        run: python tests/correr_suites.py --verbose
+
+      - name: Resumen de suites
+        if: always()
+        run: python -c "import json, pathlib; p = pathlib.Path('tests/.suites_resultado.json'); print(p.read_text(encoding='utf-8') if p.exists() else 'sin resumen json')"

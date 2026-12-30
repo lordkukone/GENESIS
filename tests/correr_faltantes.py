@@ -46,9 +46,11 @@ from gen_format import formatea  # noqa: E402
 from gen_lsp import diagnosticos_lsp, _palabra_en_posicion  # noqa: E402
 
 CLI = os.path.join(TOOLS, 'gen_cli.py')
-GCC = r'C:\msys64\mingw64\bin\gcc.exe'
-PATH_GCC = r'C:\msys64\mingw64\bin'
-PATH_CLANG = r'C:\Program Files\LLVM\bin'
+from gen_entorno import gcc_path, clang_path, path_de, path_con, entorno_toolchain, flags_libm  # noqa: E402
+GCC = gcc_path()
+CLANG = clang_path()
+PATH_GCC = path_de(GCC)
+PATH_CLANG = path_de(CLANG)
 
 
 def _compila_c(ir, exe):
@@ -58,8 +60,8 @@ def _compila_c(ir, exe):
         fuente = os.path.join(d, 'p.c')
         open(fuente, 'w', encoding='utf-8').write(c_de_ir(ir))
         env = dict(os.environ)
-        env['PATH'] = PATH_GCC + ';' + env.get('PATH', '')
-        r = subprocess.run([GCC, fuente, '-O2', '-o', exe],
+        env['PATH'] = PATH_GCC + os.pathsep + env.get('PATH', '')
+        r = subprocess.run([GCC, fuente, '-O2', '-o', exe] + flags_libm(),
                            capture_output=True, text=True, env=env)
         return r.returncode == 0, r.stderr or r.stdout
     finally:

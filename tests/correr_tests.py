@@ -22,7 +22,8 @@ from gen_ir import a_ir  # noqa: E402
 from gen_c import c_de_ir  # noqa: E402
 from arnes import argumentos, esperado, panico_correcto, ubicacion_correcta  # noqa: E402
 
-GCC = r'C:\msys64\mingw64\bin\gcc.exe'
+from gen_entorno import gcc_path, clang_path, path_de, path_con, entorno_toolchain, flags_libm  # noqa: E402
+GCC = gcc_path()
 CARPETA = os.path.join(RAIZ, 'programas')
 
 
@@ -49,8 +50,8 @@ def corre_uno(ruta):
     exe = os.path.join(d, 'p.exe')
     open(src, 'w', encoding='utf-8').write(c)
     env = dict(os.environ)
-    env['PATH'] = r'C:\msys64\mingw64\bin;' + env.get('PATH', '')
-    r = subprocess.run([GCC, src, '-o', exe], capture_output=True, text=True, env=env)
+    env['PATH'] = path_con(GCC, base=env.get('PATH', ''))
+    r = subprocess.run([GCC, src, '-o', exe] + flags_libm(), capture_output=True, text=True, env=env)
     if r.returncode != 0:
         return False, 'gcc: ' + (r.stderr or '')[:300]
     r = subprocess.run([exe] + argumentos(texto), capture_output=True, text=True)

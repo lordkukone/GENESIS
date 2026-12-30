@@ -26,8 +26,9 @@ from gen_llvm import llvm_de_ir  # noqa: E402
 from gen_opt_ssa import optimiza_ssa  # noqa: E402
 from arnes import argumentos, esperado, panico_correcto, ubicacion_correcta  # noqa: E402
 
-GCC = r'C:\msys64\mingw64\bin\gcc.exe'
-CLANG = r'C:\Program Files\LLVM\bin\clang.exe'
+from gen_entorno import gcc_path, clang_path, path_de, path_con, entorno_toolchain, flags_libm  # noqa: E402
+GCC = gcc_path()
+CLANG = clang_path()
 CARPETA = os.path.join(RAIZ, 'programas')
 
 
@@ -35,7 +36,7 @@ def compila_y_ejecuta(compilador, fuente, nombre, ext, d, env, args=()):
     src = os.path.join(d, nombre + ext)
     exe = os.path.join(d, nombre + '.exe')
     open(src, 'w', encoding='utf-8').write(fuente)
-    r = subprocess.run([compilador, src, '-o', exe], capture_output=True, text=True, env=env)
+    r = subprocess.run([compilador, src, '-o', exe] + flags_libm(), capture_output=True, text=True, env=env)
     if r.returncode != 0:
         motivo = [l for l in (r.stderr or '').splitlines() if 'error' in l]
         raise RuntimeError('compilacion: ' + (motivo[0] if motivo else (r.stderr or '')[:120]))
@@ -97,7 +98,7 @@ def regresion_argv_real(env):
 
 def main():
     env = dict(os.environ)
-    env['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;' + env.get('PATH', ''))
+    env['PATH'] = path_con(GCC, CLANG, base=env.get('PATH', ''))
     fallos = 0
     total = 0
     iguales = 0

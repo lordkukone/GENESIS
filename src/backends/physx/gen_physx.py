@@ -63,16 +63,23 @@ int main() {
 '''
 
 
-RAIZ_P = r"G:\descargas\PhysX"
+_SRC = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+if _SRC not in sys.path:
+    sys.path.insert(0, _SRC)
+from gen_entorno import vcvars_path  # noqa: E402
+RAIZ_P = os.environ.get('GENESIS_PHYSX_DIR', '')
 INC = os.path.join(RAIZ_P, "physx", "include")
 LIB = os.path.join(RAIZ_P, "physx", "lib", "bin", "win.x86_64.vc143.md", "release")
-VCV = r"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
+VCV = vcvars_path()
 LIBS_CPU = ["PhysX_64.lib", "PhysXCommon_64.lib", "PhysXFoundation_64.lib", "PhysXExtensions_static_64.lib"]
 LIBS_GPU = LIBS_CPU + ["PhysXCudaContextManager_static_64.lib", "PhysXGpu_64.lib"]
 
 def main(argv):
     if len(argv) < 2:
         print("uso: gen_physx.py prog.gen [--gpu]"); return 2
+    if not RAIZ_P or not VCV:
+        print('physx: defina GENESIS_PHYSX_DIR y GENESIS_VCVARS (o instale Visual Studio)')
+        return 2
     texto = open(argv[1], encoding="utf-8").read()
     es_gpu = ("--gpu" in argv) or ("physx_gpu" in texto)
     codigo = GPU if es_gpu else CPU
@@ -85,7 +92,7 @@ def main(argv):
     r = subprocess.run(cmd, shell=True, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
     if r.returncode != 0:
         sys.stderr.write(((r.stdout or "") + (r.stderr or ""))[-600:]); return 1
-    env = dict(os.environ); env["PATH"] = LIB + ";" + env.get("PATH", "")
+    env = dict(os.environ); env["PATH"] = LIB + os.pathsep + env.get("PATH", "")
     return subprocess.run([exe], env=env).returncode
 
 if __name__ == "__main__":

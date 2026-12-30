@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
 # GENESIS - backend DirectX 12 compute (v0): HLSL cs_6_0 -> DXIL (dxc) -> D3D12
-import os, re, subprocess, sys, tempfile
+import os, re, shutil, subprocess, sys, tempfile
+_SRC = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+if _SRC not in sys.path:
+    sys.path.insert(0, _SRC)
+from gen_entorno import gxx_path, entorno_con  # noqa: E402
 
 HLSL = r'''RWStructuredBuffer<float> A : register(u0);
 RWStructuredBuffer<float> B : register(u1);
@@ -108,8 +112,8 @@ int main(int argc, char** argv) {
 '''
 
 
-DXC = r"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe"
-GXX = r"C:\msys64\mingw64\bin\g++.exe"
+DXC = os.environ.get('GENESIS_DXC') or shutil.which('dxc') or ''
+GXX = gxx_path()
 
 def genera_dx12_de_fuente(texto, desc=None):
     n = 16777216
@@ -141,7 +145,7 @@ def main(argv):
     r = subprocess.run([DXC, "-T", "cs_6_0", "-E", "main", hf, "-Fo", cso], capture_output=True, text=True)
     if r.returncode != 0:
         sys.stderr.write((r.stdout or r.stderr or "")[-400:]); return 1
-    env = dict(os.environ); env["PATH"] = r"C:\msys64\mingw64\bin;" + env.get("PATH", "")
+    env = entorno_con(GXX)
     r = subprocess.run([GXX, "-O2", cf, "-o", exe, "-ld3d12", "-ldxgi"], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     if r.returncode != 0:
         sys.stderr.write((r.stderr or "")[-600:]); return 1

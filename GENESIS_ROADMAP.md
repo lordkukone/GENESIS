@@ -1,6 +1,6 @@
 # GENESIS_ROADMAP.md
 
-> **Nota de estado (30/12/2026):** Stage1 marcador **3/108** (`MARCADOR_STAGE1.md`); la auditoría de abajo es histórica del 29/12/2026 y no el estado actual. El Bloque 0 (portabilidad POSIX, toolchain por PATH/env, lista blanca del agente, LICENSE Apache-2.0, CI Windows/Linux) está aplicado en el árbol; el CI de GitHub Actions aún no se ha ejecutado. Ver `README.md`.
+> **Nota de estado (30/12/2026):** Stage1 marcador **21/108** (`MARCADOR_STAGE1.md`); la auditoría de abajo es histórica del 29/12/2026 y no el estado actual. El Bloque 0 (portabilidad POSIX, toolchain por PATH/env, lista blanca del agente, LICENSE Apache-2.0, CI Windows/Linux) está aplicado en el árbol; el CI de GitHub Actions aún no se ha ejecutado. Ver `README.md`.
 
 Plan de ejecución basado en la auditoría del 29/12/2026. El estado detallado está en `GENESIS_STATUS.md`; el catálogo completo de diseño existente sigue en `docs/GENESIS_ROADMAP.md`, `ROADMAP.md` y `ARCHITECTURE.md`. Este documento prioriza lo que falta para que Stage1 sea un compilador real y autónomo.
 
