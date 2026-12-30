@@ -1,0 +1,34 @@
+name: stage1-ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar toolchain C
+        run: sudo apt-get update && sudo apt-get install -y gcc clang
+      - name: Suites Stage1 (runner oficial)
+        run: PYTHONDONTWRITEBYTECODE=1 python tests/correr_suites.py
+      - name: Matmul GPU
+        run: echo "omitida: sin GPU en CI"
+
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Suites Stage1 (runner oficial)
+        shell: pwsh
+        run: $env:PYTHONDONTWRITEBYTECODE='1'; python tests/correr_suites.py
+      - name: Matmul GPU
+        shell: pwsh
+        run: Write-Output "omitida: sin GPU en CI"
