@@ -18,5 +18,3 @@ anidado.gen
 break_gen.gen
 continue_gen.gen
 assert_ok.gen
-carencia_str_char_at.gen
-carencia_str_trim.gen
