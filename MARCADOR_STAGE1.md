@@ -2,7 +2,7 @@
 
 **21/108** programas del corpus con paridad Stage1 frente a Stage0.
 
-Fecha: 2026-12-31 (actualizado por ola de OpenCode sobre corte 50105fa).
+Fecha: 2026-12-30 (actualizado por ola de OpenCode sobre corte 50105fa).
 
 ## Definición congelada de Stage1 terminado
 
@@ -15,7 +15,7 @@ Stage1 está terminado solo cuando se cumplen todas las casillas:
 - [ ] Suites verdes en Windows y Linux vía CI.
 - [x] LICENSE Apache-2.0 en la raíz y mención en README.
 
-## Estado medido (31/12/2026)
+## Estado medido (30/12/2026)
 
 - Corpus de referencia Stage0: 108 programas en 	ests/programas (85 válidos y 23 rechazos por nombre error_*).
 - Stage1 ejecuta de punta a punta 21 programas del corpus con paridad: **21/108**.
