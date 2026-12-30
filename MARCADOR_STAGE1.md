@@ -1,6 +1,6 @@
 # Marcador Stage1
 
-**20/108** programas del corpus con paridad Stage1 frente a Stage0.
+**21/108** programas del corpus con paridad Stage1 frente a Stage0.
 
 Fecha: 2026-12-31 (actualizado por ola de OpenCode sobre corte 50105fa).
 
@@ -18,9 +18,9 @@ Stage1 está terminado solo cuando se cumplen todas las casillas:
 ## Estado medido (31/12/2026)
 
 - Corpus de referencia Stage0: 108 programas en 	ests/programas (85 válidos y 23 rechazos por nombre error_*).
-- Stage1 ejecuta de punta a punta 20 programas del corpus con paridad: **20/108**.
+- Stage1 ejecuta de punta a punta 21 programas del corpus con paridad: **21/108**.
 - Evidencia: PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_c.py -> TOTAL=16 OK=16 FALLOS=0 MARCADOR=16/108.
-- Lista nominal (20): bucle_for.gen, bool_fn.gen, bucle_while.gen, bitops.gen, condicional.gen, funcion.gen, logicos.gen, char_literal.gen, cortocircuito.gen, else_if.gen, llamada_simple.gen, negativos.gen, resta_asig.gen, suma_directa.gen, unario_not.gen, while_if.gen, anidado.gen, break_gen.gen, continue_gen.gen, assert_ok.gen.
+- Lista nominal (21): bucle_for.gen, bool_fn.gen, bucle_while.gen, bitops.gen, condicional.gen, funcion.gen, logicos.gen, char_literal.gen, cortocircuito.gen, else_if.gen, llamada_simple.gen, negativos.gen, resta_asig.gen, suma_directa.gen, unario_not.gen, while_if.gen, anidado.gen, break_gen.gen, continue_gen.gen, assert_ok.gen, tipos_anotados.gen.
 - Cadena: semantica.gen -> gen_ir.gen -> gen_c.gen -> C -> gcc -> ejecutable; salida y código de retorno comparados contra Stage0.
 - Cambios de esta ola: paridad_c.py generalizado a lista + env PATH para gcc; gen_c.gen corrige unario ~ y no confunde != con !.
 
