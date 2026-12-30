@@ -50,7 +50,7 @@ fuera del camino mínimo de auto-hospedaje.
 | `src/ir/mini_egraph.py` | 143 | mini e-graph | simplificación embebida en `stage1/gen_opt_ssa_base.gen` | Parcial, sin comparador propio |
 | `src/ir/mini_superoptimizador.py` | 77 | prototipo aislado | — | Auxiliar, pendiente |
 | `src/ir/stoke_mini.py` | 77 | prototipo aislado | — | Auxiliar, pendiente |
-| `src/compiler/gen_c.py` | 889 | backend C y compilación con gcc | `stage1/gen_c.gen` (mínimo) + `stage1/compilador.gen` | Parcial (mínimo): traduce funciones `i32`/`bool`/`void`, `const`/`boolconst`, `slot`/`store`/`load`, aritmética/comparaciones, llamadas, `if`/`else`, `while`, `for`, `break`/`continue` y `ret` a C11; `paridad_c.py` compila con gcc y ejecuta `bucle_for.gen` con paridad Stage0 (`TOTAL=1 FALLOS=0 MARCADOR=1/108`); sin structs, arrays, strings, floats, closures ni runtime/`__rt_*` |
+| `src/compiler/gen_c.py` | 889 | backend C y compilación con gcc | `stage1/gen_c.gen` (mínimo) + `stage1/compilador.gen` | Parcial (mínimo): traduce funciones `i32`/`bool`/`void`, `const`/`boolconst`, `slot`/`store`/`load`, aritmética/comparaciones, llamadas, `if`/`else`, `while`, `for`, `break`/`continue` y `ret` a C11; `compilador.gen` elige el objetivo por índice 1-based de `tests/programas/_indice.txt`; `paridad_c.py` compila con gcc y ejecuta `bucle_for.gen` (rc=45), `bool_fn.gen` (rc=1) y `bucle_while.gen` (rc=10) con paridad Stage0 (`TOTAL=3 FALLOS=0 MARCADOR=3/108`); sin structs, arrays, strings, floats, closures ni runtime/`__rt_*` |
 | `src/compiler/gen_llvm.py` | 1343 | backend LLVM IR textual | — | Pendiente (bloqueo crítico para paridad LLVM) |
 | `src/compiler/gen_llvm_pipeline.py` | 333 | pipeline LLVM, optimización textual, clang/LTO/PGO | — | Pendiente |
 | `src/compiler/genesis_build.py` | 123 | build de proyecto, CUDA y ejecutables | — | Pendiente |
@@ -136,9 +136,10 @@ textual propio. `clang` existe en LLVM pero no está en el `PATH` de Git Bash;
    `gen_tipos_ir.gen`, efectos, `gen_opt.gen` y verificación con efectos.
 5. **Backend C + runtime** (`gen_stdlib_rt.py`, `gen_c.py`): existe un backend C
    mínimo (`stage1/gen_c.gen`) y un compilador mínimo (`stage1/compilador.gen`)
-   que ya genera y ejecuta `bucle_for.gen` con gcc (`paridad_c.py`, 1/108); falta
-   ampliar cobertura, runtime/std y después LLVM (`gen_llvm.py`,
-   `gen_llvm_pipeline.py`), MLIR y CUDA.
+   que elige el objetivo por índice de `tests/programas/_indice.txt` y ya genera
+   y ejecuta `bucle_for.gen`, `bool_fn.gen` y `bucle_while.gen` con gcc
+   (`paridad_c.py`, 3/108); falta ampliar cobertura, runtime/std y después LLVM
+   (`gen_llvm.py`, `gen_llvm_pipeline.py`), MLIR y CUDA.
 6. **CLI, build, paquetes y herramientas** (`gen_cli.py`, `genesis_build*.py`,
    `gen_pkg.py`, `ast_api.py`, formateador/LSP/MCP/agente/repair): herramientas
    auxiliares; el CLI mínimo para bootstrap es obligatorio.

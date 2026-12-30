@@ -17,7 +17,7 @@ pero no interpretará ni llamará a módulos Python.
 - Stage1 cubre: lexer/parser parcial, arena/firmas, tipos compartidos
   (`gen_tipos_ir.gen`, 63/63), efectos parcial, CFG, SSA, verificador parcial,
   pases SSA, optimizador SSA parcial y pipeline unificado de módulos.
-- **Parcial incipiente**: hay backend C mínimo (`stage1/gen_c.gen`), compilador mínimo (`stage1/compilador.gen`) y 1/108 programa del corpus ejecutado (`bucle_for.gen`, rc=45 igual que Stage0); **no existe todavía** semántica completa, IR lowering general, backend LLVM, runtime/stdlib, CLI nativo ni proceso para compilar `.gen` de extremo a extremo. Por tanto **no se ha alcanzado el auto-hospedaje**.
+- **Parcial incipiente**: hay backend C mínimo (`stage1/gen_c.gen`), compilador mínimo (`stage1/compilador.gen`, objetivo por índice de `tests/programas/_indice.txt`) y 3/108 programas del corpus ejecutados con paridad Stage0 (`bucle_for.gen` rc=45, `bool_fn.gen` rc=1, `bucle_while.gen` rc=10); **no existe todavía** semántica completa, IR lowering general, backend LLVM, runtime/stdlib, CLI nativo ni proceso para compilar `.gen` de extremo a extremo. Por tanto **no se ha alcanzado el auto-hospedaje**.
 
 ## Cómo se mide hoy
 

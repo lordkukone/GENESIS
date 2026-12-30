@@ -54,8 +54,8 @@ Orden decidido con Kuki para hacer GENESIS "el mejor":
 5. Polyhedral (Polly) .............. optimizar bucles anidados
 6. IA verificada (autopilot) ....... la IA propone, el compilador verifica
 
-## P1 - estado histórico Stage0 (actualizado 28/12/2026; estado actual 30/12/2026: Stage1 1/108 y Bloque 0 aplicado, ver README.md)
-Medición histórica Stage0 (28/12/2026): 28 suites de CPU/CI del runner en verde y 0 fuera de los conteos verdes (32/32 suites en verde, incluido `correr_tipos_ir.py` con golden IR/C/LLVM 84/84; golden actualizado el 30/12/2026 por el runtime portable). Estado actual 30/12/2026: Stage1 1/108 y Bloque 0 aplicado, ver `README.md`. Además hay 4 suites independientes: IA 12/12, lifetimes 32/32, Mapa<K,V> 18/18; matmul es de GPU/hardware. El corpus tiene 108 ficheros `.gen` de prueba en `tests/programas`
+## P1 - estado histórico Stage0 (actualizado 28/12/2026; estado actual 30/12/2026: Stage1 3/108 y Bloque 0 aplicado, ver README.md)
+Medición histórica Stage0 (28/12/2026): 28 suites de CPU/CI del runner en verde y 0 fuera de los conteos verdes (32/32 suites en verde, incluido `correr_tipos_ir.py` con golden IR/C/LLVM 84/84; golden actualizado el 30/12/2026 por el runtime portable). Estado actual 30/12/2026: Stage1 3/108 y Bloque 0 aplicado, ver `README.md`. Además hay 4 suites independientes: IA 12/12, lifetimes 32/32, Mapa<K,V> 18/18; matmul es de GPU/hardware. El corpus tiene 108 ficheros `.gen` de prueba en `tests/programas`
 (85 válidos: 84 con `main` y `lib.gen` saltado, + 23 tests de error; 111 `.gen` en `tests/`); regresiones verdes: 9/9 LLVM, 5/5 SSA y 22/22 SSA de valores (structs, arrays, closures y fn; sin `slot`/`load`/`store`).
 verificador 85/85 IR validas, 45 casos invalidos rechazados, 5 regresiones CFG, 10 regresiones de efectos y 4 temporales;
 optimizador 76/76 (plegado entero/bool/flotante/casts en SSA, alias y `phi` triviales, DCE a punto fijo con `phi`, inlining encadenado de un bloque, DCE con efectos en slots y SSA, verificación de efectos, compatible sin efectos); constantes 100/100;

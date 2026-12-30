@@ -17,8 +17,8 @@
 | Etapa | Estado | Evidencia |
 |---|---|---|
 | Stage0 Python | Funcional (en la medición histórica del 29/12/2026: 32/32 suites en verde; estado 30/12/2026 en `README.md`; no es bloqueo de bootstrap) | `tests/correr_suites.py`, `MIGRATION_STATUS.md` |
-| Stage1 portado | Parcial | 10+ ports `.gen` + generador y pipeline generado; paridades 108/108, 10/10, 6/6, 17/17, 128/128, 3/3, 20/20 + 5 negativas, semántica 321/321, IR 15/15, pipeline 21/21 con 12/12 negativas, generador 6/6 y 63/63; `tests/paridad_buffy` 7/7; backend C mínimo y compilador mínimo con `paridad_c.py` 1/108 (marcador **1/108**) |
-| Stage1 compila Stage1 | **No** | Hay backend C y compilador mínimos para `bucle_for.gen`; faltan cobertura completa de semántica/IR, runtime y CLI/proceso nativo |
+| Stage1 portado | Parcial | 10+ ports `.gen` + generador y pipeline generado; paridades 108/108, 10/10, 6/6, 17/17, 128/128, 3/3, 20/20 + 5 negativas, semántica 321/321, IR 15/15, pipeline 21/21 con 12/12 negativas, generador 6/6 y 63/63; `tests/paridad_buffy` 7/7; backend C mínimo y compilador mínimo con `paridad_c.py` 3/108 (marcador **3/108**: `bucle_for.gen`, `bool_fn.gen` y `bucle_while.gen`) |
+| Stage1 compila Stage1 | **No** | Hay backend C y compilador mínimos que aceptan cualquier programa del corpus por índice de `tests/programas/_indice.txt`; faltan cobertura completa de semántica/IR, runtime y CLI/proceso nativo |
 | Stage1 compila Stage2 | **No** | Bloqueado por lo anterior |
 | Stage2 compila Stage2 | **No** | No existe Stage2 |
 | Stage3 reproducible | **No** | No existe Stage3 |

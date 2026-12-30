@@ -9,9 +9,11 @@ Python (Stage0). Existen ports Stage1 funcionales y medidos para parser/lexer
 parcial, tipos compartidos, CFG, SSA, efectos parcial, verificador, pases SSA,
 optimizador SSA parcial y un pipeline unificado de esos módulos. Existe un
 **compilador mínimo Stage1** (`stage1/compilador.gen` + `stage1/gen_c.gen`)
-que traduce `bucle_for.gen` por `semántica -> AST -> IR -> C -> gcc` y lo
-ejecuta con paridad Stage0 (`1/108`); **no existe todavía un compilador Stage1
-que traduzca el corpus completo a C/LLVM y se compile a sí mismo.**
+que elige cualquier programa del corpus por índice de `tests/programas/_indice.txt`
+y traduce `bucle_for.gen`, `bool_fn.gen` y `bucle_while.gen` por
+`semántica -> AST -> IR -> C -> gcc`, con paridad Stage0 (`3/108`); **no existe
+todavía un compilador Stage1 que traduzca el corpus completo a C/LLVM y se
+compile a sí mismo.**
 
 Regla de lectura: "Portado" significa paridad medida contra Python; "Parcial"
 significa subconjunto/corpus; "Pendiente" significa sin implementación GENESIS.
@@ -40,7 +42,7 @@ significa subconjunto/corpus; "Pendiente" significa sin implementación GENESIS.
 | Análisis de alias | `src/ir/gen_opt_ssa.py`, `gen_efectos.py` | alias SSA en `stage1/gen_opt_ssa_base.gen` | Parcial | Casos 15/15 (3 corpus + 7 extra + 5 efectos); sin API completa |
 | Escape analysis | `src/semantica/gen_tipos.py` / runtime | — | Pendiente | No existe módulo separado en Python; la gestión de entornos/closure está en semántica/IR/backend |
 | Backend C | `src/compiler/gen_c.py` | `stage1/gen_c.gen` (mínimo) | Parcial (mínimo) | `gc_c_de_ir` traduce funciones `i32`/`bool`/`void`, `const`/`boolconst`, `slot`/`store`/`load`, aritmética/comparaciones, llamadas, `if`/`else`, `while`, `for`, `break`/`continue` y `ret` a C11; sin structs, arrays, strings, floats, closures ni runtime/`__rt_*`; gcc es toolchain nativo |
-| Compilador mínimo | `src/tools/gen_cli.py` + `src/compiler/gen_c.py` | `stage1/compilador.gen` + `stage1/objetivo_c.txt` | Parcial (1/108) | `semantica.gen` -> `gen_ir.gen` -> `gen_c.gen` -> C por stdout; `paridad_c.py` compila con gcc y ejecuta `tests/programas/bucle_for.gen`: `TOTAL=1 FALLOS=0 MARCADOR=1/108` (rc=45 y stdout vacío igual que Stage0) |
+| Compilador mínimo | `src/tools/gen_cli.py` + `src/compiler/gen_c.py` | `stage1/compilador.gen` | Parcial (3/108) | `semantica.gen` -> `gen_ir.gen` -> `gen_c.gen` -> C por stdout; objetivo con `argv(1)` como índice 1-based de `tests/programas/_indice.txt` (sin `objetivo_c.txt`); `paridad_c.py` compila con gcc y ejecuta `bucle_for.gen` (rc=45), `bool_fn.gen` (rc=1) y `bucle_while.gen` (rc=10): `TOTAL=3 FALLOS=0 MARCADOR=3/108` |
 | Backend LLVM | `src/compiler/gen_llvm.py`, `gen_llvm_pipeline.py` | — | Pendiente (crítico para paridad LLVM) | Sin `llvm_de_ir`/pipeline en Stage1 |
 | Backend CUDA | `src/backends/cuda/gen_cuda.py` | — | Pendiente | Depende de IR/runtime; `nvcc` 13.4 disponible |
 | Runtime | `src/ir/gen_stdlib_rt.py`, `src/runtime/gen_runtime.py` | — | Pendiente (crítico) | Plantillas C/LLVM de 4886 líneas sin portar; runtime distribuido ausente |
@@ -62,7 +64,7 @@ significa subconjunto/corpus; "Pendiente" significa sin implementación GENESIS.
 | Semántica (arena/firmas) | `stage1/semantica.gen` | `paridad_firmas.py` | 175 FRS (diferencia 1 lambda hoisted) |
 | Semántica Fase 2 (nombres/inferencia) | `stage1/semantica.gen` | `paridad_semantica.py` | **321/321** (109 positivos, 212 negativas) en subconjunto, incluidos métodos/traits básicos y genéricos, structs/enums genéricos, enums/`match`, control de flujo básico, `if` de expresión, casts numéricos, arrays fijos, tuplas con `let` destructuring, patrones de tupla/struct, variantes de struct de enum y variantes anidadas de enum/Option/Result en `match`, constantes globales `const`, funciones genéricas libres y métodos genéricos monomorfizados; emite AST tipado mínimo para `stage1/casos_ir_ast/` |
 | IR | `stage1/gen_ir.gen` | `paridad_ir.py` | `TOTAL=15 FALLOS=0 LINEAS_IR=395`; consume el AST tipado emitido por `semantica.gen` y guardado en `stage1/casos_ir_ast/`; incluye `for` y 3 casos `enlace_*` |
-| Backend C mínimo | `stage1/gen_c.gen` -> `stage1/compilador.gen` | `paridad_c.py` | `TOTAL=1 FALLOS=0 MARCADOR=1/108` (`bucle_for.gen`, rc=45 igual que Stage0) |
+| Backend C mínimo | `stage1/gen_c.gen` -> `stage1/compilador.gen` | `paridad_c.py` | `TOTAL=3 FALLOS=0 MARCADOR=3/108` (`bucle_for.gen` rc=45, `bool_fn.gen` rc=1, `bucle_while.gen` rc=10; stdout y rc iguales a Stage0) |
 | Tipos compartidos | `stage1/gen_tipos_ir.gen` | `paridad_tipos_ir.py` | **63/63** |
 | Efectos | `stage1/gen_efectos.gen` | `paridad_efectos.py` | 10/10 |
 | CFG | `stage1/gen_cfg.gen` | `paridad_cfg.py` | 6/6 |
@@ -102,9 +104,11 @@ significa subconjunto/corpus; "Pendiente" significa sin implementación GENESIS.
    `stage1/casos_ir_ast/`; faltan structs, arrays, tuplas, enums/`match`,
    métodos, referencias, casts, floats, strings, closures y genéricos. Hay un
    backend C mínimo (`stage1/gen_c.gen`) y un compilador mínimo
-   (`stage1/compilador.gen`) que ejecuta `bucle_for.gen` de punta a punta con
-   paridad Stage0 (`paridad_c.py`, marcador 1/108); faltan cobertura completa,
-   `gen_stdlib_rt.gen` y el pipeline nativo general.
+   (`stage1/compilador.gen`) que elige cualquier programa del corpus por índice
+   de `tests/programas/_indice.txt` y ejecuta `bucle_for.gen`, `bool_fn.gen` y
+   `bucle_while.gen` de punta a punta con paridad Stage0 (`paridad_c.py`,
+   marcador 3/108); faltan cobertura completa, `gen_stdlib_rt.gen` y el pipeline
+   nativo general.
 3. **CLI de toolchain nativo**: un compilador Stage1 independiente necesita
    invocar `gcc`/`clang`; el runtime/std de GENESIS no tiene proceso/ejecución
    de herramientas (solo Python `subprocess`), y `std::fs` no ofrece listado de

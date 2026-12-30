@@ -1,13 +1,13 @@
 # GENESIS — Arquitectura actual
 
-Fecha: 23/12/2026 · Rama: `feat/genesis-arquitectura-10`. Nota de estado (30/12/2026): Stage1 sigue en **1/108** (`MARCADOR_STAGE1.md`); el Bloque 0 dejó runtime portable POSIX/Win32, toolchain por PATH/env, lista blanca del agente, `LICENSE` Apache-2.0 y CI Windows/Linux (pendiente de ejecutar en GitHub Actions).
+Fecha: 23/12/2026 · Rama: `feat/genesis-arquitectura-10`. Nota de estado (30/12/2026): Stage1 sigue en **3/108** (`MARCADOR_STAGE1.md`); el Bloque 0 dejó runtime portable POSIX/Win32, toolchain por PATH/env, lista blanca del agente, `LICENSE` Apache-2.0 y CI Windows/Linux (pendiente de ejecutar en GitHub Actions).
 
 Este documento describe la arquitectura **real** del compilador en este estado.
 No es la especificación futura; lo aspiracional está en `ROADMAP.md` y en
 `docs/GENESIS_LANGUAGE_SPEC.md`. Medición histórica Stage0 del 28/12/2026: 28 suites de CPU/CI en
 verde de 28 del runner (0 fuera de los conteos verdes; 32/32 suites en verde,
 con las 4 suites independientes; ver `README.md`); estado actual y cifras en `README.md` y
-`docs/ESTADO_REAL.md` (fecha 30/12/2026, Stage1 1/108).
+`docs/ESTADO_REAL.md` (fecha 30/12/2026, Stage1 3/108).
 
 ## Pipeline real
 

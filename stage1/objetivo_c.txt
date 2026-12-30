@@ -1,1 +1,0 @@
-bucle_for.gen

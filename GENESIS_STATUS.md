@@ -1,6 +1,6 @@
 # GENESIS_STATUS.md
 
-> **Nota de estado (30/12/2026):** Stage1 marcador **1/108** (`MARCADOR_STAGE1.md`): `bucle_for.gen` ya pasa por `semantica.gen` -> `gen_ir.gen` -> `gen_c.gen` -> C -> gcc con paridad Stage0 (`stage1/paridad_c.py`, rc=45); el backend C es mínimo, no hay runtime/CLI nativa ni bootstrap Stage2/Stage3. Las cifras de suites de este documento son de la auditoría histórica del 29/12/2026 sobre Stage0; el estado actual medido está en `README.md` y `docs/ESTADO_REAL.md`. El Bloque 0 (portabilidad POSIX, toolchain por PATH/env, lista blanca del agente, LICENSE Apache-2.0, CI Windows/Linux) está aplicado; el CI de GitHub Actions aún no se ha ejecutado.
+> **Nota de estado (30/12/2026):** Stage1 marcador **3/108** (`MARCADOR_STAGE1.md`): `bucle_for.gen` (rc=45), `bool_fn.gen` (rc=1) y `bucle_while.gen` (rc=10) pasan por `semantica.gen` -> `gen_ir.gen` -> `gen_c.gen` -> C -> gcc con paridad Stage0 (`stage1/paridad_c.py`); `compilador.gen` acepta cualquier programa del corpus por índice de `tests/programas/_indice.txt`; el backend C es mínimo, no hay runtime/CLI nativa ni bootstrap Stage2/Stage3. Las cifras de suites de este documento son de la auditoría histórica del 29/12/2026 sobre Stage0; el estado actual medido está en `README.md` y `docs/ESTADO_REAL.md`. El Bloque 0 (portabilidad POSIX, toolchain por PATH/env, lista blanca del agente, LICENSE Apache-2.0, CI Windows/Linux) está aplicado; el CI de GitHub Actions aún no se ha ejecutado.
 
 Fecha de auditoría: 29/12/2026. Rama: `buffy/p0-ssa-completa`. Commit base: `91ff5116ca0e3c09bf8d0001268e9420c2c7243b`.
 
@@ -83,7 +83,7 @@ Todas ejecutadas con `PYTHONDONTWRITEBYTECODE=1` y salida `RC=0`:
 | `paridad_pipeline.py` | 21/21, 0 fallos, negativas 12/12, cadena 33 entradas (base=17 ef=16) |
 | `paridad_semantica.py` | 321/321, 0 fallos, 109 positivos, 212 negativas |
 | `paridad_ir.py` | 15/15, 0 fallos, 395 líneas IR; incluye 3 casos `enlace_*` y `for`; AST tipado emitido por `semantica.gen` verificado contra `stage1/casos_ir_ast/` |
-| `paridad_c.py` | 1/1, 0 fallos, `MARCADOR=1/108`; `bucle_for.gen` por `semantica -> AST -> IR -> C -> gcc` con rc=45 y stdout igual que Stage0 |
+| `paridad_c.py` | 3/3, 0 fallos, `MARCADOR=3/108`; `bucle_for.gen` (rc=45), `bool_fn.gen` (rc=1) y `bucle_while.gen` (rc=10) por `semantica -> AST -> IR -> C -> gcc` con stdout y rc iguales a Stage0 |
 | `tests/paridad_buffy.py` | 7/7, 0 fallos |
 
 ## Trabajo realizado en esta sesión
@@ -140,7 +140,7 @@ Añadidos 43 casos en `stage1/casos_semantica/` (15 positivos, 28 negativos) y a
 
 - `stage1/paridad_ir.py`: valida los 3 casos `enlace_*` contra el oráculo Python y el caso nuevo `pos_for_rango.gen`; `TOTAL=15 FALLOS=0 LINEAS_IR=395`.
 - `FOR`: `stage1/semantica.gen` emite `AST|FOR|var|i32` y `stage1/gen_ir.gen` baja `for` a IR; `pos_for_rango.gen` en `casos_ir/` y `casos_ir_ast/`.
-- Backend C mínimo y compilador: `stage1/gen_c.gen` (`gc_c_de_ir`), `stage1/compilador.gen` y `stage1/objetivo_c.txt` (`bucle_for.gen`); `stage1/paridad_c.py` compila el C con gcc y ejecuta con paridad Stage0 (`rc=45`, stdout vacío); marcador Stage1 **1/108**.
+- Backend C mínimo y compilador: `stage1/gen_c.gen` (`gc_c_de_ir`), `stage1/compilador.gen` (objetivo por índice 1-based de `tests/programas/_indice.txt`; se retiró `objetivo_c.txt`) y `stage1/paridad_c.py`; compila con gcc y ejecuta con paridad Stage0 `bucle_for.gen` (rc=45), `bool_fn.gen` (rc=1) y `bucle_while.gen` (rc=10); `TOTAL=3 FALLOS=0 MARCADOR=3/108`.
 
 ## Matriz de estado
 
@@ -152,14 +152,14 @@ Categorías usadas: Implementado, Integrado, Validado. "Stage0" es el compilador
 | Parser a S-expr | Implementado | Implementado | Stage1 independiente | Validado por paridad exacta |
 | Arena y firmas | Implementado | Implementado | Stage1 independiente | Validado FRS=175/176 con diferencia permitida |
 | Semántica Fase 2 | Implementado | Parcial | Parcial: emite AST tipado mínimo para `gen_ir.gen` | Validado por paridad 321/321 |
-| Bajada AST → IR (`gen_ir`) | Implementado | Parcial (`stage1/gen_ir.gen`, subconjunto mínimo) | Conectado a `semantica.gen` por AST tipado (`stage1/casos_ir_ast/`); hay compilador mínimo hasta C/gcc para `bucle_for.gen` | Validado 15/15 contra `gen_ir.py` (`paridad_ir.py`, 395 líneas IR, incluye 3 casos `enlace_*` y `for`); faltan structs, arrays, tuplas, enums/`match`, métodos, referencias, casts, floats, strings, closures y genéricos |
+| Bajada AST → IR (`gen_ir`) | Implementado | Parcial (`stage1/gen_ir.gen`, subconjunto mínimo) | Conectado a `semantica.gen` por AST tipado (`stage1/casos_ir_ast/`); hay compilador mínimo hasta C/gcc para 3 programas del corpus | Validado 15/15 contra `gen_ir.py` (`paridad_ir.py`, 395 líneas IR, incluye 3 casos `enlace_*` y `for`); faltan structs, arrays, tuplas, enums/`match`, métodos, referencias, casts, floats, strings, closures y genéricos |
 | CFG / SSA | Implementado | Implementado | Parcial sobre IR textual | Validado por paridades |
 | Verificador de IR | Implementado | Implementado | Conectado al pipeline Stage1 | Validado 128/128 |
 | Efectos | Implementado | Implementado | Conectado al pipeline Stage1 | Validado 10/10 |
 | Optimizador SSA | Implementado | Implementado | Conectado al pipeline Stage1 | Validado 20/20 + negativas 5/5 |
 | Pases SSA | Implementado | Implementado | Conectado al pipeline Stage1 | Validado 3/3 |
-| Backend C | Implementado | Parcial (mínimo: `stage1/gen_c.gen` + `stage1/compilador.gen`) | Integrado en el compilador mínimo para `bucle_for.gen` | Validado 1/1 (`paridad_c.py`, rc=45 igual que Stage0; `MARCADOR=1/108`); sin cobertura general ni runtime |
-| Compilador mínimo | Implementado | Parcial (`stage1/compilador.gen`) | `semantica.gen` -> `gen_ir.gen` -> `gen_c.gen` -> C por stdout | Validado en `tests/programas/bucle_for.gen` (rc=45 y stdout vacío igual que Stage0) |
+| Backend C | Implementado | Parcial (mínimo: `stage1/gen_c.gen` + `stage1/compilador.gen`) | Integrado en el compilador mínimo para 3 programas del corpus | Validado 3/3 (`paridad_c.py`, `MARCADOR=3/108`); sin cobertura general ni runtime |
+| Compilador mínimo | Implementado | Parcial (`stage1/compilador.gen`) | `semantica.gen` -> `gen_ir.gen` -> `gen_c.gen` -> C por stdout; objetivo por índice 1-based de `tests/programas/_indice.txt` | Validado en `bucle_for.gen` (rc=45), `bool_fn.gen` (rc=1) y `bucle_while.gen` (rc=10), con stdout y rc iguales a Stage0 |
 | Backend LLVM | Implementado | No implementado | No | No validado en Stage1 |
 | CUDA / Tensor / GPU / RT | Parcial en Stage0 | No implementado | No | No validado en Stage1 |
 | Runtime y stdlib | Parcial en Stage0 | No implementado | No | No validado en Stage1 |
@@ -180,9 +180,9 @@ Las asignaciones definen ámbitos y entregables. En esta sesión Buffy auditó, 
 
 ## Bloqueos reales
 
-1. Stage1 ya tiene un `stage1/gen_ir.gen` inicial con paridad 15/15 en un subconjunto mínimo y conectado a `semantica.gen` mediante el AST tipado mínimo (`stage1/casos_ir_ast/`); el compilador mínimo (`stage1/compilador.gen` + `stage1/gen_c.gen`) ejecuta `bucle_for.gen` de punta a punta con paridad Stage0 (1/108), pero faltan structs, arrays, tuplas, enums/`match`, métodos, referencias, casts, floats, strings, closures y genéricos.
+1. Stage1 ya tiene un `stage1/gen_ir.gen` inicial con paridad 15/15 en un subconjunto mínimo y conectado a `semantica.gen` mediante el AST tipado mínimo (`stage1/casos_ir_ast/`); el compilador mínimo (`stage1/compilador.gen` + `stage1/gen_c.gen`) ejecuta 3 programas del corpus de punta a punta con paridad Stage0 (3/108), con objetivo elegido por índice de `tests/programas/_indice.txt`, pero faltan structs, arrays, tuplas, enums/`match`, métodos, referencias, casts, floats, strings, closures y genéricos.
 2. La semántica Stage1 cubre genéricos de structs y enums, métodos genéricos en `impl` y traits con parámetros propios, y métodos genéricos de traits con implementación por defecto; no cubre traits genéricos de tipo, closures, referencias/ownership/lifetimes ni arrays abiertos en funciones/métodos. El cargador de grafos de módulos (Fase 1) existe y tiene paridad 7/7, pero faltan espacios de nombres, enlazado y su integración en parser/semántica/IR/CLI.
-3. Existe backend C mínimo y compilador mínimo para 1/108; no existen backend LLVM/CUDA/Tensor/GPU/RT en Stage1 ni runtime o CLI nativa, y `gen_c.gen` no cubre todavía el resto del corpus.
+3. Existe backend C mínimo y compilador mínimo para 3/108; no existen backend LLVM/CUDA/Tensor/GPU/RT en Stage1 ni runtime o CLI nativa, y `gen_c.gen` no cubre todavía el resto del corpus.
 4. No existe bootstrap Stage1 → Stage2 → Stage3.
 5. El árbol tiene cambios previos sin confirmar; antes de commits atómicos hay que separar trabajo y revisar autoría.
 6. La reproducibilidad en entorno limpio y fuera de Windows/raíz del repositorio no está demostrada.

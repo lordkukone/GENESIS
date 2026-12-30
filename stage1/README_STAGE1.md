@@ -10,7 +10,7 @@
 | Semantica | `stage1/semantica.gen` | Fase 1: S-expr -> arena + tabla de declaraciones/firmas; `FRS=175`, esperadas=176, unica diferencia lambda hoisted `doble`; `RC=0`. Fase 2 parcial: AST comun (arena S-expr), tipos canonicos (`i32`, `bool`, `str`, structs y structs genericos, enums y enums genericos, arrays fijos `[T; N]`, tuplas `(T, U)`), resolucion de nombres e inferencia local de un subconjunto; incluye metodos concretos y metodos genericos en `impl` y traits, traits basicos y traits con metodos genericos (validacion de firmas, metodos por defecto), enums/`match` de sentencia con patrones de struct/enum genericos, tipos y constructores basicos Option/Result, patrones de tupla y struct en `match` con variantes anidadas de enum/Option/Result, variantes de struct de enum en `match` (declaracion, constructor `E::V { campo: valor }`, patrones `E::V { campo, .. }` con campos abreviados/renombrados y cobertura exhaustiva) y `let` con destructuring de tuplas, constantes globales `const` escalares y arrays fijos, funciones genericas libres monomorfizadas por llamada con cache de especializaciones, literales/constructores genericos de struct/enum con inferencia, argumentos explicitos y tipo esperado, match generico y deteccion de recursion sin indireccion; incluye asignacion a elementos de arrays anidados y a campos/indices de arrays en `impl`; `paridad_semantica.py` `TOTAL=321 FALLOS=0 POSITIVOS=109 NEGATIVAS=212`; emite AST tipado minimo (`AST|...`) para el subconjunto de `stage1/casos_ir/` que consume `stage1/gen_ir.gen` |
 | IR | `stage1/gen_ir.gen` | Fase inicial (subconjunto minimo): consume el AST tipado minimo emitido por `stage1/semantica.gen` desde `stage1/casos_ir_ast/` (sin tokenizar ni parsear el fuente `.gen`) y baja a IR textual equivalente a `src/ir/gen_ir.py` en funciones libres (parametros/retorno `i32`, `bool` o `void`), locales, asignacion simple/compuesta, llamadas, aritmetica/comparaciones/operadores de bits, booleanos, `return`, `if`/`else`, `while`, `for` (`for i in a..b`), `break` y `continue`; `paridad_ir.py` valida tambien los 3 casos `enlace_*` contra el oraculo Python y verifica que los AST emitidos coinciden con `stage1/casos_ir_ast/`; `TOTAL=15 FALLOS=0 LINEAS_IR=395`; faltan structs, arrays, tuplas, enums/`match`, metodos, referencias, casts, floats, strings, closures y genericos |
 | Backend C minimo | `stage1/gen_c.gen` | `gc_c_de_ir(ir: str) -> str`; traduce funciones `i32`/`bool`/`void`, `const`/`boolconst`, `slot`/`store`/`load`, aritmetica/comparaciones/operadores de bits, llamadas, `if`/`else`, `while`, `for`, `break`/`continue` y `ret` a C11; sin structs, arrays, strings, floats, closures ni runtime/`__rt_*` |
-| Compilador minimo | `stage1/compilador.gen` + `stage1/objetivo_c.txt` | driver `semantica.gen` -> AST -> `gen_ir.gen` -> IR -> `gen_c.gen` -> C por stdout para el programa de `objetivo_c.txt` (`bucle_for.gen`); `paridad_c.py` compila el C con gcc y ejecuta: `TOTAL=1 FALLOS=0 MARCADOR=1/108` (rc=45 y stdout vacio igual que Stage0) |
+| Compilador minimo | `stage1/compilador.gen` | driver `semantica.gen` -> AST -> `gen_ir.gen` -> IR -> `gen_c.gen` -> C por stdout; el objetivo se elige con `argv(1)` como indice 1-based de `tests/programas/_indice.txt` (sin `objetivo_c.txt`); `paridad_c.py` compila el C con gcc y ejecuta `bucle_for.gen` (rc=45), `bool_fn.gen` (rc=1) y `bucle_while.gen` (rc=10): `TOTAL=3 FALLOS=0 MARCADOR=3/108` (stdout y rc iguales que Stage0) |
 | CFG | `stage1/gen_cfg.gen` | paridad exacta en el corpus CFG; `TOTAL=6 FALLOS=0` |
 | Efectos | `stage1/gen_efectos.gen` | paridad exacta; `TOTAL=10 FALLOS=0` (incluye `pruebas/viva_false` y `viva_true` con `__rt_memoria_*`) |
 | SSA | `stage1/gen_ssa.gen` | paridad exacta; `TOTAL=17 FALLOS=0` |
@@ -57,6 +57,8 @@ PYTHONDONTWRITEBYTECODE=1 python tests/paridad_buffy.py
 #
 - **30/12:** `paridad_ir.py` valida los 3 casos `enlace_*` contra el oraculo Python en vez de ignorarlos (`TOTAL=15 FALLOS=0 LINEAS_IR=395`, incluido el nuevo `pos_for_rango.gen`); se fusiona `FOR`/`for` en `semantica.gen` (emite `AST|FOR|var|i32`) y `gen_ir.gen` (bajada a IR); se anaden `stage1/gen_c.gen`, `stage1/compilador.gen`, `stage1/objetivo_c.txt` y `stage1/paridad_c.py`: `bucle_for.gen` pasa por `semantica -> AST -> IR -> C -> gcc` y devuelve rc=45 igual que Stage0; marcador **1/108**.
 
+- **30/12:** compilador minimo generalizado: `compilador.gen` elige cualquier programa del corpus con `argv(1)` como indice 1-based de `tests/programas/_indice.txt` (se retira `objetivo_c.txt`); `paridad_c.py` valida `bucle_for.gen` (rc=45), `bool_fn.gen` (rc=1) y `bucle_while.gen` (rc=10) con `TOTAL=3 FALLOS=0 MARCADOR=3/108`.
+
 ## Hashes SHA-256 del estado actual
 
 ```text
@@ -74,8 +76,7 @@ f9dbf6217d6f5bbf6418228e366c27ad8a476e0f6e9c1f50d0b0a27794a2f4a3  stage1/gen_pas
 e3edf416b296a479a8c228b0e879c80e69aaedf3368ed6a000a56187296b8629  stage1/gen_tipos_ir.gen
 ca5cc24bc51370b4890e8c1e0df3a81876041012979f1e71270946346ed161a4  stage1/gen_ir.gen
 03f19808860a46aee2c576b9cb4d9ce9bc66995753d8351a4c59c8b66ae8cf3f  stage1/gen_c.gen
-00587151c6ea71caa7c9dff9f16756241925ea9708030bca51dbcebba6176d30  stage1/compilador.gen
-d7eb6ec417e89f50698b614a4f65873a197b0d3232e613319fedc5fe8f43d653  stage1/objetivo_c.txt
+abd57349c0a7d90a0964aa924898d6eccaac1882ac5b9c667401401fae471d64  stage1/compilador.gen
 b16bb23d54c264be98540e2710a8a8e1e2b3387c0a3c7bf07e8729fa3446ae8a  stage1/gen_pipeline.gen
 879d5791ed38320d70ceddf6d11971b1bbc1a9c060bde26ec55c7f448c13ce3d  stage1/genera_pipeline.gen
 eeaed2d7913bc30b27630e137c0893a5170e576f6cc2e5763a8a9e2a4c6916f9  stage1/genera_pipeline.py
@@ -86,7 +87,7 @@ bf3c13cf9d60d97697277e5ae38b144e99a44d6957f05f7019a5a0e59175014c  stage1/paridad
 149fdb0328c42387fc97b5f89971e7b6512b46909c6048076de1ed7e41f268c1  stage1/paridad_firmas.py
 770e613cfc3ca112a86685cd8223972ab363ad9e887e54b8be437b2cc69b1b79  stage1/paridad_semantica.py
 4de2b79011921a2378cb94c2dfd383d41b6d2d960f6de767208604b884f5933a  stage1/paridad_ir.py
-cf5f738f6741544762bb3125567db21fa52b3222339390e8748d5bfedde91b5d  stage1/paridad_c.py
+a023da59a3a163d65e3b2e5c00b86d3f1dc1bbc3d21fd777651b2539de5e4ed6  stage1/paridad_c.py
 37a031a5f27c8010cb67eaf2d7d499670cbc0f9ed5cd512f03fd3cd2afaac863  stage1/paridad_cfg.py
 e19cac4961e057e55f53c6e195d40fba5a31692bad3c4fcb8b2dedfd6fa34064  stage1/paridad_efectos.py
 2d8c087be5b9910071799481e9b8c1e1e5f26f295394fae6c0d82570c20af3f7  stage1/paridad_ssa.py
