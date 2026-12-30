@@ -180,9 +180,12 @@ fn gc_c_de_ir(ir: str) -> str {
                         let fn = gc_recorta(gc_trozo(resto, 5, p_par));
                         let args = gc_recorta(gc_trozo(resto, p_par + 1, p_fin));
                         out = out + "    int32_t " + dest + " = " + fn + "(" + gc_une_args(args) + ");\n";
-                    } else if resto.starts_with("!") {
+                    } else if resto.starts_with("!") && (resto.len() < 2 || resto.char_at(1) != "=") {
                         let v = gc_sin_pct(gc_recorta(gc_trozo(resto, 1, resto.len())));
                         out = out + "    bool " + dest + " = !(" + v + ");\n";
+                    } else if resto.starts_with("~") {
+                        let v = gc_sin_pct(gc_recorta(gc_trozo(resto, 1, resto.len())));
+                        out = out + "    int32_t " + dest + " = ~(" + v + ");\n";
                     } else if resto.starts_with("-") && resto.index_of(", ") < 0 {
                         let v = gc_sin_pct(gc_recorta(gc_trozo(resto, 1, resto.len())));
                         out = out + "    int32_t " + dest + " = -(" + v + ");\n";

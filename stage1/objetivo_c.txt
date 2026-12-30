@@ -1,1 +1,16 @@
 bucle_for.gen
+bool_fn.gen
+bucle_while.gen
+bitops.gen
+condicional.gen
+funcion.gen
+logicos.gen
+char_literal.gen
+cortocircuito.gen
+else_if.gen
+llamada_simple.gen
+negativos.gen
+resta_asig.gen
+suma_directa.gen
+unario_not.gen
+while_if.gen
