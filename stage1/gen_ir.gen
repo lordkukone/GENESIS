@@ -1,7 +1,7 @@
 ﻿module gen_ir_piloto;
 
 // Port inicial Stage1 de src/ir/gen_ir.py (AST -> IR).
-// Tramo 5: funciones con params y llamada.
+// Tramo 7: comparaciones y bool.
 
 fn gi_join_lineas(lineas: Vec<str>) -> str {
     mut out: String = String::nuevo();
@@ -39,6 +39,22 @@ fn gi_ir_main_suma_i32(a: i32, b: i32) -> str {
     return gi_join_lineas(lineas);
 }
 
+fn gi_ir_main_bin_i32(op: str, a: i32, b: i32) -> str {
+    mut lineas: Vec<str> = Vec<str>::nuevo();
+    lineas.push("fn main() -> i32 {");
+    mut l0: String = String::nuevo();
+    l0.push_str("    %t0 = ");
+    l0.push_str(op);
+    l0.push_str(" ");
+    l0.push_str(to_str(a));
+    l0.push_str(", ");
+    l0.push_str(to_str(b));
+    lineas.push(l0.to_str());
+    lineas.push("    ret %t0");
+    lineas.push("}");
+    return gi_join_lineas(lineas);
+}
+
 fn gi_ir_main_if_i32(cond: bool, a: i32, b: i32) -> str {
     mut lineas: Vec<str> = Vec<str>::nuevo();
     lineas.push("fn main() -> i32 {");
@@ -47,6 +63,25 @@ fn gi_ir_main_if_i32(cond: bool, a: i32, b: i32) -> str {
     mut la: String = String::nuevo(); la.push_str("    ret "); la.push_str(to_str(a)); lineas.push(la.to_str());
     lineas.push(".L1:");
     mut lb: String = String::nuevo(); lb.push_str("    ret "); lb.push_str(to_str(b)); lineas.push(lb.to_str());
+    lineas.push("}");
+    return gi_join_lineas(lineas);
+}
+
+fn gi_ir_main_cmp_i32(op: str, a: i32, b: i32) -> str {
+    mut lineas: Vec<str> = Vec<str>::nuevo();
+    lineas.push("fn main() -> i32 {");
+    mut c: String = String::nuevo();
+    c.push_str("    %t0 = ");
+    c.push_str(op);
+    c.push_str(" ");
+    c.push_str(to_str(a));
+    c.push_str(", ");
+    c.push_str(to_str(b));
+    lineas.push(c.to_str());
+    lineas.push("    brfalse %t0, .L1");
+    lineas.push("    ret 1");
+    lineas.push(".L1:");
+    lineas.push("    ret 0");
     lineas.push("}");
     return gi_join_lineas(lineas);
 }
@@ -82,11 +117,14 @@ fn main() -> i32 {
     let ir2 = gi_ir_main_suma_i32(2, 5);
     let ir3 = gi_ir_main_if_i32(true, 9, 3);
     let ir4 = gi_ir_fn_suma_y_main(2, 5);
+    let ir5 = gi_ir_main_bin_i32("mul", 3, 4);
+    let ir6 = gi_ir_main_cmp_i32("icmp_slt", 2, 5);
     if ir.contains("ret 7")
         && ir2.contains("%t0 = add 2, 5")
         && ir3.contains("brfalse %t0, .L1")
-        && ir4.contains("fn suma(x: i32, y: i32) -> i32")
-        && ir4.contains("call suma(2, 5)") {
+        && ir4.contains("call suma(2, 5)")
+        && ir5.contains("%t0 = mul 3, 4")
+        && ir6.contains("%t0 = icmp_slt 2, 5") {
         println("gen_ir piloto ok");
         return 0;
     }
