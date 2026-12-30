@@ -44,6 +44,8 @@ fn gc_sin_pct(s: str) -> str {
 fn gc_tipo(t: str) -> str {
     if t == "bool" { return "bool"; }
     if t == "void" { return "void"; }
+    if t == "f32" { return "float"; }
+    if t == "f64" { return "double"; }
     return "int32_t";
 }
 
@@ -162,9 +164,16 @@ fn gc_c_de_ir(ir: str) -> str {
                 if p_eq >= 0 {
                     let dest = gc_sin_pct(gc_recorta(gc_trozo(l, 0, p_eq)));
                     let resto = gc_recorta(gc_trozo(l, p_eq + 3, l.len()));
-                    if resto.starts_with("const ") {
+                    if resto.starts_with("fconst ") {
+                        let val = gc_recorta(gc_trozo(resto, 7, resto.len()));
+                        out = out + "    float " + dest + " = " + val + "f;\n";
+                    } else if resto.starts_with("const ") {
                         let val = gc_recorta(gc_trozo(resto, 6, resto.len()));
-                        out = out + "    int32_t " + dest + " = " + val + ";\n";
+                        if val.index_of(".") >= 0 {
+                            out = out + "    float " + dest + " = " + val + "f;\n";
+                        } else {
+                            out = out + "    int32_t " + dest + " = " + val + ";\n";
+                        }
                     } else if resto.starts_with("boolconst ") {
                         let val = gc_recorta(gc_trozo(resto, 10, resto.len()));
                         let mut b = "false";
@@ -189,6 +198,24 @@ fn gc_c_de_ir(ir: str) -> str {
                     } else if resto.starts_with("-") && resto.index_of(", ") < 0 {
                         let v = gc_sin_pct(gc_recorta(gc_trozo(resto, 1, resto.len())));
                         out = out + "    int32_t " + dest + " = -(" + v + ");\n";
+                    } else if resto.starts_with("fcmp_") {
+                        let ps = resto.split(", ");
+                        if ps.len() >= 2 {
+                            let p0 = gc_recorta(ps[0]).split(" ");
+                            if p0.len() >= 2 {
+                                let opn = gc_recorta(p0[0]);
+                                let a = gc_sin_pct(gc_recorta(p0[1]));
+                                let b = gc_sin_pct(gc_recorta(ps[1]));
+                                let mut op = "==";
+                                if opn == "fcmp_lt" { op = "<"; }
+                                if opn == "fcmp_le" { op = "<="; }
+                                if opn == "fcmp_gt" { op = ">"; }
+                                if opn == "fcmp_ge" { op = ">="; }
+                                if opn == "fcmp_eq" { op = "=="; }
+                                if opn == "fcmp_ne" { op = "!="; }
+                                out = out + "    bool " + dest + " = " + a + " " + op + " " + b + ";\n";
+                            }
+                        }
                     } else {
                         let ps = resto.split(", ");
                         if ps.len() >= 2 {
