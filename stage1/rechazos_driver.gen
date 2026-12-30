@@ -1,0 +1,22 @@
+module rechazos_driver;
+use semantica;
+
+// Driver de paridad de rechazos: analiza con semantica.gen (Stage1) los
+// 23 programas tests/programas/error_*.gen del indice y emite, por cada
+// uno, las lineas SEM|CASO / SEM|RES de sem_emite_caso (codigo, linea,
+// columna y mensaje si rechaza; OK si acepta).
+// Uso: PYTHONDONTWRITEBYTECODE=1 python src/tools/gen_cli.py run --via c stage1/rechazos_driver.gen
+fn main() -> i32 {
+    let txt_ind = leer_fichero("tests/programas/_indice.txt");
+    let lineas = txt_ind.split("\n");
+    mut i = 0;
+    while i < lineas.len() {
+        let nom = sem_recorta(lineas[i]);
+        if nom.starts_with("error_") {
+            let fuente = leer_fichero("tests/programas/" + nom);
+            sem_emite_caso(nom, fuente);
+        }
+        i = i + 1;
+    }
+    return 0;
+}
