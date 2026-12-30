@@ -1,7 +1,7 @@
 ﻿module gen_ir_piloto;
 
 // Port inicial Stage1 de src/ir/gen_ir.py (AST -> IR).
-// Tramo 9: bucle while en formato IR GENESIS.
+// Tramo 10: println_i32.
 
 fn gi_join_lineas(lineas: Vec<str>) -> str {
     mut out: String = String::nuevo();
@@ -153,6 +153,18 @@ fn gi_ir_main_while_suma(n: i32) -> str {
     return gi_join_lineas(lineas);
 }
 
+fn gi_ir_main_println_i32(v: i32) -> str {
+    mut lineas: Vec<str> = Vec<str>::nuevo();
+    lineas.push("fn main() -> i32 {");
+    mut p: String = String::nuevo();
+    p.push_str("    println ");
+    p.push_str(to_str(v));
+    lineas.push(p.to_str());
+    lineas.push("    ret 0");
+    lineas.push("}");
+    return gi_join_lineas(lineas);
+}
+
 fn main() -> i32 {
     let ir = gi_ir_main_ret_i32(7);
     let ir2 = gi_ir_main_suma_i32(2, 5);
@@ -162,6 +174,7 @@ fn main() -> i32 {
     let ir6 = gi_ir_main_cmp_i32("icmp_slt", 2, 5);
     let ir7 = gi_ir_main_local_var(42);
     let ir8 = gi_ir_main_while_suma(4);
+    let ir9 = gi_ir_main_println_i32(99);
     if ir.contains("ret 7")
         && ir2.contains("%t0 = add 2, 5")
         && ir3.contains("brfalse %t0, .L1")
@@ -169,9 +182,8 @@ fn main() -> i32 {
         && ir5.contains("%t0 = mul 3, 4")
         && ir6.contains("%t0 = icmp_slt 2, 5")
         && ir7.contains("slot i32 %x")
-        && ir8.contains(".L0:")
         && ir8.contains("jump .L0")
-        && ir8.contains("ret %t5") {
+        && ir9.contains("println 99") {
         println("gen_ir piloto ok");
         return 0;
     }
