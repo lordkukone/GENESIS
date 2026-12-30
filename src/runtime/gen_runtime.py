@@ -27,9 +27,21 @@ from gen_ir import a_ir  # noqa: E402
 from gen_opt import optimiza  # noqa: E402
 from gen_c import c_de_ir  # noqa: E402
 
-GCC = r'C:\msys64\mingw64\bin\gcc.exe'
-I7 = '192.168.50.2'
-CARPETA_I7 = r'\\192.168.50.2\H$\pinokio'
+def _resolver_gcc():
+    env = os.environ.get('GENESIS_GCC')
+    if env:
+        return env
+    import shutil
+    w = shutil.which('gcc')
+    if w:
+        return w
+    win = r'C:\msys64\mingw64\bin\gcc.exe'
+    return win if os.path.exists(win) else 'gcc'
+
+
+GCC = _resolver_gcc()
+I7 = os.environ.get('GENESIS_I7_HOST', '')
+CARPETA_I7 = os.environ.get('GENESIS_I7_CARPETA', '')
 
 
 def compila(ruta_gen):
@@ -47,7 +59,9 @@ def compila(ruta_gen):
     exe = os.path.join(d, 'prog.exe')
     open(fuente, 'w', encoding='utf-8').write(c)
     env = dict(os.environ)
-    env['PATH'] = r'C:\msys64\mingw64\bin;' + env.get('PATH', '')
+    gcc_dir = os.path.dirname(GCC)
+    if gcc_dir:
+        env['PATH'] = gcc_dir + os.pathsep + env.get('PATH', '')
     r = subprocess.run([GCC, fuente, '-O2', '-o', exe], capture_output=True, text=True, env=env)
     if r.returncode != 0:
         raise SystemExit('gcc fallo: ' + (r.stderr or '')[:300])

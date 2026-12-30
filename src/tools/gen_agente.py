@@ -159,6 +159,36 @@ def normaliza_prueba(prueba, indice=0, timeout=10.0):
     return salida
 
 
+_ENDPOINTS_CONFIABLES = {'api.openai.com', 'localhost', '127.0.0.1', '::1'}
+
+
+def _host_endpoint(url):
+    from urllib.parse import urlparse
+    p = urlparse(url)
+    return (p.hostname or '').lower()
+
+
+def _endpoint_privado(host):
+    if host.startswith('10.') or host.startswith('192.168.') or host.startswith('127.'):
+        return True
+    if host.startswith('172.'):
+        try:
+            n = int(host.split('.')[1])
+            return 16 <= n <= 31
+        except Exception:
+            return False
+    return host in ('localhost', '::1')
+
+
+def _endpoint_permite_clave(endpoint):
+    if os.environ.get('GENESIS_LLM_ALLOW_UNSAFE_ENDPOINT') == '1':
+        return True
+    host = _host_endpoint(endpoint)
+    if host in _ENDPOINTS_CONFIABLES or _endpoint_privado(host):
+        return True
+    return False
+
+
 def _url_chat(url):
     u = (url or '').strip().rstrip('/')
     if not u:
@@ -185,6 +215,10 @@ def generador_openai(url, modelo=None, api_key=None, timeout=120,
         cabeceras = {'Content-Type': 'application/json'}
         clave = api_key or os.environ.get('GENESIS_LLM_API_KEY') or os.environ.get('OPENAI_API_KEY')
         if clave:
+            if not _endpoint_permite_clave(endpoint):
+                raise ValueError(
+                    'rechazado: no se envia API key a endpoint no confiable: %s '
+                    '(usa localhost/red privada/api.openai.com o GENESIS_LLM_ALLOW_UNSAFE_ENDPOINT=1)' % endpoint)
             cabeceras['Authorization'] = 'Bearer ' + clave
         pet = urllib.request.Request(
             endpoint, data=json.dumps(cuerpo, ensure_ascii=False).encode('utf-8'),
