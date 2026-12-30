@@ -1,0 +1,12 @@
+module t;
+enum F { A(i32) }
+enum E { Par(Option<i32>, i32) }
+fn f(e: E) -> i32 {
+    match e {
+        E::Par(F::A(x), c) => return x + c,
+        _ => return 0,
+    }
+}
+fn main() -> i32 {
+    return 0;
+}

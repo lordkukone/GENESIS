@@ -1,0 +1,10 @@
+fn imprime(x: i32) -> void {
+    %t2 = zero str
+    println %t2
+    ret void
+}
+fn main() -> i32 {
+    call imprime(1)
+    %t1 = const 0
+    ret %t1
+}

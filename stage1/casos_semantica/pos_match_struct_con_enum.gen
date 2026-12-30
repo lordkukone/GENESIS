@@ -1,0 +1,13 @@
+module t;
+enum E { Par(Option<i32>), Nada }
+struct S { e: E }
+fn f(s: S) -> i32 {
+    match s {
+        S { e: E::Par(Some(x)) } => return x,
+        S { e: E::Par(None) } => return 0,
+        S { e: E::Nada } => return 0,
+    }
+}
+fn main() -> i32 {
+    return f(S { e: E::Par(Some(3)) });
+}

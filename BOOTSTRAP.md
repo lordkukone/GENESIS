@@ -12,13 +12,13 @@
 - **Stage3**: compilador generado por Stage2; debe ser reproducible y
   semánticamente equivalente a Stage2.
 
-## Estado medido (28/12/2026)
+## Estado medido (29/12/2026)
 
 | Etapa | Estado | Evidencia |
 |---|---|---|
-| Stage0 Python | Funcional (32/32 suites en verde, 0 fallos; no es bloqueo de bootstrap) | `tests/correr_suites.py`, `MIGRATION_STATUS.md` |
-| Stage1 portado | Parcial | 11 ports `.gen` + pipeline; paridades 108/108, 3/3, 6/6, 14/14, 117/117, 3/3, 8/8 (optimizador; 3 corpus + 5 extra), 7/7 (pipeline; negativas 7/7; `optimizador=8`), 63/63 |
-| Stage1 compila Stage1 | **No** | Falta semántica, IR, backend C/runtime y CLI/proceso nativo |
+| Stage0 Python | Funcional (en la medición histórica del 29/12/2026: 32/32 suites en verde; estado 30/12/2026 en `README.md`; no es bloqueo de bootstrap) | `tests/correr_suites.py`, `MIGRATION_STATUS.md` |
+| Stage1 portado | Parcial | 10+ ports `.gen` + generador y pipeline generado; paridades 108/108, 10/10, 6/6, 17/17, 128/128, 3/3, 20/20 + 5 negativas, semántica 321/321, IR 15/15, pipeline 21/21 con 12/12 negativas, generador 6/6 y 63/63; `tests/paridad_buffy` 7/7; backend C mínimo y compilador mínimo con `paridad_c.py` 1/108 (marcador **1/108**) |
+| Stage1 compila Stage1 | **No** | Hay backend C y compilador mínimos para `bucle_for.gen`; faltan cobertura completa de semántica/IR, runtime y CLI/proceso nativo |
 | Stage1 compila Stage2 | **No** | Bloqueado por lo anterior |
 | Stage2 compila Stage2 | **No** | No existe Stage2 |
 | Stage3 reproducible | **No** | No existe Stage3 |
@@ -54,11 +54,19 @@ implementación existente.)
 
 ## Bloqueos actuales, en orden
 
-1. **Semántica/tipos** (`src/semantica/gen_tipos.py`, 6298 líneas):
-   `stage1/semantica.gen` solo construye arena S-expr y firmas. Faltan tipos
-   estrictos, inferencia, genéricos/traits/monomorfización, ownership,
-   préstamos/NLL, COPY/MOVE y cierre de closures.
-2. **Bajada a IR** (`src/ir/gen_ir.py`, 3153 líneas): no existe port; sin IR
+1. **Semántica/tipos** (`src/semantica/gen_tipos.py`, 6289 líneas):
+   `stage1/semantica.gen` construye arena S-expr y firmas y tiene Fase 2 parcial
+   (AST/tipos canónicos, resolución de nombres e inferencia local;
+   `paridad_semantica.py` 321/321, 109 positivos y 212 negativos: structs y
+   structs genéricos, métodos/traits básicos y genéricos, enums genéricos y no
+   genéricos, `match` de sentencia, patrones de tupla/struct, variantes de
+   struct de enum y variantes anidadas de
+   enum/Option/Result, control de flujo, casts numéricos `as`, arrays fijos,
+   tuplas con `let` destructuring, `const` globales, funciones genéricas libres
+   y métodos genéricos monomorfizados). Faltan arrays abiertos en
+   funciones/métodos, traits genéricos de tipo, referencias, ownership,
+   préstamos/NLL, COPY/MOVE y closures.
+2. **Bajada a IR** (`src/ir/gen_ir.py`, 3216 líneas): no existe port; sin IR
    no se conectan efectos/SSA/optimizador con un programa `.gen`.
 3. **Backend y runtime** (`gen_c.py`, `gen_stdlib_rt.py`, `gen_llvm.py`): no hay
    emisión C/LLVM ni helpers `__rt_*`; no se puede producir un ejecutable nativo
@@ -66,8 +74,8 @@ implementación existente.)
 4. **Proceso externo y FS**: el runtime GENESIS no expone invocación de
    procesos (`gcc`/`clang`); `std::fs` no lista directorios. Un compilador
    independiente necesita lanzar el toolchain nativo y resolver módulos.
-5. **Rutas portables**: los ports actuales leen `G:/GENESIS/tests/...` fijo en
-   el código; hay que parametrizar corpus/rutas para máquinas limpias.
+5. **Rutas portables**: los corpus se leen con rutas relativas a la raíz desde
+   ficheros `_indice.txt`; faltan parámetros de ruta/CLI para máquinas limpias.
 6. **Paridad completa**: ampliar comparadores de cada port de corpus a API
    completa y casos negativos antes de sustituir cada módulo Python.
 

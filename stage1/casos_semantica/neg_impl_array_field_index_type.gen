@@ -1,0 +1,12 @@
+module t;
+struct A { v: [i32; 2] }
+impl A {
+    fn malo(mut self) -> i32 {
+        self.v[true] = 3;
+        return 0;
+    }
+}
+fn main() -> i32 {
+    let mut a = A { v: [1, 2] };
+    return a.malo();
+}

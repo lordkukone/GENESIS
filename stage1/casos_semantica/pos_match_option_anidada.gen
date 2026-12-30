@@ -1,0 +1,12 @@
+module t;
+fn f(o: Option<Option<i32>>) -> i32 {
+    match o {
+        Some(Some(x)) => return x,
+        Some(None) => return 1,
+        None => return 0,
+    }
+}
+fn main() -> i32 {
+    let o: Option<Option<i32>> = Some(Some(7));
+    return f(o);
+}

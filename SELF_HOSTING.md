@@ -17,9 +17,7 @@ pero no interpretará ni llamará a módulos Python.
 - Stage1 cubre: lexer/parser parcial, arena/firmas, tipos compartidos
   (`gen_tipos_ir.gen`, 63/63), efectos parcial, CFG, SSA, verificador parcial,
   pases SSA, optimizador SSA parcial y pipeline unificado de módulos.
-- **No existe todavía**: semántica completa, IR lowering, backend C/LLVM,
-  runtime/stdlib, CLI nativo ni proceso para compilar `.gen` de extremo a
-  extremo. Por tanto **no se ha alcanzado el auto-hospedaje**.
+- **Parcial incipiente**: hay backend C mínimo (`stage1/gen_c.gen`), compilador mínimo (`stage1/compilador.gen`) y 1/108 programa del corpus ejecutado (`bucle_for.gen`, rc=45 igual que Stage0); **no existe todavía** semántica completa, IR lowering general, backend LLVM, runtime/stdlib, CLI nativo ni proceso para compilar `.gen` de extremo a extremo. Por tanto **no se ha alcanzado el auto-hospedaje**.
 
 ## Cómo se mide hoy
 
@@ -54,5 +52,6 @@ PYTHONDONTWRITEBYTECODE=1 python tests/paridad_buffy.py
 ## Hitos siguientes
 
 Ver `PYTHON_MIGRATION.md` (orden topológico) y `BOOTSTRAP.md` (Stage0/1/2/3).
-El siguiente bloque crítico es `gen_tipos.py` -> `gen_ir.gen` -> `gen_c.gen` +
-runtime; sin esa cadena no hay Stage1 independiente.
+El siguiente bloque crítico es ampliar `gen_tipos.py` -> `gen_ir.gen` -> `gen_c.gen` +
+runtime (ya hay un primer corte C para `bucle_for.gen`); sin esa cadena completa
+no hay Stage1 independiente.

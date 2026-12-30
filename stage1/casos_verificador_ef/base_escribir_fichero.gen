@@ -1,0 +1,7 @@
+module efver;
+
+fn guarda(ruta: str, texto: str) -> i32 = escribir_fichero(ruta, texto)
+fn main() -> i32 {
+    let escritos = guarda("datos.txt", "hola");
+    return escritos;
+}

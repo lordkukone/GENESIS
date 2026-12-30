@@ -1,0 +1,8 @@
+fn usa_arg() -> i32 {
+    %t1 = const 0
+    ret %t1
+}
+fn main() -> i32 {
+    %t1 = call usa_arg()
+    ret %t1
+}

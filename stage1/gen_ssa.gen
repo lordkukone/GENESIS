@@ -1897,24 +1897,17 @@ fn ssa_procesa_archivo(ruta: str) {
 }
 
 fn main() -> i32 {
-    let mut rutas: Vec<str> = Vec<str>::nuevo();
-    rutas.push("G:/GENESIS/tests/paridad_buffy/ir/cfg_basico.ir");
-    rutas.push("G:/GENESIS/tests/paridad_buffy/ir/cfg_bloque_vacio.ir");
-    rutas.push("G:/GENESIS/tests/paridad_buffy/ir/cfg_bucle.ir");
-    rutas.push("G:/GENESIS/tests/paridad_buffy/ir/cfg_etiqueta_duplicada.ir");
-    rutas.push("G:/GENESIS/tests/paridad_buffy/ir/cfg_inalcanzable.ir");
-    rutas.push("G:/GENESIS/tests/paridad_buffy/ir/cfg_salto_inexistente.ir");
-    rutas.push("G:/GENESIS/tests/paridad_buffy/ssa/malo_phi.ssa");
-    rutas.push("G:/GENESIS/tests/paridad_buffy/ssa/malo_slot_ssa.ssa");
-    rutas.push("G:/GENESIS/tests/paridad_buffy/ssa/opt_basico.ssa");
-    rutas.push("G:/GENESIS/tests/paridad_buffy/ssa/opt_flotantes.ssa");
-    rutas.push("G:/GENESIS/tests/paridad_buffy/ssa/opt_ia.ssa");
-    rutas.push("G:/GENESIS/tests/paridad_buffy/ssa/pass_cse.ssa");
-    rutas.push("G:/GENESIS/tests/paridad_buffy/ssa/pass_phi.ssa");
-    rutas.push("G:/GENESIS/tests/paridad_buffy/ssa/pass_sccp.ssa");
+    let txt_ind = leer_fichero("tests/paridad_buffy/_indice_ssa.txt");
+    let lin_ind = txt_ind.split("\n");
     let mut ri = 0;
-    while ri < rutas.len() {
-        ssa_procesa_archivo(rutas[ri]);
+    while ri < lin_ind.len() {
+        let rel = recorta(lin_ind[ri]);
+        if rel != "" && !rel.starts_with(";") {
+            let mut ruta: String = String::nuevo();
+            ruta.push_str("tests/paridad_buffy/");
+            ruta.push_str(rel);
+            ssa_procesa_archivo(ruta.to_str());
+        }
         ri = ri + 1;
     }
     return 0;

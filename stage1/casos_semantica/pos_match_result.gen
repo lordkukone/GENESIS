@@ -1,0 +1,11 @@
+module t;
+fn f(r: Result<i32, str>) -> i32 {
+    match r {
+        Ok(x) => return x,
+        Err(e) => return 0,
+    }
+}
+fn main() -> i32 {
+    let r: Result<i32, str> = Ok(3);
+    return f(r);
+}

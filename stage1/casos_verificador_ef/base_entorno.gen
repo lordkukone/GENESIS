@@ -1,0 +1,7 @@
+module efver;
+
+fn usa_arg() -> i32 = argv(1)
+fn main() -> i32 {
+    let x = usa_arg();
+    return x;
+}

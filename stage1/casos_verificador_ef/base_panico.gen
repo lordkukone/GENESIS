@@ -1,0 +1,10 @@
+module efver;
+
+fn panica(x: i32) -> i32 {
+    panic("x");
+    return x;
+}
+fn main() -> i32 {
+    let y = panica(1);
+    return y;
+}

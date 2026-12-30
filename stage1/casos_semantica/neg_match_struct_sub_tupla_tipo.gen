@@ -1,0 +1,10 @@
+module t;
+struct R { v: i32 }
+fn f(r: R) -> i32 {
+    match r {
+        R { v: (a, b), .. } => return a,
+    }
+}
+fn main() -> i32 {
+    return f(R { v: 1 });
+}

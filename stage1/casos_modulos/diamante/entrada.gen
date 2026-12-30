@@ -1,0 +1,6 @@
+module diamante;
+use izq::valor_i;
+use der::valor_d;
+fn main() -> i32 {
+    return valor_i() + valor_d();
+}

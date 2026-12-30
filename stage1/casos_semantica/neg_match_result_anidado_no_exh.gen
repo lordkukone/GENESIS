@@ -1,0 +1,11 @@
+module t;
+enum A { X, Y }
+fn f(r: Result<A, i32>) -> i32 {
+    match r {
+        Ok(A::X) => return 1,
+        Err(e) => return 0,
+    }
+}
+fn main() -> i32 {
+    return 0;
+}

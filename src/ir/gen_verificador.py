@@ -419,6 +419,11 @@ def _resumen_efectos_programa(programa, funciones_con_for=None,
                 if pruebas_internas and fn in RT_FIRMAS_PRUEBAS:
                     info['memoria'] = True
                     continue
+                if fn in ('__rt_fs_leer', '__rt_fs_escribir',
+                          '__rt_fs_anexar', '__rt_fs_borrar'):
+                    # Las operaciones de fichero son IO y, al no ser
+                    # funciones declaradas, tambien llamada indirecta.
+                    info['io'] = True
                 if fn in _RT_PURAS or fn.startswith('__rt_vec_'):
                     continue
                 if fn.startswith('%') or fn not in declaradas:

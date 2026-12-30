@@ -1,0 +1,9 @@
+module m;
+struct S { v: i32 }
+impl S {
+    fn juntos<T>(self, a: T, b: T) -> T { return a; }
+}
+fn main() -> i32 {
+    let s = S { v: 0 };
+    return s.juntos(1, false);
+}

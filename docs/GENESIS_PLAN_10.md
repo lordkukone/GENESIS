@@ -1,5 +1,7 @@
 # GENESIS — Auditoría y plan de arquitectura 10/10
 
+> **Nota de estado (30/12/2026):** documento histórico de la medición Stage0 del 28/12/2026; las menciones a "32/32 suites en verde" o "medición actual" son históricas y no el estado de Stage1. Estado actual: Stage1 **1/108** (`MARCADOR_STAGE1.md`), Bloque 0 aplicado y CI Windows/Linux aún no ejecutado en GitHub Actions; ver `README.md`.
+
 Fecha: 23/12/2026 · Rama de trabajo: `buffy/p0-ssa-completa` (base `feat/genesis-arquitectura-10`)
 
 Este documento registra la auditoría real, las decisiones técnicas y el plan
@@ -16,10 +18,10 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 
 | Suite | Resultado actual |
 |---|---|
-| C (`correr_tests.py`) | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; fuera de los conteos verdes |
-| LLVM (`correr_tests_llvm.py`) | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; regresiones 9/9 verdes; fuera de los conteos verdes |
-| SSA+LLVM (`correr_tests_ssa.py`) | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; 39 nodos `phi`, regresiones 5/5 y valores 22/22 verdes; fuera de los conteos verdes |
-| Diferencial (`correr_diferencial.py`) | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; argv 1/1 verde; fuera de los conteos verdes |
+| C (`correr_tests.py`) | 108/108 pruebas · 0 fallos |
+| LLVM (`correr_tests_llvm.py`) | 108/108 OK · 0 fallos · 9/9 regresiones |
+| SSA+LLVM (`correr_tests_ssa.py`) | 108/108 OK · 39 nodos `phi` · 5/5 regresiones SSA · 22/22 valores |
+| Diferencial (`correr_diferencial.py`) | 108/108 programas · 0 fallos · argv 1/1 |
 | Verificador (`correr_verificador.py`) | 85/85 IR válidas normal, optimizada y SSA con y sin efectos · 45 negativos · 5 regresiones CFG · 10 regresiones de efectos + 4 temporales (IR108/IR109) |
 | Optimizador (`correr_optimizador.py`) | 76/76 · plegado de enteros/bool/flotantes y casts, alias y `phi` triviales, DCE a punto fijo con `phi`, inlining encadenado de un bloque, DCE asistido por efectos en slots y SSA (incluye `while`, índice, negación y escrituras funcionales), verificación de efectos y compatibilidad sin efectos |
 | Pases SSA (`correr_pases_ssa.py`) | 29/29 |
@@ -34,11 +36,11 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 | Fuzzing y propiedades (`correr_fuzz.py`) | 29/29 (incluye generación de programas con enums/match, todas las variantes positivas y negativos, y fuzzer diferencial C/LLVM/SSA/SSA-opt de SSA crudo vs SSA-opt) |
 | Fuzzing del verificador (`correr_fuzz_verificador.py`) | 400 casos OK |
 | Tipos comunes (`correr_tipos_comun.py`) | 32/32 |
-| Tipos IR (`correr_tipos_ir.py`) | No verde en este árbol: golden desactualizado para `closure_anidada.gen` en IR/C/LLVM; fuera de los conteos verdes |
+| Tipos IR (`correr_tipos_ir.py`) | 10/10 pruebas · golden IR/C/LLVM 84/84 |
 | Span del AST (`correr_span.py`) | OK |
 | Biblioteca estándar mínima (`correr_stdlib.py`) | 34/34 |
 | Mapa<K, V> (`correr_mapa_kv.py`) | 18/18 |
-| Referencias inmutables y mutables (`correr_referencias.py`) | 165/165 |
+| Referencias inmutables y mutables (`correr_referencias.py`) | 169/169 |
 | Lifetimes (`correr_lifetimes.py`) | 32/32 |
 | Memoria mutable y ownership mínimo (`correr_memoria.py`) | 86/86 |
 | Efectos y paralelismo (`correr_efectos.py`) | 69/69 (etapa 1 y regresiones de integración de la etapa 2) |
@@ -96,7 +98,7 @@ módulo de efectos.
 **Parcial**
 - Sistema de tipos: faltan const generics, associated types, tipos de efectos en sintaxis, refinement/units/SIMD/tensores nativos, inferencia global.
 - Traits: sin despacho dinámico, sin resolución de ambigüedades compleja, sin funciones/métodos genéricos como valor.
-- Memoria: hay asignación indexada mutable, ownership mínimo (raíz `mut`, límites y copia por valor), referencias `&T`/`&mut T`, préstamos con NLL, retorno de referencias con origen verificado (`ref__T`), COPY/MOVE; golden de tipos IR pendiente de actualizar en este árbol (`closure_anidada.gen`); faltan lifetimes nominales y sintaxis de lifetime, borrowing completo, RAII, heap/allocators, `unsafe` y verificación de memoria completa.
+- Memoria: hay asignación indexada mutable, ownership mínimo (raíz `mut`, límites y copia por valor), referencias `&T`/`&mut T`, préstamos con NLL, retorno de referencias con origen verificado (`ref__T`), COPY/MOVE; golden de tipos IR actualizado (84/84); faltan lifetimes nominales y sintaxis de lifetime, borrowing completo, RAII, heap/allocators, `unsafe` y verificación de memoria completa.
 - Optimizador: hay pases sobre slots y sobre SSA (plegado de enteros/bool/flotantes/casts, DCE a punto fijo con `phi`, alias y `phi` triviales, inlining encadenado de un bloque y e-graph); faltan desenrollado, vectorización, IPO, Memory SSA, optimización de `phi` con valores múltiples, LTO/PGO de extremo a extremo y caché para C.
 - GPU/heterogéneo: `gpu(cuda)`, `gpu(tensor)` y `rt` bajan a IR (`gpu_map`/`gpu_matmul`/`gpu_nop`), pasan por verificador, efectos, SSA y optimizador y `genesis_build.py` genera el `.cu` desde IR; los backends de host no ejecutan los kernels, no hay streams/eventos/memoria GPU expuestos desde el lenguaje, ni Tensor Cores/RT Cores integrados, ni multi-GPU multi-nodo real.
 - Runtime: sin scheduler, hilos, tareas, canales, async/await ni recuperación de fallos.
@@ -301,10 +303,10 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   heredados, fallbacks C/LLVM y equivalencia de helpers i32.
 - Revisión posterior: registro de arrays desde IR compartido en C/LLVM/IR,
   primitivos de semántica tomados del módulo común y ramas repetidas
-  eliminadas; en la medición histórica estaban en verde; en este árbol golden y diferencial quedan fuera de los conteos verdes.
-- Resultado medido actual: ver tabla de estado base al inicio (23 suites de CPU/CI en verde y 5 fuera de los conteos verdes);
+  eliminadas; en la medición histórica del 28/12/2026 todas las suites estaban en verde (32/32; golden IR/C/LLVM 84/84, actualizado el 30/12/2026 por el runtime portable).
+- Resultado medido histórico del 28/12/2026: ver tabla de estado base al inicio (28 suites de CPU/CI y 32/32 suites en verde, 0 fuera de los conteos verdes);
   incluye tipos comunes 32/32, constantes 100/100, Option/Result 53/53, enums
-  147/147, memoria y ownership 86/86 y Vulkan 24/24 en la corrida del 27/12/2026; tipos IR queda fuera de los conteos verdes (golden desactualizado por `closure_anidada.gen`).
+  147/147, memoria y ownership 86/86, referencias 169/169 y Vulkan 24/24 en la corrida del 27/12/2026; tipos IR 10/10 y golden IR/C/LLVM 84/84.
 
 ## Fase B — Avance 3: mapas de tipos en la IR y golden de salidas
 
@@ -320,7 +322,7 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   C y el LLVM generados. Resultado histórico: salidas idénticas en los tres casos y
   mismas huellas; también comprueba mapas exactos y que todos los consumidores
   usan los objetos comunes.
-- Resultado medido actual: tipos IR fuera de los conteos verdes (golden desactualizado por `closure_anidada.gen`); las suites verdes están en la tabla de estado base inicial (ver `README.md` para los pendientes).
+- Resultado medido actual: tipos IR 10/10 y golden IR/C/LLVM 84/84; todas las suites verdes (32/32; ver `README.md`).
 
 ## Fase B — Avance 4: memoria mutable indexada y ownership mínimo
 
@@ -333,7 +335,7 @@ Fecha: 23/12/2026. Estado: implementado y validado.
 - IR: `a[i] = v` y `p.x = v` bajan a `setindex`/`setfield`; las cadenas
   anidadas usan slots ocultos de lectura/escritura para copiar-modificar.
   Los `setindex` literales generados por inicialización de arrays no cambian
-  (golden de tipos IR pendiente de actualizar en este árbol).
+  (golden de tipos IR actualizado, 84/84).
 - Verificador: acepta `setindex` con índice dinámico `%t`, valida su tipo
   `i32` y amplía IR094 a índices literales negativos.
 - Backends C/LLVM: `setindex` dinámico emite comprobación de límites; los
@@ -346,7 +348,7 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   préstamos locales con NLL, retorno de referencias con origen verificado,
   COPY/MOVE y rechazo de uso tras mover; las pruebas diferenciales confirman
   que modificar una copia no altera el original. `tests/correr_memoria.py`:
-  86/86 con ownership; `tests/correr_referencias.py`: 165/165.
+  86/86 con ownership; `tests/correr_referencias.py`: 169/169.
 - Integración de efectos cerrada: verificador con IR108/IR109 y 10 regresiones
   de efectos; DCE de slots y SSA con pánico aritmético; `optimiza_ssa` verifica
   la SSA resultante con efectos y se corrigió la actualización de `firma_fn`
@@ -369,7 +371,7 @@ Fecha: 23/12/2026. Estado: implementado y validado.
   backends ni semántica.
 - Resultado medido histórico: 39 `phi` en el corpus, 5/5 regresiones SSA y
   22/22 regresiones SSA de valores; en este árbol SSA+LLVM y diferencial quedan
-  fuera de los conteos verdes por `fn_retorno_fn.gen` (`__gen_mem_free_ptr`).
+  en verde (108/108 programas).
 
 ## Fase B — Avance 6: SSA completa de valores (P0.1)
 
@@ -391,7 +393,7 @@ Estado: implementado, probado y medido; informe completo en
   GEP/load/store y llamadas indirectas sobre valores SSA.
 - Pruebas: 39 `phi`, 5/5 regresiones SSA y 22/22 regresiones SSA de valores
   (cada una en C/LLVM/SSA); en este árbol SSA+LLVM y diferencial quedan fuera de
-  los conteos verdes (`fn_retorno_fn.gen`); verificador 85/85 + 45 negativos + 5
+  verde (108/108 programas); verificador 85/85 + 45 negativos + 5
   regresiones CFG + 10 de efectos + 4 temporales; Vulkan 24/24 en la corrida del
   27/12/2026. Barrido de los 84 programas con `main`: 0 con `slot`/`store`/`load`,
   9 con `setfield` funcional, 6 con `setindex` funcional, 2 con `firma_fn`
@@ -442,7 +444,7 @@ Estado: implementado, probado y medido; informe completo en
 
 ## Fase B — Avance 7: herramientas para agentes e IA verificada integrada
 
-Fecha: 23/12/2026. Estado actual: implementado, probado y medido; 23 suites de CPU/CI del runner en verde (5 fuera de los conteos verdes; más 4 independientes).
+Fecha: 23/12/2026. Estado actual: implementado, probado y medido; 28 suites de CPU/CI del runner en verde (0 fuera de los conteos verdes; más 4 independientes).
 
 - `src/ast_api.py`: lectura de código/.gen/JSON, reconstrucción de `Nodo`,
   recorrido/búsqueda, tabla de símbolos con spans, guardado JSON, clonado,
@@ -475,13 +477,13 @@ Fecha: 23/12/2026. Estado actual: implementado, probado y medido; 23 suites de C
   con IA, bucle IA y agente).
 - `src/tools/gen_cli.py`: `explain`, `repair`, `refactor`, `ast`, `agent`,
   `mcp` y `emit ssa-opt`; `profile` incluye el resumen de reglas IA verificadas.
-- Resultado medido: `tests/correr_agentes.py` 115/115 y las 23 suites de CPU/CI en
-  verde del runner (5 fuera de los conteos verdes; más 4 independientes); no se usan herramientas externas ausentes
+- Resultado medido: `tests/correr_agentes.py` 115/115 y las 28 suites de CPU/CI en
+  verde del runner (0 fuera de los conteos verdes; más 4 independientes); no se usan herramientas externas ausentes
   (`mlir-opt`, `opt`, `llc`, `gdb`, `lldb`).
 
 ## Fase B — Avance 8: closures con captura por valor y valores `fn` completos
 
-Fecha: 23/12/2026. Estado actual: implementado, probado y medido; 23 suites de CPU/CI del runner en verde (5 fuera de los conteos verdes; más 4 independientes).
+Fecha: 23/12/2026. Estado actual: implementado, probado y medido; 28 suites de CPU/CI del runner en verde (0 fuera de los conteos verdes; más 4 independientes).
 
 - Parser: lambdas con cuerpo de expresión o bloque; las lambdas sin captura
   conservan el desazucarado histórico a función sintética y las capturadoras se
@@ -503,17 +505,17 @@ Fecha: 23/12/2026. Estado actual: implementado, probado y medido; 23 suites de C
   `closure_anidada.gen`, `closure_valores.gen`,
   `closure_captura_compuesta.gen`, `error_closure_mutar_captura.gen`, casos de
   `Option<fn>` y tres regresiones SSA en C/LLVM/SSA.
-- Resultado medido actual: 23 suites de CPU/CI del runner en verde (5 fuera de los
+- Resultado medido actual: 28 suites de CPU/CI del runner en verde (0 fuera de los
   conteos verdes; más 4 independientes); verificador 85/85, fuzzing 29/29,
   tipos comunes 32/32 y 22/22 regresiones SSA de valores verdes; C/LLVM/SSA/diferencial
-  y tipos IR fuera de los conteos verdes.
+  y tipos IR en verde.
 - Limitaciones actuales: no se usan funciones/métodos genéricos como valor;
   la captura mutable por referencia y la liberación determinista por ámbito de
   entornos/celdas no escapados están implementadas. Ver `docs/ESTADO_REAL.md`.
 
 ## Fase B — Avance 9: integración de efectos en verificador y pases SSA
 
-Fecha: 23/12/2026. Estado actual: implementado, probado y medido; 23 suites de CPU/CI del runner en verde (5 fuera de los conteos verdes; más 4 independientes).
+Fecha: 23/12/2026. Estado actual: implementado, probado y medido; 28 suites de CPU/CI del runner en verde (0 fuera de los conteos verdes; más 4 independientes).
 
 - Verificador (`src/ir/gen_verificador.py`): `verificar_ir` y `exige_ir_valida`
   aceptan `efectos` opcional; resumen de efectos por función con cierre
@@ -540,7 +542,7 @@ Fecha: 23/12/2026. Estado actual: implementado, probado y medido; 23 suites de C
   `-%t` con pánico y `setfield`/`setindex`/`phi`; se validan efectos en
   `emite_llvm` sin SSA, `gen_cli profile`, `gen_mcp` y `gen_runtime`; se
   simplificaron `_prepara`, la optimización MCP y las importaciones SSA.
-  Las 23 suites de CPU/CI del runner en verde quedaron medidas (más las suites independientes; ver `README.md`); las 5 restantes quedan fuera de los conteos verdes.
+  Las 28 suites de CPU/CI del runner en verde quedaron medidas en la corrida histórica del 28/12/2026 (más las 4 suites independientes; ver `README.md`); 32/32 en verde.
 - Revisión posterior de la Etapa 2: corregidos los efectos de `rt` válido, la
   dominancia del índice dinámico de `setindex`, el rechazo semántico de
   compuestas no numéricas o `%=` sobre flotantes, la sustitución SSA fuera de

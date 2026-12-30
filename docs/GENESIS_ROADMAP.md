@@ -54,14 +54,14 @@ Orden decidido con Kuki para hacer GENESIS "el mejor":
 5. Polyhedral (Polly) .............. optimizar bucles anidados
 6. IA verificada (autopilot) ....... la IA propone, el compilador verifica
 
-## P1 - estado real (actualizado 28/12/2026, rama buffy/p0-ssa-completa, base feat/genesis-arquitectura-10)
-Estado actual en este árbol: 23 suites de CPU/CI del runner en verde y 5 fuera de los conteos verdes (`correr_tests.py`, `correr_tests_llvm.py`, `correr_tests_ssa.py` y `correr_diferencial.py` por `fn_retorno_fn.gen` / `__gen_mem_free_ptr`; `correr_tipos_ir.py` por golden desactualizado de `closure_anidada.gen`). Además hay 4 suites independientes: IA 12/12, lifetimes 32/32, Mapa<K,V> 18/18; matmul es de GPU/hardware. El corpus tiene 108 ficheros `.gen` de prueba en `tests/programas`
+## P1 - estado histórico Stage0 (actualizado 28/12/2026; estado actual 30/12/2026: Stage1 1/108 y Bloque 0 aplicado, ver README.md)
+Medición histórica Stage0 (28/12/2026): 28 suites de CPU/CI del runner en verde y 0 fuera de los conteos verdes (32/32 suites en verde, incluido `correr_tipos_ir.py` con golden IR/C/LLVM 84/84; golden actualizado el 30/12/2026 por el runtime portable). Estado actual 30/12/2026: Stage1 1/108 y Bloque 0 aplicado, ver `README.md`. Además hay 4 suites independientes: IA 12/12, lifetimes 32/32, Mapa<K,V> 18/18; matmul es de GPU/hardware. El corpus tiene 108 ficheros `.gen` de prueba en `tests/programas`
 (85 válidos: 84 con `main` y `lib.gen` saltado, + 23 tests de error; 111 `.gen` en `tests/`); regresiones verdes: 9/9 LLVM, 5/5 SSA y 22/22 SSA de valores (structs, arrays, closures y fn; sin `slot`/`load`/`store`).
 verificador 85/85 IR validas, 45 casos invalidos rechazados, 5 regresiones CFG, 10 regresiones de efectos y 4 temporales;
 optimizador 76/76 (plegado entero/bool/flotante/casts en SSA, alias y `phi` triviales, DCE a punto fijo con `phi`, inlining encadenado de un bloque, DCE con efectos en slots y SSA, verificación de efectos, compatible sin efectos); constantes 100/100;
 genericos y structs genericos 119/119;
 `Option`/`Result` 53/53; enums y patrones 147/147 (con métodos en `impl` de enums genéricos, acceso/destructuring de tuplas y variantes anidadas en variantes/structs/tuplas/Option/Result); efectos 69/69; memoria y ownership 86/86 (con ownership, préstamos locales y COPY/MOVE, incluidas closures en parámetros, campos y arrays); buffering GPU 48/48; Vulkan 24/24 en la corrida del 27/12/2026;
-verificador AST 17/17; fuzzing 29/29 (con enums/match generados, negativos y fuzzer diferencial C/LLVM/SSA/SSA-opt de SSA crudo vs SSA-opt); tipos comunes 32/32; referencias 165/165 y lifetimes 32/32;
+verificador AST 17/17; fuzzing 29/29 (con enums/match generados, negativos y fuzzer diferencial C/LLVM/SSA/SSA-opt de SSA crudo vs SSA-opt); tipos comunes 32/32; referencias 169/169 y lifetimes 32/32;
 span OK. Constantes incluye IR104, desplazamientos sin UB y panicos de desplazamientos y
 casts flotante→i32 en C/LLVM/SSA.
 Implementado: IR tipada (i32/f32/f64/bool/str/struct/array), casts `as`, CFG,
@@ -77,7 +77,7 @@ alias por raiz con seguridad de bucles y DCE del optimizador asistida por efecto
 (pureza, escrituras y pánico aritmético en slots y SSA, conservando pánico potencial), verificador de IR con contraste de efectos IR108/IR109, verificador AST, fuzzing determinista, mapas de
 tipos unificados, buffering CUDA en backend directo, backend grafico Vulkan independiente,
 `argv(i)` y benchmark de ejecucion/memoria C vs LLVM vs SSA+LLVM (`benchmarks/bench_ejecucion.py`).
-Pendiente (no implementado): MLIR, lifetimes nominales/sintaxis de lifetime y borrow checker completo (hay referencias `&T`/`&mut T`, NLL, retorno de referencias con origen verificado, COPY/MOVE; golden de tipos IR pendiente de actualizar en este árbol por `closure_anidada.gen`; ver `docs/ESTADO_REAL.md`), async/await/hilos/canales,
+Pendiente (no implementado): MLIR, lifetimes nominales/sintaxis de lifetime y borrow checker completo (hay referencias `&T`/`&mut T`, NLL, retorno de referencias con origen verificado, COPY/MOVE; golden de tipos IR actualizado, 84/84; ver `docs/ESTADO_REAL.md`), async/await/hilos/canales,
 paquetes/biblioteca estandar/enlazado general, traits con despacho dinamico, associated
 types, const generics, funciones/metodos genericos como valor,
 auto-optimizacion SSA avanzada/vectorizacion, comparacion de ejecucion frente a

@@ -257,11 +257,9 @@ class _Analizador(object):
                 elif nombre == 'argv':
                     ef.entorno = True
                     ef.llamadas.add(nombre)
-                elif nombre == 'leer_fichero':
-                    ef.io = True
-                    ef.llamadas.add(nombre)
-                    ef.llamadas_indirectas.add(nombre)
-                elif nombre == 'escribir_fichero':
+                elif nombre in ('leer_fichero', 'escribir_fichero',
+                                '__rt_fs_leer', '__rt_fs_escribir',
+                                '__rt_fs_anexar', '__rt_fs_borrar'):
                     ef.io = True
                     ef.llamadas.add(nombre)
                     ef.llamadas_indirectas.add(nombre)

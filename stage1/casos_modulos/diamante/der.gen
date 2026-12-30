@@ -1,0 +1,5 @@
+module der;
+use base::comun;
+fn valor_d() -> i32 {
+    return comun() + 2;
+}

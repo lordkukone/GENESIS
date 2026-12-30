@@ -1,0 +1,3 @@
+module m;
+enum E<T, T> { A }
+fn main() -> i32 { return 0; }

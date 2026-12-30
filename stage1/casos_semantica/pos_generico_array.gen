@@ -1,0 +1,5 @@
+fn primero<T>(a: [T; 2]) -> T { return a[0]; }
+fn main() -> i32 {
+    let x = primero([1, 2]);
+    return x;
+}

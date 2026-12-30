@@ -1,0 +1,10 @@
+module t;
+enum E { P { x: i32 }, U }
+enum C { Q { x: i32 }, V }
+fn f(e: E) -> i32 {
+    match e {
+        C::Q { x } => return x,
+        E::U => return 0,
+    }
+}
+fn main() -> i32 { return 0; }

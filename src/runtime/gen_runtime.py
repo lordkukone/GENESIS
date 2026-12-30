@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.join(SRC, 'parser'))
 sys.path.insert(0, os.path.join(SRC, 'semantica'))
 sys.path.insert(0, os.path.join(SRC, 'ir'))
 sys.path.insert(0, os.path.join(SRC, 'compiler'))
+sys.path.insert(0, SRC)
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 from gen_parser import parsear_archivo  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
@@ -26,10 +27,13 @@ from gen_efectos import analiza_efectos  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_opt import optimiza  # noqa: E402
 from gen_c import c_de_ir  # noqa: E402
+from gen_entorno import gcc_path, entorno_con, flags_libm  # noqa: E402
 
-GCC = r'C:\msys64\mingw64\bin\gcc.exe'
-I7 = '192.168.50.2'
-CARPETA_I7 = r'\\192.168.50.2\H$\pinokio'
+GCC = gcc_path()
+# El nodo remoto y su carpeta compartida se configuran por entorno; no hay
+# direcciones ni rutas internas fijas en el codigo.
+NODO_REMOTO = os.environ.get('GENESIS_RUNTIME_NODO', '')
+CARPETA_REMOTA = os.environ.get('GENESIS_RUNTIME_CARPETA', '')
 
 
 def compila(ruta_gen):
@@ -46,9 +50,8 @@ def compila(ruta_gen):
     fuente = os.path.join(d, 'prog.c')
     exe = os.path.join(d, 'prog.exe')
     open(fuente, 'w', encoding='utf-8').write(c)
-    env = dict(os.environ)
-    env['PATH'] = r'C:\msys64\mingw64\bin;' + env.get('PATH', '')
-    r = subprocess.run([GCC, fuente, '-O2', '-o', exe], capture_output=True, text=True, env=env)
+    env = entorno_con(GCC)
+    r = subprocess.run([GCC, fuente, '-O2', '-o', exe] + flags_libm(), capture_output=True, text=True, env=env)
     if r.returncode != 0:
         raise SystemExit('gcc fallo: ' + (r.stderr or '')[:300])
     return exe
@@ -80,18 +83,25 @@ def main():
     print('i9 local  0..%d -> PARCIAL %s' % (trozo, p0))
     suma = p0 or 0
 
-    if nodos >= 2:
+    nodos_efectivos = 1
+    if nodos >= 2 and NODO_REMOTO and CARPETA_REMOTA:
         import shutil
-        destino = os.path.join(CARPETA_I7, 'reparto.exe')
+        destino = os.path.join(CARPETA_REMOTA, 'reparto.exe')
         shutil.copy(exe, destino)
-        cmd = ("Invoke-Command -ComputerName %s -ScriptBlock { & 'H:\\pinokio\\reparto.exe' %d %d }"
-               % (I7, trozo, trozo))
+        remoto = os.path.join(CARPETA_REMOTA, 'reparto.exe')
+        cmd = ("Invoke-Command -ComputerName %s -ScriptBlock { & '%s' %d %d }"
+               % (NODO_REMOTO, remoto, trozo, trozo))
         r = subprocess.run(['powershell', '-NoProfile', '-Command', cmd], capture_output=True, text=True)
         p1 = parcial(r.stdout)
-        print('i7 remoto %d..%d -> PARCIAL %s' % (trozo, 2 * trozo, p1))
+        print('nodo remoto %d..%d -> PARCIAL %s' % (trozo, 2 * trozo, p1))
         suma += p1 or 0
+        nodos_efectivos = 2
+    elif nodos >= 2:
+        print('aviso: nodo remoto no configurado (GENESIS_RUNTIME_NODO/GENESIS_RUNTIME_CARPETA); solo local')
 
-    esperado = sum(range(0, trozo)) + sum(range(trozo, 2 * trozo))
+    esperado = sum(range(0, trozo * nodos_efectivos))
+    if nodos_efectivos == 2:
+        esperado = sum(range(0, trozo)) + sum(range(trozo, 2 * trozo))
     print()
     print('SUMA DE NODOS:', suma)
     print('ESPERADO .....:', esperado)

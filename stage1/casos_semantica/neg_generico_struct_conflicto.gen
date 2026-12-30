@@ -1,0 +1,6 @@
+module m;
+struct Par<T> { a: T, b: T }
+fn main() -> i32 {
+    let p = Par { a: 1, b: true };
+    return 0;
+}

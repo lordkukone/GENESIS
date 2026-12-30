@@ -1,0 +1,2 @@
+fn mal<T>(x: T) -> T { return 1; }
+fn main() -> i32 { let a = mal(true); return 0; }

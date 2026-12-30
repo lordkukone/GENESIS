@@ -1,15 +1,21 @@
 # GENESIS — Roadmap técnico priorizado
 
-Fecha: 28/12/2026 · Rama: `buffy/p0-ssa-completa` (base `feat/genesis-arquitectura-10`).
+Fecha: 30/12/2026 · Rama: `buffy/p0-ssa-completa` (base `feat/genesis-arquitectura-10`).
 
 Criterio: cada punto se considera hecho solo después de implementarlo, probarlo,
 medirlo si aplica y documentar el resultado real. Lo que no esté en el código y
 en las suites se queda como pendiente.
 
-## Estado actual medido (28/12/2026, 23 suites de CPU/CI en verde; 5 fuera de los conteos verdes)
+## Estado actual medido (30/12/2026)
 
-- C/LLVM/SSA+LLVM/diferencial: fuera de los conteos verdes en este árbol por
-  `fn_retorno_fn.gen` (`__gen_mem_free_ptr` indefinido); el corpus conserva 108
+- Stage1: marcador **1/108** (`MARCADOR_STAGE1.md`); `bucle_for.gen` ya pasa por `semantica.gen` -> `gen_ir.gen` -> `gen_c.gen` -> C -> gcc con paridad Stage0 (`stage1/paridad_c.py`); backend C mínimo, sin bootstrap Stage2/Stage3.
+- Bloque 0 (portabilidad y base de verdad): runtime C/LLVM con variantes POSIX y sin Win32 en LLVM cuando no hay tareas/canal/mutex (canal y mutex con spinlocks atómicos); toolchain gcc/g++/clang/nvcc por PATH o variables `GENESIS_*`; agente con lista blanca de endpoints y `OPENAI_API_KEY` solo hacia `api.openai.com`; `LICENSE` Apache-2.0 (Copyright 2026 Ramon); CI Windows/Linux en `.github/workflows/ci.yml` con matmul GPU omitida explícitamente sin GPU (`GENESIS_SIN_GPU=1`).
+- Verificación del 30/12/2026: Windows — ejecución completa de las 32 suites en curso/al cierre de esta edición (ver informe de entrega); Linux WSL (Ubuntu, GCC 15.2, Python 3.14, sin clang) — `correr_tests.py` 108/108 · 0 fallos y `correr_efectos.py` 69/69 · 0 fallos; las suites que requieren clang y el workflow de GitHub Actions están pendientes de ejecución real en CI. No se declara CI verde hasta verlo en GitHub Actions.
+- La sección siguiente es la medición histórica de Stage0 del 28/12/2026 y no es el estado actual de Stage1.
+
+## Medición histórica Stage0 (28/12/2026, 28 suites de CPU/CI en verde; 0 fuera de los conteos verdes; 32/32 suites en verde)
+
+- C/LLVM/SSA+LLVM/diferencial: en verde (108/108 programas); el corpus conserva 108
   ficheros `.gen` (85 válidos, incl. `lib.gen` saltado, + 23 tests de error) y
   las regresiones verdes son 9/9 LLVM, 5/5 SSA y 22/22 SSA de valores (sin
   `slot`/`load`/`store`).
@@ -24,14 +30,14 @@ en las suites se queda como pendiente.
   en variantes/structs/tuplas/Option/Result); efectos y paralelismo 69/69;
   memoria mutable y ownership 86/86 (incluye préstamos locales, COPY/MOVE de
   closures en parámetros, campos y arrays, y rechazo de uso tras mover);
-  referencias 165/165 (incluye préstamos en retorno con origen verificado y
+  referencias 169/169 (incluye préstamos en retorno con origen verificado y
   casos internos con `__rt_memoria_*` comparados también en SSA-opt+LLVM);
   biblioteca estándar 34/34; GPU/RT a IR 37/37.
 - Faltantes y herramientas 53/53: diagnosticos unificados con codigo/mensaje/linea/columna en parser, semantica, verificadores y backends C/LLVM/MLIR/CUDA con pruebas negativas, emisor MLIR escalar, pipeline LLVM textual, optimizador SSA con inlining/e-graph, `std::math`/`std::io`, paquetes locales, CLI con cache/perfil/PGO/LTO, formateador y LSP con diagnosticos, `rt { }` valido.
 - Herramientas para agentes e IA verificada 115/115: API de lectura/escritura/edicion del AST, reparacion y refactorizacion verificadas, explicaciones de errores generadas y comprobadas, bucle IA verificado integrado en `optimiza_ssa`/CLI, ciclo completo de agente programador (escribe, compila, ejecuta pruebas, lee errores y se corrige hasta pasar; `gen_agente.py`, CLI `agent` y MCP `genesis_agent`), LSP completo (definicion, referencias, rename, code actions, hover, autocompletado, diagnosticos) y MCP propio por stdio.
 - Buffering GPU 48/48 (incluye adaptativo en biblioteca, banco y `gpu(cuda)`); Vulkan 24/24 en la corrida del 27/12/2026; verificador AST 17/17; fuzzing 29/29 (incluye programas generados con enums/match, negativos y fuzzer diferencial SSA crudo vs SSA-opt); fuzzing del verificador 400 casos OK; tipos comunes 32/32; carencias 15/15; span OK.
 - Closures con captura por valor, captura mutable por referencia compartida (celda heap) y valores `fn` completos (retorno, structs, enums, arrays, Option/Result, lambdas como argumento y `fn` anidados) en C, LLVM y SSA; mutar una captura no mutable se rechaza. La captura mutable y la liberación determinista por ámbito de entornos/celdas no escapados están implementadas.
-- Fuera de los conteos verdes en este árbol: C/LLVM/SSA+LLVM/diferencial (`fn_retorno_fn.gen`: `__gen_mem_free_ptr`) y tipos IR (golden desactualizado por `closure_anidada.gen`).
+- Tipos IR 10/10 y golden IR/C/LLVM 84/84 en verde; no quedan suites fuera de los conteos verdes.
 
 ## Estado de partida (auditoría histórica, 22/12/2026)
 
@@ -110,8 +116,8 @@ en las suites se queda como pendiente.
       devuelto sigue activo en el llamador); COPY/MOVE de closures con captura
       en parámetros, campos de struct y arrays, con structs/arrays con `fn`
       Move y rechazo de uso tras mover; `tests/correr_memoria.py` 86/86,
-      `tests/correr_referencias.py` 165/165 (casos internos con
-      `__rt_memoria_*` también en SSA-opt+LLVM); golden de tipos IR pendiente de actualizar en este árbol (`closure_anidada.gen`).
+      `tests/correr_referencias.py` 169/169 (casos internos con
+      `__rt_memoria_*` también en SSA-opt+LLVM); golden de tipos IR 84/84 actualizado.
       Faltan lifetimes nominales, elegir origen entre varios parámetros ref y
       borrow checker completo (ver `docs/ESTADO_REAL.md`).
 - [ ] Alias analysis y análisis de escape.
@@ -202,8 +208,8 @@ en las suites se queda como pendiente.
       explícita, sin destinos temporales, copia por valor sin alias mutables);
       ampliado después con referencias `&T`/`&mut T`, NLL, retorno de
       referencias de origen verificado y COPY/MOVE; cubierto por
-      `tests/correr_memoria.py` 86/86 y `tests/correr_referencias.py` 165/165
-      (golden de tipos IR pendiente de actualizar en este árbol; ver `docs/ESTADO_REAL.md`).
+      `tests/correr_memoria.py` 86/86 y `tests/correr_referencias.py` 169/169
+      (golden de tipos IR 84/84; ver `docs/ESTADO_REAL.md`).
 - [ ] Etapa 3: runtime portable de hilos/tareas y `parallel for` con análisis
       de carreras; solo se paraleliza lo demostrado seguro.
 - [ ] Tensores nativos, autodiferenciación forward/reverse, operaciones,

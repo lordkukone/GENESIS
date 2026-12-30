@@ -1,0 +1,6 @@
+module m;
+struct S { v: i32 }
+impl S {
+    fn m<T>(x: T) -> T { return x; }
+}
+fn main() -> i32 { return 0; }

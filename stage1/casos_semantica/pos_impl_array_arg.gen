@@ -1,0 +1,11 @@
+module t;
+struct V { v: [i32; 2] }
+impl V {
+    fn suma(self, a: [i32; 2]) -> i32 {
+        return self.v[0] + a[1];
+    }
+}
+fn main() -> i32 {
+    let s = V { v: [1, 2] };
+    return s.suma([3, 4]);
+}

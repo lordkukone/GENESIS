@@ -1,0 +1,19 @@
+module compilador;
+use semantica;
+use gen_ir;
+use gen_c;
+
+// Compilador minimo de un programa del corpus:
+// tests/programas/<objetivo> -> semantica.gen -> AST -> gen_ir.gen -> IR -> gen_c.gen -> C.
+// Uso: PYTHONDONTWRITEBYTECODE=1 python src/tools/gen_cli.py run --via c stage1/compilador.gen
+fn main() -> i32 {
+    let lineas_obj = leer_fichero("stage1/objetivo_c.txt").split("\n");
+    let ruta = "tests/programas/" + sem_recorta(lineas_obj[0]);
+    let fuente = leer_fichero(ruta);
+    let ast = sem_ast_texto(sem_recorta(lineas_obj[0]), fuente);
+    if ast == "" { return 1; }
+    let ir = ir_texto_de_caso(ast);
+    let c = gc_c_de_ir(ir);
+    println("{}", c);
+    return 0;
+}

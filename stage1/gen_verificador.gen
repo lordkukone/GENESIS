@@ -3,6 +3,8 @@ module gen_verificador_piloto;
 // Port de src/ir/gen_verificador.py a GENESIS.
 // Cubre el corpus tests/paridad_buffy/{ir,ssa} con paridad exacta:
 // analisis de IR, CFG basico, tipos, operandos, etiquetas, ret y SSA.
+// `VefMapa` guarda tambien panico_indice, bucle_while y escrituras para que
+// el optimizador reutilice el parser; IR108/IR109 no contrastan esos campos.
 
 fn es_letra_c(c: str) -> bool {
     if c.len() != 1 { return false; }
@@ -1632,50 +1634,6 @@ fn old_verifica(texto: str, es_ssa: bool) -> Vec<str> {
     return p.diags;
 }
 
-fn old_main() -> i32 {
-    let mut rels: Vec<str> = Vec<str>::nuevo();
-    let mut rutas: Vec<str> = Vec<str>::nuevo();
-    rels.push("ir/cfg_basico.ir");
-    rels.push("ir/cfg_bloque_vacio.ir");
-    rels.push("ir/cfg_bucle.ir");
-    rels.push("ir/cfg_etiqueta_duplicada.ir");
-    rels.push("ir/cfg_inalcanzable.ir");
-    rels.push("ir/cfg_salto_inexistente.ir");
-    rels.push("ir/malo_cierre.ir");
-    rels.push("ir/malo_etiqueta.ir");
-    rels.push("ir/malo_tipo.ir");
-    rels.push("ssa/malo_phi.ssa");
-    rels.push("ssa/malo_slot_ssa.ssa");
-    rels.push("ssa/opt_basico.ssa");
-    rels.push("ssa/opt_flotantes.ssa");
-    rels.push("ssa/opt_ia.ssa");
-    rels.push("ssa/pass_cse.ssa");
-    rels.push("ssa/pass_phi.ssa");
-    rels.push("ssa/pass_sccp.ssa");
-    let mut k = 0;
-    while k < rels.len() {
-        let mut ruta: String = String::nuevo();
-        ruta.push_str("G:/GENESIS/tests/paridad_buffy/");
-        ruta.push_str(rels[k]);
-        emitir1("FICHERO|", rels[k]);
-        let texto = leer_fichero(ruta.to_str());
-        let dn = verifica(texto, false);
-        let ds = verifica(texto, true);
-        let mut i = 0;
-        while i < dn.len() {
-            emitir1("N|", dn[i]);
-            i = i + 1;
-        }
-        i = 0;
-        while i < ds.len() {
-            emitir1("S|", ds[i]);
-            i = i + 1;
-        }
-        k = k + 1;
-    }
-    return 0;
-}
-
 fn prog_nuevo() -> Prog {
     return Prog {
         fn_nom: Vec<str>::nuevo(), fn_ret: Vec<str>::nuevo(),
@@ -3157,8 +3115,12 @@ fn check_dup_funcs(p: &mut Prog) {
     }
 }
 
-fn prepara_firmas(p: &mut Prog) {
+fn prepara_firmas(p: &mut Prog, pruebas_internas: bool) {
     carga_rt_firmas(p);
+    if pruebas_internas {
+        fi_add_plain(p, "__rt_memoria_viva", "i32", "");
+        fi_add_plain(p, "__rt_memoria_liberar", "void", "");
+    }
     let mut i = 0;
     while i < p.fn_nom.len() {
         let mut gen_csv = "";
@@ -3415,15 +3377,290 @@ fn segundo_pase(p: &mut Prog, ls: &Vec<str>, es_ssa: bool) {
     }
 }
 
-fn verifica(texto: str, es_ssa: bool) -> Vec<str> {
+struct VefMapa {
+    nom: Vec<str>, pura: Vec<i32>, io: Vec<i32>, ent: Vec<i32>,
+    pan: Vec<i32>, arit: Vec<i32>, ind: Vec<i32>, gpu: Vec<i32>,
+    bw: Vec<i32>, mem: Vec<i32>, lli: Vec<i32>, lla: Vec<str>,
+    escr: Vec<str>, linea: Vec<i32>, con_for: Vec<str>
+}
+
+fn vef_nuevo() -> VefMapa {
+    return VefMapa {
+        nom: Vec<str>::nuevo(), pura: Vec<i32>::nuevo(), io: Vec<i32>::nuevo(),
+        ent: Vec<i32>::nuevo(), pan: Vec<i32>::nuevo(), arit: Vec<i32>::nuevo(),
+        ind: Vec<i32>::nuevo(), gpu: Vec<i32>::nuevo(), bw: Vec<i32>::nuevo(),
+        mem: Vec<i32>::nuevo(), lli: Vec<i32>::nuevo(), lla: Vec<str>::nuevo(),
+        escr: Vec<str>::nuevo(), linea: Vec<i32>::nuevo(), con_for: Vec<str>::nuevo()
+    };
+}
+
+fn vef_bool_txt(v: bool) -> str {
+    if v { return "True"; }
+    return "False";
+}
+
+fn vef_entero(s: str) -> i32 {
+    if recorta(s) == "1" { return 1; }
+    return 0;
+}
+
+fn vef_csv_anade(csv: str, tok: str) -> str {
+    if tok == "" { return csv; }
+    let mut s: String = String::nuevo();
+    s.push_str(csv);
+    s.push_str(tok);
+    s.push_str(",");
+    return s.to_str();
+}
+
+fn vef_csv_tokens(csv: str) -> Vec<str> {
+    let mut res: Vec<str> = Vec<str>::nuevo();
+    if csv == "" { return res; }
+    let partes = csv.split(",");
+    let mut i = 0;
+    while i < partes.len() {
+        if partes[i] != "" { res.push(partes[i]); }
+        i = i + 1;
+    }
+    return res;
+}
+
+fn vef_idx(m: &VefMapa, nom: str) -> i32 {
+    let mut i = 0;
+    while i < m.nom.len() {
+        if m.nom[i] == nom { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn vef_carga(txt: str) -> VefMapa {
+    let mut m = vef_nuevo();
+    let ls = lineas_texto(txt);
+    let mut i = 0;
+    while i < ls.len() {
+        let s = recorta(ls[i]);
+        if s.starts_with("F|") {
+            let p = s.split("|");
+            if p.len() >= 17 {
+                m.nom.push(p[1]);
+                m.pura.push(vef_entero(p[2]));
+                m.io.push(vef_entero(p[3]));
+                m.ent.push(vef_entero(p[4]));
+                m.pan.push(vef_entero(p[5]));
+                m.arit.push(vef_entero(p[6]));
+                m.ind.push(vef_entero(p[7]));
+                m.gpu.push(vef_entero(p[8]));
+                m.bw.push(vef_entero(p[11]));
+                m.mem.push(vef_entero(p[9]));
+                m.lli.push(vef_entero(p[12]));
+                m.lla.push(p[13]);
+                m.escr.push(p[16]);
+                m.linea.push(0);
+            }
+        } else if s.starts_with("B|") {
+            let p = s.split("|");
+            if p.len() >= 4 && p[2] == "for" && !lista_contiene(&m.con_for, p[3]) {
+                m.con_for.push(p[3]);
+            }
+        }
+        i = i + 1;
+    }
+    return m;
+}
+
+fn vef_cierra(m: &mut VefMapa) {
+    let mut cambio = true;
+    while cambio {
+        cambio = false;
+        let mut i = 0;
+        while i < m.nom.len() {
+            let llas = vef_csv_tokens(m.lla[i]);
+            let mut k = 0;
+            while k < llas.len() {
+                let j = vef_idx(m, llas[k]);
+                if j >= 0 {
+                    if m.io[j] == 1 && m.io[i] == 0 { m.io.set(i, 1); cambio = true; }
+                    if m.ent[j] == 1 && m.ent[i] == 0 { m.ent.set(i, 1); cambio = true; }
+                    if m.pan[j] == 1 && m.pan[i] == 0 { m.pan.set(i, 1); cambio = true; }
+                    if m.arit[j] == 1 && m.arit[i] == 0 { m.arit.set(i, 1); cambio = true; }
+                    if m.gpu[j] == 1 && m.gpu[i] == 0 { m.gpu.set(i, 1); cambio = true; }
+                    if m.mem[j] == 1 && m.mem[i] == 0 { m.mem.set(i, 1); cambio = true; }
+                    if m.lli[j] == 1 && m.lli[i] == 0 { m.lli.set(i, 1); cambio = true; }
+                }
+                k = k + 1;
+            }
+            i = i + 1;
+        }
+    }
+}
+
+fn vef_es_rt_pura(fn: str) -> bool {
+    if fn == "__rt_str_concat" || fn == "__rt_i32_a_str" || fn == "__rt_str_len" { return true; }
+    if fn.starts_with("__rt_vec_") { return true; }
+    return false;
+}
+
+fn vef_es_rt_pruebas(fn: str) -> bool {
+    return fn == "__rt_memoria_viva" || fn == "__rt_memoria_liberar";
+}
+
+fn vef_resumen_ir(p: &Prog, ls: &Vec<str>, cf: &Vec<str>, pruebas_internas: bool) -> VefMapa {
+    let mut r = vef_nuevo();
+    let mut i = 0;
+    while i < p.fn_nom.len() {
+        let nom = p.fn_nom[i];
+        if vef_idx(&r, nom) < 0 {
+            r.nom.push(nom);
+            r.pura.push(0);
+            r.io.push(0);
+            r.ent.push(0);
+            r.pan.push(0);
+            r.arit.push(0);
+            r.ind.push(0);
+            r.gpu.push(0);
+            r.bw.push(0);
+            r.mem.push(0);
+            r.lli.push(0);
+            r.lla.push("");
+            r.escr.push("");
+            r.linea.push(p.fn_linea[i]);
+        }
+        i = i + 1;
+    }
+    let mut vistos: Vec<str> = Vec<str>::nuevo();
+    let mut cur = -1;
+    i = 0;
+    while i < ls.len() {
+        let s = recorta(ls[i]);
+        if s.starts_with("fn ") {
+            let h = parsea_fn_header(s);
+            cur = -1;
+            if h.ok && !lista_contiene(&vistos, h.nom) {
+                let idx = vef_idx(&r, h.nom);
+                if idx >= 0 {
+                    vistos.push(h.nom);
+                    cur = idx;
+                }
+            }
+            i = i + 1;
+            continue;
+        }
+        if s == "}" {
+            cur = -1;
+            i = i + 1;
+            continue;
+        }
+        if cur >= 0 {
+            let c = clasifica_linea(s);
+            if c.ok {
+                let op = c.op;
+                if op == "println" || op == "printf" || op == "lee" { r.io.set(cur, 1); }
+                if op == "argv" || op == "loadarg" || op == "lee" { r.ent.set(cur, 1); }
+                if op == "panic" || op == "assert" { r.pan.set(cur, 1); }
+                if op == "gpu_map" || op == "gpu_matmul" || op == "gpu_nop" { r.gpu.set(cur, 1); }
+                if op == "binop" {
+                    let sym = c.sim;
+                    if sym == "+" || sym == "-" || sym == "*" || sym == "/" || sym == "%" || sym == "<<" || sym == ">>" {
+                        let mut sintetico = false;
+                        if sym == "+" && c.args.len() == 2 && recorta(c.args[1]) == "1" {
+                            if lista_contiene(cf, r.nom[cur]) { sintetico = true; }
+                        }
+                        if !sintetico { r.arit.set(cur, 1); }
+                    }
+                } else if op == "unop" {
+                    if c.sim == "-" { r.arit.set(cur, 1); }
+                } else if op == "cast" {
+                    r.arit.set(cur, 1);
+                } else if op == "call" {
+                    let fn = c.fn;
+                    if pruebas_internas && vef_es_rt_pruebas(fn) {
+                        r.mem.set(cur, 1);
+                    } else {
+                        if fn == "__rt_fs_leer" || fn == "__rt_fs_escribir" || fn == "__rt_fs_anexar" || fn == "__rt_fs_borrar" { r.io.set(cur, 1); }
+                        if !vef_es_rt_pura(fn) {
+                            if fn.starts_with("%") || vef_idx(&r, fn) < 0 { r.lli.set(cur, 1); }
+                            else { r.lla.set(cur, vef_csv_anade(r.lla[cur], fn)); }
+                        }
+                    }
+                }
+            }
+        }
+        i = i + 1;
+    }
+    return r;
+}
+
+fn vef_agrega(p: &mut Prog, ls: &Vec<str>, efectos_txt: str, pruebas_internas: bool) {
+    let mut esp = vef_carga(efectos_txt);
+    if esp.nom.len() == 0 { return; }
+    vef_cierra(&mut esp);
+    let mut real = vef_resumen_ir(p, ls, &esp.con_for, pruebas_internas);
+    vef_cierra(&mut real);
+    let mut nombres: Vec<str> = Vec<str>::nuevo();
+    let mut i = 0;
+    while i < esp.nom.len() {
+        nombres.push(esp.nom[i]);
+        i = i + 1;
+    }
+    ordena_strs(&mut nombres);
+    i = 0;
+    while i < nombres.len() {
+        let nom = nombres[i];
+        let ei = vef_idx(&esp, nom);
+        let ri = vef_idx(&real, nom);
+        if ei >= 0 && ri >= 0 {
+            let nro = real.linea[ri];
+            if esp.io[ei] != real.io[ri] {
+                diag(p, nro, "IR108", "efectos de " + nom + ": io en analisis=" + vef_bool_txt(esp.io[ei] == 1) + ", en IR=" + vef_bool_txt(real.io[ri] == 1));
+            }
+            if esp.ent[ei] != real.ent[ri] {
+                diag(p, nro, "IR108", "efectos de " + nom + ": entorno en analisis=" + vef_bool_txt(esp.ent[ei] == 1) + ", en IR=" + vef_bool_txt(real.ent[ri] == 1));
+            }
+            if esp.pan[ei] != real.pan[ri] {
+                diag(p, nro, "IR108", "efectos de " + nom + ": panico en analisis=" + vef_bool_txt(esp.pan[ei] == 1) + ", en IR=" + vef_bool_txt(real.pan[ri] == 1));
+            }
+            if esp.lli[ei] != real.lli[ri] {
+                diag(p, nro, "IR108", "efectos de " + nom + ": llamada_indirecta en analisis=" + vef_bool_txt(esp.lli[ei] == 1) + ", en IR=" + vef_bool_txt(real.lli[ri] == 1));
+            }
+            if esp.gpu[ei] != real.gpu[ri] {
+                diag(p, nro, "IR108", "efectos de " + nom + ": gpu en analisis=" + vef_bool_txt(esp.gpu[ei] == 1) + ", en IR=" + vef_bool_txt(real.gpu[ri] == 1));
+            }
+            if esp.mem[ei] != real.mem[ri] {
+                diag(p, nro, "IR108", "efectos de " + nom + ": memoria en analisis=" + vef_bool_txt(esp.mem[ei] == 1) + ", en IR=" + vef_bool_txt(real.mem[ri] == 1));
+            }
+            if real.arit[ri] == 1 && esp.arit[ei] == 0 {
+                diag(p, nro, "IR108", "efectos de " + nom + ": panico_aritmetico en IR no previsto por el analisis");
+            }
+            let pura_ir = real.io[ri] == 0 && real.ent[ri] == 0 && real.pan[ri] == 0
+                && real.gpu[ri] == 0 && real.mem[ri] == 0 && real.lli[ri] == 0;
+            let pura_esp = esp.pura[ei] == 1;
+            if esp.gpu[ei] == 0 && pura_esp != pura_ir {
+                let mut msg: String = String::nuevo();
+                msg.push_str("pureza de "); msg.push_str(nom);
+                msg.push_str(": en analisis="); msg.push_str(vef_bool_txt(pura_esp));
+                msg.push_str(", en IR="); msg.push_str(vef_bool_txt(pura_ir));
+                diag(p, nro, "IR109", msg.to_str());
+            }
+        }
+        i = i + 1;
+    }
+}
+
+fn verifica_con_efectos_pruebas(texto: str, es_ssa: bool, efectos_txt: str, pruebas_internas: bool) -> Vec<str> {
     let mut p = prog_nuevo();
     let ls = lineas_texto(texto);
     if !primer_pase(&mut p, &ls) { return p.diags; }
     check_structs(&mut p);
     check_dup_funcs(&mut p);
-    prepara_firmas(&mut p);
+    prepara_firmas(&mut p, pruebas_internas);
     segundo_pase(&mut p, &ls, es_ssa);
+    vef_agrega(&mut p, &ls, efectos_txt, pruebas_internas);
     return p.diags;
+}
+
+fn verifica_con_efectos(texto: str, es_ssa: bool, efectos_txt: str) -> Vec<str> {
+    return verifica_con_efectos_pruebas(texto, es_ssa, efectos_txt, false);
 }
 
 fn es_term(s: str) -> bool {
@@ -4973,75 +5210,89 @@ fn verifica_func(p: &mut Prog, f: &mut FV) {
     check_instrucciones(p, f);
 }
 
+fn ver_procesa_archivo_pruebas(clave: str, texto: str, efectos_txt: str, pruebas_internas: bool) {
+    emitir1("FICHERO|", clave);
+    let dn = verifica_con_efectos_pruebas(texto, false, efectos_txt, pruebas_internas);
+    let ds = verifica_con_efectos_pruebas(texto, true, efectos_txt, pruebas_internas);
+    let mut i = 0;
+    while i < dn.len() {
+        emitir1("N|", dn[i]);
+        i = i + 1;
+    }
+    i = 0;
+    while i < ds.len() {
+        emitir1("S|", ds[i]);
+        i = i + 1;
+    }
+}
+
+fn ver_procesa_archivo(clave: str, texto: str, efectos_txt: str) {
+    ver_procesa_archivo_pruebas(clave, texto, efectos_txt, false);
+}
+
+fn ver_procesa_pruebas() {
+    let texto = leer_fichero("stage1/casos_opt_pruebas/viva.ssa");
+    let ef_txt = leer_fichero("stage1/casos_opt_pruebas/viva.ef");
+    ver_procesa_archivo_pruebas("pruebas/viva_false.ssa", texto, ef_txt, false);
+    ver_procesa_archivo_pruebas("pruebas/viva_true.ssa", texto, ef_txt, true);
+    let texto_aridad = leer_fichero("stage1/casos_opt_pruebas/viva_aridad.ssa");
+    ver_procesa_archivo_pruebas("pruebas/viva_aridad_true.ssa", texto_aridad, ef_txt, true);
+}
+
 fn main() -> i32 {
-    let mut rels: Vec<str> = Vec<str>::nuevo();
-    rels.push("ir/cfg_basico.ir");
-    rels.push("ir/cfg_bloque_vacio.ir");
-    rels.push("ir/cfg_bucle.ir");
-    rels.push("ir/cfg_etiqueta_duplicada.ir");
-    rels.push("ir/cfg_inalcanzable.ir");
-    rels.push("ir/cfg_salto_inexistente.ir");
-    rels.push("ir/malo_cierre.ir");
-    rels.push("ir/malo_etiqueta.ir");
-    rels.push("ir/malo_tipo.ir");
-    rels.push("ssa/malo_phi.ssa");
-    rels.push("ssa/malo_slot_ssa.ssa");
-    rels.push("ssa/opt_basico.ssa");
-    rels.push("ssa/opt_flotantes.ssa");
-    rels.push("ssa/opt_ia.ssa");
-    rels.push("ssa/pass_cse.ssa");
-    rels.push("ssa/pass_phi.ssa");
-    rels.push("ssa/pass_sccp.ssa");
+    let txt_ind = leer_fichero("tests/paridad_buffy/_indice_ssa.txt");
+    let lin_ind = lineas_texto(txt_ind);
     let mut k = 0;
-    while k < rels.len() {
-        let mut ruta: String = String::nuevo();
-        ruta.push_str("G:/GENESIS/tests/paridad_buffy/");
-        ruta.push_str(rels[k]);
-        emitir1("FICHERO|", rels[k]);
-        let texto = leer_fichero(ruta.to_str());
-        let dn = verifica(texto, false);
-        let ds = verifica(texto, true);
-        let mut i = 0;
-        while i < dn.len() {
-            emitir1("N|", dn[i]);
-            i = i + 1;
-        }
-        i = 0;
-        while i < ds.len() {
-            emitir1("S|", ds[i]);
-            i = i + 1;
+    while k < lin_ind.len() {
+        let rel = recorta(lin_ind[k]);
+        if rel != "" && !rel.starts_with(";") {
+            let mut ruta: String = String::nuevo();
+            ruta.push_str("tests/paridad_buffy/");
+            ruta.push_str(rel);
+            ver_procesa_archivo(rel, leer_fichero(ruta.to_str()), "");
         }
         k = k + 1;
     }
-    let ruta_ind = "G:/GENESIS/stage1/casos_verificador/_indice.txt";
-    let txt_ind = leer_fichero(ruta_ind);
-    let lin_ind = lineas_texto(txt_ind);
+    let txt_casos = leer_fichero("stage1/casos_verificador/_indice.txt");
+    let lin_casos = lineas_texto(txt_casos);
     let mut ci = 0;
-    while ci < lin_ind.len() {
-        let nom_caso = recorta(lin_ind[ci]);
+    while ci < lin_casos.len() {
+        let nom_caso = recorta(lin_casos[ci]);
         if nom_caso != "" && !nom_caso.starts_with(";") {
             let mut ruta2: String = String::nuevo();
-            ruta2.push_str("G:/GENESIS/stage1/casos_verificador/");
+            ruta2.push_str("stage1/casos_verificador/");
             ruta2.push_str(nom_caso);
             let mut clave: String = String::nuevo();
             clave.push_str("casos/");
             clave.push_str(nom_caso);
-            emitir1("FICHERO|", clave.to_str());
-            let texto2 = leer_fichero(ruta2.to_str());
-            let dn2 = verifica(texto2, false);
-            let ds2 = verifica(texto2, true);
-            let mut j = 0;
-            while j < dn2.len() {
-                emitir1("N|", dn2[j]);
-                j = j + 1;
-            }
-            j = 0;
-            while j < ds2.len() {
-                emitir1("S|", ds2[j]);
-                j = j + 1;
-            }
+            ver_procesa_archivo(clave.to_str(), leer_fichero(ruta2.to_str()), "");
         }
         ci = ci + 1;
     }
+    let txt_eind = leer_fichero("stage1/casos_verificador_ef/_indice.txt");
+    let lin_eind = lineas_texto(txt_eind);
+    let mut ei = 0;
+    while ei < lin_eind.len() {
+        let s = recorta(lin_eind[ei]);
+        if s != "" && !s.starts_with(";") {
+            let p = s.split("|");
+            if p.len() >= 2 {
+                let caso = recorta(p[0]);
+                let base = recorta(p[1]);
+                let mut ruta_ssa: String = String::nuevo();
+                ruta_ssa.push_str("stage1/casos_verificador_ef/");
+                ruta_ssa.push_str(caso);
+                let mut ruta_ef: String = String::nuevo();
+                ruta_ef.push_str("stage1/casos_verificador_ef/");
+                ruta_ef.push_str(base);
+                ruta_ef.push_str(".ef");
+                ver_procesa_archivo(concat3("ef/", caso, ""),
+                    leer_fichero(ruta_ssa.to_str()),
+                    leer_fichero(ruta_ef.to_str()));
+            }
+        }
+        ei = ei + 1;
+    }
+    ver_procesa_pruebas();
     return 0;
 }

@@ -1,0 +1,192 @@
+{
+  "opt_ef/dce_indice.ssa": {
+    "diag_opt": [],
+    "diag_ssa": [],
+    "opt": "; opt-ssa: 2 cambios\n\nfn dinamico(i: i32, a: array__i32__3) -> i32 {\n    %t1 = getindex %a, %i\n    ret %t1\n}\n\nfn main() -> i32 {\n    %t1 = zero array__i32__3\n    %t4 = getindex %t1, 1\n    %t3 = const 0\n    ret %t3\n}"
+  },
+  "opt_ef/dce_io.ssa": {
+    "diag_opt": [],
+    "diag_ssa": [],
+    "opt": "fn imprime(x: i32) -> void {\n    %t2 = zero str\n    println %t2\n    ret void\n}\nfn main() -> i32 {\n    call imprime(1)\n    %t1 = const 0\n    ret %t1\n}"
+  },
+  "opt_ef/dce_panico.ssa": {
+    "diag_opt": [],
+    "diag_ssa": [],
+    "opt": "; opt-ssa: 6 cambios\n\n\nfn divi(a: i32, b: i32) -> i32 {\n    %t1 = / %a, %b\n    ret %t1\n}\n\nfn main() -> i32 {\n    %t3 = const 0\n    ret %t3\n}"
+  },
+  "opt_ef/dce_pura.ssa": {
+    "diag_opt": [],
+    "diag_ssa": [],
+    "opt": "; opt-ssa: 2 cambios\n\nfn id(x: i32) -> i32 {\n    ret %x\n}\n\nfn main() -> i32 {\n    %t2 = const 0\n    ret %t2\n}"
+  },
+  "opt_ef/dce_while.ssa": {
+    "diag_opt": [],
+    "diag_ssa": [],
+    "opt": "; opt-ssa: 3 cambios\n\nfn espera(n: i32) -> i32 {\n    %t1 = const 0\n    ret %t1\n}\n\nfn main() -> i32 {\n    %t2 = const 0\n    ret %t2\n}"
+  },
+  "pruebas_ef/liberar.ssa": {
+    "diag_opt": [],
+    "diag_ssa": [],
+    "opt": "fn libera() -> void {\n    call __rt_memoria_liberar()\n    ret void\n}\nfn main() -> i32 {\n    call libera()\n    %t1 = const 0\n    ret %t1\n}"
+  },
+  "pruebas_ef/memoria_viva.ssa": {
+    "diag_opt": [],
+    "diag_ssa": [],
+    "opt": "; opt-ssa: 8 cambios\n\n\n\n\n\n\nfn libera() -> void {\n    call __rt_memoria_liberar()\n    ret void\n}\n\nfn contador() -> i32 {\n    %t1 = call __rt_memoria_viva()\n    ret %t1\n}\n\nfn llama() -> i32 {\n    %t5 = call __rt_memoria_viva()\n    %t3 = const 0\n    ret %t3\n}\n\nfn main() -> i32 {\n    call libera()\n    %t8 = call __rt_memoria_viva()\n    %t7 = const 0\n    ret %t7\n}"
+  },
+  "pruebas_ef/viva.ssa": {
+    "diag_opt": [],
+    "diag_ssa": [],
+    "opt": "; opt-ssa: 2 cambios\n\nfn viva() -> i32 {\n    %t1 = call __rt_memoria_viva()\n    ret %t1\n}\n\nfn main() -> i32 {\n    %t3 = call __rt_memoria_viva()\n    %t2 = const 0\n    ret %t2\n}"
+  },
+  "verificador_ef/falta_entorno.ssa": {
+    "diag_opt": null,
+    "diag_ssa": [
+      {
+        "codigo": "IR108",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 5,
+        "mensaje": "efectos de main: entorno en analisis=True, en IR=False"
+      },
+      {
+        "codigo": "IR109",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 5,
+        "mensaje": "pureza de main: en analisis=False, en IR=True"
+      },
+      {
+        "codigo": "IR108",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 1,
+        "mensaje": "efectos de usa_arg: entorno en analisis=True, en IR=False"
+      },
+      {
+        "codigo": "IR109",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 1,
+        "mensaje": "pureza de usa_arg: en analisis=False, en IR=True"
+      }
+    ],
+    "opt": null
+  },
+  "verificador_ef/falta_io.ssa": {
+    "diag_opt": null,
+    "diag_ssa": [
+      {
+        "codigo": "IR108",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 5,
+        "mensaje": "efectos de imprime: io en analisis=True, en IR=False"
+      },
+      {
+        "codigo": "IR109",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 5,
+        "mensaje": "pureza de imprime: en analisis=False, en IR=True"
+      },
+      {
+        "codigo": "IR108",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 8,
+        "mensaje": "efectos de main: io en analisis=True, en IR=False"
+      },
+      {
+        "codigo": "IR109",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 8,
+        "mensaje": "pureza de main: en analisis=False, en IR=True"
+      }
+    ],
+    "opt": null
+  },
+  "verificador_ef/falta_panico.ssa": {
+    "diag_opt": null,
+    "diag_ssa": [
+      {
+        "codigo": "IR108",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 4,
+        "mensaje": "efectos de main: panico en analisis=True, en IR=False"
+      },
+      {
+        "codigo": "IR109",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 4,
+        "mensaje": "pureza de main: en analisis=False, en IR=True"
+      },
+      {
+        "codigo": "IR108",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 1,
+        "mensaje": "efectos de panica: panico en analisis=True, en IR=False"
+      },
+      {
+        "codigo": "IR109",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 1,
+        "mensaje": "pureza de panica: en analisis=False, en IR=True"
+      }
+    ],
+    "opt": null
+  },
+  "verificador_ef/ok.ssa": {
+    "diag_opt": null,
+    "diag_ssa": [],
+    "opt": null
+  },
+  "verificador_ef/ok_escribir_fichero.ssa": {
+    "diag_opt": null,
+    "diag_ssa": [],
+    "opt": null
+  },
+  "verificador_ef/ok_leer_fichero.ssa": {
+    "diag_opt": null,
+    "diag_ssa": [],
+    "opt": null
+  },
+  "verificador_ef/panico_no_previsto.ssa": {
+    "diag_opt": null,
+    "diag_ssa": [
+      {
+        "codigo": "IR108",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 5,
+        "mensaje": "efectos de imprime: panico_aritmetico en IR no previsto por el analisis"
+      }
+    ],
+    "opt": null
+  },
+  "verificador_ef/pura_mal.ssa": {
+    "diag_opt": null,
+    "diag_ssa": [
+      {
+        "codigo": "IR108",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 1,
+        "mensaje": "efectos de doble: io en analisis=False, en IR=True"
+      },
+      {
+        "codigo": "IR109",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 1,
+        "mensaje": "pureza de doble: en analisis=True, en IR=False"
+      }
+    ],
+    "opt": null
+  }
+}

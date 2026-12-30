@@ -1,0 +1,7 @@
+fn panica(x: i32) -> i32 {
+    ret %x
+}
+fn main() -> i32 {
+    %t1 = call panica(1)
+    ret %t1
+}

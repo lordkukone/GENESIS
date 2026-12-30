@@ -1,0 +1,6 @@
+fn par<A, B>(a: A, b: B) -> (B, A) { return (b, a); }
+fn main() -> i32 {
+    let (x, y) = par(1, true);
+    let z = x;
+    return 0;
+}

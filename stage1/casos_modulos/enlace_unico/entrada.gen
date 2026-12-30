@@ -1,0 +1,5 @@
+module app;
+use a;
+fn main() -> i32 {
+    return doble(3);
+}

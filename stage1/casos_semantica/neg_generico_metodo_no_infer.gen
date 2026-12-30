@@ -1,0 +1,9 @@
+module m;
+struct S { v: i32 }
+impl S {
+    fn nada<T>(self) -> T { return self.v; }
+}
+fn main() -> i32 {
+    let s = S { v: 0 };
+    return s.nada();
+}

@@ -1,0 +1,11 @@
+module m;
+struct Caja<T> { v: T }
+impl Caja<T> {
+    fn id<U>(self, x: U) -> U { return x; }
+}
+fn main() -> i32 {
+    let c = Caja { v: 1 };
+    let b = c.id(true);
+    if b { return 1; }
+    return 0;
+}

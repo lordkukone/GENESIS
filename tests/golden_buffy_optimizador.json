@@ -18,7 +18,11 @@
     },
     "optimiza_con_inline": "; opt-ssa: 21 cambios\n\n\n\n\nfn doble(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = * x, %t1\n    ret %t2\n}\n\nfn f(x: i32) -> i32 {\n    %t1 = const 7\n    %t5 = * x, %t1\n    %t10 = const 2\n    %t11 = * x, %t10\n    %t9 = + %t11, %t5\n    ret %t9\n}\n\nfn main() -> i32 {\n    %t12 = const 7\n    %t16 = * x, %t12\n    %t21 = const 2\n    %t22 = * x, %t21\n    %t20 = + %t22, %t16\n    ret %t20\n}",
     "optimiza_ia": "; opt-ssa: 32 cambios\n\n\n\n\n\n\n\n\n\n\nfn doble(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = * x, %t1\n    ret %t2\n}\n\nfn f(x: i32) -> i32 {\n    %t1 = const 7\n    %t5 = * x, %t1\n    %t10 = const 2\n    %t11 = * x, %t10\n    %t9 = + %t11, %t5\n    ret %t9\n}\n\nfn main() -> i32 {\n    %t12 = const 7\n    %t16 = * x, %t12\n    %t21 = const 2\n    %t22 = * x, %t21\n    %t20 = + %t22, %t16\n    ret %t20\n}",
+    "optimiza_max0": "fn doble(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = * x, %t1\n    ret %t2\n}\nfn f(x: i32) -> i32 {\n    %t1 = const 7\n    %t2 = const 2\n    %t3 = / %t1, %t2\n    %t4 = - %t1, 7\n    %t5 = * x, %t1\n    %t6 = * %t5, 1\n    %t7 = + %t6, 0\n    %t8 = call doble(x)\n    %t9 = + %t8, %t7\n    ret %t9\n}\nfn main() -> i32 {\n    %t1 = const 3\n    %t2 = call f(%t1)\n    ret %t2\n}\n",
+    "optimiza_max1": "; opt-ssa: 15 cambios\nfn doble(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = * x, %t1\n    ret %t2\n}\n\nfn f(x: i32) -> i32 {\n    %t1 = const 7\n    %t5 = * x, %t1\n    %t6 = alias %t5\n    %t7 = alias %t6\n    %t10 = const 2\n    %t11 = * x, %t10\n    %t8 = alias %t11\n    %t9 = + %t7, %t8\n    ret %t9\n}\n\nfn main() -> i32 {\n    %t12 = const 7\n    %t16 = * x, %t12\n    %t17 = alias %t16\n    %t18 = alias %t17\n    %t21 = const 2\n    %t22 = * x, %t21\n    %t19 = alias %t22\n    %t20 = + %t18, %t19\n    %t2 = alias %t20\n    ret %t2\n}",
+    "optimiza_max_neg": "fn doble(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = * x, %t1\n    ret %t2\n}\nfn f(x: i32) -> i32 {\n    %t1 = const 7\n    %t2 = const 2\n    %t3 = / %t1, %t2\n    %t4 = - %t1, 7\n    %t5 = * x, %t1\n    %t6 = * %t5, 1\n    %t7 = + %t6, 0\n    %t8 = call doble(x)\n    %t9 = + %t8, %t7\n    ret %t9\n}\nfn main() -> i32 {\n    %t1 = const 3\n    %t2 = call f(%t1)\n    ret %t2\n}\n",
     "optimiza_sin_inline": "; opt-ssa: 9 cambios\nfn doble(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = * x, %t1\n    ret %t2\n}\nfn f(x: i32) -> i32 {\n    %t1 = const 7\n    %t5 = * x, %t1\n    %t8 = call doble(x)\n    %t9 = + %t8, %t5\n    ret %t9\n}\nfn main() -> i32 {\n    %t1 = const 3\n    %t2 = call f(%t1)\n    ret %t2\n}",
+    "optimiza_sin_inline_ia": "; opt-ssa: 15 cambios\nfn doble(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = * x, %t1\n    ret %t2\n}\nfn f(x: i32) -> i32 {\n    %t1 = const 7\n    %t5 = * x, %t1\n    %t8 = call doble(x)\n    %t9 = + %t8, %t5\n    ret %t9\n}\nfn main() -> i32 {\n    %t1 = const 3\n    %t2 = call f(%t1)\n    ret %t2\n}",
     "pliega": {
       "cambios": 2,
       "texto": "fn doble(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = * x, %t1\n    ret %t2\n}\nfn f(x: i32) -> i32 {\n    %t1 = const 7\n    %t2 = const 2\n    %t3 = const 3\n    %t4 = const 0\n    %t5 = * x, %t1\n    %t6 = * %t5, 1\n    %t7 = + %t6, 0\n    %t8 = call doble(x)\n    %t9 = + %t8, %t7\n    ret %t9\n}\nfn main() -> i32 {\n    %t1 = const 3\n    %t2 = call f(%t1)\n    ret %t2\n}"
@@ -43,7 +47,11 @@
     },
     "optimiza_con_inline": "; opt-ssa: 3 cambios\nfn f() -> f32 {\n    %t3 = fconst 3.5\n    ret %t3\n}",
     "optimiza_ia": "; opt-ssa: 3 cambios\nfn f() -> f32 {\n    %t3 = fconst 3.5\n    ret %t3\n}",
+    "optimiza_max0": "fn f() -> f32 {\n    %t1 = fconst 1.5\n    %t2 = fconst 2.0\n    %t3 = fadd %t1, %t2\n    ret %t3\n}\n",
+    "optimiza_max1": "; opt-ssa: 3 cambios\nfn f() -> f32 {\n    %t3 = fconst 3.5\n    ret %t3\n}",
+    "optimiza_max_neg": "fn f() -> f32 {\n    %t1 = fconst 1.5\n    %t2 = fconst 2.0\n    %t3 = fadd %t1, %t2\n    ret %t3\n}\n",
     "optimiza_sin_inline": "; opt-ssa: 3 cambios\nfn f() -> f32 {\n    %t3 = fconst 3.5\n    ret %t3\n}",
+    "optimiza_sin_inline_ia": "; opt-ssa: 3 cambios\nfn f() -> f32 {\n    %t3 = fconst 3.5\n    ret %t3\n}",
     "pliega": {
       "cambios": 1,
       "texto": "fn f() -> f32 {\n    %t1 = fconst 1.5\n    %t2 = fconst 2.0\n    %t3 = fconst 3.5\n    ret %t3\n}"
@@ -68,7 +76,11 @@
     },
     "optimiza_con_inline": "fn f(x: i32) -> i32 {\n    %t1 = const 1\n    %t2 = - %x, %x\n    %t3 = % %x, %t1\n    %t4 = + %t2, %t3\n    %t5 = / %x, %t1\n    %t6 = + %t4, %t5\n    ret %t6\n}",
     "optimiza_ia": "; opt-ssa: 15 cambios\nfn f(x: i32) -> i32 {\n    ret %x\n}",
+    "optimiza_max0": "fn f(x: i32) -> i32 {\n    %t1 = const 1\n    %t2 = - %x, %x\n    %t3 = % %x, %t1\n    %t4 = + %t2, %t3\n    %t5 = / %x, %t1\n    %t6 = + %t4, %t5\n    ret %t6\n}\n",
+    "optimiza_max1": "; opt-ssa: 8 cambios\nfn f(x: i32) -> i32 {\n    %t3 = const 0\n    %t4 = alias %t3\n    %t5 = alias %x\n    %t6 = + %t5, %t4\n    ret %t6\n}",
+    "optimiza_max_neg": "fn f(x: i32) -> i32 {\n    %t1 = const 1\n    %t2 = - %x, %x\n    %t3 = % %x, %t1\n    %t4 = + %t2, %t3\n    %t5 = / %x, %t1\n    %t6 = + %t4, %t5\n    ret %t6\n}\n",
     "optimiza_sin_inline": "fn f(x: i32) -> i32 {\n    %t1 = const 1\n    %t2 = - %x, %x\n    %t3 = % %x, %t1\n    %t4 = + %t2, %t3\n    %t5 = / %x, %t1\n    %t6 = + %t4, %t5\n    ret %t6\n}",
+    "optimiza_sin_inline_ia": "; opt-ssa: 15 cambios\nfn f(x: i32) -> i32 {\n    ret %x\n}",
     "pliega": {
       "cambios": 0,
       "texto": "fn f(x: i32) -> i32 {\n    %t1 = const 1\n    %t2 = - %x, %x\n    %t3 = % %x, %t1\n    %t4 = + %t2, %t3\n    %t5 = / %x, %t1\n    %t6 = + %t4, %t5\n    ret %t6\n}"

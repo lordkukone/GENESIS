@@ -4,28 +4,37 @@
 Casos: stage1/casos_semantica/_indice.txt. El oraculo Python ejecuta
 `parsear` + `analiza`; en positivos compara las declaraciones inferidas
 (nombre, tipo, mutabilidad) observadas en `Ambito.declara`, y en negativos
-compara codigo y mensaje exactos de `ErrorTipos`. El prefijo `pos_`/`neg_`
-del fichero debe coincidir con el resultado del oraculo.
+compara codigo, linea, columna y mensaje exactos de `ErrorTipos`. El prefijo
+`pos_`/`neg_` del fichero debe coincidir con el resultado del oraculo.
 
-Cobertura de esta fase: funciones libres, locales, parametros, structs no
-genericos, campos, llamadas, literales, operadores, if/while/for, if de
+Cobertura de esta fase: funciones libres, locales, parametros, structs y
+structs genericos, campos, llamadas, literales, operadores, if/while/for, if de
 expresion, break/continue, return, assert/panic, casts numericos `as` con
 constantes comprobadas, arrays fijos (literal, indice con cotas constantes,
 asignacion a elemento, anotacion fija o abierta en let, parametros, retorno y
-campos), metodos concretos (`fn T.m`, `impl T`, `self`/`mut self`, llamadas y
-asignacion a campos), traits basicos (validacion de metodos/firmas y metodos
-por defecto), enums no genericos (unit/tupla), `match` de sentencia sobre escalares, enums y
-tuplas (literales, comodin `_`, variantes y ligado de campos, patrones de tupla
-anidados con `_` y `..`) y tuplas con literales,
+campos), metodos concretos y metodos genericos (`fn T.m`, `impl T`, `impl T<U>`,
+`self`/`mut self`, llamadas y asignacion a campos), traits basicos y metodos
+genericos de traits (validacion de metodos/firmas y metodos por defecto), enums
+(unit/tupla/struct) y enums genericos, tipos y constructores
+basicos Option/Result, `match` de sentencia sobre escalares, enums, tuplas y
+structs (literales, comodin `_`, variantes y ligado de campos, patrones de
+struct con `..`, variantes de struct de enum con campos abreviados,
+renombrados, `..` y subpatrones anidados, constructores `E::V { campo: valor }`
+y subpatrones anidados de struct/tupla/enum/Option/Result con `_` y `..`) y
+tuplas con literales,
 tipos `(T, U)`, acceso `.0`/`.1` y destructuring en `let` (anidado, `_`, `..`,
 anotacion y `mut`), y constantes globales `const` escalares (`i32`, `f32`,
 `f64`, `bool`, `str`) y arrays fijos `[T; N]` con referencias cruzadas,
 evaluacion de operadores y deteccion de duplicados, colisiones, ciclos, tipos
-no soportados y modificacion. No incluye arrays abiertos en parametros/retorno,
-genericos, traits/enums genericos, patrones de struct o variantes anidadas en
-`match`, `match` de expresion, referencias, ownership, prestamos, lifetimes,
-closures ni monomorfizacion.
-Los diagnosticos comparan codigo y mensaje, no linea/columna.
+no soportados y modificacion, funciones genericas libres y metodos genericos
+monomorfizados por llamada (inferencia con tipos escalares, structs, arrays
+fijos y tuplas, cache de especializaciones, recursion, `void` y anotaciones
+locales con el parametro de tipo), y structs genericos (literal, inferencia,
+anotacion, acceso a campos, match), enums genericos (constructores unit/tupla/
+struct, inferencia, anotacion, match exhaustivo y recursion) y metodos
+genericos en `impl` y traits. No incluye arrays abiertos en parametros/retorno,
+traits genericos de tipo, referencias, ownership, prestamos, lifetimes ni
+closures.
 
 Comando exacto: PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_semantica.py
 """
@@ -70,7 +79,7 @@ def oraculo(nombre):
         ast = parsear(fuente)
         gen_tipos.analiza(ast)
     except gen_tipos.ErrorTipos as e:
-        return ('ERR', e.codigo, e.mensaje), []
+        return ('ERR', e.codigo, e.linea or 0, e.columna or 0, e.mensaje), []
     return ('OK',), list(_LOG)
 
 
@@ -89,8 +98,9 @@ def parsea_salida(texto):
         elif len(p) >= 3 and p[1] == 'RES':
             if p[2] == 'OK':
                 casos[actual]['res'] = ('OK',)
-            elif p[2] == 'ERR' and len(p) >= 5:
-                casos[actual]['res'] = ('ERR', p[3], '|'.join(p[4:]))
+            elif p[2] == 'ERR' and len(p) >= 7:
+                casos[actual]['res'] = ('ERR', p[3], int(p[4]), int(p[5]),
+                                        '|'.join(p[6:]))
         elif len(p) >= 5 and p[1] == 'VAR':
             casos[actual]['vars'].append((p[2], p[3], int(p[4])))
     return casos

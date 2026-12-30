@@ -1,0 +1,13 @@
+module caso;
+
+fn main() -> i32 {
+    mut i = 0;
+    mut s = 0;
+    while true {
+        i += 1;
+        if i == 3 { continue; }
+        if i > 6 { break; }
+        s += i;
+    }
+    return s;
+}

@@ -1,0 +1,7 @@
+module caso;
+
+fn main() -> i32 {
+    let t1 = 2;
+    let y = t1 + 3;
+    return y;
+}

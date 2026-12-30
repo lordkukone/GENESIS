@@ -25,6 +25,7 @@
       "error": null,
       "texto": "fn main() -> i32 {\n    %t1 = const 2\n    %t3 = const 3\n    %t4 = < %t1, %t3\n    brfalse %t4, .L2\n.L1:\n    %t6 = const 1\n    %t7 = + %t1, %t6\n    jump .L2\n.L2:\n    %t9 = phi i32 entry: %t1, .L1: %t7\n    ret %t9\n}\n"
     },
+    "verificador_ir": [],
     "verificador_opt": [],
     "verificador_ssa": []
   },
@@ -54,6 +55,7 @@
       "error": null,
       "texto": "fn main() -> i32 {\n    %t1 = const 1\n.L1:\n.L2:\n    ret %t1\n}\n"
     },
+    "verificador_ir": [],
     "verificador_opt": [],
     "verificador_ssa": []
   },
@@ -83,6 +85,15 @@
       "error": null,
       "texto": "fn suma(n: i32) -> i32 {\n    %t1 = const 0\n.L1:\n    %t11 = phi i32 entry: %t1, .B1: %t9\n    %t12 = phi i32 entry: %t1, .B1: %t6\n    %t3 = < %t11, n\n    brfalse %t3, .L2\n.B1:\n    %t6 = + %t12, %t11\n    %t8 = const 1\n    %t9 = + %t11, %t8\n    jump .L1\n.L2:\n    ret %t12\n}\n\nfn main() -> i32 {\n    %t1 = call suma(4)\n    ret %t1\n}\n"
     },
+    "verificador_ir": [
+      {
+        "codigo": "IR052",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 9,
+        "mensaje": "comparacion <: operando invalido 'n'"
+      }
+    ],
     "verificador_opt": [
       {
         "codigo": "IR052",
@@ -109,6 +120,15 @@
       "error": "etiqueta duplicada: .L1",
       "texto": ""
     },
+    "verificador_ir": [
+      {
+        "codigo": "IR087",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 5,
+        "mensaje": "etiqueta duplicada: .L1"
+      }
+    ],
     "verificador_opt": null,
     "verificador_ssa": null
   },
@@ -138,6 +158,7 @@
       "error": null,
       "texto": "fn main() -> i32 {\n    %t1 = const 1\n    ret %t1\n}\n"
     },
+    "verificador_ir": [],
     "verificador_opt": [],
     "verificador_ssa": []
   },
@@ -167,6 +188,43 @@
       "error": null,
       "texto": "fn salto() -> void {\n    jump .NoExiste\n}\n\nfn rama() -> i32 {\n    %t1 = const 0\n    brfalse %t1, .Tampoco\n.B1:\n    %t2 = const 1\n    ret %t2\n}\n"
     },
+    "verificador_ir": [
+      {
+        "codigo": "IR064",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "salto a etiqueta inexistente: .NoExiste"
+      },
+      {
+        "codigo": "IR086",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "sucesor inexistente .NoExiste"
+      },
+      {
+        "codigo": "IR053",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 6,
+        "mensaje": "brfalse: esperaba bool, recibe i32"
+      },
+      {
+        "codigo": "IR065",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 6,
+        "mensaje": "salto a etiqueta inexistente: .Tampoco"
+      },
+      {
+        "codigo": "IR086",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 6,
+        "mensaje": "sucesor inexistente .Tampoco"
+      }
+    ],
     "verificador_opt": [
       {
         "codigo": "IR064",
@@ -242,6 +300,194 @@
       }
     ]
   },
+  "ir/malo_cierre.ir": {
+    "optimizador": "fn main() -> i32 {\n    %t1 = const 1\n    ret %t1\n}",
+    "pases": {
+      "cse": {
+        "cambios": 0,
+        "texto": "fn main() -> i32 {\n    %t1 = const 1\n    ret %t1\n}"
+      },
+      "resumen": {
+        "alias": 0,
+        "bloques": 0,
+        "funciones": 1,
+        "lineas": 2,
+        "llamadas": 0,
+        "phis": 0,
+        "ramas": 0,
+        "saltos": 0
+      },
+      "sccp": {
+        "cambios": 0,
+        "texto": "fn main() -> i32 {\n    %t1 = const 1\n    ret %t1\n}"
+      }
+    },
+    "ssa": {
+      "error": null,
+      "texto": "fn main() -> i32 {\n    %t1 = const 1\n    ret %t1\n}\n"
+    },
+    "verificador_ir": [
+      {
+        "codigo": "IR004",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 1,
+        "mensaje": "funcion sin cerrar: main"
+      }
+    ],
+    "verificador_opt": [],
+    "verificador_ssa": []
+  },
+  "ir/malo_etiqueta.ir": {
+    "optimizador": "; opt-ssa: 1 cambios\nfn main() -> i32 {\n    jump .L9\n}",
+    "pases": {
+      "cse": {
+        "cambios": 0,
+        "texto": "fn main() -> i32 {\n    %t1 = const 1\n    jump .L9\n}"
+      },
+      "resumen": {
+        "alias": 0,
+        "bloques": 0,
+        "funciones": 1,
+        "lineas": 2,
+        "llamadas": 0,
+        "phis": 0,
+        "ramas": 0,
+        "saltos": 1
+      },
+      "sccp": {
+        "cambios": 0,
+        "texto": "fn main() -> i32 {\n    %t1 = const 1\n    jump .L9\n}"
+      }
+    },
+    "ssa": {
+      "error": null,
+      "texto": "fn main() -> i32 {\n    %t1 = const 1\n    jump .L9\n}\n"
+    },
+    "verificador_ir": [
+      {
+        "codigo": "IR064",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "salto a etiqueta inexistente: .L9"
+      },
+      {
+        "codigo": "IR085",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 1,
+        "mensaje": "funcion main -> i32 sin ningun ret"
+      },
+      {
+        "codigo": "IR086",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "sucesor inexistente .L9"
+      }
+    ],
+    "verificador_opt": [
+      {
+        "codigo": "IR064",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "salto a etiqueta inexistente: .L9"
+      },
+      {
+        "codigo": "IR085",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 2,
+        "mensaje": "funcion main -> i32 sin ningun ret"
+      },
+      {
+        "codigo": "IR086",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "sucesor inexistente .L9"
+      }
+    ],
+    "verificador_ssa": [
+      {
+        "codigo": "IR064",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "salto a etiqueta inexistente: .L9"
+      },
+      {
+        "codigo": "IR085",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 1,
+        "mensaje": "funcion main -> i32 sin ningun ret"
+      },
+      {
+        "codigo": "IR086",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "sucesor inexistente .L9"
+      }
+    ]
+  },
+  "ir/malo_tipo.ir": {
+    "optimizador": "fn main() -> i32 {\n    %t1 = const 1\n    %t2 = + %t1, %t99\n    ret %t2\n}",
+    "pases": {
+      "cse": {
+        "cambios": 0,
+        "texto": "fn main() -> i32 {\n    %t1 = const 1\n    %t2 = + %t1, %t99\n    ret %t2\n}"
+      },
+      "resumen": {
+        "alias": 0,
+        "bloques": 0,
+        "funciones": 1,
+        "lineas": 3,
+        "llamadas": 0,
+        "phis": 0,
+        "ramas": 0,
+        "saltos": 0
+      },
+      "sccp": {
+        "cambios": 0,
+        "texto": "fn main() -> i32 {\n    %t1 = const 1\n    %t2 = + %t1, %t99\n    ret %t2\n}"
+      }
+    },
+    "ssa": {
+      "error": null,
+      "texto": "fn main() -> i32 {\n    %t1 = const 1\n    %t2 = + %t1, %t99\n    ret %t2\n}\n"
+    },
+    "verificador_ir": [
+      {
+        "codigo": "IR051",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "operacion +: valor no definido %t99"
+      }
+    ],
+    "verificador_opt": [
+      {
+        "codigo": "IR051",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "operacion +: valor no definido %t99"
+      }
+    ],
+    "verificador_ssa": [
+      {
+        "codigo": "IR051",
+        "columna": 1,
+        "fase": "verificador",
+        "linea": 3,
+        "mensaje": "operacion +: valor no definido %t99"
+      }
+    ]
+  },
   "ssa/malo_phi.ssa": {
     "optimizador": "; opt-ssa: 2 cambios\nfn main() -> i32 {\n    %t1 = const 1\n    jump .L1\n.L1:\n    ret %t1\n}",
     "pases": {
@@ -268,6 +514,7 @@
       "error": null,
       "texto": "fn main() -> i32 {\n    %t1 = const 1\n    jump .L1\n.L1:\n    %t2 = phi i32 .NoExiste: %t1\n    ret %t2\n}\n"
     },
+    "verificador_ir": null,
     "verificador_opt": [],
     "verificador_ssa": [
       {
@@ -312,6 +559,7 @@
       "error": null,
       "texto": "fn main() -> i32 {\n    slot i32 %x\n    %t1 = const 1\n    store %x, %t1\n    ret %t1\n}\n"
     },
+    "verificador_ir": null,
     "verificador_opt": [
       {
         "codigo": "IR105",
@@ -371,6 +619,7 @@
       "error": null,
       "texto": "fn doble(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = * x, %t1\n    ret %t2\n}\nfn f(x: i32) -> i32 {\n    %t1 = const 7\n    %t2 = const 2\n    %t3 = / %t1, %t2\n    %t4 = - %t1, 7\n    %t5 = * x, %t1\n    %t6 = * %t5, 1\n    %t7 = + %t6, 0\n    %t8 = call doble(x)\n    %t9 = + %t8, %t7\n    ret %t9\n}\nfn main() -> i32 {\n    %t1 = const 3\n    %t2 = call f(%t1)\n    ret %t2\n}\n"
     },
+    "verificador_ir": null,
     "verificador_opt": [
       {
         "codigo": "IR052",
@@ -458,6 +707,7 @@
       "error": null,
       "texto": "fn f() -> f32 {\n    %t1 = fconst 1.5\n    %t2 = fconst 2.0\n    %t3 = fadd %t1, %t2\n    ret %t3\n}\n"
     },
+    "verificador_ir": null,
     "verificador_opt": [],
     "verificador_ssa": []
   },
@@ -487,6 +737,7 @@
       "error": null,
       "texto": "fn f(x: i32) -> i32 {\n    %t1 = const 1\n    %t2 = - %x, %x\n    %t3 = % %x, %t1\n    %t4 = + %t2, %t3\n    %t5 = / %x, %t1\n    %t6 = + %t4, %t5\n    ret %t6\n}\n"
     },
+    "verificador_ir": null,
     "verificador_opt": [],
     "verificador_ssa": []
   },
@@ -516,6 +767,7 @@
       "error": null,
       "texto": "fn f(x: i32) -> i32 {\n    %t1 = + x, x\n    %t2 = + x, x\n    %t3 = + %t1, %t2\n    ret %t3\n}\n"
     },
+    "verificador_ir": null,
     "verificador_opt": [
       {
         "codigo": "IR052",
@@ -603,6 +855,7 @@
       "error": null,
       "texto": "fn f(x: i32, c: i32) -> i32 {\n    brfalse c, .L0\n    jump .L1\n.L0:\n    jump .L2\n.L1:\n    jump .L2\n.L2:\n    %t1 = phi i32 .L0: x, .L1: x\n    ret %t1\n}\n"
     },
+    "verificador_ir": null,
     "verificador_opt": [
       {
         "codigo": "IR052",
@@ -669,6 +922,7 @@
       "error": null,
       "texto": "fn f(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = const 1\n    %t3 = > %t1, %t2\n    brfalse %t3, .L2\n.L1:\n    %t4 = const 10\n    %t5 = + %t4, x\n    ret %t5\n.L2:\n    %t6 = const 20\n    %t7 = + %t6, x\n    ret %t7\n}\n"
     },
+    "verificador_ir": null,
     "verificador_opt": [
       {
         "codigo": "IR052",

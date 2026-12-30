@@ -1566,7 +1566,7 @@ fn emitir_texto(pref: str, texto: str) {
 
 fn procesa_fichero(rel: str) {
     let mut ruta: String = String::nuevo();
-    ruta.push_str("G:/GENESIS/tests/paridad_buffy/ssa/");
+    ruta.push_str("tests/paridad_buffy/ssa/");
     ruta.push_str(rel);
     let texto = leer_fichero(ruta.to_str());
     let rs = procesa_sccp(texto);
@@ -1599,8 +1599,15 @@ fn procesa_fichero(rel: str) {
 
 fn main() -> i32 {
     emitir("STAGE1_PASES_SSA");
-    procesa_fichero("pass_cse.ssa");
-    procesa_fichero("pass_phi.ssa");
-    procesa_fichero("pass_sccp.ssa");
+    let txt_ind = leer_fichero("tests/paridad_buffy/ssa/_indice_pases.txt");
+    let lin_ind = txt_ind.split("\n");
+    let mut ri = 0;
+    while ri < lin_ind.len() {
+        let rel = recorta(lin_ind[ri]);
+        if rel != "" && !rel.starts_with(";") {
+            procesa_fichero(rel);
+        }
+        ri = ri + 1;
+    }
     return 0;
 }

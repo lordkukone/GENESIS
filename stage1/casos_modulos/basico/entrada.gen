@@ -1,0 +1,6 @@
+module entrada;
+use mate::suma;
+use simple::valor;
+fn main() -> i32 {
+    return suma(2, 3) + valor;
+}

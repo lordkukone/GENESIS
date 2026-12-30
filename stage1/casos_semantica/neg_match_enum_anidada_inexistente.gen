@@ -1,0 +1,12 @@
+module t;
+enum Caja { Nada, Con(i32) }
+enum E { Par(Caja) }
+fn f(e: E) -> i32 {
+    match e {
+        E::Par(Caja::Fantasma(x)) => return x,
+        _ => return 0,
+    }
+}
+fn main() -> i32 {
+    return 0;
+}

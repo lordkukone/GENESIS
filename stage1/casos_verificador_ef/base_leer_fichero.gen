@@ -1,0 +1,7 @@
+module efver;
+
+fn carga(ruta: str) -> str = leer_fichero(ruta)
+fn main() -> i32 {
+    let texto = carga("datos.txt");
+    return len(texto);
+}

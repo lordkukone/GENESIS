@@ -1,0 +1,13 @@
+module t;
+enum E { C { o: Option<i32>, s: str }, U }
+fn f(e: E) -> i32 {
+    match e {
+        E::C { o: Some(x), .. } => return x,
+        E::C { o: None, .. } => return 0,
+        E::U => return 0,
+    }
+}
+fn main() -> i32 {
+    let e = E::C { o: Some(4), s: "v" };
+    return f(e);
+}

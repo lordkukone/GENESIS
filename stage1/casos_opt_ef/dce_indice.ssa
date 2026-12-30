@@ -1,0 +1,10 @@
+fn dinamico(i: i32, a: array__i32__3) -> i32 {
+    %t1 = getindex %a, %i
+    ret %t1
+}
+fn main() -> i32 {
+    %t1 = zero array__i32__3
+    %t2 = call dinamico(1, %t1)
+    %t3 = const 0
+    ret %t3
+}
