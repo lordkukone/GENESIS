@@ -28,14 +28,18 @@ from gen_tipos import analiza  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 
 
-def _indice():
-    with open(os.path.join(CASOS, '_indice.txt'), encoding='utf-8') as f:
+CASOS_REALES = os.path.join(RAIZ, 'stage1', 'casos_ir')
+CASOS_AST_REALES = os.path.join(RAIZ, 'stage1', 'casos_ir_ast')
+
+
+def _indice(dir_casos=CASOS):
+    with open(os.path.join(dir_casos, '_indice.txt'), encoding='utf-8') as f:
         return [l.strip() for l in f.read().splitlines()
                 if l.strip() and not l.strip().startswith(';')]
 
 
-def oraculo(nombre):
-    with open(os.path.join(CASOS, nombre), encoding='utf-8') as f:
+def oraculo(nombre, dir_casos=CASOS):
+    with open(os.path.join(dir_casos, nombre), encoding='utf-8') as f:
         fuente = f.read()
     ast = parsear(fuente)
     analiza(ast)
@@ -54,7 +58,7 @@ def parsea_salida(texto):
     return casos
 
 
-def ejecuta_port(nombres):
+def ejecuta_port(nombres, dir_ast=CASOS):
     """Aisla el port en un sandbox con el indice que pide gen_ir.gen."""
     cli = os.path.join(SRC, 'tools', 'gen_cli.py')
     with tempfile.TemporaryDirectory(prefix='gen_ir_paridad_') as tmp:
@@ -68,7 +72,9 @@ def ejecuta_port(nombres):
             for nombre in nombres:
                 f.write(nombre + '\n')
         for nombre in nombres:
-            ast_path = os.path.join(CASOS, os.path.splitext(nombre)[0] + '.ast')
+            ast_path = os.path.join(dir_ast, os.path.splitext(nombre)[0] + '.ast')
+            if not os.path.isfile(ast_path):
+                ast_path = os.path.join(dir_ast, nombre)
             with open(ast_path, encoding='utf-8') as f:
                 ast_txt = f.read()
             with open(os.path.join(sandbox_casos, nombre), 'w',
@@ -83,16 +89,15 @@ def ejecuta_port(nombres):
         return parsea_salida(r.stdout), ''
 
 
-def main():
-    nombres = _indice()
-    obtenido, err = ejecuta_port(nombres)
+def corre_bloque(nombres, dir_casos, dir_ast, etiqueta):
+    obtenido, err = ejecuta_port(nombres, dir_ast=dir_ast)
     if obtenido is None:
-        print('FALLA gen_ir.gen %s' % err)
-        return 1
+        print('FALLA %-12s gen_ir.gen %s' % (etiqueta, err))
+        return len(nombres), 1, 0
     fallos = 0
     lineas = 0
     for nombre in nombres:
-        esperado = oraculo(nombre)
+        esperado = oraculo(nombre, dir_casos=dir_casos)
         lineas += len(esperado)
         if nombre not in obtenido:
             print('FALLA %-34s falta en la salida del port' % nombre)
@@ -115,7 +120,18 @@ def main():
         if nombre not in nombres:
             print('FALLA %-34s sobra en la salida del port' % nombre)
             fallos += 1
-    print('TOTAL=%d FALLOS=%d LINEAS_IR=%d' % (len(nombres), fallos, lineas))
+    print('BLOQUE=%s TOTAL=%d FALLOS=%d LINEAS_IR=%d' % (etiqueta, len(nombres), fallos, lineas))
+    return len(nombres), fallos, lineas
+
+
+def main():
+    total = fallos = lineas = 0
+    n, f, l = corre_bloque(_indice(CASOS), CASOS, CASOS, 'propio')
+    total += n; fallos += f; lineas += l
+    if os.path.isdir(CASOS_REALES) and os.path.isdir(CASOS_AST_REALES):
+        n, f, l = corre_bloque(_indice(CASOS_REALES), CASOS_REALES, CASOS_AST_REALES, 'casos_ir_ast')
+        total += n; fallos += f; lineas += l
+    print('TOTAL=%d FALLOS=%d LINEAS_IR=%d' % (total, fallos, lineas))
     return 1 if fallos else 0
 
 
