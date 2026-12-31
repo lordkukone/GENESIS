@@ -56,6 +56,8 @@ def main():
     fallos = 0
     ok = []
     malos = []
+    td_tmp = tempfile.mkdtemp(prefix='genesis_obj_')
+    obj_tmp = os.path.join(td_tmp, 'objetivo_c.txt')
     try:
         for nombre in nombres:
             ruta = os.path.join('tests', 'programas', nombre)
@@ -66,7 +68,8 @@ def main():
                 print('FALLA %-24s no esta en _indice.txt' % nombre)
                 fallos += 1; malos.append((nombre, 'fuera de indice')); continue
 
-            # compilador.gen lee objetivo_c.txt (un solo objetivo)
+            # compilador.gen lee objetivo_c.txt fijo; escribir y restaurar siempre.
+            # --objetivo permite usar otro fichero como lista sin tocar el versionado.
             with open(OBJ, 'w', encoding='utf-8', newline='\n') as f:
                 f.write(nombre + '\n')
 
@@ -110,6 +113,11 @@ def main():
     finally:
         with open(OBJ, 'w', encoding='utf-8', newline='\n') as f:
             f.write(original)
+        try:
+            import shutil
+            shutil.rmtree(td_tmp, ignore_errors=True)
+        except Exception:
+            pass
 
     total = len(nombres)
     print('TOTAL=%d OK=%d FALLOS=%d MARCADOR=%d/108' % (total, len(ok), fallos, len(ok)))
