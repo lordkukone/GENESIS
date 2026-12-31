@@ -1,0 +1,15 @@
+module caso;
+
+enum E { A, B(i32) }
+
+fn ignorar(e: E) -> i32 {
+    match e {
+        _ => return 9,
+    }
+}
+
+fn main() -> i32 {
+    let a = E::A;
+    let b = E::B(3);
+    return ignorar(a) + ignorar(b);
+}

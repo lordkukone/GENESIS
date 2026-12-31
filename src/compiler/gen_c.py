@@ -771,10 +771,15 @@ def c_de_ir(ir_texto):
         if m:
             out.append('    k_arg = %s;' % _ref(m.group(1).strip()))
             continue
-        m = re.match(r'(%t\d+) = loadarg', s)
+        m = re.match(r'(%t\d+) = loadarg\s*$', s)
         if m:
             out.append('    int32_t %s = (k_arg >= 0 && k_arg < k_argc) ? atoi(k_argv[k_arg]) : 0;' % _ref(m.group(1)))
             tipos_temp[m.group(1)] = 'int32_t'
+            continue
+        m = re.match(r'(%t\d+) = loadargstr\s*$', s)
+        if m:
+            out.append('    const char *%s = (k_arg >= 0 && k_arg < k_argc) ? k_argv[k_arg] : "";' % _ref(m.group(1)))
+            tipos_temp[m.group(1)] = 'const char*'
             continue
         m = re.match(r'(%t\d+) = global %(\w+)', s)
         if m:

@@ -1,0 +1,17 @@
+AST|CASE|pos_generico_struct_metodo.gen
+AST|PROG
+AST|STRUCT|Caja__i32|1|v|i32
+AST|FN|main|i32|0
+AST|BLOCK|2
+AST|LET|c|Caja__i32|0
+AST|STRUCTLIT|Caja__i32|1|v
+AST|NUM|6|i32
+AST|RETURN|i32
+AST|CALL|Caja_get__i32|i32|1
+AST|ID|c|Caja__i32
+AST|FN|Caja_get__i32|i32|1
+AST|PARAM|self|Caja__i32
+AST|BLOCK|1
+AST|RETURN|i32
+AST|GETFIELD|v|i32
+AST|ID|self|Caja__i32

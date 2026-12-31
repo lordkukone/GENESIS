@@ -6,10 +6,12 @@ locales (`let`/`let mut`/`mut`), asignacion y asignacion compuesta, llamadas a
 funciones libres, aritmetica y comparaciones i32, operadores de bits,
 booleanos (`true`/`false`, `!`, `&&`, `||`), `return`, `if`/`else`, `while`,
 `break`, `continue`, `for`, structs no genericos (declaracion, literal,
-lectura/escritura de campo, parametros y anidados), arrays fijos (literal,
-indice, asignacion, parametros), strings, `assert`, `panic`, `ifexpr` y
-`match` de literales/comodin. No incluye tuplas, enums/`match` de patrones,
-metodos, referencias, casts, floats, closures ni genericos.
+lectura/escritura de campo, parametros y anidados), structs genericos
+monomorfizados, funciones libres y metodos de `impl` (incluidas
+instanciaciones genericas monomorfizadas), arrays fijos (literal, indice,
+asignacion, parametros), strings, `assert`, `panic`, `ifexpr` y `match` de
+literales/comodin. No incluye tuplas, enums/`match` de patrones, referencias,
+casts, floats ni closures.
 
 El oraculo Python ejecuta `parsear` + `analiza` + `a_ir` (y
 `parsear_archivo` + `analiza` + `a_ir` para los casos `enlace_*` de

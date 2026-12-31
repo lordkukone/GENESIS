@@ -1,0 +1,28 @@
+module caso;
+
+struct Punto { x: i32, y: i32 }
+
+impl Punto {
+    fn suma(self, k: i32) -> i32 {
+        return self.x + self.y + k;
+    }
+
+    fn mover(self, dx: i32, dy: i32) -> Punto {
+        return Punto { x: self.x + dx, y: self.y + dy };
+    }
+}
+
+struct Caja { v: i32 }
+
+impl Caja {
+    fn suma(self) -> i32 {
+        return self.v * 10;
+    }
+}
+
+fn main() -> i32 {
+    let p = Punto { x: 3, y: 4 };
+    let q = p.mover(1, 2);
+    let c = Caja { v: 2 };
+    return p.suma(5) + q.suma(0) + p.mover(1, 1).suma(2) + c.suma();
+}

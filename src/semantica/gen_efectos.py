@@ -54,7 +54,7 @@ from gen_parser import parsear, parsear_archivo, nombres_patron  # noqa: E402
 from gen_tipos import analiza, _eval_constante_i32  # noqa: E402
 from gen_stdlib_rt import RT_FIRMAS_PRUEBAS  # noqa: E402
 
-BUILTINS = ('println', 'lee', 'argv', 'leer_fichero', 'escribir_fichero', 'to_str',
+BUILTINS = ('println', 'lee', 'argv', 'argv_str', 'leer_fichero', 'escribir_fichero', 'to_str',
             'len', '__rt_str_len')
 BUILTINS_METODOS = ('Vec_',)
 
@@ -254,7 +254,7 @@ class _Analizador(object):
                     ef.io = True
                     ef.entorno = True
                     ef.llamadas.add(nombre)
-                elif nombre == 'argv':
+                elif nombre == 'argv' or nombre == 'argv_str':
                     ef.entorno = True
                     ef.llamadas.add(nombre)
                 elif nombre in ('leer_fichero', 'escribir_fichero',

@@ -1,0 +1,11 @@
+module caso;
+struct Caja<T> { v: T }
+fn id<T>(x: T) -> T = x
+fn envuelve<T>(x: T) -> Caja<T> {
+    return Caja<T> { v: x };
+}
+fn main() -> i32 {
+    let c = envuelve(4);
+    let d = id(c);
+    return d.v;
+}

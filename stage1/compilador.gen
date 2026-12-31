@@ -25,7 +25,11 @@ fn main() -> i32 {
     let ruta = "tests/programas/" + nombre;
     let fuente = leer_fichero(ruta);
     let ast = sem_ast_texto(nombre, fuente);
-    if ast == "" { return 1; }
+    if ast == "" {
+        let diag = sem_diag_texto(nombre, fuente);
+        if diag != "" { println("{}", diag); }
+        return 1;
+    }
     let ir = ir_texto_de_caso(ast);
     let c = gc_c_de_ir(ir);
     println("{}", c);

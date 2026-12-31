@@ -1,0 +1,126 @@
+module cli;
+use semantica;
+use gen_ir;
+use gen_c;
+
+// CLI nativo minimo de Stage1 (fase 1).
+// No lee _indice.txt ni rutas fijas: recibe la ruta del fuente y los argumentos
+// reales mediante argv_str. Uso:
+//   stage1 --emit c|ir|ast <ruta.gen> [-o <salida>]
+//   stage1 --check <ruta.gen>
+//   stage1 --help
+fn cli_uso() -> str {
+    return "Uso: stage1 --emit c|ir|ast <ruta.gen> [-o <salida>]\n       stage1 --check <ruta.gen>\n       stage1 --help\n";
+}
+
+fn cli_emite_texto(texto: str, destino: str) -> i32 {
+    if destino != "" {
+        let rc = escribir_fichero(destino, texto);
+        if rc < 0 {
+            println("error: no se pudo escribir: {}", destino);
+            return 1;
+        }
+        return 0;
+    }
+    println("{}", texto);
+    return 0;
+}
+
+fn main() -> i32 {
+    let mut args: Vec<str> = Vec<str>::nuevo();
+    let mut ai = 1;
+    while true {
+        let a = argv_str(ai);
+        if a == "" { break; }
+        args.push(a);
+        ai = ai + 1;
+    }
+    if args.len() == 0 {
+        println("{}", cli_uso());
+        return 2;
+    }
+    let mut cmd = "";
+    let mut formato = "";
+    let mut ruta = "";
+    let mut destino = "";
+    let mut k = 0;
+    while k < args.len() {
+        let a = args[k];
+        if a == "--help" || a == "-h" {
+            println("{}", cli_uso());
+            return 0;
+        }
+        if a == "--emit" {
+            if cmd != "" {
+                println("error: comando repetido");
+                return 2;
+            }
+            if k + 2 >= args.len() {
+                println("error: --emit requiere formato y ruta");
+                return 2;
+            }
+            cmd = "emit";
+            formato = args[k + 1];
+            ruta = args[k + 2];
+            k = k + 3;
+        } else if a == "--check" {
+            if cmd != "" {
+                println("error: comando repetido");
+                return 2;
+            }
+            if k + 1 >= args.len() {
+                println("error: --check requiere ruta");
+                return 2;
+            }
+            cmd = "check";
+            ruta = args[k + 1];
+            k = k + 2;
+        } else if a == "-o" {
+            if k + 1 >= args.len() {
+                println("error: -o requiere ruta de salida");
+                return 2;
+            }
+            destino = args[k + 1];
+            k = k + 2;
+        } else {
+            println("error: argumento desconocido: {}", a);
+            return 2;
+        }
+    }
+    if cmd == "" || ruta == "" {
+        println("error: falta comando o ruta");
+        return 2;
+    }
+    if cmd == "check" && destino != "" {
+        println("error: --check no admite -o");
+        return 2;
+    }
+    if cmd == "emit" && formato != "c" && formato != "ir" && formato != "ast" {
+        println("error: formato no soportado: {}", formato);
+        return 2;
+    }
+    let fuente = leer_fichero(ruta);
+    if fuente == "" {
+        println("error: no se pudo leer: {}", ruta);
+        return 1;
+    }
+    let ast = sem_ast_texto(ruta, fuente);
+    if ast == "" {
+        let diag = sem_diag_ruta(ruta, fuente);
+        if diag != "" { println("{}", diag); } else { println("error: fuente rechazada: {}", ruta); }
+        return 1;
+    }
+    if cmd == "check" {
+        println("OK: {}", ruta);
+        return 0;
+    }
+    if formato == "ast" {
+        return cli_emite_texto(ast, destino);
+    }
+    let ir = ir_texto_de_caso(ast);
+    if formato == "ir" {
+        return cli_emite_texto(ir, destino);
+    }
+    let c = gc_c_de_ir(ir);
+    return cli_emite_texto(c, destino);
+}

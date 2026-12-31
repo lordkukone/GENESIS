@@ -1,0 +1,19 @@
+module caso;
+
+struct Punto { x: i32, y: i32 }
+struct Caja<T> { v: T }
+
+fn envolver<T>(x: T) -> Caja<T> {
+    return Caja<T> { v: x };
+}
+
+fn saca<T>(c: Caja<T>) -> T {
+    return c.v;
+}
+
+fn main() -> i32 {
+    let p = Punto { x: 3, y: 4 };
+    let c = envolver(p);
+    let q = saca(c);
+    return q.x + q.y;
+}

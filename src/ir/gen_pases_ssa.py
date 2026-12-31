@@ -559,7 +559,7 @@ def _clave_expresion(s):
         return None, None
     if re.match(r'^zero\s', resto) or re.match(r'^make_closure\s', resto) \
             or re.match(r'^global\s', resto) or re.match(r'^lee\s', resto) \
-            or re.match(r'^loadarg\s', resto):
+            or re.match(r'^loadarg\s', resto) or re.match(r'^loadargstr\s', resto):
         return None, None
     mg = _RE_GET.match(resto)
     if mg:

@@ -1,0 +1,11 @@
+module caso;
+
+struct Caja { v: [i32; 3], n: i32 }
+
+fn main() -> i32 {
+    let i = 1;
+    mut c = Caja { v: [1, 2, 3], n: 0 };
+    c.v[i] = 8;
+    c.v[0] += 3;
+    return c.v[i] + c.v[0];
+}
