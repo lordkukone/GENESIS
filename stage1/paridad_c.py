@@ -31,13 +31,21 @@ def _ejecuta(prog, args, timeout=600):
         errors='replace', timeout=timeout)
 
 
-def _lee_objetivos():
-    lineas = open(OBJ, encoding='utf-8').read().splitlines()
+def _lee_objetivos(ruta_obj):
+    lineas = open(ruta_obj, encoding='utf-8').read().splitlines()
     return [l.strip() for l in lineas if l.strip() and not l.strip().startswith('#')]
 
 
 def main():
-    nombres = _lee_objetivos()
+    ruta_obj = OBJ
+    args = sys.argv[1:]
+    if '--objetivo' in args:
+        i = args.index('--objetivo')
+        if i + 1 < len(args):
+            ruta_obj = args[i + 1]
+            if not os.path.isabs(ruta_obj):
+                ruta_obj = os.path.join(RAIZ, ruta_obj)
+    nombres = _lee_objetivos(ruta_obj)
     if not nombres:
         print('FALLA objetivo_c.txt vacio')
         return 1
