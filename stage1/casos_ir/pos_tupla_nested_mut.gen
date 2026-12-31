@@ -1,0 +1,7 @@
+module t;
+fn f() -> i32 {
+ mut (a, b) = (1, 2);
+ a = 3;
+ let ((x, y), z) = ((a, b), 7);
+ return x + y + z;
+}

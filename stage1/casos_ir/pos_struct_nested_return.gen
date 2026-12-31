@@ -1,0 +1,22 @@
+module caso;
+
+struct Punto { x: i32, y: i32 }
+struct Linea { a: Punto, b: Punto }
+struct Marco { sup: Linea, inf: Linea }
+
+fn punto(x: i32, y: i32) -> Punto {
+    return Punto { x: x, y: y };
+}
+
+fn linea(y: i32) -> Linea {
+    return Linea { a: punto(1, y), b: punto(3, 4) };
+}
+
+fn marco() -> Marco {
+    return Marco { sup: linea(2), inf: linea(5) };
+}
+
+fn main() -> i32 {
+    let m = marco();
+    return m.sup.a.x + m.inf.b.y;
+}

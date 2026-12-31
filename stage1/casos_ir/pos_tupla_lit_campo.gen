@@ -1,0 +1,7 @@
+module t;
+fn f() -> i32 {
+ let t = (1, true);
+ let (a, b) = t;
+ if b { return a + t.0; }
+ return t.0;
+}

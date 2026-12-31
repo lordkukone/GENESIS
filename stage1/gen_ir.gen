@@ -9,11 +9,14 @@ use cargador_modulos;
 // funciones libres, aritmetica y comparaciones i32, operadores de bits,
 // booleanos (`true`/`false`, `!`, `&&`, `||`), `return`, `if`/`else`,
 // `while`, `for`, `break` y `continue`.
-// Cubre ademas structs no genericos (declaracion, literal, lectura/escritura
-// de campo), arrays fijos (literal, indice, asignacion y parametros),
-// cadenas, `assert`, `panic`, `ifexpr` y `match` de literales/comodin.
-// No cubre todavia: tuplas, enums, metodos, referencias, casts, floats,
-// closures ni genericos.
+// Cubre ademas structs no genericos y genericos monomorfizados (declaracion,
+// literal, lectura/escritura de campo; el AST ya trae nombres y campos
+// sustituidos), funciones libres y metodos de `impl` monomorfizados, arrays
+// fijos (literal, indice, asignacion y parametros), cadenas, `assert`,
+// `panic`, `ifexpr` y `match` de literales/comodin.
+// Cubre tambien enums no genericos con constructores y `match` de patrones
+// (unit, tupla, struct, anidados y comodin). No cubre todavia: tuplas,
+// enums genericos, referencias, casts, floats ni closures.
 
 struct IrAst {
     k: Vec<str>, s: Vec<str>, t: Vec<str>,
@@ -28,9 +31,74 @@ struct IrCtx {
     st_n: Vec<str>, st_t: Vec<str>,
     sd_n: Vec<str>, sd_f: Vec<str>, sd_t: Vec<str>,
     fn_n: Vec<str>, fn_r: Vec<str>,
-    b_fin: Vec<str>, b_ini: Vec<str>
+    b_fin: Vec<str>, b_ini: Vec<str>,
+    ord_n: Vec<str>, ord_f: Vec<str>, ord_vis: Vec<str>, ord_pila: Vec<str>,
+    en_n: Vec<str>
 }
 
+fn ir_comilla() -> str {
+    let mut s: String = String::nuevo();
+    s.push(34);
+    return s.to_str();
+}
+
+fn ir_bs() -> str {
+    let mut s: String = String::nuevo();
+    s.push(92);
+    return s.to_str();
+}
+
+fn ir_trozo(s: str, ini: i32, fin: i32) -> str {
+    let mut out: String = String::nuevo();
+    let mut i = ini;
+    while i < fin && i < s.len() {
+        if i >= 0 { out.push_str(s.char_at(i)); }
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn ir_formato(texto: str, tipos: &Vec<str>) -> str {
+    let mut fmt: String = String::nuevo();
+    fmt.push_str(ir_comilla());
+    let mut i = 0;
+    let mut ai = 0;
+    while i < texto.len() {
+        if i + 1 < texto.len() && texto.char_at(i) == "{" && texto.char_at(i + 1) == "}" {
+            let mut conv = "%d";
+            if ai < tipos.len() {
+                let ta = tipos[ai];
+                if ta == "str" { conv = "%s"; }
+                if ta == "f32" || ta == "f64" { conv = "%f"; }
+            }
+            fmt.push_str(conv);
+            i = i + 2;
+            ai = ai + 1;
+        } else {
+            fmt.push_str(texto.char_at(i));
+            i = i + 1;
+        }
+    }
+    fmt.push_str(ir_bs());
+    fmt.push_str("n");
+    fmt.push_str(ir_comilla());
+    return fmt.to_str();
+}
+fn ir_op_comp(op: str) -> i32 {
+    if op == "+=" { return 1; }
+    if op == "-=" { return 2; }
+    if op == "*=" { return 3; }
+    if op == "/=" { return 4; }
+    if op == "%=" { return 5; }
+    return 0;
+}
+fn ir_simbolo_comp(opc: i32) -> str {
+    if opc == 2 { return "-"; }
+    if opc == 3 { return "*"; }
+    if opc == 4 { return "/"; }
+    if opc == 5 { return "%"; }
+    return "+";
+}
 fn ir_digito_val(ch: str) -> i32 {
     let mut digs: String = String::nuevo();
     digs.push_str("0123456789");
@@ -206,12 +274,26 @@ fn ir_ast_expr(lines: &Vec<str>, p: &mut IrP, ast: &mut IrAst) -> i32 {
         }
         return ir_nodo(ast, "structlit", tipo, "", cab, -1, -1);
     }
+    if k == "TUPLELIT" {
+        let tipo = ir_ast_tok(l, 2);
+        let nf = ir_ast_tok(l, 3);
+        let n = ir_atoi(nf);
+        let mut cab = -1;
+        let mut i = 0;
+        while i < n {
+            let val = ir_ast_expr(lines, p, ast);
+            cab = ir_enlaza(ast, cab, val);
+            i = i + 1;
+        }
+        return ir_nodo(ast, "tuplelit", tipo, nf, cab, -1, -1);
+    }
     if k == "ARRAYLIT" {
         let elem = ir_ast_tok(l, 2);
         let nf = ir_ast_tok(l, 3);
+        let n = ir_atoi(nf);
         let mut cab = -1;
         let mut i = 0;
-        while i < ir_atoi(nf) {
+        while i < n {
             let val = ir_ast_expr(lines, p, ast);
             cab = ir_enlaza(ast, cab, val);
             i = i + 1;
@@ -228,6 +310,93 @@ fn ir_ast_expr(lines: &Vec<str>, p: &mut IrP, ast: &mut IrAst) -> i32 {
         let si = ir_ast_expr(lines, p, ast);
         let no = ir_ast_expr(lines, p, ast);
         return ir_nodo(ast, "ifexpr", ir_ast_tok(l, 2), "", cond, si, no);
+    }
+    if k == "ENUMCTOR" {
+        let tipo = ir_ast_tok(l, 2);
+        let tag = ir_atoi(ir_ast_tok(l, 3));
+        let nf = ir_atoi(ir_ast_tok(l, 4));
+        let mut fields = "";
+        let mut i = 0;
+        while i < nf {
+            if i > 0 { fields = fields + ","; }
+            fields = fields + ir_ast_tok(l, 5 + i);
+            i = i + 1;
+        }
+        let mut cab = -1;
+        i = 0;
+        while i < nf {
+            let a = ir_ast_expr(lines, p, ast);
+            cab = ir_enlaza(ast, cab, a);
+            i = i + 1;
+        }
+        return ir_nodo(ast, "enumctor", tipo, fields, tag, cab, nf);
+    }
+    return -1;
+}
+
+fn ir_ast_pat(lines: &Vec<str>, p: &mut IrP, ast: &mut IrAst) -> i32 {
+    if p.p >= lines.len() { return -1; }
+    let l = lines[p.p];
+    p.p = p.p + 1;
+    let k = ir_ast_tok(l, 1);
+    if k == "PVAR" {
+        return ir_nodo(ast, "pvar", ir_ast_tok(l, 2), "", -1, -1, -1);
+    }
+    if k == "PWILD" {
+        return ir_nodo(ast, "pwild", "", "", -1, -1, -1);
+    }
+    if k == "PTUPLE" {
+        let n = ir_atoi(ir_ast_tok(l, 2));
+        let mut cab = -1;
+        let mut i = 0;
+        while i < n && p.p < lines.len() {
+            let sub = ir_ast_pat(lines, p, ast);
+            cab = ir_enlaza(ast, cab, sub);
+            i = i + 1;
+        }
+        return ir_nodo(ast, "ptuple", "", "", cab, n, -1);
+    }
+    if k == "PENUM" {
+        let tag = ir_atoi(ir_ast_tok(l, 2));
+        let nb = ir_atoi(ir_ast_tok(l, 3));
+        let mut cab = -1;
+        let mut i = 0;
+        while i < nb && p.p < lines.len() {
+            let lb = lines[p.p];
+            p.p = p.p + 1;
+            let irfield = ir_ast_tok(lb, 2);
+            let tipo = ir_ast_tok(lb, 3);
+            let sub = ir_ast_pat(lines, p, ast);
+            let bn = ir_nodo(ast, "pbind", irfield, tipo, sub, -1, -1);
+            cab = ir_enlaza(ast, cab, bn);
+            i = i + 1;
+        }
+        return ir_nodo(ast, "penum", "", "", tag, cab, -1);
+    }
+    return -1;
+}
+
+fn ir_ast_pat_let(lines: &Vec<str>, p: &mut IrP, ast: &mut IrAst) -> i32 {
+    if p.p >= lines.len() { return -1; }
+    let l = lines[p.p];
+    p.p = p.p + 1;
+    let k = ir_ast_tok(l, 1);
+    if k == "PVAR" {
+        return ir_nodo(ast, "pvar", ir_ast_tok(l, 2), "", -1, -1, -1);
+    }
+    if k == "PWILD" {
+        return ir_nodo(ast, "pwild", "", "", -1, -1, -1);
+    }
+    if k == "PTUPLE" {
+        let n = ir_atoi(ir_ast_tok(l, 2));
+        let mut cab = -1;
+        let mut i = 0;
+        while i < n && p.p < lines.len() {
+            let sub = ir_ast_pat_let(lines, p, ast);
+            cab = ir_enlaza(ast, cab, sub);
+            i = i + 1;
+        }
+        return ir_nodo(ast, "ptuple", "", "", cab, n, -1);
     }
     return -1;
 }
@@ -256,36 +425,56 @@ fn ir_ast_stmt(lines: &Vec<str>, p: &mut IrP, ast: &mut IrAst) -> i32 {
         let v = ir_ast_expr(lines, p, ast);
         return ir_nodo(ast, "let", ir_ast_tok(l, 2), ir_ast_tok(l, 3), v, -1, -1);
     }
+    if k == "LETPAT" {
+        let tipo = ir_ast_tok(l, 2);
+        let muta = ir_ast_tok(l, 3);
+        let pat = ir_ast_pat_let(lines, p, ast);
+        let v = ir_ast_expr(lines, p, ast);
+        return ir_nodo(ast, "letpat", tipo, muta, pat, v, -1);
+    }
     if k == "ASSIGN" {
         let v = ir_ast_expr(lines, p, ast);
         return ir_nodo(ast, "assign", ir_ast_tok(l, 2), ir_ast_tok(l, 3), v, -1, -1);
     }
     if k == "SETINDEX" {
         let base = ir_ast_tok(l, 2);
-        let op = ir_ast_tok(l, 3);
+        let opc = ir_op_comp(ir_ast_tok(l, 3));
         let elem = ir_ast_tok(l, 4);
         let idx = ir_ast_expr(lines, p, ast);
         let v = ir_ast_expr(lines, p, ast);
-        let mut opc = 0;
-        if op == "+=" { opc = 1; }
-        if op == "-=" { opc = 2; }
-        if op == "*=" { opc = 3; }
-        if op == "/=" { opc = 4; }
-        if op == "%=" { opc = 5; }
         return ir_nodo(ast, "setindex", base, elem, idx, opc, v);
     }
     if k == "SETFIELD" {
         let base = ir_ast_tok(l, 2);
         let campo = ir_ast_tok(l, 3);
-        let op = ir_ast_tok(l, 4);
+        let opc = ir_op_comp(ir_ast_tok(l, 4));
         let v = ir_ast_expr(lines, p, ast);
-        let mut opc = 0;
-        if op == "+=" { opc = 1; }
-        if op == "-=" { opc = 2; }
-        if op == "*=" { opc = 3; }
-        if op == "/=" { opc = 4; }
-        if op == "%=" { opc = 5; }
         return ir_nodo(ast, "setfield", base, campo, v, opc, -1);
+    }
+    if k == "SETPATH" {
+        let root = ir_ast_tok(l, 2);
+        let opc = ir_op_comp(ir_ast_tok(l, 3));
+        let tp = ir_ast_tok(l, 4);
+        let npasos = ir_atoi(ir_ast_tok(l, 5));
+        let mut cab = -1;
+        let mut i = 0;
+        while i < npasos && p.p < lines.len() {
+            let ls = lines[p.p];
+            p.p = p.p + 1;
+            let ks = ir_ast_tok(ls, 1);
+            if ks == "PASOFIELD" {
+                let sn = ir_nodo(ast, "pfield", ir_ast_tok(ls, 2), ir_ast_tok(ls, 3), -1, -1, -1);
+                cab = ir_enlaza(ast, cab, sn);
+            } else if ks == "PASOINDEX" {
+                let ti = ir_ast_tok(ls, 2);
+                let ix = ir_ast_expr(lines, p, ast);
+                let sn = ir_nodo(ast, "pindex", ti, "", ix, -1, -1);
+                cab = ir_enlaza(ast, cab, sn);
+            }
+            i = i + 1;
+        }
+        let v = ir_ast_expr(lines, p, ast);
+        return ir_nodo(ast, "setpath", root, tp, cab, opc, v);
     }
     if k == "RETURN" {
         let tipo = ir_ast_tok(l, 2);
@@ -314,8 +503,7 @@ fn ir_ast_stmt(lines: &Vec<str>, p: &mut IrP, ast: &mut IrAst) -> i32 {
         let ini = ir_ast_expr(lines, p, ast);
         let fin = ir_ast_expr(lines, p, ast);
         let cuerpo = ir_ast_bloque(lines, p, ast);
-        let mut nfor = ir_nodo(ast, "for", var, tipo, ini, fin, cuerpo);
-        return nfor;
+        return ir_nodo(ast, "for", var, tipo, ini, fin, cuerpo);
     }
     if k == "BREAK" {
         return ir_nodo(ast, "break", "", "", -1, -1, -1);
@@ -344,11 +532,19 @@ fn ir_ast_stmt(lines: &Vec<str>, p: &mut IrP, ast: &mut IrAst) -> i32 {
         while i < narm && p.p < lines.len() {
             let la = lines[p.p];
             p.p = p.p + 1;
-            let mut pat = ir_ast_tok(la, 2);
-            if pat == "true" { pat = "1"; }
-            if pat == "false" { pat = "0"; }
+            let mut pat = "";
+            let mut patn = -1;
+            if ir_ast_tok(la, 1) == "ARMENUM" {
+                pat = "__ENUM__";
+                patn = ir_ast_pat(lines, p, ast);
+            } else if ir_ast_tok(la, 1) == "ARMTUPLE" {
+                pat = "__TUPLE__";
+                patn = ir_ast_pat(lines, p, ast);
+            } else {
+                pat = ir_ast_tok(la, 2);
+            }
             let body = ir_ast_bloque(lines, p, ast);
-            let arm = ir_nodo(ast, "arm", pat, "", body, -1, -1);
+            let arm = ir_nodo(ast, "arm", pat, "", body, patn, -1);
             arms = ir_enlaza(ast, arms, arm);
             i = i + 1;
         }
@@ -403,6 +599,19 @@ fn ir_ast_prog(lines: &Vec<str>, p: &mut IrP, ast: &mut IrAst) -> i32 {
             }
             let sn = ir_nodo(ast, "struct", nombre, campos, -1, -1, -1);
             cab = ir_enlaza(ast, cab, sn);
+        } else if l.starts_with("AST|ENUM|") {
+            let nombre = ir_ast_tok(l, 2);
+            let nf = ir_atoi(ir_ast_tok(l, 3));
+            p.p = p.p + 1;
+            let mut campos = "";
+            let mut j = 0;
+            while j < nf {
+                if j > 0 { campos = campos + ", "; }
+                campos = campos + ir_ast_tok(l, 4 + j * 2) + ": " + ir_ast_tok(l, 5 + j * 2);
+                j = j + 1;
+            }
+            let en = ir_nodo(ast, "enum", nombre, campos, -1, -1, -1);
+            cab = ir_enlaza(ast, cab, en);
         } else if l.starts_with("AST|FN|") {
             let f = ir_ast_fn(lines, p, ast);
             cab = ir_enlaza(ast, cab, f);
@@ -421,7 +630,9 @@ fn ir_ctx_nuevo() -> IrCtx {
         st_n: Vec<str>::nuevo(), st_t: Vec<str>::nuevo(),
         sd_n: Vec<str>::nuevo(), sd_f: Vec<str>::nuevo(), sd_t: Vec<str>::nuevo(),
         fn_n: Vec<str>::nuevo(), fn_r: Vec<str>::nuevo(),
-        b_fin: Vec<str>::nuevo(), b_ini: Vec<str>::nuevo()
+        b_fin: Vec<str>::nuevo(), b_ini: Vec<str>::nuevo(),
+        ord_n: Vec<str>::nuevo(), ord_f: Vec<str>::nuevo(), ord_vis: Vec<str>::nuevo(),
+        ord_pila: Vec<str>::nuevo(), en_n: Vec<str>::nuevo()
     };
 }
 
@@ -549,8 +760,23 @@ fn ir_une(partes: &Vec<str>) -> str {
 fn ir_baja_expr(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> IrV {
     let k = ast.k[n];
     if k == "num" {
+        let texto = ast.s[n];
+        let mut ft = ast.t[n];
+        if texto.index_of(".") >= 0 || ft == "f32" || ft == "f64" || texto.ends_with("#f64") {
+            let mut val = texto;
+            if val.ends_with("#f64") { val = ir_trozo(val, 0, val.len() - 4); }
+            let mut es_d = false;
+            if ft == "f64" || texto.ends_with("#f64") { es_d = true; }
+            let t = ir_temp(c);
+            if es_d {
+                ir_emite(c, t + " = dconst " + val);
+                return IrV { tmp: t, tipo: "f64" };
+            }
+            ir_emite(c, t + " = fconst " + val);
+            return IrV { tmp: t, tipo: "f32" };
+        }
         let t = ir_temp(c);
-        ir_emite(c, t + " = const " + ast.s[n]);
+        ir_emite(c, t + " = const " + texto);
         return IrV { tmp: t, tipo: "i32" };
     }
     if k == "bool" {
@@ -576,10 +802,7 @@ fn ir_baja_expr(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> IrV {
             nombre = ir_busca_slot(c, ast.s[base]);
         } else {
             let bv = ir_baja_expr(c, ast, base);
-            c.h = c.h + 1;
-            nombre = "__g" + ir_itoa(c.h);
-            c.slots.push(nombre);
-            ir_set_slot_tipo(c, nombre, bv.tipo);
+            nombre = ir_slot_oculto(c, "g", bv.tipo);
             ir_emite(c, "slot " + bv.tipo + " %" + nombre);
             ir_emite(c, "store %" + nombre + ", " + bv.tmp);
         }
@@ -587,12 +810,25 @@ fn ir_baja_expr(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> IrV {
         ir_emite(c, t + " = getfield %" + nombre + ", " + ast.s[n]);
         return IrV { tmp: t, tipo: ast.t[n] };
     }
-    if k == "structlit" {
-        c.h = c.h + 1;
-        let slot = "__st" + ir_itoa(c.h);
+    if k == "tuplelit" {
         let tipo = ast.s[n];
-        c.slots.push(slot);
-        ir_set_slot_tipo(c, slot, tipo);
+        let slot = ir_slot_oculto(c, "tp", tipo);
+        ir_emite(c, "slot " + tipo + " %" + slot);
+        let mut x = ast.a[n];
+        let mut i = 0;
+        while x >= 0 {
+            let v = ir_baja_expr(c, ast, x);
+            ir_emite(c, "setfield %" + slot + ", _" + ir_itoa(i) + ", " + v.tmp);
+            x = ast.d[x];
+            i = i + 1;
+        }
+        let t = ir_temp(c);
+        ir_emite(c, t + " = load %" + slot);
+        return IrV { tmp: t, tipo: tipo };
+    }
+    if k == "structlit" {
+        let tipo = ast.s[n];
+        let slot = ir_slot_oculto(c, "st", tipo);
         ir_emite(c, "slot " + tipo + " %" + slot);
         let mut x = ast.a[n];
         while x >= 0 {
@@ -605,27 +841,35 @@ fn ir_baja_expr(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> IrV {
         ir_emite(c, t + " = load %" + slot);
         return IrV { tmp: t, tipo: tipo };
     }
+    if k == "enumctor" {
+        let tipo = ast.s[n];
+        let slot = ir_slot_oculto(c, "e", tipo);
+        ir_emite(c, "slot " + tipo + " %" + slot);
+        let tag = ir_temp(c);
+        ir_emite(c, tag + " = const " + ir_itoa(ast.a[n]));
+        ir_emite(c, "setfield %" + slot + ", tag, " + tag);
+        let campos = ast.t[n].split(",");
+        let mut x = ast.b[n];
+        let mut idx = 0;
+        while x >= 0 {
+            let v = ir_baja_expr(c, ast, x);
+            let mut fnom = "";
+            if idx < campos.len() { fnom = campos[idx]; }
+            ir_emite(c, "setfield %" + slot + ", " + fnom + ", " + v.tmp);
+            x = ast.d[x];
+            idx = idx + 1;
+        }
+        let t = ir_temp(c);
+        ir_emite(c, t + " = load %" + slot);
+        return IrV { tmp: t, tipo: tipo };
+    }
     if k == "arraylit" {
-        c.h = c.h + 1;
-        let slot = "__arr" + ir_itoa(c.h);
         let elem = ast.s[n];
         let nf = ast.t[n];
         let tipo = "array__" + elem + "__" + nf;
-        let mut temps: Vec<str> = Vec<str>::nuevo();
-        let mut x = ast.a[n];
-        while x >= 0 {
-            let v = ir_baja_expr(c, ast, x);
-            temps.push(v.tmp);
-            x = ast.d[x];
-        }
-        c.slots.push(slot);
-        ir_set_slot_tipo(c, slot, tipo);
-        ir_emite(c, "slot array " + elem + "[" + nf + "] %" + slot);
-        let mut i = 0;
-        while i < temps.len() {
-            ir_emite(c, "setindex %" + slot + ", " + ir_itoa(i) + ", " + temps[i]);
-            i = i + 1;
-        }
+        let slot = ir_slot_oculto(c, "arr", tipo);
+        let temps = ir_array_temps(c, ast, n);
+        ir_array_emite(c, elem, nf, slot, &temps);
         let t = ir_temp(c);
         ir_emite(c, t + " = load %" + slot);
         return IrV { tmp: t, tipo: tipo };
@@ -639,11 +883,9 @@ fn ir_baja_expr(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> IrV {
             nombre = ir_busca_slot(c, ast.s[base]);
         } else {
             let bv = ir_baja_expr(c, ast, base);
-            c.h = c.h + 1;
-            nombre = "__ix" + ir_itoa(c.h);
-            c.slots.push(nombre);
-            ir_set_slot_tipo(c, nombre, bv.tipo);
-            ir_emite(c, "slot " + bv.tipo + " %" + nombre);
+            let btipo = bv.tipo;
+            nombre = ir_slot_oculto(c, "ix", btipo);
+            ir_emite(c, "slot " + btipo + " %" + nombre);
             ir_emite(c, "store %" + nombre + ", " + bv.tmp);
         }
         let t = ir_temp(c);
@@ -726,6 +968,21 @@ fn ir_baja_expr(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> IrV {
         let der = ast.b[n];
         let a = ir_baja_expr(c, ast, izq);
         let b = ir_baja_expr(c, ast, der);
+        if op == "+" && a.tipo == "str" && b.tipo == "str" {
+            let t = ir_temp(c);
+            ir_emite(c, t + " = call __rt_str_concat(" + a.tmp + ", " + b.tmp + ")");
+            return IrV { tmp: t, tipo: "str" };
+        }
+        if (op == "==" || op == "!=") && a.tipo == "str" && b.tipo == "str" {
+            let t = ir_temp(c);
+            ir_emite(c, t + " = streq " + a.tmp + ", " + b.tmp);
+            if op == "!=" {
+                let u = ir_temp(c);
+                ir_emite(c, u + " = !" + t);
+                return IrV { tmp: u, tipo: "bool" };
+            }
+            return IrV { tmp: t, tipo: "bool" };
+        }
         let t = ir_temp(c);
         ir_emite(c, t + " = " + op + " " + a.tmp + ", " + b.tmp);
         let mut tipo = "i32";
@@ -735,6 +992,108 @@ fn ir_baja_expr(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> IrV {
         return IrV { tmp: t, tipo: tipo };
     }
     if k == "call" {
+        let nombre = ast.s[n];
+        if nombre == "println" {
+            let first = ast.a[n];
+            let mut temps: Vec<str> = Vec<str>::nuevo();
+            let mut targs: Vec<str> = Vec<str>::nuevo();
+            let mut x = first;
+            while x >= 0 {
+                let v = ir_baja_expr(c, ast, x);
+                temps.push(v.tmp);
+                targs.push(v.tipo);
+                x = ast.d[x];
+            }
+            if temps.len() == 0 {
+                let t0 = ir_temp(c);
+                ir_emite(c, t0 + " = const " + ir_comilla() + ir_comilla());
+                ir_emite(c, "println " + t0);
+                return IrV { tmp: "", tipo: "void" };
+            }
+            if temps.len() == 1 {
+                ir_emite(c, "println " + temps[0]);
+                return IrV { tmp: "", tipo: "void" };
+            }
+            let mut fmt_t = "";
+            if first >= 0 && ast.k[first] == "str" {
+                let literal = ast.s[first];
+                let mut inner = literal;
+                if literal.len() >= 2 { inner = ir_trozo(literal, 1, literal.len() - 1); }
+                let mut tipos_args: Vec<str> = Vec<str>::nuevo();
+                let mut j = 1;
+                while j < targs.len() {
+                    tipos_args.push(targs[j]);
+                    j = j + 1;
+                }
+                let fmt = ir_formato(inner, &tipos_args);
+                let ft = ir_temp(c);
+                ir_emite(c, ft + " = const " + fmt);
+                fmt_t = ft;
+            } else {
+                fmt_t = temps[0];
+            }
+            let mut lista = "";
+            let mut j2 = 1;
+            while j2 < temps.len() {
+                if j2 > 1 { lista = lista + ", "; }
+                lista = lista + temps[j2];
+                j2 = j2 + 1;
+            }
+            ir_emite(c, "printf " + fmt_t + ", " + lista);
+            return IrV { tmp: "", tipo: "void" };
+        }
+        if nombre == "argv" {
+            let primero = ast.a[n];
+            let mut iv = IrV { tmp: "", tipo: "i32" };
+            if primero >= 0 {
+                iv = ir_baja_expr(c, ast, primero);
+            } else {
+                let z = ir_temp(c);
+                ir_emite(c, z + " = const 0");
+                iv = IrV { tmp: z, tipo: "i32" };
+            }
+            ir_emite(c, "argv " + iv.tmp);
+            let t = ir_temp(c);
+            ir_emite(c, t + " = loadarg");
+            return IrV { tmp: t, tipo: "i32" };
+        }
+        if nombre == "argv_str" {
+            let primero = ast.a[n];
+            let mut iv = IrV { tmp: "", tipo: "i32" };
+            if primero >= 0 {
+                iv = ir_baja_expr(c, ast, primero);
+            } else {
+                let z = ir_temp(c);
+                ir_emite(c, z + " = const 0");
+                iv = IrV { tmp: z, tipo: "i32" };
+            }
+            ir_emite(c, "argv " + iv.tmp);
+            let t = ir_temp(c);
+            ir_emite(c, t + " = loadargstr");
+            return IrV { tmp: t, tipo: "str" };
+        }
+        if nombre == "to_str" {
+            let argn = ast.a[n];
+            if argn >= 0 {
+                let v = ir_baja_expr(c, ast, argn);
+                let t = ir_temp(c);
+                ir_emite(c, t + " = call __rt_i32_a_str(" + v.tmp + ")");
+                return IrV { tmp: t, tipo: "str" };
+            }
+            return IrV { tmp: "", tipo: "str" };
+        }
+        if nombre == "len" || nombre == "ord" {
+            let argn = ast.a[n];
+            if argn >= 0 {
+                let v = ir_baja_expr(c, ast, argn);
+                let t = ir_temp(c);
+                let mut rtfn = "__rt_str_len";
+                if nombre == "ord" { rtfn = "__rt_ord"; }
+                ir_emite(c, t + " = call " + rtfn + "(" + v.tmp + ")");
+                return IrV { tmp: t, tipo: "i32" };
+            }
+            return IrV { tmp: "", tipo: "i32" };
+        }
         let mut temps: Vec<str> = Vec<str>::nuevo();
         let mut x = ast.a[n];
         while x >= 0 {
@@ -755,6 +1114,26 @@ fn ir_baja_expr(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> IrV {
     return IrV { tmp: "%undef", tipo: "i32" };
 }
 
+fn ir_array_temps(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> Vec<str> {
+    let mut temps: Vec<str> = Vec<str>::nuevo();
+    let mut x = ast.a[n];
+    while x >= 0 {
+        let v = ir_baja_expr(c, ast, x);
+        temps.push(v.tmp);
+        x = ast.d[x];
+    }
+    return temps;
+}
+
+fn ir_array_emite(c: &mut IrCtx, elem: str, nf: str, slot: str, temps: &Vec<str>) {
+    ir_emite(c, "slot array " + elem + "[" + nf + "] %" + slot);
+    let mut i = 0;
+    while i < temps.len() {
+        ir_emite(c, "setindex %" + slot + ", " + ir_itoa(i) + ", " + temps[i]);
+        i = i + 1;
+    }
+}
+
 fn ir_baja_bloque(c: &mut IrCtx, ast: &mut IrAst, b: i32) {
     let marca = c.rn.len();
     let mut x = ast.a[b];
@@ -768,28 +1147,312 @@ fn ir_baja_bloque(c: &mut IrCtx, ast: &mut IrAst, b: i32) {
     }
 }
 
+fn ir_es_enum(c: &mut IrCtx, nombre: str) -> bool {
+    let mut i = 0;
+    while i < c.en_n.len() {
+        if c.en_n[i] == nombre { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ir_baja_pat_binds(c: &mut IrCtx, ast: &mut IrAst, slot: str, first: i32, l_fallo: str) {
+    let mut x = first;
+    while x >= 0 {
+        let pv = ir_temp(c);
+        ir_emite(c, pv + " = getfield %" + slot + ", " + ast.s[x]);
+        let sub = ast.a[x];
+        if sub >= 0 {
+            let ft = ast.t[x];
+            let bs = ir_slot_oculto(c, "bp", ft);
+            ir_emite(c, "slot " + ft + " %" + bs);
+            ir_emite(c, "store %" + bs + ", " + pv);
+            ir_baja_pat_slot(c, ast, bs, ft, sub, l_fallo);
+        }
+        x = ast.d[x];
+    }
+}
+
+fn ir_baja_pat_slot(c: &mut IrCtx, ast: &mut IrAst, slot: str, tipo: str, pat: i32, l_fallo: str) {
+    if pat < 0 { return; }
+    if ast.k[pat] == "pwild" { return; }
+    if ast.k[pat] == "pvar" {
+        ir_set_ren(c, ast.s[pat], slot);
+        return;
+    }
+    if ast.k[pat] == "ptuple" {
+        let mut x = ast.a[pat];
+        let mut i = 0;
+        while x >= 0 {
+            if ast.k[x] != "pwild" {
+                let cn = "_" + ir_itoa(i);
+                let ft = ir_tipo_campo(c, tipo, cn);
+                let pv = ir_temp(c);
+                ir_emite(c, pv + " = getfield %" + slot + ", " + cn);
+                let bs = ir_slot_oculto(c, "bp", ft);
+                ir_emite(c, "slot " + ft + " %" + bs);
+                ir_emite(c, "store %" + bs + ", " + pv);
+                ir_baja_pat_slot(c, ast, bs, ft, x, l_fallo);
+            }
+            x = ast.d[x];
+            i = i + 1;
+        }
+        return;
+    }
+    if ast.k[pat] == "penum" {
+        let tagv = ir_temp(c);
+        ir_emite(c, tagv + " = getfield %" + slot + ", tag");
+        let cond = ir_temp(c);
+        let tagp = ast.a[pat];
+        ir_emite(c, cond + " = == " + tagv + ", " + ir_itoa(tagp));
+        ir_emite(c, "brfalse " + cond + ", " + l_fallo);
+        let first = ast.b[pat];
+        ir_baja_pat_binds(c, ast, slot, first, l_fallo);
+        return;
+    }
+}
+
+fn ir_baja_match_enum(c: &mut IrCtx, ast: &mut IrAst, n: i32) {
+    let tipo = ast.s[n];
+    let vnode = ast.a[n];
+    let tv = ir_baja_expr(c, ast, vnode);
+    let slot_m = ir_slot_oculto(c, "m", tipo);
+    ir_emite(c, "slot " + tipo + " %" + slot_m);
+    ir_emite(c, "store %" + slot_m + ", " + tv.tmp);
+    let tag = ir_temp(c);
+    ir_emite(c, tag + " = getfield %" + slot_m + ", tag");
+    let l_fin = ir_etiqueta(c);
+    let mut arm = ast.b[n];
+    while arm >= 0 {
+        let pat = ast.s[arm];
+        let bnode = ast.a[arm];
+        if pat == "_" {
+            ir_baja_bloque(c, ast, bnode);
+            ir_emite(c, "jump " + l_fin);
+            arm = -1;
+        } else {
+            let pn = ast.b[arm];
+            if pn < 0 {
+                arm = ast.d[arm];
+            } else {
+                let cond = ir_temp(c);
+                let tagp = ast.a[pn];
+                ir_emite(c, cond + " = == " + tag + ", " + ir_itoa(tagp));
+                let l_sig = ir_etiqueta(c);
+                ir_emite(c, "brfalse " + cond + ", " + l_sig);
+                let marca = c.rn.len();
+                let first = ast.b[pn];
+                ir_baja_pat_binds(c, ast, slot_m, first, l_sig);
+                ir_baja_bloque(c, ast, bnode);
+                while c.rn.len() > marca { c.rn.pop(); c.rs.pop(); }
+                ir_emite(c, "jump " + l_fin);
+                c.out.push(l_sig + ":");
+                arm = ast.d[arm];
+            }
+        }
+    }
+    c.out.push(l_fin + ":");
+}
+
+fn ir_baja_match_tupla(c: &mut IrCtx, ast: &mut IrAst, n: i32) {
+    let tipo = ast.s[n];
+    let vnode = ast.a[n];
+    let tv = ir_baja_expr(c, ast, vnode);
+    let slot_m = ir_slot_oculto(c, "m", tipo);
+    ir_emite(c, "slot " + tipo + " %" + slot_m);
+    ir_emite(c, "store %" + slot_m + ", " + tv.tmp);
+    let l_fin = ir_etiqueta(c);
+    let mut arm = ast.b[n];
+    while arm >= 0 {
+        let pat = ast.s[arm];
+        let bnode = ast.a[arm];
+        if pat == "_" {
+            ir_baja_bloque(c, ast, bnode);
+            ir_emite(c, "jump " + l_fin);
+            arm = -1;
+        } else {
+            let l_sig = ir_etiqueta(c);
+            let marca = c.rn.len();
+            let pn = ast.b[arm];
+            ir_baja_pat_slot(c, ast, slot_m, tipo, pn, l_sig);
+            ir_baja_bloque(c, ast, bnode);
+            while c.rn.len() > marca { c.rn.pop(); c.rs.pop(); }
+            ir_emite(c, "jump " + l_fin);
+            c.out.push(l_sig + ":");
+            arm = ast.d[arm];
+        }
+    }
+    c.out.push(l_fin + ":");
+}
+
+fn ir_baja_setpath(c: &mut IrCtx, ast: &mut IrAst, root: str, first: i32, opc: i32, vnode: i32) {
+    let mut sk: Vec<str> = Vec<str>::nuevo();
+    let mut st: Vec<str> = Vec<str>::nuevo();
+    let mut sn: Vec<str> = Vec<str>::nuevo();
+    let mut sx: Vec<i32> = Vec<i32>::nuevo();
+    let mut si: Vec<str> = Vec<str>::nuevo();
+    let mut x = first;
+    while x >= 0 {
+        if ast.k[x] == "pfield" {
+            sk.push("field"); st.push(ast.t[x]); sn.push(ast.s[x]); sx.push(-1); si.push("");
+        } else if ast.k[x] == "pindex" {
+            sk.push("index"); st.push(ast.s[x]); sn.push(""); sx.push(ast.a[x]); si.push("");
+        }
+        x = ast.d[x];
+    }
+    if sk.len() == 0 { return; }
+    let mut ii = sk.len() - 1;
+    while ii >= 0 {
+        if sk[ii] == "index" {
+            let iv = ir_baja_expr(c, ast, sx[ii]);
+            si.set(ii, iv.tmp);
+        }
+        ii = ii - 1;
+    }
+    let v = ir_baja_expr(c, ast, vnode);
+    let mut val_tmp = v.tmp;
+    if opc != 0 {
+        let mut actual = root;
+        let mut ult = "";
+        let mut i = 0;
+        while i < sk.len() {
+            let t = ir_temp(c);
+            if sk[i] == "index" {
+                ir_emite(c, t + " = getindex %" + actual + ", " + si[i]);
+            } else {
+                ir_emite(c, t + " = getfield %" + actual + ", " + sn[i]);
+            }
+            if i < sk.len() - 1 {
+                let hijo = ir_slot_oculto(c, "lr", st[i]);
+                ir_emite(c, "slot " + st[i] + " %" + hijo);
+                ir_emite(c, "store %" + hijo + ", " + t);
+                actual = hijo;
+            } else {
+                ult = t;
+            }
+            i = i + 1;
+        }
+        let sym = ir_simbolo_comp(opc);
+        let nuevo = ir_temp(c);
+        ir_emite(c, nuevo + " = " + sym + " " + ult + ", " + v.tmp);
+        val_tmp = nuevo;
+    }
+    let mut ib: Vec<str> = Vec<str>::nuevo();
+    let mut ik: Vec<str> = Vec<str>::nuevo();
+    let mut iv: Vec<str> = Vec<str>::nuevo();
+    let mut ih: Vec<str> = Vec<str>::nuevo();
+    let mut actual = root;
+    let mut i = 0;
+    while i < sk.len() - 1 {
+        let t = ir_temp(c);
+        if sk[i] == "index" {
+            ir_emite(c, t + " = getindex %" + actual + ", " + si[i]);
+            iv.push(si[i]);
+        } else {
+            ir_emite(c, t + " = getfield %" + actual + ", " + sn[i]);
+            iv.push(sn[i]);
+        }
+        let hijo = ir_slot_oculto(c, "lw", st[i]);
+        ir_emite(c, "slot " + st[i] + " %" + hijo);
+        ir_emite(c, "store %" + hijo + ", " + t);
+        ib.push(actual);
+        ik.push(sk[i]);
+        ih.push(hijo);
+        actual = hijo;
+        i = i + 1;
+    }
+    let u = sk.len() - 1;
+    if sk[u] == "index" {
+        ir_emite(c, "setindex %" + actual + ", " + si[u] + ", " + val_tmp);
+    } else {
+        ir_emite(c, "setfield %" + actual + ", " + sn[u] + ", " + val_tmp);
+    }
+    let mut r = ib.len() - 1;
+    while r >= 0 {
+        let t = ir_temp(c);
+        ir_emite(c, t + " = load %" + ih[r]);
+        if ik[r] == "index" {
+            ir_emite(c, "setindex %" + ib[r] + ", " + iv[r] + ", " + t);
+        } else {
+            ir_emite(c, "setfield %" + ib[r] + ", " + iv[r] + ", " + t);
+        }
+        r = r - 1;
+    }
+}
+
+fn ir_pat_let_nombres(ast: &mut IrAst, p: i32) -> bool {
+    if p < 0 { return false; }
+    let k = ast.k[p];
+    if k == "pvar" { return true; }
+    if k == "ptuple" {
+        let mut x = ast.a[p];
+        while x >= 0 {
+            if ir_pat_let_nombres(ast, x) { return true; }
+            x = ast.d[x];
+        }
+    }
+    return false;
+}
+
+fn ir_baja_let_patron(c: &mut IrCtx, ast: &mut IrAst, pat: i32, valor: str, tipo: str) {
+    if pat < 0 { return; }
+    let k = ast.k[pat];
+    if k == "pwild" { return; }
+    if k == "pvar" {
+        let nombre = ast.s[pat];
+        let slot = ir_declara_slot(c, nombre, tipo);
+        ir_emite(c, "slot " + tipo + " %" + slot);
+        ir_emite(c, "store %" + slot + ", " + valor);
+        return;
+    }
+    if k == "ptuple" {
+        let mut x = ast.a[pat];
+        let mut hay = false;
+        while x >= 0 {
+            if ir_pat_let_nombres(ast, x) { hay = true; }
+            x = ast.d[x];
+        }
+        if !hay { return; }
+        let base_slot = ir_slot_oculto(c, "lt", tipo);
+        ir_emite(c, "slot " + tipo + " %" + base_slot);
+        ir_emite(c, "store %" + base_slot + ", " + valor);
+        x = ast.a[pat];
+        let mut i = 0;
+        while x >= 0 {
+            if ir_pat_let_nombres(ast, x) {
+                let cn = "_" + ir_itoa(i);
+                let pv = ir_temp(c);
+                ir_emite(c, pv + " = getfield %" + base_slot + ", " + cn);
+                let ft = ir_tipo_campo(c, tipo, cn);
+                ir_baja_let_patron(c, ast, x, pv, ft);
+            }
+            x = ast.d[x];
+            i = i + 1;
+        }
+        return;
+    }
+}
+
 fn ir_baja_sentencia(c: &mut IrCtx, ast: &mut IrAst, n: i32) {
     let k = ast.k[n];
+    if k == "letpat" {
+        let vn = ast.b[n];
+        let v = ir_baja_expr(c, ast, vn);
+        let mut tipo = ast.s[n];
+        if tipo == "" { tipo = v.tipo; }
+        let pat = ast.a[n];
+        ir_baja_let_patron(c, ast, pat, v.tmp, tipo);
+        return;
+    }
     if k == "let" {
         let valor = ast.a[n];
         if valor >= 0 && ast.k[valor] == "arraylit" {
+            let temps = ir_array_temps(c, ast, valor);
             let elem = ast.s[valor];
             let nf = ast.t[valor];
-            let mut temps: Vec<str> = Vec<str>::nuevo();
-            let mut x = ast.a[valor];
-            while x >= 0 {
-                let v = ir_baja_expr(c, ast, x);
-                temps.push(v.tmp);
-                x = ast.d[x];
-            }
             let tipo = "array__" + elem + "__" + nf;
             let slot = ir_declara_slot(c, ast.s[n], tipo);
-            ir_emite(c, "slot array " + elem + "[" + nf + "] %" + slot);
-            let mut i = 0;
-            while i < temps.len() {
-                ir_emite(c, "setindex %" + slot + ", " + ir_itoa(i) + ", " + temps[i]);
-                i = i + 1;
-            }
+            ir_array_emite(c, elem, nf, slot, &temps);
             return;
         }
         if valor >= 0 && ast.k[valor] == "structlit" {
@@ -819,7 +1482,6 @@ fn ir_baja_sentencia(c: &mut IrCtx, ast: &mut IrAst, n: i32) {
         let vnode = ast.c[n];
         let idx = ir_baja_expr(c, ast, inode);
         let slot = ir_busca_slot(c, ast.s[n]);
-        let elem = ast.t[n];
         let v = ir_baja_expr(c, ast, vnode);
         let opc = ast.b[n];
         if opc == 0 {
@@ -828,11 +1490,7 @@ fn ir_baja_sentencia(c: &mut IrCtx, ast: &mut IrAst, n: i32) {
         }
         let actual = ir_temp(c);
         ir_emite(c, actual + " = getindex %" + slot + ", " + idx.tmp);
-        let mut sym = "+";
-        if opc == 2 { sym = "-"; }
-        if opc == 3 { sym = "*"; }
-        if opc == 4 { sym = "/"; }
-        if opc == 5 { sym = "%"; }
+        let sym = ir_simbolo_comp(opc);
         let nuevo = ir_temp(c);
         ir_emite(c, nuevo + " = " + sym + " " + actual + ", " + v.tmp);
         ir_emite(c, "setindex %" + slot + ", " + idx.tmp + ", " + nuevo);
@@ -845,12 +1503,11 @@ fn ir_baja_sentencia(c: &mut IrCtx, ast: &mut IrAst, n: i32) {
         let v = ir_baja_expr(c, ast, vn);
         let opc = ast.b[n];
         let partes = base_txt.split(".");
-        let mut root = ir_busca_slot(c, base_txt);
-        if partes.len() > 0 { root = ir_busca_slot(c, partes[0]); }
+        let root = ir_busca_slot(c, partes[0]);
         let mut pasos: Vec<str> = Vec<str>::nuevo();
-        let mut i = 0;
+        let mut i = 1;
         while i < partes.len() {
-            if i > 0 { pasos.push(partes[i]); }
+            pasos.push(partes[i]);
             i = i + 1;
         }
         pasos.push(campo);
@@ -876,11 +1533,7 @@ fn ir_baja_sentencia(c: &mut IrCtx, ast: &mut IrAst, n: i32) {
                 tipo_actual = tt;
                 j = j + 1;
             }
-            let mut sym = "+";
-            if opc == 2 { sym = "-"; }
-            if opc == 3 { sym = "*"; }
-            if opc == 4 { sym = "/"; }
-            if opc == 5 { sym = "%"; }
+            let sym = ir_simbolo_comp(opc);
             let nuevo = ir_temp(c);
             ir_emite(c, nuevo + " = " + sym + " " + ult + ", " + v.tmp);
             val_tmp = nuevo;
@@ -917,21 +1570,25 @@ fn ir_baja_sentencia(c: &mut IrCtx, ast: &mut IrAst, n: i32) {
         }
         return;
     }
+    if k == "setpath" {
+        let root = ast.s[n];
+        let first = ast.a[n];
+        let opc = ast.b[n];
+        let vnode = ast.c[n];
+        ir_baja_setpath(c, ast, root, first, opc, vnode);
+        return;
+    }
     if k == "assign" {
         let valor = ast.a[n];
         let v = ir_baja_expr(c, ast, valor);
         let slot = ir_busca_slot(c, ast.s[n]);
-        let op = ast.t[n];
-        if op == "=" {
+        let opc = ir_op_comp(ast.t[n]);
+        if opc == 0 {
             ir_emite(c, "store %" + slot + ", " + v.tmp);
         } else {
             let actual = ir_temp(c);
             ir_emite(c, actual + " = load %" + slot);
-            let mut sym = "+";
-            if op == "-=" { sym = "-"; }
-            if op == "*=" { sym = "*"; }
-            if op == "/=" { sym = "/"; }
-            if op == "%=" { sym = "%"; }
+            let sym = ir_simbolo_comp(opc);
             let nuevo = ir_temp(c);
             ir_emite(c, nuevo + " = " + sym + " " + actual + ", " + v.tmp);
             ir_emite(c, "store %" + slot + ", " + nuevo);
@@ -950,7 +1607,7 @@ fn ir_baja_sentencia(c: &mut IrCtx, ast: &mut IrAst, n: i32) {
     }
     if k == "exprstmt" {
         let expr = ast.a[n];
-        let v = ir_baja_expr(c, ast, expr);
+        ir_baja_expr(c, ast, expr);
         return;
     }
     if k == "assert" {
@@ -966,6 +1623,14 @@ fn ir_baja_sentencia(c: &mut IrCtx, ast: &mut IrAst, n: i32) {
         return;
     }
     if k == "match" {
+        if ast.s[n].starts_with("__tupla") {
+            ir_baja_match_tupla(c, ast, n);
+            return;
+        }
+        if ir_es_enum(c, ast.s[n]) {
+            ir_baja_match_enum(c, ast, n);
+            return;
+        }
         let vnode = ast.a[n];
         let tv = ir_baja_expr(c, ast, vnode);
         let l_fin = ir_etiqueta(c);
@@ -1086,6 +1751,49 @@ fn ir_limpiar_fn(c: &mut IrCtx) {
     while c.b_fin.len() > 0 { c.b_fin.pop(); c.b_ini.pop(); }
 }
 
+fn ir_ord_visita(c: &mut IrCtx, nombre: str) {
+    let mut i = 0;
+    while i < c.ord_vis.len() {
+        if c.ord_vis[i] == nombre { return; }
+        i = i + 1;
+    }
+    i = 0;
+    while i < c.ord_pila.len() {
+        if c.ord_pila[i] == nombre { return; }
+        i = i + 1;
+    }
+    c.ord_pila.push(nombre);
+    let mut campos = "";
+    i = 0;
+    while i < c.ord_n.len() {
+        if c.ord_n[i] == nombre { campos = c.ord_f[i]; }
+        i = i + 1;
+    }
+    let partes = campos.split(", ");
+    let mut j = 0;
+    while j < partes.len() {
+        let kv = partes[j].split(": ");
+        if kv.len() >= 2 {
+            let ct = kv[1];
+            if ct != nombre {
+                let mut hay = false;
+                let mut q = 0;
+                while q < c.ord_n.len() {
+                    if c.ord_n[q] == ct { hay = true; }
+                    q = q + 1;
+                }
+                if hay { ir_ord_visita(c, ct); }
+            }
+        }
+        j = j + 1;
+    }
+    c.ord_pila.pop();
+    c.ord_vis.push(nombre);
+    ir_registra_struct(c, nombre, campos);
+    c.out.push("struct " + nombre + " { " + campos + " }");
+    c.out.push("");
+}
+
 fn ir_baja_fn(c: &mut IrCtx, ast: &mut IrAst, f: i32) {
     ir_limpiar_fn(c);
     let nombre = ast.s[f];
@@ -1112,29 +1820,35 @@ fn ir_baja_fn(c: &mut IrCtx, ast: &mut IrAst, f: i32) {
     let cuerpo_fn = ast.b[f];
     ir_baja_bloque(c, ast, cuerpo_fn);
     let mut ini = c.out.len() - 1;
-    let mut ultimo = "";
-    let mut hallado = false;
-    while ini >= 0 && !hallado {
-        if c.out[ini] != "" {
-            ultimo = ir_recorta(c.out[ini]);
-            hallado = true;
-        } else {
-            ini = ini - 1;
-        }
-    }
+    while ini >= 0 && c.out[ini] == "" { ini = ini - 1; }
     let mut termina = false;
-    if ultimo == "ret void" || ultimo == "ret" { termina = true; }
-    if ultimo.starts_with("ret ") { termina = true; }
+    if ini >= 0 {
+        let ultimo = ir_recorta(c.out[ini]);
+        termina = ultimo == "ret" || ultimo.starts_with("ret ");
+    }
     if !termina {
         if ret == "void" {
             ir_emite(c, "ret void");
-        } else {
+        } else if ret == "i32" || ret == "bool" || ret == "f32" || ret == "f64" || ret == "str" {
             let t = ir_temp(c);
-            if ret == "bool" {
+            if ret == "f32" {
+                ir_emite(c, t + " = fconst 0.0");
+            } else if ret == "f64" {
+                ir_emite(c, t + " = dconst 0.0");
+            } else if ret == "bool" {
                 ir_emite(c, t + " = boolconst 0");
+            } else if ret == "str" {
+                let q = ir_comilla();
+                ir_emite(c, t + " = const " + q + q);
             } else {
                 ir_emite(c, t + " = const 0");
             }
+            ir_emite(c, "ret " + t);
+        } else {
+            let slot = ir_slot_oculto(c, "ret", ret);
+            ir_emite(c, "slot " + ret + " %" + slot);
+            let t = ir_temp(c);
+            ir_emite(c, t + " = load %" + slot);
             ir_emite(c, "ret " + t);
         }
     }
@@ -1157,11 +1871,20 @@ fn ir_baja_prog(c: &mut IrCtx, ast: &mut IrAst, prog: i32) {
     let mut x = ast.a[prog];
     while x >= 0 {
         if ast.k[x] == "struct" {
-            ir_registra_struct(c, ast.s[x], ast.t[x]);
-            c.out.push("struct " + ast.s[x] + " { " + ast.t[x] + " }");
-            c.out.push("");
+            c.ord_n.push(ast.s[x]);
+            c.ord_f.push(ast.t[x]);
+        } else if ast.k[x] == "enum" {
+            c.ord_n.push(ast.s[x]);
+            c.ord_f.push(ast.t[x]);
+            c.en_n.push(ast.s[x]);
         }
         x = ast.d[x];
+    }
+    let mut i = 0;
+    while i < c.ord_n.len() {
+        let nombre_i = c.ord_n[i];
+        ir_ord_visita(c, nombre_i);
+        i = i + 1;
     }
     x = ast.a[prog];
     while x >= 0 {

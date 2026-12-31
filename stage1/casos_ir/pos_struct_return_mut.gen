@@ -1,0 +1,14 @@
+module caso;
+
+struct Punto { x: i32, y: i32 }
+
+fn cero() -> Punto {
+    let p = Punto { x: 0, y: 0 };
+    return p;
+}
+
+fn main() -> i32 {
+    let mut p = cero();
+    p.x = 5;
+    return p.x + p.y;
+}

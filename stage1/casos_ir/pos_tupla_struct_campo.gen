@@ -1,0 +1,8 @@
+module t;
+struct Par { p: (i32, bool), q: i32 }
+fn f(x: Par) -> i32 {
+    let (a, b) = x.p;
+    if b { return a + x.q; }
+    return x.q;
+}
+fn main() -> i32 { return f(Par { p: (1, true), q: 2 }); }

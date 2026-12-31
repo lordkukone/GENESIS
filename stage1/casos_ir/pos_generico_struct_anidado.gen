@@ -1,0 +1,15 @@
+module caso;
+
+struct Caja<T> { v: T }
+struct Par<T> { a: T, b: T }
+
+fn id<T>(x: T) -> T = x
+
+fn main() -> i32 {
+    let p = Par<Caja<i32>> {
+        a: Caja<i32> { v: 2 },
+        b: Caja<i32> { v: 5 }
+    };
+    let q = id(p);
+    return q.a.v + q.b.v;
+}

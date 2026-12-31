@@ -17,10 +17,10 @@ RECHAZA_DISTINTO y NO suma al marcador de rechazos.
 
 Via Stage1 medida: stage1/rechazos_driver.gen (use semantica;
 sem_emite_caso), compilado y ejecutado por Stage0 via C en una sola corrida
-para los 23 programas. Nota: el tubo compilador.gen descarta el diagnostico
-(sem_ast_texto devuelve "" y main retorna 1 sin imprimir codigo/linea/
-mensaje); exponerlo en la CLI nativa es trabajo pendiente, no de este
-comparador.
+para los 23 programas. El tubo compilador.gen ya expone el diagnostico de
+semantica.gen en la CLI con ruta, linea, columna, codigo y mensaje
+(`sem_diag_texto`); este comparador sigue midiendo la salida estructurada de
+rechazos_driver.gen.
 
 Comando exacto: PYTHONDONTWRITEBYTECODE=1 python -u stage1/paridad_rechazos.py
 """

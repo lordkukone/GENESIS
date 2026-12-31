@@ -17,7 +17,7 @@ jobs:
       - name: Suites Stage1 (runner oficial)
         run: PYTHONDONTWRITEBYTECODE=1 python tests/correr_suites.py
       - name: Matmul GPU
-        run: echo "omitida: sin GPU en CI"
+        run: 'echo "omitida: sin GPU en CI"'
 
   test-windows:
     runs-on: windows-latest
@@ -31,4 +31,4 @@ jobs:
         run: $env:PYTHONDONTWRITEBYTECODE='1'; python tests/correr_suites.py
       - name: Matmul GPU
         shell: pwsh
-        run: Write-Output "omitida: sin GPU en CI"
+        run: 'Write-Output "omitida: sin GPU en CI"'

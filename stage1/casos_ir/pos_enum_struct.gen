@@ -1,0 +1,22 @@
+module caso;
+
+enum Forma {
+    Punto { x: i32, y: i32 },
+    Rect { ancho: i32, alto: i32 },
+    Vacia
+}
+
+fn area(f: Forma) -> i32 {
+    match f {
+        Forma::Punto { y: b, x: a } => return a * 10 + b,
+        Forma::Rect { ancho, .. } => return ancho,
+        Forma::Vacia => return 0,
+    }
+}
+
+fn main() -> i32 {
+    let p = Forma::Punto { y: 7, x: 3 };
+    let r = Forma::Rect { alto: 9, ancho: 4 };
+    let v = Forma::Vacia;
+    return area(p) + area(r) + area(v);
+}

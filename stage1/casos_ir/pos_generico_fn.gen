@@ -1,0 +1,15 @@
+module caso;
+
+fn id<T>(x: T) -> T = x
+
+fn escoge<T>(a: T, b: T, c: i32) -> T {
+    if c > 0 {
+        return a;
+    } else {
+        return b;
+    }
+}
+
+fn main() -> i32 {
+    return id(7) + escoge(1, 2, 1) - 8;
+}

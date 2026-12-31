@@ -1,0 +1,14 @@
+module caso;
+
+struct Punto { x: i32, y: i32 }
+
+fn elige(c: i32) -> Punto {
+    let p = if c > 0 { Punto { x: 1, y: 2 } } else { Punto { x: 3, y: 4 } };
+    return p;
+}
+
+fn main() -> i32 {
+    let a = elige(1);
+    let b = elige(0);
+    return a.x + b.y;
+}

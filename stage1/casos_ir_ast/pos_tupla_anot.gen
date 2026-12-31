@@ -1,0 +1,15 @@
+AST|CASE|pos_tupla_anot.gen
+AST|PROG
+AST|STRUCT|__tupla2__bool__i32|2|_0|bool|_1|i32
+AST|STRUCT|__tupla2__i32____tupla2__bool__i32|2|_0|i32|_1|__tupla2__bool__i32
+AST|STRUCT|__tupla2__i32__i32|2|_0|i32|_1|i32
+AST|FN|f|i32|2
+AST|PARAM|x|__tupla2__i32____tupla2__bool__i32
+AST|PARAM|y|__tupla2__i32__i32
+AST|BLOCK|1
+AST|RETURN|i32
+AST|NUM|1|i32
+AST|FN|main|i32|0
+AST|BLOCK|1
+AST|RETURN|i32
+AST|NUM|0|i32

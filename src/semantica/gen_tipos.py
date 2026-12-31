@@ -5848,6 +5848,7 @@ def analiza(ast, pruebas_internas=False):
     FUNCIONES['println'] = ('void', ['str'])
     FUNCIONES['lee'] = ('i32', [])
     FUNCIONES['argv'] = ('i32', ['i32'])
+    FUNCIONES['argv_str'] = ('str', ['i32'])
     FUNCIONES['leer_fichero'] = ('str', ['str'])
     FUNCIONES['escribir_fichero'] = ('i32', ['str', 'str'])
     FUNCIONES['to_str'] = ('str', ['i32'])
