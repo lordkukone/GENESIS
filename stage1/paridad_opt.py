@@ -2,17 +2,15 @@
 """Paridad del port stage1/gen_opt_ssa.gen contra gen_opt_ssa.py.
 
 Corpus: tests/paridad_buffy/ssa/opt_*.ssa, stage1/casos_opt/*.ssa y
-stage1/casos_opt_ef/*.ssa. Casos de paridad `pruebas_internas` en
-stage1/casos_opt_pruebas/ (`viva` y `liberar`): con `true` se compara la salida
-optimizada exacta contra Python; con `false`, `viva_sin_memoria.ef` y
-`viva_aridad.ssa` se compara el primer diagnostico (`ERROR|codigo|mensaje`) de
-Stage1 contra el primero de Python (`IR073`, `IR108`, `IR074`). `liberar`
-confirma que `__rt_memoria_liberar` se rechaza sin `pruebas_internas` (`IR073`)
-y se acepta con el flag. `pruebas_neg/vacio_ef.ssa` comprueba el contrato de
-`tiene_ef`: sin `.ef` no se valida (igual que `efectos=None`), con `.ef` vacio
-se ejecuta la validacion estructural completa (igual que `efectos={}`).
-La API del port devuelve un unico error; Python lanza
-`ErrorIR` con la lista completa.
+stage1/casos_opt_ef/*.ssa. Casos negativos en stage1/casos_opt_pruebas/:
+`viva` cubre `pruebas_internas`, memoria (`IR108`) y aridad (`IR074`);
+`ir108_general` cubre un desajuste de IO (`IR108`); `ir109_pura` cubre pureza
+(`IR109`); `liberar` cubre `__rt_memoria_liberar` con `pruebas_internas`
+inactivo (`IR073`) y activo (salida exacta y memoria incoherente `IR108`);
+`vacio_ef` cubre la distincion `.ef` vacio/ausente (`tiene_ef`). En todos los
+casos se compara el primer diagnostico `ERROR|codigo|mensaje` de Stage1 contra
+el primero de Python, o la salida exacta si el caso es positivo. La API del port
+devuelve un unico error; Python lanza `ErrorIR` con la lista completa.
 Comando exacto: PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_opt.py
 """
 import copy
@@ -39,6 +37,34 @@ def _lineas_indice(ruta):
             if l.strip() and not l.strip().startswith(';')]
 
 
+def _efectos_de_ef(nombre):
+    """Lee un `.ef` de prueba y devuelve el dict de efectos esperado."""
+    funciones = {}
+    with open(os.path.join(CASOS_OPT_PRUEBAS, nombre), encoding='utf-8') as f:
+        for linea in f:
+            if not linea.startswith('F|'):
+                continue
+            p = linea.rstrip('\r\n').split('|')
+            if len(p) < 17:
+                continue
+            funciones[p[1]] = {
+                'pura': p[2] == '1',
+                'io': p[3] == '1',
+                'entorno': p[4] == '1',
+                'panico': p[5] == '1',
+                'panico_aritmetico': p[6] == '1',
+                'panico_indice': p[7] == '1',
+                'gpu': p[8] == '1',
+                'memoria': p[9] == '1',
+                'retorno_temprano': p[10] == '1',
+                'bucle_while': p[11] == '1',
+                'llamada_indirecta': p[12] == '1',
+                'llamadas': [x for x in p[13].split(',') if x],
+                'escrituras': [x for x in p[16].split(',') if x],
+            }
+    return {'funciones': funciones, 'bucles': [], 'resumen': {}}
+
+
 def esperado_extra():
     res = {}
     for nombre in _lineas_indice(os.path.join(CASOS_OPT, '_indice.txt')):
@@ -53,14 +79,12 @@ def esperado_extra():
     return res
 
 
-def revisa_contrato_pruebas(neg, neg_liberar, neg_vacio):
-    """Comprueba `pruebas_internas` y la distincion `.ef` vacio/ausente.
+def revisa_contrato_pruebas(neg, neg_general, neg_pura, neg_liberar, neg_vacio):
+    """Comprueba `pruebas_internas`, IR108/IR109 y `.ef` vacio/ausente.
 
-    Con el flag activo se compara la salida optimizada exacta; con `false`,
-    memoria incoherente o aridad incorrecta se compara el primer diagnostico
-    de Python (`ERROR|codigo|mensaje`). `liberar` cubre
-    `__rt_memoria_liberar` con el flag inactivo y activo. `vacio_ef` cubre
-    ausencia de `.ef` frente a `.ef` vacio en la validacion estructural.
+    `viva` cubre IR073/IR108/IR074; `ir108_general` cubre IR108 de IO;
+    `ir109_pura` cubre IR109; `liberar` cubre `__rt_memoria_liberar` con el
+    flag inactivo y activo; `vacio_ef` cubre `.ef` ausente frente a vacio.
     """
     fallos = 0
 
@@ -139,6 +163,36 @@ def revisa_contrato_pruebas(neg, neg_liberar, neg_vacio):
               'memoria .ef=IR108 y aridad=IR074 exactos')
 
     fallos_antes = fallos
+    if neg_general is None:
+        fallo('falta pruebas_neg/ir108_general.ssa en la salida del port')
+        neg_general = {}
+    with open(os.path.join(CASOS_OPT_PRUEBAS, 'ir108_general.ssa'), encoding='utf-8') as f:
+        ssa_general = f.read()
+    efectos_general = _efectos_de_ef('ir108_general.ef')
+    compara_error(neg_general, 'pruebas_neg/ir108_general.ssa', 'optimiza_ef',
+                  primer_error(efectos_general, False, ssa_general),
+                  'IR108 general (io)', 'IR108')
+    general_ok = fallos == fallos_antes
+    if general_ok:
+        print('OK    contrato     IR108 general: primer diagnostico io exacto '
+              'Python==Stage1')
+
+    fallos_antes = fallos
+    if neg_pura is None:
+        fallo('falta pruebas_neg/ir109_pura.ssa en la salida del port')
+        neg_pura = {}
+    with open(os.path.join(CASOS_OPT_PRUEBAS, 'ir109_pura.ssa'), encoding='utf-8') as f:
+        ssa_pura = f.read()
+    efectos_pura = _efectos_de_ef('ir109_pura.ef')
+    compara_error(neg_pura, 'pruebas_neg/ir109_pura.ssa', 'optimiza_ef',
+                  primer_error(efectos_pura, False, ssa_pura),
+                  'IR109 pureza', 'IR109')
+    pura_ok = fallos == fallos_antes
+    if pura_ok:
+        print('OK    contrato     IR109 pureza: primer diagnostico exacto '
+              'Python==Stage1')
+
+    fallos_antes = fallos
     if neg_liberar is None:
         fallo('falta pruebas_neg/liberar.ssa en la salida del port')
         neg_liberar = {}
@@ -164,10 +218,18 @@ def revisa_contrato_pruebas(neg, neg_liberar, neg_vacio):
         d = paridad_buffy._diferencia(aceptado_lib, esperado_lib)
         if d:
             fallo('liberar optimiza_ef_pruebas %s' % d)
+    efectos_lib_sin_memoria = copy.deepcopy(efectos_lib)
+    for nombre in ('libera', 'main'):
+        efectos_lib_sin_memoria['funciones'][nombre]['memoria'] = False
+    compara_error(neg_liberar, 'pruebas_neg/liberar.ssa',
+                  'optimiza_ef_pruebas_sin_memoria',
+                  primer_error(efectos_lib_sin_memoria, True, ssa_lib),
+                  'liberar pruebas_internas=true sin memoria', 'IR108')
     lib_ok = fallos == fallos_antes
     if lib_ok:
-        print('OK    contrato     liberar: pruebas_internas=false=IR073 y '
-              'true salida exacta Python==Stage1')
+        print('OK    contrato     liberar: pruebas_internas=false=IR073, '
+              'true salida exacta y memoria incoherente=IR108')
+
 
     fallos_antes = fallos
     if neg_vacio is None:
@@ -206,7 +268,7 @@ def revisa_contrato_pruebas(neg, neg_liberar, neg_vacio):
     if vacio_ok:
         print('OK    contrato     vacio_ef: sin .ef salida exacta; con .ef vacio '
               'validacion estructural Python==Stage1 (IR051)')
-    return fallos, viva_ok, lib_ok, vacio_ok
+    return fallos, viva_ok, general_ok, pura_ok, lib_ok, vacio_ok
 
 
 def _texto(lineas, flag):
@@ -269,6 +331,8 @@ def main():
         return 1
     obtenido = parsear_salida(r.stdout)
     neg = obtenido.pop('pruebas_neg/viva.ssa', None)
+    neg_general = obtenido.pop('pruebas_neg/ir108_general.ssa', None)
+    neg_pura = obtenido.pop('pruebas_neg/ir109_pura.ssa', None)
     neg_liberar = obtenido.pop('pruebas_neg/liberar.ssa', None)
     neg_vacio = obtenido.pop('pruebas_neg/vacio_ef.ssa', None)
     esperado = paridad_buffy.actual_optimizador()
@@ -301,13 +365,14 @@ def main():
         if archivo not in esperado:
             print('FALLA %-20s sobra en la salida del port' % archivo)
             fallos += 1
-    neg_fallos, neg_viva_ok, neg_lib_ok, neg_vacio_ok = revisa_contrato_pruebas(
-        neg, neg_liberar, neg_vacio)
+    (neg_fallos, neg_viva_ok, neg_general_ok, neg_pura_ok,
+     neg_lib_ok, neg_vacio_ok) = revisa_contrato_pruebas(
+        neg, neg_general, neg_pura, neg_liberar, neg_vacio)
     fallos += neg_fallos
-    neg_ok = ((1 if neg_viva_ok else 0) + (1 if neg_lib_ok else 0)
-              + (1 if neg_vacio_ok else 0))
-    print('NEGATIVAS=%d/%d' % (neg_ok, 3))
-    print('TOTAL=%d FALLOS=%d' % (len(esperado) + 3, fallos))
+    neg_ok = sum((1 if x else 0) for x in (
+        neg_viva_ok, neg_general_ok, neg_pura_ok, neg_lib_ok, neg_vacio_ok))
+    print('NEGATIVAS=%d/%d' % (neg_ok, 5))
+    print('TOTAL=%d FALLOS=%d' % (len(esperado) + 5, fallos))
     return 1 if fallos else 0
 
 

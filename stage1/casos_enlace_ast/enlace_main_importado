@@ -1,0 +1,10 @@
+AST|CASE|enlace_main_importado
+AST|PROG
+AST|FN|uno|i32|0
+AST|BLOCK|1
+AST|RETURN|i32
+AST|NUM|1|i32
+AST|FN|main|i32|0
+AST|BLOCK|1
+AST|RETURN|i32
+AST|CALL|uno|i32|0

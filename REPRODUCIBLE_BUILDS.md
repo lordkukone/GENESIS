@@ -11,11 +11,24 @@ toolchain.
 
 - Los ports Stage1 generan texto IR/SSA/canonico determinista y tienen
   comparadores exactos por línea/valor.
-- `stage1/genera_pipeline.py` regenera `stage1/gen_pipeline.gen` de forma
-  idempotente. Medido el 28/12/2026:
-  SHA-256 antes y después = `6ef95bc180f9a7056990216f1926213290ef30f215a1e16718d142b7ca8cabb1`
-  (actualizado tras ampliar el optimizador a 8/8 casos, simplificar los ports y
-  regenerar el pipeline).
+- `stage1/genera_pipeline.gen` regenera `stage1/gen_pipeline.gen` y compone
+  `stage1/gen_opt_ssa.gen` desde el optimizador escrito a mano
+  (`stage1/gen_opt_ssa_base.gen`) y el verificador filtrado, sin leer ni
+  reescribir el artefacto generado como fuente, de forma determinista (dos
+  ejecuciones y paridad byte a byte con el oraculo Python). Medido el
+  30/12/2026: `gen_pipeline.gen` tiene 566 funciones (incluido `main`), 14219
+  lineas y 513647 bytes; `paridad_genera_pipeline.py` da `TOTAL=6 FALLOS=0`
+  (deriva, determinismo y paridad GENESIS==Python de `gen_pipeline.gen` y de
+  `gen_opt_ssa.gen` completos, base sin modificar y restauracion de ambos
+  artefactos) y `paridad_pipeline.py` da `TOTAL=21 FALLOS=0`,
+  `NEGATIVAS=12/12`. SHA-256 vigentes: `gen_pipeline.gen` =
+  `0286b5859a4daefbaded8b21928e006f8167fa4c9b28fb44d59cf38aa315321d`,
+  `gen_opt_ssa_base.gen` =
+  `0bf3f54c70c93ac9cdc7405aee49d9e92f1edcaf8e84a36f128e124f8881e6d3`,
+  `gen_opt_ssa.gen` =
+  `8cf223bb956d133b09d958e579299ff3c80b777e5863636248ff23265f897e6e`
+  y bloque de verificador embebido =
+  `1634943742f8693b8701e52f9b43c8f378ad4c00eebad5efec918d030e9b4272`.
 - `PYTHONDONTWRITEBYTECODE=1` evita `.pyc` durante compilaciones/paridades.
 - Los ports y goldens se comparan con diferencia exacta (texto y JSON).
 - `stage1/gen_tipos_ir.gen` produce las mismas cadenas que `nombre_tipo`,
@@ -25,8 +38,9 @@ toolchain.
 ## Manual de medición actual (Stage0 todavía)
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 python stage1/genera_pipeline.py
-sha256sum stage1/gen_pipeline.gen
+PYTHONDONTWRITEBYTECODE=1 python src/tools/gen_cli.py run stage1/genera_pipeline.gen --via c
+PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_genera_pipeline.py
+sha256sum stage1/gen_pipeline.gen stage1/gen_opt_ssa_base.gen stage1/gen_opt_ssa.gen
 PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_tipos_ir.py
 PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_verificador.py
 PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_pipeline.py
@@ -39,14 +53,15 @@ programa (`run --via c archivo`) para seleccionar realmente la vía C.
 
 ## Fuentes de no reproducibilidad ya detectadas
 
-1. **Rutas absolutas**: `stage1/gen_pipeline.gen`, `gen_opt_ssa.gen`,
-  `gen_pases_ssa.gen`, `gen_verificador.gen` y otros ports contienen
-  `G:/GENESIS/tests/paridad_buffy/...` en el código generado. Cambiar de ruta o
-  máquina rompe la ejecución de los ports. Hay que pasar rutas por parámetro
-  o usar un manifiesto relativo.
-2. **Dependencia de generador Python**: `genera_pipeline.py` es un paso Python
-  para reconstruir el pipeline; debe integrarse en GENESIS para un bootstrap
-  independiente.
+1. **Rutas absolutas**: corregido en los ports Stage1 y en
+  `stage1/pipeline_glue.txt`; usan rutas relativas al directorio de ejecución
+  (comprobado: sin rutas absolutas de máquina en `stage1/*.gen`, `stage1/*.py` ni GLUE).
+  Hay que ejecutar desde la raíz del repo para que las rutas relativas
+  apunten al corpus correcto.
+2. **Generador del pipeline**: el generador oficial ya es
+  `stage1/genera_pipeline.gen` (GENESIS) y `stage1/pipeline_glue.txt` es la
+  unica copia del GLUE; aun se necesita el Stage0 Python (`gen_cli.py`) para
+  ejecutarlo. `genera_pipeline.py` queda solo como oraculo de paridad.
 3. **Diferencias CRLF/LF**: Git en Windows avisa de conversión de LF a CRLF en
   checkout; los hashes de texto deben calcularse sobre bytes normalizados LF
   (`git show :archivo` o normalizando) al comparar entre sistemas.

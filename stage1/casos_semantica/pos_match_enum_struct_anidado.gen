@@ -1,0 +1,13 @@
+module t;
+struct P { x: i32, y: (str, bool) }
+enum E { C { p: P, t: (i32, str) }, U }
+fn f(e: E) -> i32 {
+    match e {
+        E::C { p: P { x, y: (s, _), .. }, t: (n, _) } => return x + n,
+        E::U => return 0,
+    }
+}
+fn main() -> i32 {
+    let e = E::C { p: P { x: 1, y: ("a", true) }, t: (2, "b") };
+    return f(e);
+}

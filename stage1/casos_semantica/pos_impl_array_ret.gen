@@ -1,0 +1,12 @@
+module t;
+struct V { v: [i32; 2] }
+impl V {
+    fn par(self, x: i32) -> [i32; 2] {
+        return [self.v[0] + x, self.v[1]];
+    }
+}
+fn main() -> i32 {
+    let s = V { v: [1, 2] };
+    let r = s.par(3);
+    return r[1];
+}

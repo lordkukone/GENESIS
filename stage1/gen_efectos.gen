@@ -1267,6 +1267,8 @@ struct Ef {
     lla: str, lli: str, lec: str, escr: str
 }
 
+struct EfBucleLinea { txt: str, par: i32 }
+
 struct VI { ok: i32, v: i32 }
 
 struct Ctx {
@@ -1285,7 +1287,8 @@ struct Ctx {
     fn_actual: str,
     sp_for_l: Vec<i32>, sp_for_c: Vec<i32>, sp_as_l: Vec<i32>, sp_as_c: Vec<i32>,
     sp_ifor: i32, sp_ias: i32,
-    r_nom: Vec<str>, r_pura: Vec<i32>, r_cod: Vec<str>
+    r_nom: Vec<str>, r_pura: Vec<i32>, r_cod: Vec<str>,
+    pruebas_internas: bool
 }
 
 
@@ -1335,7 +1338,8 @@ fn ef_nuevo_ctx() -> Ctx {
         sp_for_l: Vec<i32>::nuevo(), sp_for_c: Vec<i32>::nuevo(),
         sp_as_l: Vec<i32>::nuevo(), sp_as_c: Vec<i32>::nuevo(),
         sp_ifor: 0, sp_ias: 0,
-        r_nom: Vec<str>::nuevo(), r_pura: Vec<i32>::nuevo(), r_cod: Vec<str>::nuevo()
+        r_nom: Vec<str>::nuevo(), r_pura: Vec<i32>::nuevo(), r_cod: Vec<str>::nuevo(),
+        pruebas_internas: false
     };
 }
 
@@ -1692,10 +1696,15 @@ fn ef_declara_params(c: &mut Ctx, parnode: i32, self_tipo: str, sust: str) {
     }
 }
 
-fn ef_es_builtin(nombre: str) -> bool {
+fn ef_es_helper_memoria(nombre: str) -> bool {
+    return nombre == "__rt_memoria_viva" || nombre == "__rt_memoria_liberar";
+}
+
+fn ef_es_builtin(nombre: str, pruebas_internas: bool) -> bool {
     if nombre == "println" || nombre == "lee" || nombre == "argv" { return true; }
     if nombre == "leer_fichero" || nombre == "escribir_fichero" { return true; }
     if nombre == "to_str" || nombre == "len" || nombre == "__rt_str_len" { return true; }
+    if pruebas_internas && ef_es_helper_memoria(nombre) { return true; }
     if nombre.len() >= 4 && ef_trozo(nombre, 0, 4) == "Vec_" { return true; }
     return false;
 }
@@ -1997,11 +2006,13 @@ fn ef_analiza_expr(c: &mut Ctx, n: i32) -> Ef {
                 ef.io = 1; ef.ent = 1; ef.lla = ef_csv_anade(ef.lla, nombre);
             } else if nombre == "argv" {
                 ef.ent = 1; ef.lla = ef_csv_anade(ef.lla, nombre);
-            } else if nombre == "leer_fichero" || nombre == "escribir_fichero" {
+            } else if nombre == "leer_fichero" || nombre == "escribir_fichero" || nombre == "__rt_fs_leer" || nombre == "__rt_fs_escribir" || nombre == "__rt_fs_anexar" || nombre == "__rt_fs_borrar" {
                 ef.io = 1; ef.lla = ef_csv_anade(ef.lla, nombre);
                 ef.lli = ef_csv_anade(ef.lli, nombre);
             } else if nombre == "to_str" || nombre == "len" || nombre == "__rt_str_len" {
                 ef.lla = ef_csv_anade(ef.lla, nombre);
+            } else if c.pruebas_internas && ef_es_helper_memoria(nombre) {
+                ef.mem = 1; ef.lla = ef_csv_anade(ef.lla, nombre);
             } else if ef_def_busca(c, nombre) >= 0 {
                 ef.lla = ef_csv_anade(ef.lla, nombre);
             } else {
@@ -2017,7 +2028,7 @@ fn ef_analiza_expr(c: &mut Ctx, n: i32) -> Ef {
             let mut nombre = ef_met_busca(c, tp, raw);
             if nombre == "" { nombre = raw; }
             ef.lla = ef_csv_anade(ef.lla, nombre);
-            if ef_def_busca(c, nombre) < 0 && !ef_es_builtin(nombre) {
+            if ef_def_busca(c, nombre) < 0 && !ef_es_builtin(nombre, c.pruebas_internas) {
                 ef.lli = ef_csv_anade(ef.lli, nombre);
             }
         } else {
@@ -2446,29 +2457,61 @@ fn ef_recolecta(c: &mut Ctx, root: i32) {
     }
 }
 
+fn ef_col_lvalue(ln: str, op_idx: i32) -> i32 {
+    let mut j = op_idx - 1;
+    while j >= 0 && (ln.char_at(j) == " " || ln.char_at(j) == "\t") { j = j - 1; }
+    let mut depth = 0;
+    while j >= 0 {
+        let c = ln.char_at(j);
+        if c == "]" || c == ")" {
+            depth = depth + 1;
+            j = j - 1;
+        } else if c == "[" || c == "(" {
+            if depth > 0 { depth = depth - 1; j = j - 1; } else { break; }
+        } else if depth > 0 {
+            j = j - 1;
+        } else if es_alnum(c) || c == "." || c == "*" || c == "&" {
+            j = j - 1;
+        } else {
+            break;
+        }
+    }
+    return j + 2;
+}
+
 fn ef_escanea_spans(c: &mut Ctx, src: str) {
     let lines = src.split("\n");
+    let q1 = ch_com();
+    let q2 = ch_apo();
     let mut i = 0;
     while i < lines.len() {
         let ln = lines[i];
+        let n = ln.len();
         let mut k = 0;
-        while k < ln.len() {
+        while k < n {
             let ch = ln.char_at(k);
-            if ch == " " || ch == "\t" { k = k + 1; } else { break; }
-        }
-        let col = k + 1;
-        let t = ef_recorta(ln);
-        if t.starts_with("for ") || t.starts_with("while ") {
-            c.sp_for_l.push(i + 1);
-            c.sp_for_c.push(col);
-        }
-        let mut esred = false;
-        if t.index_of("+=") >= 0 || t.index_of("-=") >= 0 || t.index_of("*=") >= 0 || t.index_of("/=") >= 0 || t.index_of("%=") >= 0 {
-            esred = true;
-        }
-        if esred {
-            c.sp_as_l.push(i + 1);
-            c.sp_as_c.push(col);
+            if ch == "/" && k + 1 < n && ln.char_at(k + 1) == "/" {
+                k = n;
+            } else if ch == q1 || ch == q2 {
+                k = k + 1;
+                while k < n && ln.char_at(k) != ch { k = k + 1; }
+                if k < n { k = k + 1; }
+            } else if es_letra(ch) {
+                let st = k;
+                while k < n && es_alnum(ln.char_at(k)) { k = k + 1; }
+                let wt = ef_trozo(ln, st, k - st);
+                if wt == "for" || wt == "while" {
+                    c.sp_for_l.push(i + 1);
+                    c.sp_for_c.push(st + 1);
+                }
+            } else if k + 1 < n && ln.char_at(k + 1) == "=" &&
+                      (ch == "+" || ch == "-" || ch == "*" || ch == "/" || ch == "%") {
+                c.sp_as_l.push(i + 1);
+                c.sp_as_c.push(ef_col_lvalue(ln, k));
+                k = k + 2;
+            } else {
+                k = k + 1;
+            }
         }
         i = i + 1;
     }
@@ -2494,7 +2537,7 @@ fn ef_fija_pureza(c: &mut Ctx) {
                 let mut j = 0;
                 while j < toks.len() && c.r_pura[fi] == 1 {
                     let cn = toks[j];
-                    if !ef_es_builtin(cn) {
+                    if !ef_es_builtin(cn, c.pruebas_internas) {
                         let ri = ef_r_busca(c, cn);
                         if ri < 0 || c.r_pura[ri] == 0 {
                             c.r_pura.set(fi, 0);
@@ -2518,7 +2561,7 @@ fn ef_limpio(c: &mut Ctx, cod: str) -> bool {
     let mut i = 0;
     while i < toks.len() {
         let cn = toks[i];
-        if ef_es_builtin(cn) { return false; }
+        if ef_es_builtin(cn, c.pruebas_internas) { return false; }
         let ri = ef_r_busca(c, cn);
         if ri < 0 || c.r_pura[ri] == 0 { return false; }
         i = i + 1;
@@ -2550,117 +2593,125 @@ fn ef_nombre_archivo(ruta: str) -> str {
     return partes[partes.len() - 1];
 }
 
+fn ef_linea_funcion(c: &Ctx, n: i32) -> str {
+    let nombre = c.r_nom[n];
+    let ef = ef_decodifica(c.r_cod[n]);
+    let pura = c.r_pura[n];
+    let mut lli_flag = 0;
+    if ef.lli != "" { lli_flag = 1; }
+    let mut s: String = String::nuevo();
+    s.push_str("F|"); s.push_str(nombre); s.push_str("|");
+    s.push_str(entero_a_texto(pura)); s.push_str("|");
+    s.push_str(entero_a_texto(ef.io)); s.push_str("|");
+    s.push_str(entero_a_texto(ef.ent)); s.push_str("|");
+    s.push_str(entero_a_texto(ef.pan)); s.push_str("|");
+    s.push_str(entero_a_texto(ef.arit)); s.push_str("|");
+    s.push_str(entero_a_texto(ef.ind)); s.push_str("|");
+    s.push_str(entero_a_texto(ef.gpu)); s.push_str("|");
+    s.push_str(entero_a_texto(ef.mem)); s.push_str("|");
+    s.push_str(entero_a_texto(ef.ret)); s.push_str("|");
+    s.push_str(entero_a_texto(ef.bw)); s.push_str("|");
+    s.push_str(entero_a_texto(lli_flag)); s.push_str("|");
+    s.push_str(ef_csv_ord(ef.lla)); s.push_str("|");
+    s.push_str(ef_csv_ord(ef.lli)); s.push_str("|");
+    s.push_str(ef_csv_ord(ef.lec)); s.push_str("|");
+    s.push_str(ef_csv_ord(ef.escr));
+    return s.to_str();
+}
+
 fn ef_emite_funciones(c: &mut Ctx) {
     let mut n = 0;
     while n < c.r_nom.len() {
-        let nombre = c.r_nom[n];
-        let ef = ef_decodifica(c.r_cod[n]);
-        let pura = c.r_pura[n];
-        let mut lli_flag = 0;
-        if ef.lli != "" { lli_flag = 1; }
-        let mut s: String = String::nuevo();
-        s.push_str("F|"); s.push_str(nombre); s.push_str("|");
-        s.push_str(entero_a_texto(pura)); s.push_str("|");
-        s.push_str(entero_a_texto(ef.io)); s.push_str("|");
-        s.push_str(entero_a_texto(ef.ent)); s.push_str("|");
-        s.push_str(entero_a_texto(ef.pan)); s.push_str("|");
-        s.push_str(entero_a_texto(ef.arit)); s.push_str("|");
-        s.push_str(entero_a_texto(ef.ind)); s.push_str("|");
-        s.push_str(entero_a_texto(ef.gpu)); s.push_str("|");
-        s.push_str(entero_a_texto(ef.mem)); s.push_str("|");
-        s.push_str(entero_a_texto(ef.ret)); s.push_str("|");
-        s.push_str(entero_a_texto(ef.bw)); s.push_str("|");
-        s.push_str(entero_a_texto(lli_flag)); s.push_str("|");
-        s.push_str(ef_csv_ord(ef.lla)); s.push_str("|");
-        s.push_str(ef_csv_ord(ef.lli)); s.push_str("|");
-        s.push_str(ef_csv_ord(ef.lec)); s.push_str("|");
-        s.push_str(ef_csv_ord(ef.escr));
-        println("{}", s.to_str());
+        println("{}", ef_linea_funcion(c, n));
         n = n + 1;
     }
+}
+
+fn ef_linea_bucle(c: &mut Ctx, i: i32) -> EfBucleLinea {
+    let lid = i + 1;
+    let tipo = c.loop_tipo[i];
+    let body = ef_decodifica(c.loop_body[i]);
+    let mut motivos = "";
+    if tipo == "while" {
+        motivos = ef_csv_anade(motivos, "bucle_while_no_soportado");
+    } else {
+        let llim = c.loop_lim[i];
+        if !ef_limpio(c, llim) {
+            motivos = ef_csv_anade(motivos, "limites_con_efectos");
+        }
+    }
+    if body.io != 0 { motivos = ef_csv_anade(motivos, "io"); }
+    if body.ent != 0 { motivos = ef_csv_anade(motivos, "entorno"); }
+    if body.pan != 0 { motivos = ef_csv_anade(motivos, "panico"); }
+    if body.gpu != 0 { motivos = ef_csv_anade(motivos, "gpu"); }
+    if body.mem != 0 { motivos = ef_csv_anade(motivos, "memoria"); }
+    let flags = ef_tokens(c.loop_flags[i]);
+    let mut fi = 0;
+    while fi < flags.len() {
+        let fl = flags[fi];
+        if fl == "break" || fl == "continue" { motivos = ef_csv_anade(motivos, fl); }
+        else if fl == "return" || fl == "propagar" { motivos = ef_csv_anade(motivos, "retorno"); }
+        fi = fi + 1;
+    }
+    let confs = ef_tokens(c.loop_conf[i]);
+    fi = 0;
+    while fi < confs.len() {
+        motivos = ef_csv_anade(motivos, "escritura_compartida:" + confs[fi]);
+        fi = fi + 1;
+    }
+    let llas = ef_tokens(body.lla);
+    fi = 0;
+    while fi < llas.len() {
+        let cn = llas[fi];
+        if !ef_es_builtin(cn, c.pruebas_internas) {
+            let ri = ef_r_busca(c, cn);
+            if ri < 0 { motivos = ef_csv_anade(motivos, "llamada_desconocida:" + cn); }
+            else if c.r_pura[ri] == 0 { motivos = ef_csv_anade(motivos, "llamada_impura:" + cn); }
+        }
+        fi = fi + 1;
+    }
+    let llis = ef_tokens(body.lli);
+    fi = 0;
+    while fi < llis.len() {
+        motivos = ef_csv_anade(motivos, "llamada_indirecta:" + llis[fi]);
+        fi = fi + 1;
+    }
+    let mut par = 0;
+    if motivos == "" { par = 1; }
+    let var = c.loop_var[i];
+    let mut vartxt = "-";
+    if var != "" { vartxt = var; }
+    let mut s: String = String::nuevo();
+    s.push_str("B|"); s.push_str(entero_a_texto(lid)); s.push_str("|");
+    s.push_str(tipo); s.push_str("|"); s.push_str(c.loop_fn[i]); s.push_str("|");
+    s.push_str(entero_a_texto(c.loop_linea[i])); s.push_str("|");
+    s.push_str(entero_a_texto(c.loop_col[i])); s.push_str("|");
+    s.push_str(vartxt); s.push_str("|");
+    s.push_str(entero_a_texto(par)); s.push_str("|");
+    s.push_str(ef_csv_ord(motivos)); s.push_str("|");
+    s.push_str(ef_csv_ord(c.loop_conf[i])); s.push_str("|");
+    s.push_str(ef_red_ord(c.loop_red[i])); s.push_str("|");
+    s.push_str(ef_csv_ord(body.lla)); s.push_str("|");
+    s.push_str(ef_csv_ord(body.lec)); s.push_str("|");
+    s.push_str(entero_a_texto(body.io)); s.push_str("|");
+    s.push_str(entero_a_texto(body.pan)); s.push_str("|");
+    s.push_str(entero_a_texto(body.gpu));
+    return EfBucleLinea { txt: s.to_str(), par: par };
 }
 
 fn ef_emite_bucles(c: &mut Ctx) -> i32 {
     let mut paralelos = 0;
     let mut i = 0;
     while i < c.loop_tipo.len() {
-        let lid = i + 1;
-        let tipo = c.loop_tipo[i];
-        let body = ef_decodifica(c.loop_body[i]);
-        let mut motivos = "";
-        if tipo == "while" {
-            motivos = ef_csv_anade(motivos, "bucle_while_no_soportado");
-        } else {
-            let llim = c.loop_lim[i];
-            if !ef_limpio(c, llim) {
-                motivos = ef_csv_anade(motivos, "limites_con_efectos");
-            }
-        }
-        if body.io != 0 { motivos = ef_csv_anade(motivos, "io"); }
-        if body.ent != 0 { motivos = ef_csv_anade(motivos, "entorno"); }
-        if body.pan != 0 { motivos = ef_csv_anade(motivos, "panico"); }
-        if body.gpu != 0 { motivos = ef_csv_anade(motivos, "gpu"); }
-        if body.mem != 0 { motivos = ef_csv_anade(motivos, "memoria"); }
-        let flags = ef_tokens(c.loop_flags[i]);
-        let mut fi = 0;
-        while fi < flags.len() {
-            let fl = flags[fi];
-            if fl == "break" || fl == "continue" { motivos = ef_csv_anade(motivos, fl); }
-            else if fl == "return" || fl == "propagar" { motivos = ef_csv_anade(motivos, "retorno"); }
-            fi = fi + 1;
-        }
-        let confs = ef_tokens(c.loop_conf[i]);
-        fi = 0;
-        while fi < confs.len() {
-            motivos = ef_csv_anade(motivos, "escritura_compartida:" + confs[fi]);
-            fi = fi + 1;
-        }
-        let llas = ef_tokens(body.lla);
-        fi = 0;
-        while fi < llas.len() {
-            let cn = llas[fi];
-            if !ef_es_builtin(cn) {
-                let ri = ef_r_busca(c, cn);
-                if ri < 0 { motivos = ef_csv_anade(motivos, "llamada_desconocida:" + cn); }
-                else if c.r_pura[ri] == 0 { motivos = ef_csv_anade(motivos, "llamada_impura:" + cn); }
-            }
-            fi = fi + 1;
-        }
-        let llis = ef_tokens(body.lli);
-        fi = 0;
-        while fi < llis.len() {
-            motivos = ef_csv_anade(motivos, "llamada_indirecta:" + llis[fi]);
-            fi = fi + 1;
-        }
-        let mut par = 0;
-        if motivos == "" { par = 1; paralelos = paralelos + 1; }
-        let var = c.loop_var[i];
-        let mut vartxt = "-";
-        if var != "" { vartxt = var; }
-        let mut s: String = String::nuevo();
-        s.push_str("B|"); s.push_str(entero_a_texto(lid)); s.push_str("|");
-        s.push_str(tipo); s.push_str("|"); s.push_str(c.loop_fn[i]); s.push_str("|");
-        s.push_str(entero_a_texto(c.loop_linea[i])); s.push_str("|");
-        s.push_str(entero_a_texto(c.loop_col[i])); s.push_str("|");
-        s.push_str(vartxt); s.push_str("|");
-        s.push_str(entero_a_texto(par)); s.push_str("|");
-        s.push_str(ef_csv_ord(motivos)); s.push_str("|");
-        s.push_str(ef_csv_ord(c.loop_conf[i])); s.push_str("|");
-        s.push_str(ef_red_ord(c.loop_red[i])); s.push_str("|");
-        s.push_str(ef_csv_ord(body.lla)); s.push_str("|");
-        s.push_str(ef_csv_ord(body.lec)); s.push_str("|");
-        s.push_str(entero_a_texto(body.io)); s.push_str("|");
-        s.push_str(entero_a_texto(body.pan)); s.push_str("|");
-        s.push_str(entero_a_texto(body.gpu));
-        println("{}", s.to_str());
+        let bl = ef_linea_bucle(c, i);
+        println("{}", bl.txt);
+        if bl.par == 1 { paralelos = paralelos + 1; }
         i = i + 1;
     }
     return paralelos;
 }
 
-fn ef_emite(c: &mut Ctx) {
-    ef_emite_funciones(c);
-    let paralelos = ef_emite_bucles(c);
+fn ef_linea_resumen(c: &Ctx, paralelos: i32) -> str {
     let mut puras = 0;
     let mut i = 0;
     while i < c.r_pura.len() {
@@ -2672,33 +2723,105 @@ fn ef_emite(c: &mut Ctx) {
     s.push_str(entero_a_texto(puras)); s.push_str("|");
     s.push_str(entero_a_texto(c.loop_tipo.len())); s.push_str("|");
     s.push_str(entero_a_texto(paralelos));
-    println("{}", s.to_str());
+    return s.to_str();
+}
+
+fn ef_emite(c: &mut Ctx) {
+    ef_emite_funciones(c);
+    let paralelos = ef_emite_bucles(c);
+    println("{}", ef_linea_resumen(c, paralelos));
+}
+
+fn ef_efectos_texto(c: &mut Ctx) -> str {
+    let mut out: String = String::nuevo();
+    let mut n = 0;
+    while n < c.r_nom.len() {
+        out.push_str(ef_linea_funcion(c, n));
+        out.push_str("\n");
+        n = n + 1;
+    }
+    let mut paralelos = 0;
+    let mut i = 0;
+    while i < c.loop_tipo.len() {
+        let bl = ef_linea_bucle(c, i);
+        out.push_str(bl.txt);
+        out.push_str("\n");
+        if bl.par == 1 { paralelos = paralelos + 1; }
+        i = i + 1;
+    }
+    out.push_str(ef_linea_resumen(c, paralelos));
+    out.push_str("\n");
+    return out.to_str();
+}
+
+fn ef_analiza_fuente_opt(fuente: str, pruebas_internas: bool) -> Ctx {
+    let mut src: String = String::nuevo();
+    src.push_str(fuente);
+    let tok = tokenizar(src);
+    let sexpr = parsea_sexpr(&tok);
+    let mut c = ef_nuevo_ctx();
+    c.pruebas_internas = pruebas_internas;
+    ef_escanea_spans(&mut c, fuente);
+    let mut s2: String = String::nuevo();
+    s2.push_str(sexpr);
+    let root = lee_todos(s2.to_str(), s2.len(), &mut c.txt, &mut c.hij, &mut c.her);
+    ef_recolecta(&mut c, root);
+    ef_analiza_todo(&mut c);
+    ef_fija_pureza(&mut c);
+    return c;
+}
+
+fn ef_analiza_fuente(fuente: str) -> Ctx {
+    return ef_analiza_fuente_opt(fuente, false);
+}
+
+fn ef_efectos_fuente_opt(fuente: str, pruebas_internas: bool) -> str {
+    let mut c = ef_analiza_fuente_opt(fuente, pruebas_internas);
+    return ef_efectos_texto(&mut c);
+}
+
+fn ef_procesa_fuente_clave(clave: str, fuente: str, pruebas_internas: bool) {
+    let mut cab: String = String::nuevo();
+    cab.push_str("FICHERO|");
+    cab.push_str(clave);
+    println("{}", cab.to_str());
+    let mut c = ef_analiza_fuente_opt(fuente, pruebas_internas);
+    ef_emite(&mut c);
+}
+
+fn ef_procesa_pruebas() {
+    let fuente = leer_fichero("stage1/casos_opt_pruebas/viva.gen");
+    ef_procesa_fuente_clave("pruebas/viva_false.gen", fuente, false);
+    ef_procesa_fuente_clave("pruebas/viva_true.gen", fuente, true);
+}
+
+fn ef_procesa_ruta(ruta: str) {
+    println("FICHERO|{}", ef_nombre_archivo(ruta));
+    let fuente = leer_fichero(ruta);
+    let mut c = ef_analiza_fuente(fuente);
+    ef_emite(&mut c);
+}
+
+fn ef_procesa_indice(base: str, indice: str) {
+    let txt_ind = leer_fichero(indice);
+    let lin_ind = txt_ind.split("\n");
+    let mut ci = 0;
+    while ci < lin_ind.len() {
+        let nom = ef_recorta(lin_ind[ci]);
+        if nom != "" && !nom.starts_with(";") {
+            let mut ruta: String = String::nuevo();
+            ruta.push_str(base);
+            ruta.push_str(nom);
+            ruta.push_str(".gen");
+            ef_procesa_ruta(ruta.to_str());
+        }
+        ci = ci + 1;
+    }
 }
 
 fn main() -> i32 {
-    let mut rutas: Vec<str> = Vec<str>::nuevo();
-    rutas.push("G:/GENESIS/tests/paridad_buffy/efectos/base.gen");
-    rutas.push("G:/GENESIS/tests/paridad_buffy/efectos/indice.gen");
-    rutas.push("G:/GENESIS/tests/paridad_buffy/efectos/metodos.gen");
-    let mut ri = 0;
-    while ri < rutas.len() {
-        let ruta = rutas[ri];
-        println("FICHERO|{}", ef_nombre_archivo(ruta));
-        let fuente = leer_fichero(ruta);
-        let mut src: String = String::nuevo();
-        src.push_str(fuente);
-        let tok = tokenizar(src);
-        let sexpr = parsea_sexpr(&tok);
-        let mut c = ef_nuevo_ctx();
-        ef_escanea_spans(&mut c, fuente);
-        let mut s2: String = String::nuevo();
-        s2.push_str(sexpr);
-        let root = lee_todos(s2.to_str(), s2.len(), &mut c.txt, &mut c.hij, &mut c.her);
-        ef_recolecta(&mut c, root);
-        ef_analiza_todo(&mut c);
-        ef_fija_pureza(&mut c);
-        ef_emite(&mut c);
-        ri = ri + 1;
-    }
+    ef_procesa_indice("tests/paridad_buffy/efectos/", "tests/paridad_buffy/efectos/_indice.txt");
+    ef_procesa_indice("stage1/casos_opt_ef/", "stage1/casos_opt_ef/_indice.txt");
+    ef_procesa_pruebas();
     return 0;
 }

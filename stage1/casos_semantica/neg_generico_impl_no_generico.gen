@@ -1,0 +1,6 @@
+module m;
+struct S { v: i32 }
+impl S<i32> {
+    fn get(self) -> i32 { return 0; }
+}
+fn main() -> i32 { return 0; }

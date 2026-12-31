@@ -32,6 +32,7 @@ from gen_tipos_ir import (  # noqa: E402
 from gen_stdlib_rt import (  # noqa: E402
     RT_FIRMAS, RT_FIRMAS_PRUEBAS, BUF_METODOS, BUF_CONSTRUCTORES, VEC_METODOS,
     ELEM_SFX)
+from gen_enlace import enlaza_modulos  # noqa: E402
 
 
 def _codigo_error_semantico(mensaje):
@@ -4429,6 +4430,27 @@ def _origen_ref_llamada(valor, amb):
     return None
 
 
+def _origen_ref_retorno(nombre, ret, refs, nodo):
+    """Valida el origen de una referencia devuelta y lo devuelve, o None.
+
+    `refs` asocia cada parametro de referencia con su mutabilidad.
+    """
+    if not _es_ref(ret):
+        return None
+    if 'self' in refs:
+        oref = 'self'
+    else:
+        refs_e = [nm for nm in refs if nm != 'self']
+        if len(refs_e) != 1:
+            raise ErrorTipos('%s: no se puede devolver una referencia: lifetime no verificable' %
+                             nombre, nodo=nodo)
+        oref = refs_e[0]
+    if bool(ret[1]) and not refs.get(oref):
+        raise ErrorTipos('%s: devuelve &mut pero el origen %s no es &mut' % (
+            nombre, oref), nodo=nodo)
+    return oref
+
+
 def _ref_var_info(valor, amb):
     """Devuelve (ambito, tipo, ref) si `valor` es una variable de prestamo."""
     if not isinstance(valor, Nodo) or valor.kind != 'id':
@@ -5248,6 +5270,7 @@ def _comprueba_fn_especializada(d, ret_conc):
     _asegura_tipo(ret_conc, d)
     if ret_conc is not None and not _es_ref(ret_conc) and _tipo_tiene_refs(ret_conc):
         raise ErrorTipos('%s: no se puede devolver un struct con referencias: lifetime no verificable' % d.attrs['nombre'], nodo=d)
+    es_ref_param = {}
     for p in d.attrs['params']:
         tipo_p = p.attrs['tipo']
         _asegura_tipo(tipo_p, p)
@@ -5261,6 +5284,7 @@ def _comprueba_fn_especializada(d, ret_conc):
             if _tipo_tiene_refs(tipo_p[2]):
                 raise ErrorTipos('parametro %s: referencia a un struct con referencias no soportada (lifetime no verificable)' % p.attrs['nombre'], nodo=p)
             _valida_tipo_concreto(tipo_p[2], p, 'parametro %s' % p.attrs['nombre'])
+            es_ref_param[p.attrs['nombre']] = bool(tipo_p[1])
             tipo_p = tipo_p[2]
         try:
             amb.declara(p.attrs['nombre'], tipo_p,
@@ -5270,33 +5294,15 @@ def _comprueba_fn_especializada(d, ret_conc):
                 e.ubicar(p)
             raise
         _marca_closure_param_fn(amb, p.attrs['nombre'], tipo_p, p.attrs.get('tipo'))
-        if isinstance(p.attrs['tipo'], tuple) and _es_ref(p.attrs['tipo']):
-            amb.registra_ref_param(p.attrs['nombre'], bool(p.attrs['tipo'][1]))
+        if p.attrs['nombre'] in es_ref_param:
+            amb.registra_ref_param(p.attrs['nombre'],
+                                   es_ref_param[p.attrs['nombre']])
         _liga_patron_parametro(p, tipo_p, amb)
-    refs_ret = {}
-    for p in d.attrs['params']:
-        tp_decl = p.attrs.get('tipo')
-        if _es_ref(tp_decl):
-            refs_ret[p.attrs['nombre']] = bool(tp_decl[1])
-    oref = None
-    if _es_ref(ret_conc):
-        if 'self' in refs_ret:
-            oref = 'self'
-        else:
-            refs_e = [nm for nm in refs_ret if nm != 'self']
-            if len(refs_e) != 1:
-                raise ErrorTipos('%s: no se puede devolver una referencia: lifetime no verificable' %
-                                 d.attrs['nombre'], nodo=d)
-            oref = refs_e[0]
-        if bool(ret_conc[1]) and not refs_ret.get(oref):
-            raise ErrorTipos('%s: devuelve &mut pero el origen %s no es &mut' % (
-                d.attrs['nombre'], oref), nodo=d)
+    oref = _origen_ref_retorno(d.attrs['nombre'], ret_conc, es_ref_param, d)
+    if oref is not None:
         d.attrs['origen_ref'] = oref
-        try:
-            nombres = [p.attrs['nombre'] for p in d.attrs['params']]
-            ORIGEN_REF_FN[d.attrs['nombre']] = nombres.index(oref)
-        except ValueError:
-            pass
+        nombres = [p.attrs['nombre'] for p in d.attrs['params']]
+        ORIGEN_REF_FN[d.attrs['nombre']] = nombres.index(oref)
     cuerpo = d.attrs['cuerpo']
     if ret_conc is None:
         if cuerpo.kind == 'bloque':
@@ -5855,6 +5861,7 @@ def analiza(ast, pruebas_internas=False):
     FUNCIONES['ord'] = ('i32', ['str'])
     FUNCIONES['len'] = ('i32', ['str'])
     _registra_builtins_stdlib(pruebas_internas=pruebas_internas)
+    enlaza_modulos(ast, ErrorTipos)
     _carga_constantes(ast)
     stdlib_sombreados = set()
     plantillas_decl = {}
@@ -6126,16 +6133,14 @@ def analiza(ast, pruebas_internas=False):
         if not _es_ref(ret_d):
             continue
         params_d = d.attrs.get('params') or []
-        refs_d = [p.attrs['nombre'] for p in params_d
-                  if _es_ref(p.attrs.get('tipo'))]
-        if 'self' in refs_d:
-            oref_d = 'self'
-        elif len(refs_d) == 1:
-            oref_d = refs_d[0]
-        else:
+        refs_d = {p.attrs['nombre']: bool(p.attrs['tipo'][1])
+                  for p in params_d if _es_ref(p.attrs.get('tipo'))}
+        try:
+            oref_d = _origen_ref_retorno(d.attrs['nombre'], ret_d, refs_d, d)
+        except ErrorTipos:
             continue
-        nombres_d = [p.attrs['nombre'] for p in params_d]
-        if oref_d in nombres_d:
+        if oref_d is not None:
+            nombres_d = [p.attrs['nombre'] for p in params_d]
             ORIGEN_REF_FN[d.attrs['nombre']] = nombres_d.index(oref_d)
     # 2) comprobar cada funcion
     for d in firmas:
@@ -6178,20 +6183,8 @@ def analiza(ast, pruebas_internas=False):
         _asegura_tipo(ret, d)
         if ret is not None and not _es_ref(ret) and _tipo_tiene_refs(ret):
             raise ErrorTipos('%s: no se puede devolver un struct con referencias: lifetime no verificable' % fn_nombre, nodo=d)
-        oref = None
-        if _es_ref(ret):
-            if 'self' in es_ref_param:
-                oref = 'self'
-            else:
-                refs_e = [nm for nm in es_ref_param if nm != 'self']
-                if len(refs_e) == 1:
-                    oref = refs_e[0]
-                else:
-                    raise ErrorTipos('%s: no se puede devolver una referencia: lifetime no verificable' %
-                                     fn_nombre, nodo=d)
-            if bool(ret[1]) and not es_ref_param.get(oref):
-                raise ErrorTipos('%s: devuelve &mut pero el origen %s no es &mut' % (
-                    fn_nombre, oref), nodo=d)
+        oref = _origen_ref_retorno(fn_nombre, ret, es_ref_param, d)
+        if oref is not None:
             d.attrs['origen_ref'] = oref
         cuerpo = d.attrs['cuerpo']
         RETORNO_ACTUAL.append(ret)

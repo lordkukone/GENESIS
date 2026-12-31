@@ -1,0 +1,5 @@
+module b;
+struct P { x: i32 }
+fn valor(p: P) -> i32 {
+    return p.x;
+}

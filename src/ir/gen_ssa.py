@@ -126,10 +126,10 @@ def _ssa_func(header, cuerpo, structs, funciones):
         if not defs:
             continue
         has_phi = set()
-        work = set(defs)
+        work = sorted(defs)
         while work:
             b = work.pop()
-            for d in df.get(b, ()):
+            for d in sorted(df.get(b, ())):
                 if d not in alcanzables or d in has_phi:
                     continue
                 reales = [p for p in cfg.mapa[d].pred if p in alcanzables]
@@ -140,7 +140,7 @@ def _ssa_func(header, cuerpo, structs, funciones):
                     'dest': nuevo_temp(), 'tipo': slots_decl[slot],
                     'slot': slot, 'entradas': []})
                 if d not in defs:
-                    work.add(d)
+                    work.append(d)
 
     # --- renombrado sobre el arbol dominador
     tipos_val = {'%' + pn: pt for pn, pt in params}

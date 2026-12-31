@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.join(SRC, 'parser'))
 sys.path.insert(0, os.path.join(SRC, 'semantica'))
 sys.path.insert(0, os.path.join(SRC, 'ir'))
 sys.path.insert(0, os.path.join(SRC, 'compiler'))
+sys.path.insert(0, SRC)
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 from gen_parser import parsear_archivo, tiene_main  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
@@ -40,9 +41,10 @@ from gen_c import c_de_ir  # noqa: E402
 from gen_llvm import llvm_de_ir  # noqa: E402
 from gen_ssa import a_ssa  # noqa: E402
 from gen_opt_ssa import optimiza_ssa  # noqa: E402
+from gen_entorno import gcc_path, clang_path, entorno_toolchain  # noqa: E402
 
-GCC = os.environ.get('GENESIS_GCC', r'C:\msys64\mingw64\bin\gcc.exe')
-CLANG = os.environ.get('GENESIS_CLANG', r'C:\Program Files\LLVM\bin\clang.exe')
+GCC = gcc_path()
+CLANG = clang_path()
 CARPETA = os.path.join(RAIZ, 'benchmarks', 'ejecucion')
 
 VIAS = [
@@ -84,10 +86,7 @@ if os.name == 'nt':
 
 
 def _entorno():
-    env = dict(os.environ)
-    env['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
-                   + env.get('PATH', ''))
-    return env
+    return entorno_toolchain(GCC, CLANG)
 
 
 def _version(exe):

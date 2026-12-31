@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.join(SRC, 'parser'))
 sys.path.insert(0, os.path.join(SRC, 'semantica'))
 sys.path.insert(0, os.path.join(SRC, 'ir'))
 sys.path.insert(0, os.path.join(SRC, 'backends', 'cuda'))
+sys.path.insert(0, SRC)
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 from gen_parser import parsear_archivo  # noqa: E402
 from gen_tipos import analiza  # noqa: E402
@@ -25,10 +26,11 @@ from gen_ir import a_ir  # noqa: E402
 from gen_opt import optimiza  # noqa: E402
 from gen_verificador import exige_ir_valida  # noqa: E402
 from gen_gpu_ir import hay_kernels_gpu  # noqa: E402
+from gen_entorno import gcc_path, nvcc_path, vcvars_path, entorno_con, flags_libm  # noqa: E402
 
-GCC = r'C:\msys64\mingw64\bin\gcc.exe'
-VCVARS = r'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat'
-NVCC = r'C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.4\bin\nvcc.exe'
+GCC = gcc_path()
+VCVARS = vcvars_path()
+NVCC = nvcc_path()
 
 
 def tiene_gpu(ast):
@@ -69,9 +71,17 @@ def main():
         exe = os.path.join(d, 'kernel.exe')
         with open(fuente, 'w', encoding='utf-8') as f:
             f.write(cu)
-        cmd = ('call "%s" >nul 2>&1 && "%s" -std=c++17 -O3 -arch=sm_75 -cudart=static '
-               '-I "%s" "%s" -o "%s"' % (VCVARS, NVCC, CUDA_DIR, fuente, exe))
-        r = subprocess.run(cmd, capture_output=True, text=True, shell=True)
+        if os.name == 'nt':
+            if not VCVARS:
+                print('NVCC FALLO: no se encontro vcvars64.bat (defina GENESIS_VCVARS)')
+                return 1
+            cmd = ('call "%s" >nul 2>&1 && "%s" -std=c++17 -O3 -arch=sm_75 -cudart=static '
+                   '-I "%s" "%s" -o "%s"' % (VCVARS, NVCC, CUDA_DIR, fuente, exe))
+            r = subprocess.run(cmd, capture_output=True, text=True, shell=True)
+        else:
+            cmd = [NVCC, '-std=c++17', '-O3', '-arch=sm_75', '-cudart=static',
+                   '-I', CUDA_DIR, fuente, '-o', exe]
+            r = subprocess.run(cmd, capture_output=True, text=True)
         if r.returncode != 0:
             print('NVCC FALLO:', (r.stdout or '')[:1000], (r.stderr or '')[:1000])
             return 1
@@ -88,9 +98,8 @@ def main():
     exe = os.path.join(d, 'prog.exe')
     with open(fuente, 'w', encoding='utf-8') as f:
         f.write(c)
-    env = dict(os.environ)
-    env['PATH'] = r'C:\msys64\mingw64\bin;' + env.get('PATH', '')
-    r = subprocess.run([GCC, fuente, '-O3', '-march=native', '-o', exe],
+    env = entorno_con(GCC)
+    r = subprocess.run([GCC, fuente, '-O3', '-march=native', '-o', exe] + flags_libm(),
                        capture_output=True, text=True, env=env)
     if r.returncode != 0:
         print('GCC FALLO:', (r.stderr or '')[:500])

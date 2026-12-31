@@ -1,0 +1,6 @@
+ir/cfg_basico.ir
+ir/cfg_bucle.ir
+ir/cfg_inalcanzable.ir
+ir/cfg_etiqueta_duplicada.ir
+ir/cfg_bloque_vacio.ir
+ir/cfg_salto_inexistente.ir

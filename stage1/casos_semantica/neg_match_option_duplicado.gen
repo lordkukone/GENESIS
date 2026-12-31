@@ -1,0 +1,11 @@
+module t;
+fn f(o: Option<i32>) -> i32 {
+    match o {
+        Some(x) => return x,
+        Some(y) => return y,
+        None => return 0,
+    }
+}
+fn main() -> i32 {
+    return 0;
+}

@@ -1,0 +1,12 @@
+module caso;
+
+struct Acum { total: i32, n: i32 }
+
+fn main() -> i32 {
+    mut a = Acum { total: 0, n: 0 };
+    for i in 1..5 {
+        a.total += i;
+        a.n += 1;
+    }
+    return a.total + a.n;
+}

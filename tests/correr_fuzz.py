@@ -34,10 +34,11 @@ from gen_verificador_ast import verificar_ast  # noqa: E402
 from gen_c import c_de_ir  # noqa: E402
 from gen_llvm import llvm_de_ir  # noqa: E402
 
-GCC = r'C:\msys64\mingw64\bin\gcc.exe'
-CLANG = r'C:\Program Files\LLVM\bin\clang.exe'
-PATH_GCC = r'C:\msys64\mingw64\bin'
-PATH_CLANG = r'C:\Program Files\LLVM\bin'
+from gen_entorno import gcc_path, clang_path, path_de, path_con, entorno_toolchain, flags_libm  # noqa: E402
+GCC = gcc_path()
+CLANG = clang_path()
+PATH_GCC = path_de(GCC)
+PATH_CLANG = path_de(CLANG)
 SEMILLA = 20261223
 CARPETA = os.path.join(RAIZ, 'programas')
 
@@ -530,8 +531,8 @@ def ejecuta(compilador, ruta_path, codigo, ext, d, nombre):
     with open(fuente, 'w', encoding='utf-8') as f:
         f.write(codigo)
     env = dict(os.environ)
-    env['PATH'] = ruta_path + ';' + env.get('PATH', '')
-    r = subprocess.run([compilador, fuente, '-o', exe],
+    env['PATH'] = ruta_path + os.pathsep + env.get('PATH', '')
+    r = subprocess.run([compilador, fuente, '-o', exe] + flags_libm(),
                        capture_output=True, text=True, env=env)
     if r.returncode != 0:
         return None, 'compilacion: ' + ((r.stderr or r.stdout or '')[:200])

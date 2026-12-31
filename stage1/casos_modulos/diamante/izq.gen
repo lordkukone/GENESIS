@@ -1,0 +1,5 @@
+module izq;
+use base::comun;
+fn valor_i() -> i32 {
+    return comun() + 1;
+}

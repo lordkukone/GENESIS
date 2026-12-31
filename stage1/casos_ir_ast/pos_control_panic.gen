@@ -1,0 +1,8 @@
+AST|CASE|pos_control_panic.gen
+AST|PROG
+AST|FN|main|i32|0
+AST|BLOCK|2
+AST|PANIC|str
+AST|STR|"malo"|str
+AST|RETURN|i32
+AST|NUM|0|i32

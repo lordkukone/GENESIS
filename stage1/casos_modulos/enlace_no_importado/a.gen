@@ -1,0 +1,5 @@
+module a;
+use b;
+fn uno() -> i32 {
+    return 1;
+}

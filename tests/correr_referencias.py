@@ -34,9 +34,8 @@ from gen_c import c_de_ir  # noqa: E402
 from gen_llvm import llvm_de_ir  # noqa: E402
 from correr_diferencial import compara_vias_opt  # noqa: E402
 
-ENV = dict(os.environ)
-ENV['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
-               + ENV.get('PATH', ''))
+from gen_entorno import entorno_toolchain  # noqa: E402
+ENV = entorno_toolchain()
 
 
 def prepara(fuente):
@@ -1364,6 +1363,29 @@ fn main() -> i32 {
     return 0;
 }
 ''', '7 5\n'),
+    ('ret_ref_generico_reenvia', r'''
+module refs;
+fn id<T>(x: &T) -> &T { return x; }
+fn wrap<T>(x: &T) -> &T { return id(x); }
+fn main() -> i32 {
+    let a = 9;
+    let r = wrap(&a);
+    println("{}", r);
+    return 0;
+}
+''', '9\n'),
+    ('ret_ref_generico_mut_reenvia', r'''
+module refs;
+fn inc<T>(x: &mut T) -> &mut T { x += 1; return x; }
+fn wrap<T>(x: &mut T) -> &mut T { return inc(x); }
+fn main() -> i32 {
+    mut b = 2;
+    let m = wrap(&mut b);
+    m += 3;
+    println("{}", b);
+    return 0;
+}
+''', '6\n'),
 ]
 
 NEGATIVOS = [

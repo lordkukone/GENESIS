@@ -1,0 +1,7 @@
+module caso;
+
+fn main() -> i32 {
+    let x = 2;
+    let y = x * 3 + 1;
+    return (y - 4) / 2 % 5;
+}

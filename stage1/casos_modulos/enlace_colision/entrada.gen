@@ -1,0 +1,6 @@
+module app;
+use a;
+use b;
+fn main() -> i32 {
+    return a::doble(4) + b::doble(5) + b::uso(2);
+}

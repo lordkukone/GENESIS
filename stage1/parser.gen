@@ -1,4 +1,5 @@
 module parser7;
+use cargador_modulos;
 
 // DIA 2 - parser GENESIS v7: tokenizador completo + precedencia entera + literales.
 // Sin tocar src/ (territorio de Buffy): vive en el workspace.
@@ -944,7 +945,7 @@ fn fn_decl(tok: &Vec<str>, n: i32, pos: i32, es_async: bool) -> R {
     return R { e: s.to_str(), p: q };
 }
 
-fn main() -> i32 {
+fn fuente_gorda() -> str {
     mut src: String = String::nuevo();
     mut qS: String = String::nuevo(); qS.push(34);
     let q = qS.to_str();
@@ -953,7 +954,13 @@ fn main() -> i32 {
     src.push_str("; let c = 'a'; let f = 1.5; let d = 2.5f64; let b = true; let z: i32 = 5; mut x = 0; let p = P { x: 3, y: 4 }; let v = [1, 2, 3]; if x < 5 { x = x + 1; } else if x < 9 { x = 7; } else { x = 2; } while x < 10 { if x == 5 { break; } x += 1; } for i in 0..3 { if i == 2 { continue; } x = x + i; } let r = -x + v[0] * 2 - 1; let q = !b || (x >= 5 && x != 7); let w = x % 3 << 1 | 1; let y = x as i64; assert x > 0; if x == 3 { panic(");
     src.push_str(q); src.push_str("no"); src.push_str(q);
     src.push_str("); } gpu(cuda) { x = 1; } x *= 2; let tt = spawn trabajo(); let rr = await tt; return suma(p.x) + r + v[1] + area(Forma::Circulo(3)); }");
-    let tok = tokenizar(src);
+    return src.to_str();
+}
+
+fn parsea_fuente(src: str) -> str {
+    let mut srcS: String = String::nuevo();
+    srcS.push_str(src);
+    let tok = tokenizar(srcS);
     let tot = tok.len();
     mut out: String = String::nuevo();
     mut p = 0;
@@ -1100,6 +1107,32 @@ fn main() -> i32 {
             p = p + 1;
         }
     }
-    println("{}", out.to_str());
+    return out.to_str();
+}
+
+fn main() -> i32 {
+    println("{}", parsea_fuente(fuente_gorda()));
+    let txt = leer_fichero("stage1/casos_modulos/_indice.txt");
+    let lineas = txt.split("\n");
+    let mut i = 0;
+    while i < lineas.len() {
+        let linea = cm_recorta(lineas[i]);
+        if linea != "" && !linea.starts_with(";") {
+            let campos = linea.split("|");
+            let caso = cm_recorta(campos[0]);
+            if caso.starts_with("enlace_") {
+                let entrada = cm_recorta(campos[1]);
+                let mut extras: Vec<str> = Vec<str>::nuevo();
+                let e = cm_enlaza_entrada(entrada, extras);
+                if e.link_fallo {
+                    println("ENL|PARSE|{}|ERR|{}|{}|{}", caso, e.link_lin, e.link_col, e.link_msg);
+                } else if !e.fallo {
+                    let sx = parsea_fuente(e.linked);
+                    println("ENL|PARSE|{}|OK|{}", caso, sx);
+                }
+            }
+        }
+        i = i + 1;
+    }
     return 0;
 }

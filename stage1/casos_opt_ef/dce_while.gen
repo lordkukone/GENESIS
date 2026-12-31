@@ -1,0 +1,11 @@
+module optef;
+
+fn espera(n: i32) -> i32 {
+    let mut i = 0;
+    while i < n { i += 1; }
+    return i;
+}
+fn main() -> i32 {
+    let x = espera(3);
+    return 0;
+}

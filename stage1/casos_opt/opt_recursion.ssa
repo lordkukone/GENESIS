@@ -1,0 +1,8 @@
+fn recursiva(n: i32) -> i32 {
+    %t1 = call recursiva(n)
+    ret %t1
+}
+fn llamador(x: i32) -> i32 {
+    %t1 = call recursiva(x)
+    ret %t1
+}

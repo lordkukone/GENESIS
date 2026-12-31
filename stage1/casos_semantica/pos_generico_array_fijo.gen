@@ -1,0 +1,23 @@
+module t;
+fn id<T>(x: T) -> T = x
+fn segundo<T>(x: T) -> i32 = x[1]
+fn suma_indices<T>(x: T) -> i32 = x[0] + x[2]
+fn main() -> i32 {
+    let a = [10, 20, 30];
+    let b = id(a);
+    let c = [1, 2];
+    let d = [4, 5];
+    let e = id(c);
+    let f = segundo(b);
+    let g = segundo([7, 8, 9]);
+    let h = suma_indices(b);
+    let fl = [1.5f32, 2.5f32];
+    let fl2 = id(fl);
+    let fl3 = fl2[0] + fl2[1];
+    let bs = [true, false];
+    let bs2 = id(bs);
+    if bs2[1] {
+        return 0;
+    }
+    return b[0] + e[1] + f + g + h + (fl3 as i32);
+}

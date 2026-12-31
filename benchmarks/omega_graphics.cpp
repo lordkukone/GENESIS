@@ -30,6 +30,7 @@ struct Opciones {
     int device = -1;
     double target_fps = 0.0;
     bool input_test = false;
+    int input_focus_loss_frame = -1;
     bool topmost = true;
     std::string present_mode = "fifo";
     std::string shaders = ".";
@@ -44,11 +45,81 @@ struct FrameHost {
     bool input_delivered = false;
 };
 
+struct VentanaAjena {
+    HWND hwnd = nullptr;
+    int teclas_f13 = 0;
+
+    static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+        VentanaAjena* self = nullptr;
+        if (msg == WM_NCCREATE) {
+            CREATESTRUCTW* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
+            self = reinterpret_cast<VentanaAjena*>(cs->lpCreateParams);
+            SetWindowLongPtrW(h, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+        } else {
+            self = reinterpret_cast<VentanaAjena*>(GetWindowLongPtrW(h, GWLP_USERDATA));
+        }
+        if (self && msg == WM_KEYDOWN && wp == VK_F13)
+            self->teclas_f13++;
+        return DefWindowProcW(h, msg, wp, lp);
+    }
+
+    bool crear() {
+        HINSTANCE hinst = GetModuleHandleW(nullptr);
+        WNDCLASSEXW wc;
+        std::memset(&wc, 0, sizeof(wc));
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = wnd_proc;
+        wc.hInstance = hinst;
+        wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+        wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
+        wc.lpszClassName = L"GenesisVulkanVentanaAjena";
+        RegisterClassExW(&wc);
+        hwnd = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName,
+                               L"GENESIS ventana ajena",
+                               WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
+                               CW_USEDEFAULT, CW_USEDEFAULT, 320, 200,
+                               nullptr, nullptr, hinst, this);
+        if (!hwnd) return false;
+        ShowWindow(hwnd, SW_SHOW);
+        UpdateWindow(hwnd);
+        return true;
+    }
+
+    void bombear() {
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) continue;
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+
+    bool enfocar(int timeout_ms = 500) {
+        if (!hwnd) return false;
+        ShowWindow(hwnd, SW_SHOW);
+        SetForegroundWindow(hwnd);
+        SetFocus(hwnd);
+        const uint64_t limit = GetTickCount64() + (uint64_t)(timeout_ms > 0 ? timeout_ms : 0);
+        for (;;) {
+            bombear();
+            if (GetForegroundWindow() == hwnd && GetFocus() == hwnd) return true;
+            if (GetTickCount64() >= limit) return false;
+            Sleep(1);
+        }
+    }
+
+    ~VentanaAjena() {
+        if (hwnd) DestroyWindow(hwnd);
+        hwnd = nullptr;
+    }
+};
+
 void uso(const char* prog) {
     std::printf("uso: %s [--present-mode fifo|mailbox|immediate|fifo-relaxed|fifo-latest-ready]\n"
                 "          [--frames N] [--warmup N] [--width N] [--height N]\n"
                 "          [--shaders DIR] [--device N] [--topmost|--no-topmost]\n"
-                "          [--target-fps FPS] [--input-test]\n", prog);
+                "          [--target-fps FPS] [--input-test]\n"
+                "          [--input-focus-loss-frame N]\n", prog);
 }
 
 bool parsea(int argc, char** argv, Opciones& o) {
@@ -79,6 +150,9 @@ bool parsea(int argc, char** argv, Opciones& o) {
             const char* v = val(a); if (!v) return false; o.target_fps = std::atof(v);
         } else if (std::strcmp(a, "--input-test") == 0) {
             o.input_test = true;
+        } else if (std::strcmp(a, "--input-focus-loss-frame") == 0) {
+            const char* v = val(a); if (!v) return false;
+            o.input_focus_loss_frame = std::atoi(v);
         } else if (std::strcmp(a, "--topmost") == 0) {
             o.topmost = true;
         } else if (std::strcmp(a, "--no-topmost") == 0) {
@@ -148,6 +222,11 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "target-fps fuera de rango\n");
         return 2;
     }
+    if (o.input_focus_loss_frame >= 0 &&
+        (!o.input_test || o.input_focus_loss_frame >= o.frames)) {
+        std::fprintf(stderr, "input-focus-loss-frame fuera de rango\n");
+        return 2;
+    }
 
     BackendOptions bo;
     bo.width = o.width;
@@ -199,6 +278,9 @@ int main(int argc, char** argv) {
         if (!backend.wait_for_input_focus(1000))
             std::fprintf(stderr, "aviso: ventana sin foco antes de medir entrada\n");
     }
+    VentanaAjena ajena;
+    const bool pedir_perdida_foco = o.input_test && o.input_focus_loss_frame >= 0;
+    bool foco_perdido = false;
     uint64_t inicio_medida = qpc_now();
     for (int i = 0; i < o.frames; ++i) {
         backend.pump_events();
@@ -207,10 +289,17 @@ int main(int argc, char** argv) {
 
         FrameHost fh;
         if (o.input_test) {
-            bool enfocado = backend.wait_for_input_focus(200);
+            if (pedir_perdida_foco && i == o.input_focus_loss_frame) {
+                const bool enfocada = ajena.crear() && ajena.enfocar();
+                foco_perdido = enfocada && !backend.has_input_focus();
+                if (!foco_perdido)
+                    std::fprintf(stderr, "aviso: no se pudo quitar el foco\n");
+            }
+            if (!(foco_perdido && i >= o.input_focus_loss_frame))
+                backend.wait_for_input_focus(200);
             uint64_t antes = backend.input_count();
             uint64_t inj = 0;
-            bool enviado = enfocado && backend.send_synthetic_key(inj);
+            bool enviado = backend.send_synthetic_key(inj);
             backend.pump_events();
             // La entrega puede retrasarse si el sistema esta ocupado; no se
             // confunde con perdida hasta agotar 50 ms.
@@ -235,6 +324,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "no se midio ningun frame\n");
         return 4;
     }
+    if (ajena.hwnd) ajena.bombear();
+    const int teclas_ajenas = ajena.teclas_f13;
 
     backend.drain_present_timing(600);
 
@@ -402,6 +493,8 @@ int main(int argc, char** argv) {
                 "\"vrr_paced_interval_median_ms\":%.4f,\"vrr_paced_abs_error_mean_ms\":%.4f,"
                 "\"vrr_paced_within_2ms_ratio\":%.4f,"
                 "\"input_test\":%s,\"input_sent\":%d,\"input_delivered\":%d,"
+                "\"input_focus_loss_frame\":%d,\"input_focus_lost\":%s,"
+                "\"input_foreign_keys\":%d,"
                 "\"input_to_submit_mean_ms\":%.4f,\"input_to_submit_p95_ms\":%.4f,"
                 "\"input_to_present_count\":%zu,\"input_to_present_mean_ms\":%.4f,"
                 "\"input_to_present_p50_ms\":%.4f,\"input_to_present_p95_ms\":%.4f,"
@@ -426,6 +519,8 @@ int main(int argc, char** argv) {
                 ratio_refresh, pres_below_refresh, pres_below_half, pres_near_refresh,
                 paced_med, paced_err, paced_within,
                 o.input_test ? "true" : "false", input_enviados, input_entregados,
+                o.input_focus_loss_frame, foco_perdido ? "true" : "false",
+                teclas_ajenas,
                 media(in_sub_ms), percentil(in_sub_ms, 0.95),
                 in_pres_ms.size(), media(in_pres_ms), percentil(in_pres_ms, 0.50),
                 percentil(in_pres_ms, 0.95), percentil(in_pres_ms, 0.99),

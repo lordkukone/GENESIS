@@ -1,0 +1,3 @@
+module m;
+struct R<T> { r: R<T> }
+fn main() -> i32 { return 0; }

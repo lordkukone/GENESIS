@@ -1,0 +1,4107 @@
+module gen_opt_ssa_piloto;
+
+// Port piloto de src/ir/gen_opt_ssa.py a GENESIS.
+// Cubre el corpus tests/paridad_buffy/ssa/opt_*.ssa:
+// plegado, alias, DCE, inlining, e-graph, reglas IA y optimiza_ssa con
+// paridad exacta en el corpus. Reutiliza SCCP/CSE/CFG del port de gen_pases_ssa.
+// La validacion final con efectos llama al verificador prefijado embebido al
+// final (`ver_verifica_con_efectos_pruebas`), por lo que rechaza `__rt_memoria_*`
+// sin flag y devuelve el primer diagnostico como `ERROR|codigo|mensaje`.
+// `tiene_ef` distingue ausencia de `.ef` de un `.ef` vacio: con `.ef` vacio se
+// ejecuta la validacion estructural completa, como `efectos={}` en Python.
+// La DCE con `.ef` reutiliza el mapa del verificador (`ver_VefMapa`,
+// `ver_vef_carga`, `ver_vef_cierra`); no mantiene un parser `.ef` propio.
+
+fn es_letra_c(c: str) -> bool {
+    if c.len() != 1 { return false; }
+    mut s: String = String::nuevo();
+    s.push_str("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_");
+    return s.contains(c);
+}
+
+fn es_digito_c(c: str) -> bool {
+    if c.len() != 1 { return false; }
+    mut s: String = String::nuevo();
+    s.push_str("0123456789");
+    return s.contains(c);
+}
+
+fn es_word_c(c: str) -> bool {
+    return es_letra_c(c) || es_digito_c(c);
+}
+
+fn es_espacio_c(c: str) -> bool {
+    mut w: String = String::nuevo();
+    w.push(32);
+    w.push(9);
+    w.push(10);
+    w.push(13);
+    return w.contains(c);
+}
+
+fn recorta(s: str) -> str {
+    mut out: String = String::nuevo();
+    if s.len() == 0 { return out.to_str(); }
+    mut ini = 0;
+    while ini < s.len() && es_espacio_c(s.char_at(ini)) { ini = ini + 1; }
+    mut fin = s.len() - 1;
+    while fin >= ini && es_espacio_c(s.char_at(fin)) { fin = fin - 1; }
+    mut i = ini;
+    while i <= fin {
+        out.push_str(s.char_at(i));
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn trozo(s: str, ini: i32, largo: i32) -> str {
+    mut out: String = String::nuevo();
+    if ini < 0 || largo <= 0 { return out.to_str(); }
+    mut i = ini;
+    let fin = ini + largo;
+    while i < fin && i < s.len() {
+        out.push_str(s.char_at(i));
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn es_etiqueta(s: str) -> bool {
+    if s.len() < 3 || !s.ends_with(":") { return false; }
+    let c0 = s.char_at(0);
+    if c0 == "." {
+        let mut i = 1;
+        while i < s.len() - 1 {
+            if !es_word_c(s.char_at(i)) { return false; }
+            i = i + 1;
+        }
+        return true;
+    }
+    if !es_letra_c(c0) { return false; }
+    let mut j = 1;
+    while j < s.len() - 1 {
+        if !es_word_c(s.char_at(j)) { return false; }
+        j = j + 1;
+    }
+    return true;
+}
+
+fn ultimo_indice(s: str, pat: str) -> i32 {
+    let mut i = s.len() - pat.len();
+    while i >= 0 {
+        if trozo(s, i, pat.len()) == pat { return i; }
+        i = i - 1;
+    }
+    return -1;
+}
+
+fn es_terminador(s: str) -> bool {
+    if s.starts_with("jump ") { return true; }
+    if s.starts_with("brfalse ") {
+        let cp = ultimo_indice(s, ", ");
+        if cp <= 8 { return false; }
+        let d = recorta(trozo(s, cp + 2, s.len() - cp - 2));
+        return es_etiqueta(d + ":");
+    }
+    if s == "ret" || s.starts_with("ret ") { return true; }
+    if s == "panic" || s.starts_with("panic ") { return true; }
+    return false;
+}
+
+fn digito_texto(d: i32) -> str {
+    mut s: String = String::nuevo();
+    s.push_str("0123456789");
+    return s.char_at(d);
+}
+
+fn entero_a_texto(v: i32) -> str {
+    if v == i32_min_opt() { return "-2147483648"; }
+    mut out: String = String::nuevo();
+    mut neg = false;
+    mut x = v;
+    if x < 0 { neg = true; x = -x; }
+    mut digs: Vec<str> = Vec<str>::nuevo();
+    if x == 0 { digs.push("0"); }
+    while x > 0 { digs.push(digito_texto(x % 10)); x = x / 10; }
+    if neg { out.push_str("-"); }
+    mut i = digs.len() - 1;
+    while i >= 0 { out.push_str(digs[i]); i = i - 1; }
+    return out.to_str();
+}
+
+fn entero_txt(s: str) -> i32 {
+    let t = recorta(s);
+    if t.len() == 0 { return 0; }
+    let mut i = 0;
+    let mut neg = false;
+    if t.char_at(0) == "-" { neg = true; i = 1; }
+    let mut v = 0;
+    while i < t.len() {
+        let d = t.char_at(i);
+        let mut k = 0;
+        let mut n = -1;
+        while k < 10 {
+            if digito_texto(k) == d { n = k; }
+            k = k + 1;
+        }
+        if n >= 0 { v = v * 10 + n; }
+        i = i + 1;
+    }
+    if neg { return -v; }
+    return v;
+}
+
+fn es_entero_txt(s: str) -> bool {
+    let t = recorta(s);
+    if t.len() == 0 { return false; }
+    let mut i = 0;
+    if t.char_at(0) == "-" { if t.len() == 1 { return false; } i = 1; }
+    while i < t.len() {
+        if !es_digito_c(t.char_at(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn csv_patron(tok: str) -> str {
+    mut s: String = String::nuevo();
+    s.push_str(",");
+    s.push_str(tok);
+    s.push_str(",");
+    return s.to_str();
+}
+
+fn csv_anade(csv: str, tok: str) -> str {
+    if csv == "" { return csv_patron(tok); }
+    if csv.index_of(csv_patron(tok)) >= 0 { return csv; }
+    mut s: String = String::nuevo();
+    s.push_str(csv);
+    s.push_str(tok);
+    s.push_str(",");
+    return s.to_str();
+}
+
+fn csv_sin_bordes(csv: str) -> str {
+    if csv.len() < 2 { return ""; }
+    return trozo(csv, 1, csv.len() - 2);
+}
+
+fn tokens_csv(csv: str) -> Vec<str> {
+    let mut res: Vec<str> = Vec<str>::nuevo();
+    let s = csv_sin_bordes(csv);
+    if s == "" { return res; }
+    let partes = s.split(",");
+    let mut i = 0;
+    while i < partes.len() {
+        if partes[i] != "" { res.push(partes[i]); }
+        i = i + 1;
+    }
+    return res;
+}
+
+fn splitlines_py(txt: str) -> Vec<str> {
+    let mut res: Vec<str> = Vec<str>::nuevo();
+    if txt.len() == 0 { return res; }
+    let crudas = txt.split("\n");
+    let mut i = 0;
+    while i < crudas.len() {
+        let mut l = crudas[i];
+        if l.ends_with("\r") { l = trozo(l, 0, l.len() - 1); }
+        if i != crudas.len() - 1 || l != "" { res.push(l); }
+        i = i + 1;
+    }
+    return res;
+}
+
+fn une_lineas(ls: &Vec<str>) -> str {
+    let mut out: String = String::nuevo();
+    let mut i = 0;
+    while i < ls.len() {
+        if i > 0 { out.push_str("\n"); }
+        out.push_str(ls[i]);
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn lineas_de_txt(txt: str) -> Vec<str> {
+    if txt == "" { return Vec<str>::nuevo(); }
+    let crudas = txt.split("\n");
+    let mut res: Vec<str> = Vec<str>::nuevo();
+    let mut i = 0;
+    while i < crudas.len() {
+        let mut l = crudas[i];
+        if l.ends_with("\r") { l = trozo(l, 0, l.len() - 1); }
+        res.push(l);
+        i = i + 1;
+    }
+    return res;
+}
+
+fn lista_contiene(lista: &Vec<str>, tok: str) -> bool {
+    let mut i = 0;
+    while i < lista.len() {
+        if lista[i] == tok { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn es_asig(s: str) -> bool {
+    if s.len() < 4 || s.char_at(0) != "%" { return false; }
+    return s.index_of(" = ") > 0;
+}
+
+fn dest_de(s: str) -> str {
+    return recorta(trozo(s, 0, s.index_of(" = ")));
+}
+
+fn resto_de(s: str) -> str {
+    let p = s.index_of(" = ");
+    return recorta(trozo(s, p + 3, s.len() - p - 3));
+}
+
+fn es_tvar(s: str) -> bool {
+    if s.len() < 3 || !s.starts_with("%t") { return false; }
+    let mut i = 2;
+    while i < s.len() {
+        if !es_digito_c(s.char_at(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+struct Cfg {
+    nom: Vec<str>, txt: Vec<str>, succ: Vec<str>, pred: Vec<str>, entrada: str
+}
+
+fn cfg_idx(c: &Cfg, nom: str) -> i32 {
+    let mut i = 0;
+    while i < c.nom.len() {
+        if c.nom[i] == nom { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn cfg_nom_en(c: &Cfg, nom: str) -> bool {
+    let mut i = 0;
+    while i < c.nom.len() {
+        if c.nom[i] == nom && nom != "" { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn cfg_nuevo() -> Cfg {
+    return Cfg {
+        nom: Vec<str>::nuevo(), txt: Vec<str>::nuevo(),
+        succ: Vec<str>::nuevo(), pred: Vec<str>::nuevo(), entrada: ""
+    };
+}
+
+fn construir_cfg(lineas: &Vec<str>) -> Cfg {
+    let mut c = cfg_nuevo();
+    let n = lineas.len();
+    let mut leaders: Vec<i32> = Vec<i32>::nuevo();
+    if n > 0 { leaders.push(0); }
+    let mut i = 0;
+    while i < n {
+        let s = recorta(lineas[i]);
+        if es_etiqueta(s) {
+            if !lista_int_contiene(&leaders, i) { leaders.push(i); }
+        }
+        if es_terminador(s) && i + 1 < n {
+            if !lista_int_contiene(&leaders, i + 1) { leaders.push(i + 1); }
+        }
+        i = i + 1;
+    }
+    ordena_ints(&mut leaders);
+    let nl = leaders.len();
+    let mut bi = 0;
+    while bi < nl {
+        let ini = leaders[bi];
+        let mut fin = n;
+        if bi + 1 < nl { fin = leaders[bi + 1]; }
+        let mut nom = "";
+        let mut seg = ini;
+        if ini < fin && es_etiqueta(recorta(lineas[ini])) {
+            let lt = recorta(lineas[ini]);
+            nom = trozo(lt, 0, lt.len() - 1);
+            seg = ini + 1;
+        } else if ini == 0 {
+            nom = "entry";
+        }
+        let mut txt: String = String::nuevo();
+        let mut j = seg;
+        let mut first = true;
+        while j < fin {
+            if !first { txt.push_str("\n"); }
+            txt.push_str(recorta(lineas[j]));
+            first = false;
+            j = j + 1;
+        }
+        c.nom.push(nom);
+        c.txt.push(txt.to_str());
+        bi = bi + 1;
+    }
+    let nb = c.nom.len();
+    let mut cont = 0;
+    bi = 0;
+    while bi < nb {
+        if c.nom[bi] == "" {
+            cont = cont + 1;
+            let mut cand = concat2(".B", entero_a_texto(cont));
+            while cfg_nom_en(&c, cand) {
+                cont = cont + 1;
+                cand = concat2(".B", entero_a_texto(cont));
+            }
+            c.nom.set(bi, cand);
+        }
+        bi = bi + 1;
+    }
+    bi = 0;
+    while bi < nb {
+        let mut scsv = "";
+        let ls = lineas_de_txt(c.txt[bi]);
+        let mut term = "";
+        let mut k = 0;
+        while k < ls.len() && term == "" {
+            if es_terminador(ls[k]) { term = ls[k]; }
+            k = k + 1;
+        }
+        if ls.len() == 0 {
+            if bi + 1 < nb { scsv = csv_anade(scsv, c.nom[bi + 1]); }
+        } else if term != "" {
+            if term.starts_with("jump ") {
+                let d = recorta(trozo(term, 5, term.len() - 5));
+                scsv = csv_anade(scsv, d);
+            } else if term.starts_with("brfalse ") {
+                let cp = ultimo_indice(term, ", ");
+                if cp >= 8 {
+                    let d = recorta(trozo(term, cp + 2, term.len() - cp - 2));
+                    scsv = csv_anade(scsv, d);
+                }
+                if bi + 1 < nb {
+                    scsv = csv_anade(scsv, c.nom[bi + 1]);
+                }
+            } else if term.starts_with("ret") || term.starts_with("panic") {
+            }
+        } else if bi + 1 < nb {
+            scsv = csv_anade(scsv, c.nom[bi + 1]);
+        }
+        c.succ.push(scsv);
+        bi = bi + 1;
+    }
+    bi = 0;
+    while bi < nb { c.pred.push(""); bi = bi + 1; }
+    bi = 0;
+    while bi < nb {
+        let toks = tokens_csv(c.succ[bi]);
+        let mut ti = 0;
+        while ti < toks.len() {
+            let di = cfg_idx(&c, toks[ti]);
+            if di >= 0 {
+                let mut p = c.pred[di];
+                p = csv_anade(p, c.nom[bi]);
+                c.pred.set(di, p);
+            }
+            ti = ti + 1;
+        }
+        bi = bi + 1;
+    }
+    if cfg_idx(&c, "entry") >= 0 { c.entrada = "entry"; }
+    else if nb > 0 { c.entrada = c.nom[0]; }
+    return c;
+}
+
+fn concat2(a: str, b: str) -> str {
+    let mut s: String = String::nuevo();
+    s.push_str(a);
+    s.push_str(b);
+    return s.to_str();
+}
+
+fn lista_int_contiene(v: &Vec<i32>, x: i32) -> bool {
+    let mut i = 0;
+    while i < v.len() {
+        if v[i] == x { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ordena_ints(v: &mut Vec<i32>) {
+    let mut a = 0;
+    while a < v.len() {
+        let mut b = a + 1;
+        while b < v.len() {
+            if v[b] < v[a] {
+                let t = v[a];
+                v.set(a, v[b]);
+                v.set(b, t);
+            }
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+}
+
+struct Lat { k: str, v: i32, t: str }
+
+struct Vals {
+    nom: Vec<str>, kind: Vec<str>, num: Vec<i32>, tip: Vec<str>
+}
+
+fn vals_nuevo() -> Vals {
+    return Vals {
+        nom: Vec<str>::nuevo(), kind: Vec<str>::nuevo(),
+        num: Vec<i32>::nuevo(), tip: Vec<str>::nuevo()
+    };
+}
+
+fn lat_u() -> Lat { return Lat { k: "u", v: 0, t: "" }; }
+fn lat_o() -> Lat { return Lat { k: "o", v: 0, t: "i32" }; }
+fn lat_c(v: i32, t: str) -> Lat { return Lat { k: "c", v: v, t: t }; }
+
+fn vals_get(vs: &Vals, nom: str) -> Lat {
+    let mut i = 0;
+    while i < vs.nom.len() {
+        if vs.nom[i] == nom {
+            return Lat { k: vs.kind[i], v: vs.num[i], t: vs.tip[i] };
+        }
+        i = i + 1;
+    }
+    return lat_u();
+}
+
+fn vals_set(vs: &mut Vals, nom: str, l: Lat) {
+    let mut i = 0;
+    while i < vs.nom.len() {
+        if vs.nom[i] == nom {
+            vs.kind.set(i, l.k);
+            vs.num.set(i, l.v);
+            vs.tip.set(i, l.t);
+            return;
+        }
+        i = i + 1;
+    }
+    vs.nom.push(nom);
+    vs.kind.push(l.k);
+    vs.num.push(l.v);
+    vs.tip.push(l.t);
+}
+
+fn lat_igual(a: Lat, b: Lat) -> bool {
+    if a.k != b.k { return false; }
+    if a.k != "c" { return true; }
+    return a.v == b.v && a.t == b.t;
+}
+
+fn lat_join(a: Lat, b: Lat) -> Lat {
+    if a.k == "u" { return b; }
+    if b.k == "u" { return a; }
+    if a.k == "o" || b.k == "o" { return lat_o(); }
+    if a.k == "c" && b.k == "c" {
+        if a.v == b.v && a.t == b.t { return a; }
+    }
+    return lat_o();
+}
+
+fn es_palabra_ref(s: str) -> bool {
+    if s.len() < 2 || s.char_at(0) != "%" { return false; }
+    let mut i = 1;
+    while i < s.len() {
+        if !es_word_c(s.char_at(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn operand_lat(ref: str, vs: &Vals) -> Lat {
+    let t = recorta(ref);
+    if es_entero_txt(t) { return lat_c(entero_txt(t), "i32"); }
+    if t == "true" { return lat_c(1, "bool"); }
+    if t == "false" { return lat_c(0, "bool"); }
+    if es_palabra_ref(t) {
+        if t.starts_with("%t") && es_tvar(t) { return vals_get(vs, t); }
+        if vals_get(vs, t).k != "u" { return vals_get(vs, t); }
+        if es_tvar(t) { return lat_u(); }
+        return lat_o();
+    }
+    if t.starts_with("%") { return lat_o(); }
+    return lat_o();
+}
+
+fn eval_bin(op: str, a: i32, b: i32) -> Lat {
+    let mut r = 0;
+    let mut ok = true;
+    if op == "+" || op == "add" { r = a + b; }
+    else if op == "-" || op == "sub" { r = a - b; }
+    else if op == "*" || op == "mul" { r = a * b; }
+    else if op == "/" || op == "div" {
+        if b == 0 { ok = false; } else { r = a / b; }
+    }
+    else if op == "%" || op == "mod" {
+        if b == 0 { ok = false; } else { r = a % b; }
+    }
+    else if op == "<<" || op == "shl" {
+        if b < 0 || b > 31 { ok = false; } else { r = a << b; }
+    }
+    else if op == ">>" || op == "ashr" {
+        if b < 0 || b > 31 { ok = false; } else { r = a >> b; }
+    }
+    else if op == "&" { r = a & b; }
+    else if op == "|" { r = a | b; }
+    else if op == "^" { r = a ^ b; }
+    else if op == "&&" { if a != 0 && b != 0 { r = 1; } else { r = 0; } }
+    else if op == "||" { if a != 0 || b != 0 { r = 1; } else { r = 0; } }
+    else if op == "==" { if a == b { r = 1; } else { r = 0; } }
+    else if op == "!=" { if a != b { r = 1; } else { r = 0; } }
+    else if op == "<" { if a < b { r = 1; } else { r = 0; } }
+    else if op == ">" { if a > b { r = 1; } else { r = 0; } }
+    else if op == "<=" { if a <= b { r = 1; } else { r = 0; } }
+    else if op == ">=" { if a >= b { r = 1; } else { r = 0; } }
+    else { ok = false; }
+    if !ok { return lat_o(); }
+    if op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">=" || op == "&&" || op == "||" {
+        return lat_c(r, "bool");
+    }
+    return lat_c(r, "i32");
+}
+
+fn op_bin_entero(op: str) -> bool {
+    if op == "+" || op == "-" || op == "*" || op == "/" || op == "%" { return true; }
+    if op == "<<" || op == ">>" || op == "&" || op == "|" || op == "^" { return true; }
+    if op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">=" || op == "&&" || op == "||" { return true; }
+    if op == "add" || op == "sub" || op == "mul" || op == "div" || op == "mod" || op == "shl" || op == "ashr" { return true; }
+    return false;
+}
+
+struct Eval { ok: bool, dest: str, lat: Lat }
+
+fn eval_sccp_linea(s: str, vs: &Vals) -> Eval {
+    let mut r = Eval { ok: false, dest: "", lat: lat_u() };
+    if !es_asig(s) { return r; }
+    let d = dest_de(s);
+    let resto = resto_de(s);
+    r.ok = true;
+    r.dest = d;
+    if resto.starts_with("const ") {
+        r.lat = lat_c(entero_txt(arg_tras("const ", resto)), "i32");
+        return r;
+    }
+    if resto.starts_with("boolconst ") {
+        r.lat = lat_c(entero_txt(arg_tras("boolconst ", resto)), "bool");
+        return r;
+    }
+    if resto.starts_with("alias ") {
+        r.lat = operand_lat(arg_tras("alias ", resto), vs);
+        return r;
+    }
+    if resto.starts_with("phi ") {
+        r.lat = Lat { k: "phi", v: 0, t: "" };
+        return r;
+    }
+    if resto.starts_with("!") || resto.starts_with("~") || resto.starts_with("-") {
+        let c1 = resto.char_at(1);
+        let unaria = c1 == "%" || (c1 == " " && resto.index_of(",") < 0);
+        if unaria {
+            let op = trozo(resto, 0, 1);
+            let ref = recorta(trozo(resto, 1, resto.len() - 1));
+            let v = operand_lat(ref, vs);
+            if v.k == "u" { r.lat = lat_u(); return r; }
+            if v.k == "o" { r.lat = lat_o(); return r; }
+            if op == "-" { r.lat = lat_c(-v.v, "i32"); return r; }
+            if op == "~" { r.lat = lat_c(~v.v, "i32"); return r; }
+            if op == "!" { if v.v != 0 { r.lat = lat_c(0, "bool"); } else { r.lat = lat_c(1, "bool"); } return r; }
+            r.lat = lat_o();
+            return r;
+        }
+    }
+    let sp = resto.index_of(" ");
+    if sp > 0 {
+        let op = trozo(resto, 0, sp);
+        if op_bin_entero(op) {
+            let cola = recorta(trozo(resto, sp + 1, resto.len() - sp - 1));
+            let cp = cola.index_of(",");
+            if cp > 0 {
+                let ra = recorta(trozo(cola, 0, cp));
+                let rb = recorta(trozo(cola, cp + 1, cola.len() - cp - 1));
+                let va = operand_lat(ra, vs);
+                let vb = operand_lat(rb, vs);
+                if va.k == "u" || vb.k == "u" { r.lat = lat_u(); return r; }
+                if va.k == "o" || vb.k == "o" { r.lat = lat_o(); return r; }
+                r.lat = eval_bin(op, va.v, vb.v);
+                return r;
+            }
+        }
+    }
+    r.lat = lat_o();
+    return r;
+}
+
+fn arg_tras(pref: str, resto: str) -> str {
+    return recorta(trozo(resto, pref.len(), resto.len() - pref.len()));
+}
+
+fn nombres_params(header: str) -> Vec<str> {
+    let mut res: Vec<str> = Vec<str>::nuevo();
+    let p1 = header.index_of("(");
+    let p2 = header.index_of(")");
+    if p1 < 0 || p2 <= p1 + 1 { return res; }
+    let dentro = recorta(trozo(header, p1 + 1, p2 - p1 - 1));
+    if dentro == "" { return res; }
+    let partes = dentro.split(",");
+    let mut i = 0;
+    while i < partes.len() {
+        let p = recorta(partes[i]);
+        let cp = p.index_of(":");
+        if cp > 0 {
+            res.push(recorta(trozo(p, 0, cp)));
+        }
+        i = i + 1;
+    }
+    return res;
+}
+
+fn arista_en(v: &Vec<str>, a: str, b: str) -> bool {
+    let mut clave: String = String::nuevo();
+    clave.push_str(a);
+    clave.push_str(">");
+    clave.push_str(b);
+    return lista_contiene(v, clave.to_str());
+}
+
+fn caida_brfalse(c: &Cfg, bi: i32, objetivo: str) -> str {
+    let succ = tokens_csv(c.succ[bi]);
+    if succ.len() > 1 { return succ[1]; }
+    if succ.len() == 1 && succ[0] == objetivo { return succ[0]; }
+    return "";
+}
+
+fn bloque_tiene_efecto(c: &Cfg, nombre: str) -> bool {
+    let bi = cfg_idx(c, nombre);
+    if bi < 0 { return false; }
+    let ls = lineas_de_txt(c.txt[bi]);
+    let mut i = 0;
+    while i < ls.len() {
+        let s = ls[i];
+        if s.index_of("call ") >= 0 { return true; }
+        if s.starts_with("panic ") || s.starts_with("assert ") { return true; }
+        if s.starts_with("println ") || s.starts_with("printf ") || s.starts_with("lee ") { return true; }
+        if s.starts_with("argv ") || s.starts_with("gpu_") { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn cadena_efecto(c: &Cfg, nombre: str, vistos: &mut Vec<str>) -> bool {
+    if lista_contiene(vistos, nombre) { return false; }
+    vistos.push(nombre);
+    if bloque_tiene_efecto(c, nombre) { return true; }
+    let bi = cfg_idx(c, nombre);
+    if bi < 0 { return false; }
+    let toks = tokens_csv(c.succ[bi]);
+    let mut i = 0;
+    while i < toks.len() {
+        if cadena_efecto(c, toks[i], vistos) { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+struct Res { texto: str, cambios: i32 }
+
+fn res_vacio(texto: str) -> Res {
+    return Res { texto: texto, cambios: 0 };
+}
+
+fn transforma_sccp(header: str, cuerpo: &Vec<str>) -> Res {
+    let mut lineas: Vec<str> = Vec<str>::nuevo();
+    let mut i = 0;
+    while i < cuerpo.len() {
+        let s = recorta(cuerpo[i]);
+        if s != "" && !s.starts_with(";") && !s.starts_with("#") { lineas.push(s); }
+        i = i + 1;
+    }
+    if lineas.len() == 0 { return res_vacio(une_lineas(cuerpo)); }
+    let cfg = construir_cfg(&lineas);
+    let nb = cfg.nom.len();
+    let mut vs = vals_nuevo();
+    let params = nombres_params(header);
+    i = 0;
+    while i < params.len() {
+        let mut pm: String = String::nuevo();
+        pm.push_str("%");
+        pm.push_str(params[i]);
+        vals_set(&mut vs, pm.to_str(), lat_o());
+        i = i + 1;
+    }
+    let mut ej: Vec<i32> = Vec<i32>::nuevo();
+    i = 0;
+    while i < nb { ej.push(0); i = i + 1; }
+    let ei = cfg_idx(&cfg, cfg.entrada);
+    if ei >= 0 { ej.set(ei, 1); }
+    let mut aristas: Vec<str> = Vec<str>::nuevo();
+    let mut cambio = true;
+    let mut vueltas = 0;
+    while cambio && vueltas < 500 {
+        cambio = false;
+        vueltas = vueltas + 1;
+        let mut bi = 0;
+        while bi < nb {
+            if ej[bi] != 0 {
+                let ls = lineas_de_txt(cfg.txt[bi]);
+                let bn = cfg.nom[bi];
+                let mut li = 0;
+                while li < ls.len() {
+                    let s = ls[li];
+                    if es_asig(s) {
+                        let d = dest_de(s);
+                        let resto = resto_de(s);
+                        if resto.starts_with("phi ") {
+                            let r2 = recorta(trozo(resto, 4, resto.len() - 4));
+                            let sp = r2.index_of(" ");
+                            if sp > 0 {
+                                let cola = recorta(trozo(r2, sp + 1, r2.len() - sp - 1));
+                                let pares = cola.split(",");
+                                let mut ck = "u";
+                                let mut cv = 0;
+                                let mut ct = "";
+                                let mut hay = false;
+                                let mut pi = 0;
+                                while pi < pares.len() {
+                                    let par = recorta(pares[pi]);
+                                    let cp = par.index_of(":");
+                                    if cp > 0 {
+                                        let pred = recorta(trozo(par, 0, cp));
+                                        let val = recorta(trozo(par, cp + 1, par.len() - cp - 1));
+                                        if arista_en(&aristas, pred, bn) {
+                                            let x = operand_lat(val, &vs);
+                                            if !hay {
+                                                ck = x.k; cv = x.v; ct = x.t; hay = true;
+                                            } else {
+                                                let j = lat_join(Lat { k: ck, v: cv, t: ct }, x);
+                                                ck = j.k; cv = j.v; ct = j.t;
+                                            }
+                                        }
+                                    }
+                                    pi = pi + 1;
+                                }
+                                let cand = Lat { k: ck, v: cv, t: ct };
+                                let viejo = vals_get(&vs, d);
+                                let nuevo = lat_join(viejo, cand);
+                                if !lat_igual(viejo, nuevo) {
+                                    vals_set(&mut vs, d, nuevo);
+                                    cambio = true;
+                                }
+                            }
+                        }
+                    }
+                    li = li + 1;
+                }
+                li = 0;
+                while li < ls.len() {
+                    let s = ls[li];
+                    let ev = eval_sccp_linea(s, &vs);
+                    if ev.ok && ev.lat.k != "phi" {
+                        let viejo = vals_get(&vs, ev.dest);
+                        let nuevo = lat_join(viejo, ev.lat);
+                        if !lat_igual(viejo, nuevo) {
+                            vals_set(&mut vs, ev.dest, nuevo);
+                            cambio = true;
+                        }
+                    }
+                    li = li + 1;
+                }
+                let mut term = "";
+                li = 0;
+                while li < ls.len() && term == "" {
+                    if es_terminador(ls[li]) { term = ls[li]; }
+                    li = li + 1;
+                }
+                let mut destinos = tokens_csv(cfg.succ[bi]);
+                if term != "" {
+                    if term.starts_with("brfalse ") {
+                        let cp = ultimo_indice(term, ", ");
+                        if cp >= 8 {
+                            let cond = recorta(trozo(term, 8, cp - 8));
+                            let objetivo = recorta(trozo(term, cp + 2, term.len() - cp - 2));
+                            let cl = operand_lat(cond, &vs);
+                            if cl.k == "c" {
+                                if cl.v != 0 {
+                                    let caida = caida_brfalse(&cfg, bi, objetivo);
+                                    destinos = Vec<str>::nuevo();
+                                    if caida != "" { destinos.push(caida); }
+                                } else {
+                                    destinos = Vec<str>::nuevo();
+                                    destinos.push(objetivo);
+                                }
+                            } else if cl.k == "o" {
+                                destinos = tokens_csv(cfg.succ[bi]);
+                            } else {
+                                destinos = Vec<str>::nuevo();
+                            }
+                        }
+                    } else if term.starts_with("jump ") {
+                        let d = recorta(trozo(term, 5, term.len() - 5));
+                        destinos = Vec<str>::nuevo();
+                        if cfg_idx(&cfg, d) >= 0 { destinos.push(d); }
+                    }
+                }
+                let mut di = 0;
+                while di < destinos.len() {
+                    let d = destinos[di];
+                    if cfg_idx(&cfg, d) >= 0 {
+                        let mut clave: String = String::nuevo();
+                        clave.push_str(bn);
+                        clave.push_str(">");
+                        clave.push_str(d);
+                        if !lista_contiene(&aristas, clave.to_str()) {
+                            aristas.push(clave.to_str());
+                            cambio = true;
+                        }
+                        let dj = cfg_idx(&cfg, d);
+                        if dj >= 0 && ej[dj] == 0 {
+                            ej.set(dj, 1);
+                            cambio = true;
+                        }
+                    }
+                    di = di + 1;
+                }
+            }
+            bi = bi + 1;
+        }
+    }
+    let mut trans: Vec<str> = Vec<str>::nuevo();
+    i = 0;
+    while i < nb { trans.push(cfg.txt[i]); i = i + 1; }
+    let mut cambios = 0;
+    let mut cambio_rama = false;
+    let mut bi = 0;
+    while bi < nb {
+        if ej[bi] != 0 {
+            let ls = lineas_de_txt(trans[bi]);
+            let mut salida: Vec<str> = Vec<str>::nuevo();
+            let mut li = 0;
+            while li < ls.len() {
+                let s = ls[li];
+                let mut hecha = false;
+                if s.starts_with("brfalse ") {
+                    let cp = ultimo_indice(s, ", ");
+                    if cp >= 8 {
+                        let cond = recorta(trozo(s, 8, cp - 8));
+                        let objetivo = recorta(trozo(s, cp + 2, s.len() - cp - 2));
+                        let cl = operand_lat(cond, &vs);
+                        if cl.k == "c" {
+                            let caida = caida_brfalse(&cfg, bi, objetivo);
+                            let mut destino = "";
+                            let mut kept = "";
+                            let mut removed = "";
+                            if cl.v != 0 {
+                                destino = caida; kept = caida; removed = objetivo;
+                            } else {
+                                destino = objetivo; kept = objetivo; removed = caida;
+                            }
+                            if destino != "" {
+                                let mut vistos: Vec<str> = Vec<str>::nuevo();
+                                let mut rem_ef = false;
+                                if removed != "" { rem_ef = cadena_efecto(&cfg, removed, &mut vistos); }
+                                let mut kept_ef = false;
+                                if kept != "" {
+                                    let mut v2: Vec<str> = Vec<str>::nuevo();
+                                    kept_ef = cadena_efecto(&cfg, kept, &mut v2);
+                                }
+                                if rem_ef && !kept_ef { destino = ""; }
+                            }
+                            if destino != "" {
+                                let mut nueva: String = String::nuevo();
+                                nueva.push_str("jump ");
+                                nueva.push_str(destino);
+                                if nueva.to_str() != s { cambios = cambios + 1; cambio_rama = true; }
+                                salida.push(nueva.to_str());
+                                hecha = true;
+                            }
+                        }
+                    }
+                }
+                if !hecha {
+                    let ev = eval_sccp_linea(s, &vs);
+                    if ev.ok {
+                        let v = vals_get(&vs, ev.dest);
+                        if v.k == "c" {
+                            let mut nueva: String = String::nuevo();
+                            nueva.push_str(ev.dest);
+                            nueva.push_str(" = ");
+                            if v.t == "bool" { nueva.push_str("boolconst "); } else { nueva.push_str("const "); }
+                            nueva.push_str(entero_a_texto(v.v));
+                            if nueva.to_str() != s { cambios = cambios + 1; }
+                            salida.push(nueva.to_str());
+                            hecha = true;
+                        } else if ev.lat.k == "c" {
+                            let mut nueva: String = String::nuevo();
+                            nueva.push_str(ev.dest);
+                            nueva.push_str(" = ");
+                            if ev.lat.t == "bool" { nueva.push_str("boolconst "); } else { nueva.push_str("const "); }
+                            nueva.push_str(entero_a_texto(ev.lat.v));
+                            if nueva.to_str() != s { cambios = cambios + 1; }
+                            salida.push(nueva.to_str());
+                            hecha = true;
+                        }
+                    }
+                }
+                if !hecha { salida.push(s); }
+                li = li + 1;
+            }
+            trans.set(bi, une_lineas(&salida));
+        }
+        bi = bi + 1;
+    }
+    let mut cfg2 = cfg_nuevo();
+    if cambio_rama {
+        let mut inter: Vec<str> = Vec<str>::nuevo();
+        bi = 0;
+        while bi < nb {
+            if cfg.nom[bi] != "entry" {
+                let mut lab: String = String::nuevo();
+                lab.push_str(cfg.nom[bi]);
+                lab.push_str(":");
+                inter.push(lab.to_str());
+            }
+            let ls = lineas_de_txt(trans[bi]);
+            let mut li = 0;
+            while li < ls.len() { inter.push(ls[li]); li = li + 1; }
+            bi = bi + 1;
+        }
+        cfg2 = construir_cfg(&inter);
+    } else {
+        cfg2 = cfg;
+    }
+    let mut alcanza: Vec<i32> = Vec<i32>::nuevo();
+    i = 0;
+    while i < cfg2.nom.len() { alcanza.push(0); i = i + 1; }
+    let e2 = cfg_idx(&cfg2, cfg2.entrada);
+    if e2 >= 0 { alcanza.set(e2, 1); }
+    let mut pila: Vec<i32> = Vec<i32>::nuevo();
+    pila.push(e2);
+    while pila.len() > 0 {
+        let k = pila[pila.len() - 1];
+        pila.remove(pila.len() - 1);
+        let toks = tokens_csv(cfg2.succ[k]);
+        let mut ti = 0;
+        while ti < toks.len() {
+            let di = cfg_idx(&cfg2, toks[ti]);
+            if di >= 0 && alcanza[di] == 0 {
+                alcanza.set(di, 1);
+                pila.push(di);
+            }
+            ti = ti + 1;
+        }
+    }
+    // IR085: conservar funcion si un no-void quedaria sin ret.
+    let br = header.index_of(" {");
+    let mut ret_tipo = "void";
+    if br > 0 {
+        let p2 = header.index_of(")");
+        if p2 >= 0 && br > p2 + 5 {
+            ret_tipo = recorta(trozo(header, p2 + 5, br - p2 - 5));
+        }
+    }
+    if ret_tipo != "void" {
+        let mut hay_ret = false;
+        bi = 0;
+        while bi < cfg2.nom.len() {
+            if alcanza[bi] == 1 {
+                let ls = lineas_de_txt(cfg2.txt[bi]);
+                let mut li = 0;
+                while li < ls.len() {
+                    let s = ls[li];
+                    if s.starts_with("ret ") || s.starts_with("panic ") || s == "ret" { hay_ret = true; }
+                    li = li + 1;
+                }
+            }
+            bi = bi + 1;
+        }
+        if !hay_ret { return res_vacio(une_lineas(cuerpo)); }
+    }
+    bi = 0;
+    while bi < cfg2.nom.len() {
+        if alcanza[bi] == 0 {
+            let ls = lineas_de_txt(cfg2.txt[bi]);
+            cambios = cambios + ls.len();
+        }
+        bi = bi + 1;
+    }
+    let mut out: Vec<str> = Vec<str>::nuevo();
+    bi = 0;
+    while bi < cfg2.nom.len() {
+        if alcanza[bi] == 1 {
+            let bn = cfg2.nom[bi];
+            let mut preds: Vec<str> = Vec<str>::nuevo();
+            let pt = tokens_csv(cfg2.pred[bi]);
+            let mut pi = 0;
+            while pi < pt.len() {
+                let pj = cfg_idx(&cfg2, pt[pi]);
+                if pj >= 0 && alcanza[pj] == 1 { preds.push(pt[pi]); }
+                pi = pi + 1;
+            }
+            let mut ls: Vec<str> = Vec<str>::nuevo();
+            if !cambio_rama { ls = lineas_de_txt(trans[bi]); }
+            else {
+                // Python usa b.lineas de cfg2 cuando cambio_rama.
+                ls = lineas_de_txt(cfg2.txt[bi]);
+            }
+            let mut nuevas: Vec<str> = Vec<str>::nuevo();
+            let mut li = 0;
+            while li < ls.len() {
+                let s = ls[li];
+                let mut hecha = false;
+                if es_asig(s) {
+                    let resto = resto_de(s);
+                    if resto.starts_with("phi ") {
+                        let r2 = recorta(trozo(resto, 4, resto.len() - 4));
+                        let sp = r2.index_of(" ");
+                        if sp > 0 {
+                            let tipo_phi = trozo(r2, 0, sp);
+                            let cola = recorta(trozo(r2, sp + 1, r2.len() - sp - 1));
+                            let pares = cola.split(",");
+                            let mut ent_pred: Vec<str> = Vec<str>::nuevo();
+                            let mut ent_val: Vec<str> = Vec<str>::nuevo();
+                            let mut ne = 0;
+                            let mut pi = 0;
+                            while pi < pares.len() {
+                                let par = recorta(pares[pi]);
+                                let cp = par.index_of(":");
+                                if cp > 0 {
+                                    let pred = recorta(trozo(par, 0, cp));
+                                    let val = recorta(trozo(par, cp + 1, par.len() - cp - 1));
+                                    if lista_contiene(&preds, pred) {
+                                        ent_pred.push(pred);
+                                        ent_val.push(val);
+                                        ne = ne + 1;
+                                    }
+                                }
+                                pi = pi + 1;
+                            }
+                            if ne != pares.len() { cambios = cambios + 1; }
+                            let d = dest_de(s);
+                            if ne == 1 {
+                                let val = ent_val[0];
+                                let mut nueva: String = String::nuevo();
+                                nueva.push_str(d);
+                                nueva.push_str(" = ");
+                                let mut reconocida = false;
+                                if es_palabra_ref(val) {
+                                    nueva.push_str("alias ");
+                                    nueva.push_str(val);
+                                    reconocida = true;
+                                } else if es_entero_txt(val) {
+                                    if tipo_phi == "bool" { nueva.push_str("boolconst "); } else { nueva.push_str("const "); }
+                                    nueva.push_str(val);
+                                    reconocida = true;
+                                } else if val == "true" || val == "false" {
+                                    nueva.push_str("boolconst ");
+                                    if val == "true" { nueva.push_str("1"); } else { nueva.push_str("0"); }
+                                    reconocida = true;
+                                }
+                                if reconocida {
+                                    if nueva.to_str() != s { cambios = cambios + 1; }
+                                    nuevas.push(nueva.to_str());
+                                    hecha = true;
+                                }
+                            }
+                            if !hecha && ne > 0 {
+                                let mut nueva: String = String::nuevo();
+                                nueva.push_str(d);
+                                nueva.push_str(" = phi ");
+                                nueva.push_str(tipo_phi);
+                                nueva.push_str(" ");
+                                let mut k = 0;
+                                while k < ne {
+                                    if k > 0 { nueva.push_str(", "); }
+                                    nueva.push_str(ent_pred[k]);
+                                    nueva.push_str(": ");
+                                    nueva.push_str(ent_val[k]);
+                                    k = k + 1;
+                                }
+                                if nueva.to_str() != s { cambios = cambios + 1; }
+                                nuevas.push(nueva.to_str());
+                                hecha = true;
+                            }
+                            if !hecha && ne == 0 { nuevas.push(s); hecha = true; }
+                        }
+                    }
+                }
+                if !hecha { nuevas.push(s); }
+                li = li + 1;
+            }
+            if bn != "entry" {
+                let mut lab: String = String::nuevo();
+                lab.push_str(bn);
+                lab.push_str(":");
+                out.push(lab.to_str());
+            }
+            li = 0;
+            while li < nuevas.len() {
+                let mut ind: String = String::nuevo();
+                ind.push_str("    ");
+                ind.push_str(nuevas[li]);
+                out.push(ind.to_str());
+                li = li + 1;
+            }
+        }
+        bi = bi + 1;
+    }
+    return Res { texto: une_lineas(&out), cambios: cambios };
+}
+
+fn procesa_sccp(texto: str) -> Res {
+    let ls = splitlines_py(texto);
+    let mut out: Vec<str> = Vec<str>::nuevo();
+    let mut cambios = 0;
+    let mut i = 0;
+    while i < ls.len() {
+        let s = recorta(ls[i]);
+        if s.starts_with("fn ") {
+            let header = ls[i];
+            let mut cuerpo: Vec<str> = Vec<str>::nuevo();
+            let mut j = i + 1;
+            while j < ls.len() && recorta(ls[j]) != "}" {
+                cuerpo.push(ls[j]);
+                j = j + 1;
+            }
+            let r = transforma_sccp(header, &cuerpo);
+            cambios = cambios + r.cambios;
+            out.push(header);
+            let nl = lineas_de_txt(r.texto);
+            let mut k = 0;
+            while k < nl.len() { out.push(nl[k]); k = k + 1; }
+            if j < ls.len() { out.push(ls[j]); }
+            i = j + 1;
+        } else {
+            out.push(ls[i]);
+            i = i + 1;
+        }
+    }
+    return Res { texto: une_lineas(&out), cambios: cambios };
+}
+
+fn clave_cse(s: str, dest: &mut str) -> str {
+    if !es_asig(s) { return ""; }
+    let d = dest_de(s);
+    let resto = resto_de(s);
+    dest = d;
+    if resto.starts_with("alias ") { return ""; }
+    if resto.starts_with("phi ") { return ""; }
+    if resto.starts_with("call ") { return ""; }
+    if resto.starts_with("getindex ") || resto.starts_with("setindex ") || resto.starts_with("setfield ") { return ""; }
+    if resto.starts_with("zero ") || resto.starts_with("make_closure ") || resto.starts_with("global ") || resto.starts_with("lee ") || resto.starts_with("loadarg ") { return ""; }
+    if resto.starts_with("const ") || resto.starts_with("boolconst ") || resto.starts_with("fconst ") || resto.starts_with("dconst ") {
+        let mut k: String = String::nuevo();
+        k.push_str("lit|");
+        k.push_str(resto);
+        return k.to_str();
+    }
+    if resto.starts_with("getfield ") { return concat2("get|", resto); }
+    if resto.len() > 1 {
+        let uop = trozo(resto, 0, 1);
+        if uop == "!" || uop == "~" || uop == "-" {
+            let uv = recorta(trozo(resto, 1, resto.len() - 1));
+            if es_palabra_ref(uv) {
+                let mut uk: String = String::nuevo();
+                uk.push_str("un|"); uk.push_str(uop); uk.push_str("|"); uk.push_str(uv);
+                return uk.to_str();
+            }
+        }
+    }
+    let sp = resto.index_of(" ");
+    if sp > 0 {
+        let op = trozo(resto, 0, sp);
+        let es_bin = op == "+" || op == "-" || op == "*" || op == "/" || op == "%" || op == "<<" || op == ">>" || op == "&" || op == "|" || op == "^" || op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">=" || op == "&&" || op == "||" || op == "add" || op == "sub" || op == "mul" || op == "div" || op == "mod" || op == "shl" || op == "ashr";
+        if es_bin {
+            let cola = recorta(trozo(resto, sp + 1, resto.len() - sp - 1));
+            let cp = cola.index_of(",");
+            if cp > 0 {
+                let mut a = recorta(trozo(cola, 0, cp));
+                let mut b = recorta(trozo(cola, cp + 1, cola.len() - cp - 1));
+                let oka = es_entero_txt(a) || es_palabra_ref(a);
+                let okb = es_entero_txt(b) || es_palabra_ref(b);
+                if oka && okb {
+                    let conm = op == "+" || op == "*" || op == "&" || op == "|" || op == "^" || op == "==" || op == "!=" || op == "&&" || op == "||" || op == "add" || op == "mul";
+                    if conm && cse_menor(b, a) {
+                        let tmp = a; a = b; b = tmp;
+                    }
+                    let mut k: String = String::nuevo();
+                    k.push_str("bin|");
+                    k.push_str(op);
+                    k.push_str("|");
+                    k.push_str(a);
+                    k.push_str("|");
+                    k.push_str(b);
+                    return k.to_str();
+                }
+            }
+        }
+        let es_fbin = op == "fadd" || op == "fsub" || op == "fmul" || op == "fdiv" || op == "dadd" || op == "dsub" || op == "dmul" || op == "ddiv";
+        let es_fcmp = op.starts_with("fcmp_") || op.starts_with("dcmp_");
+        let es_fun = op == "fneg" || op == "dneg";
+        let es_cast = op == "sitofp_f32" || op == "sitofp_f64" || op == "fptosi_f32" || op == "fptosi_f64" || op == "fpext" || op == "fptrunc" || op == "bitcast";
+        if es_fbin || es_fcmp {
+            let cola = recorta(trozo(resto, sp + 1, resto.len() - sp - 1));
+            let cp = cola.index_of(",");
+            if cp > 0 {
+                let a = recorta(trozo(cola, 0, cp));
+                let b = recorta(trozo(cola, cp + 1, cola.len() - cp - 1));
+                let mut k: String = String::nuevo();
+                if es_fbin { k.push_str("fbin|"); } else { k.push_str("fcmp|"); }
+                k.push_str(op); k.push_str("|"); k.push_str(a); k.push_str("|"); k.push_str(b);
+                return k.to_str();
+            }
+        }
+        if es_fun || es_cast || op == "streq" {
+            let a = recorta(trozo(resto, sp + 1, resto.len() - sp - 1));
+            let mut k: String = String::nuevo();
+            if es_fun { k.push_str("fun|"); } else if es_cast { k.push_str("cast|"); } else { k.push_str("streq|"); }
+            if es_fun || es_cast { k.push_str(op); k.push_str("|"); }
+            k.push_str(a);
+            return k.to_str();
+        }
+    }
+    return "";
+}
+
+struct CseDom { reach: Vec<i32>, hijos: Vec<str> }
+
+fn cse_ord_ascii(c: str) -> i32 {
+    mut s: String = String::nuevo();
+    mut i = 32;
+    while i < 127 { s.push(i); i = i + 1; }
+    let k = s.index_of(c);
+    if k < 0 { return 0; }
+    return k + 32;
+}
+
+fn cse_menor(a: str, b: str) -> bool {
+    let mut n = a.len();
+    if b.len() < n { n = b.len(); }
+    let mut i = 0;
+    while i < n {
+        let ca = a.char_at(i);
+        let cb = b.char_at(i);
+        if ca != cb {
+            return cse_ord_ascii(ca) < cse_ord_ascii(cb);
+        }
+        i = i + 1;
+    }
+    return a.len() < b.len();
+}
+
+fn cse_dominadores(c: &Cfg) -> CseDom {
+    let nb = c.nom.len();
+    let mut reach: Vec<i32> = Vec<i32>::nuevo();
+    let mut i = 0;
+    while i < nb { reach.push(0); i = i + 1; }
+    let eidx = cfg_idx(c, c.entrada);
+    let mut pila: Vec<i32> = Vec<i32>::nuevo();
+    if eidx >= 0 { reach[eidx] = 1; pila.push(eidx); }
+    while pila.len() > 0 {
+        let bi = pila[pila.len() - 1];
+        pila.pop();
+        let toks = tokens_csv(c.succ[bi]);
+        let mut ti = 0;
+        while ti < toks.len() {
+            let di = cfg_idx(c, toks[ti]);
+            if di >= 0 && reach[di] == 0 { reach[di] = 1; pila.push(di); }
+            ti = ti + 1;
+        }
+    }
+    let mut dom: Vec<i32> = Vec<i32>::nuevo();
+    i = 0;
+    while i < nb * nb { dom.push(0); i = i + 1; }
+    let mut bi = 0;
+    while bi < nb {
+        if reach[bi] == 1 {
+            if bi == eidx {
+                let mut j = 0;
+                while j < nb { dom[bi * nb + j] = 1; j = j + 1; }
+            } else {
+                dom[bi * nb + bi] = 1;
+            }
+        }
+        bi = bi + 1;
+    }
+    let mut cambio = true;
+    let mut vueltas = 0;
+    while cambio && vueltas < 500 {
+        cambio = false;
+        vueltas = vueltas + 1;
+        bi = 0;
+        while bi < nb {
+            if reach[bi] == 1 && bi != eidx {
+                let preds = tokens_csv(c.pred[bi]);
+                let mut j = 0;
+                while j < nb {
+                    let mut vale = 1;
+                    let mut np = 0;
+                    let mut pi = 0;
+                    while pi < preds.len() {
+                        let pidx = cfg_idx(c, preds[pi]);
+                        if pidx >= 0 && reach[pidx] == 1 {
+                            np = np + 1;
+                            if dom[pidx * nb + j] == 0 { vale = 0; }
+                        }
+                        pi = pi + 1;
+                    }
+                    if np == 0 { vale = 0; }
+                    if j == bi { vale = 1; }
+                    if dom[bi * nb + j] != vale {
+                        dom[bi * nb + j] = vale;
+                        cambio = true;
+                    }
+                    j = j + 1;
+                }
+            }
+            bi = bi + 1;
+        }
+    }
+    let mut idom: Vec<i32> = Vec<i32>::nuevo();
+    i = 0;
+    while i < nb { idom.push(-2); i = i + 1; }
+    bi = 0;
+    while bi < nb {
+        if reach[bi] == 1 {
+            if bi == eidx {
+                idom[bi] = -1;
+            } else {
+                let mut best = -1;
+                let mut bestlen = -1;
+                let mut x = 0;
+                while x < nb {
+                    if x != bi && dom[x * nb + bi] == 1 {
+                        let mut cnt = 0;
+                        let mut y = 0;
+                        while y < nb {
+                            if dom[x * nb + y] == 1 { cnt = cnt + 1; }
+                            y = y + 1;
+                        }
+                        if cnt > bestlen { bestlen = cnt; best = x; }
+                    }
+                    x = x + 1;
+                }
+                idom[bi] = best;
+            }
+        }
+        bi = bi + 1;
+    }
+    let mut hijos: Vec<str> = Vec<str>::nuevo();
+    i = 0;
+    while i < nb { hijos.push(""); i = i + 1; }
+    bi = 0;
+    while bi < nb {
+        if reach[bi] == 1 && idom[bi] >= 0 {
+            let h = csv_anade(hijos[idom[bi]], c.nom[bi]);
+            hijos.set(idom[bi], h);
+        }
+        bi = bi + 1;
+    }
+    return CseDom { reach: reach, hijos: hijos };
+}
+
+fn cse_recorre(c: &Cfg, bi: i32, du: &CseDom, claves: &mut Vec<str>, dests: &mut Vec<str>, textos: &mut Vec<str>) -> i32 {
+    let mut cambios = 0;
+    let base = claves.len();
+    let ls = lineas_de_txt(c.txt[bi]);
+    let mut nuevas: Vec<str> = Vec<str>::nuevo();
+    let mut li = 0;
+    while li < ls.len() {
+        let s = ls[li];
+        let mut d = "";
+        let k = clave_cse(s, &mut d);
+        if k == "" {
+            nuevas.push(s);
+        } else {
+            let mut idx = -1;
+            let mut qi = 0;
+            while qi < claves.len() {
+                if idx < 0 && claves[qi] == k { idx = qi; }
+                qi = qi + 1;
+            }
+            if idx >= 0 {
+                let mut n: String = String::nuevo();
+                n.push_str(d);
+                n.push_str(" = alias ");
+                n.push_str(dests[idx]);
+                nuevas.push(n.to_str());
+                cambios = cambios + 1;
+            } else {
+                claves.push(k);
+                dests.push(d);
+                nuevas.push(s);
+            }
+        }
+        li = li + 1;
+    }
+    let mut tb: String = String::nuevo();
+    li = 0;
+    while li < nuevas.len() {
+        if li > 0 { tb.push_str("\n"); }
+        tb.push_str(nuevas[li]);
+        li = li + 1;
+    }
+    textos.set(bi, tb.to_str());
+    let hijos = tokens_csv(du.hijos[bi]);
+    let mut hi = 0;
+    while hi < hijos.len() {
+        let cidx = cfg_idx(c, hijos[hi]);
+        if cidx >= 0 {
+            cambios = cambios + cse_recorre(c, cidx, du, claves, dests, textos);
+        }
+        hi = hi + 1;
+    }
+    while claves.len() > base {
+        claves.pop();
+        dests.pop();
+    }
+    return cambios;
+}
+
+fn transforma_cse(cuerpo: &Vec<str>) -> Res {
+    let mut lineas: Vec<str> = Vec<str>::nuevo();
+    let mut i = 0;
+    while i < cuerpo.len() {
+        let s = recorta(cuerpo[i]);
+        if s != "" && !s.starts_with(";") && !s.starts_with("#") { lineas.push(s); }
+        i = i + 1;
+    }
+    if lineas.len() == 0 { return res_vacio(une_lineas(cuerpo)); }
+    let cfg = construir_cfg(&lineas);
+    let du = cse_dominadores(&cfg);
+    let mut textos: Vec<str> = Vec<str>::nuevo();
+    let mut bi = 0;
+    while bi < cfg.nom.len() { textos.push(cfg.txt[bi]); bi = bi + 1; }
+    let mut claves: Vec<str> = Vec<str>::nuevo();
+    let mut dests: Vec<str> = Vec<str>::nuevo();
+    let mut cambios = 0;
+    let eidx = cfg_idx(&cfg, cfg.entrada);
+    if eidx >= 0 && eidx < du.reach.len() && du.reach[eidx] == 1 {
+        cambios = cse_recorre(&cfg, eidx, &du, &mut claves, &mut dests, &mut textos);
+    }
+    let mut out: Vec<str> = Vec<str>::nuevo();
+    bi = 0;
+    while bi < cfg.nom.len() {
+        if cfg.nom[bi] != "entry" {
+            let mut lab: String = String::nuevo();
+            lab.push_str(cfg.nom[bi]);
+            lab.push_str(":");
+            out.push(lab.to_str());
+        }
+        let ls = lineas_de_txt(textos[bi]);
+        let mut li = 0;
+        while li < ls.len() {
+            let mut ind: String = String::nuevo();
+            ind.push_str("    ");
+            ind.push_str(ls[li]);
+            out.push(ind.to_str());
+            li = li + 1;
+        }
+        bi = bi + 1;
+    }
+    return Res { texto: une_lineas(&out), cambios: cambios };
+}
+
+fn procesa_cse(texto: str) -> Res {
+    let ls = splitlines_py(texto);
+    let mut out: Vec<str> = Vec<str>::nuevo();
+    let mut cambios = 0;
+    let mut i = 0;
+    while i < ls.len() {
+        let s = recorta(ls[i]);
+        if s.starts_with("fn ") {
+            let header = ls[i];
+            let mut cuerpo: Vec<str> = Vec<str>::nuevo();
+            let mut j = i + 1;
+            while j < ls.len() && recorta(ls[j]) != "}" {
+                cuerpo.push(ls[j]);
+                j = j + 1;
+            }
+            let r = transforma_cse(&cuerpo);
+            cambios = cambios + r.cambios;
+            out.push(header);
+            let nl = lineas_de_txt(r.texto);
+            let mut k = 0;
+            while k < nl.len() { out.push(nl[k]); k = k + 1; }
+            if j < ls.len() { out.push(ls[j]); }
+            i = j + 1;
+        } else {
+            out.push(ls[i]);
+            i = i + 1;
+        }
+    }
+    return Res { texto: une_lineas(&out), cambios: cambios };
+}
+
+fn emitir(s: str) {
+    let mut z: String = String::nuevo();
+    z.push_str(s);
+    println("{}", z.to_str());
+}
+
+fn emitir1(pref: str, a: str) {
+    let mut z: String = String::nuevo();
+    z.push_str(pref);
+    z.push_str(a);
+    emitir(z.to_str());
+}
+
+// ---------- helpers del optimizador SSA ----------
+
+fn comilla_txt() -> str {
+    let mut s: String = String::nuevo();
+    s.push(34);
+    return s.to_str();
+}
+
+fn quita_cadenas(txt: str) -> str {
+    let mut out: String = String::nuevo();
+    let mut i = 0;
+    let mut en = false;
+    let q = comilla_txt();
+    while i < txt.len() {
+        let c = txt.char_at(i);
+        if c == q {
+            if en { en = false; } else { en = true; }
+        } else if !en {
+            out.push_str(c);
+        }
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn i32_min_opt() -> i32 { return -2147483647 - 1; }
+
+fn valor_digito(c: str) -> i32 {
+    let mut i = 0;
+    while i < 10 {
+        if digito_texto(i) == c { return i; }
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn es_entero_simple(s: str) -> bool {
+    if s.len() == 0 { return false; }
+    let mut i = 0;
+    if s.char_at(0) == "-" {
+        if s.len() == 1 { return false; }
+        i = 1;
+    }
+    while i < s.len() {
+        if !es_digito_c(s.char_at(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn entero_simple(s: str) -> i32 {
+    let t = recorta(s);
+    if t.len() == 0 { return 0; }
+    let mut i = 0;
+    let mut neg = false;
+    if t.char_at(0) == "-" { neg = true; i = 1; }
+    let mut v = 0;
+    while i < t.len() {
+        let d = valor_digito(t.char_at(i));
+        v = v * 10 + d;
+        i = i + 1;
+    }
+    if neg { return -v; }
+    return v;
+}
+
+fn es_float_lit(s: str) -> bool {
+    if s.len() == 0 { return false; }
+    let mut i = 0;
+    if s.char_at(0) == "-" { i = 1; }
+    let ini = i;
+    while i < s.len() && es_digito_c(s.char_at(i)) { i = i + 1; }
+    if i == ini || i >= s.len() || s.char_at(i) != "." { return false; }
+    i = i + 1;
+    let ini2 = i;
+    while i < s.len() && es_digito_c(s.char_at(i)) { i = i + 1; }
+    if i == ini2 { return false; }
+    if i < s.len() && (s.char_at(i) == "e" || s.char_at(i) == "E") {
+        i = i + 1;
+        if i < s.len() && (s.char_at(i) == "+" || s.char_at(i) == "-") { i = i + 1; }
+        let ini3 = i;
+        while i < s.len() && es_digito_c(s.char_at(i)) { i = i + 1; }
+        if i == ini3 { return false; }
+    }
+    return i == s.len();
+}
+
+fn a_f64_i32(x: i32) -> f64 {
+    return x as f64;
+}
+
+fn a_i32_f64(x: f64) -> i32 {
+    return x as i32;
+}
+
+fn ronda_f32(x: f64) -> f64 {
+    let y = x as f32;
+    return y as f64;
+}
+
+fn parse_float(s: str) -> f64 {
+    let mut i = 0;
+    let mut signo: f64 = 1.0f64;
+    if s.len() > 0 && s.char_at(0) == "-" { signo = -1.0f64; i = 1; }
+    let mut v: f64 = 0.0f64;
+    while i < s.len() && es_digito_c(s.char_at(i)) {
+        v = v * 10.0f64 + a_f64_i32(valor_digito(s.char_at(i)));
+        i = i + 1;
+    }
+    if i < s.len() && s.char_at(i) == "." {
+        i = i + 1;
+        let mut frac: f64 = 0.1f64;
+        while i < s.len() && es_digito_c(s.char_at(i)) {
+            v = v + a_f64_i32(valor_digito(s.char_at(i))) * frac;
+            frac = frac * 0.1f64;
+            i = i + 1;
+        }
+    }
+    if i < s.len() && (s.char_at(i) == "e" || s.char_at(i) == "E") {
+        i = i + 1;
+        let mut negexp = false;
+        if i < s.len() && s.char_at(i) == "+" { i = i + 1; }
+        else if i < s.len() && s.char_at(i) == "-" { negexp = true; i = i + 1; }
+        let mut e = 0;
+        while i < s.len() && es_digito_c(s.char_at(i)) {
+            e = e * 10 + valor_digito(s.char_at(i));
+            i = i + 1;
+        }
+        let mut p: f64 = 1.0f64;
+        let mut k = 0;
+        while k < e { p = p * 10.0f64; k = k + 1; }
+        if negexp { v = v / p; } else { v = v * p; }
+    }
+    return signo * v;
+}
+
+fn es_finito(x: f64) -> bool {
+    if x != x { return false; }
+    return x - x == 0.0f64;
+}
+
+fn formatea_flotante(v: f64, tipo: str) -> str {
+    if !es_finito(v) { return ""; }
+    if v == 0.0f64 { return "0.0"; }
+    let mut signo = "";
+    let mut x = v;
+    if x < 0.0f64 { signo = "-"; x = -x; }
+    if x < 0.0001f64 || x > 2147483647.0f64 { return ""; }
+    let ent = a_i32_f64(x);
+    let mut resto = x - a_f64_i32(ent);
+    let max_d = if tipo == "f32" { 9 } else { 15 };
+    let mut frac: String = String::nuevo();
+    let mut k = 0;
+    while k < max_d && resto > 0.0000000000001f64 {
+        resto = resto * 10.0f64;
+        let mut d = a_i32_f64(resto);
+        if d > 9 { d = 9; }
+        if d < 0 { d = 0; }
+        frac.push_str(digito_texto(d));
+        resto = resto - a_f64_i32(d);
+        k = k + 1;
+    }
+    let mut flen = frac.len();
+    while flen > 0 && frac.char_at(flen - 1) == "0" { flen = flen - 1; }
+    let mut out: String = String::nuevo();
+    out.push_str(signo);
+    out.push_str(entero_a_texto(ent));
+    if flen == 0 {
+        out.push_str(".0");
+    } else {
+        out.push_str(".");
+        out.push_str(trozo(frac.to_str(), 0, flen));
+    }
+    return out.to_str();
+}
+
+fn max_temp_texto(txt: str) -> i32 {
+    let mut i = 0;
+    let mut m = 0;
+    while i < txt.len() {
+        if txt.char_at(i) == "%" && i + 2 < txt.len() && txt.char_at(i + 1) == "t" && es_digito_c(txt.char_at(i + 2)) {
+            let mut j = i + 2;
+            let mut n = 0;
+            while j < txt.len() && es_digito_c(txt.char_at(j)) {
+                n = n * 10 + valor_digito(txt.char_at(j));
+                j = j + 1;
+            }
+            if n > m { m = n; }
+            i = j;
+        } else {
+            i = i + 1;
+        }
+    }
+    return m;
+}
+
+fn es_palabra_pct(s: str) -> bool {
+    if s.len() < 2 || s.char_at(0) != "%" { return false; }
+    let mut i = 1;
+    while i < s.len() {
+        if !es_word_c(s.char_at(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn cabe_i32_f(v: f64) -> bool {
+    return v >= -2147483648.0f64 && v <= 2147483647.0f64;
+}
+
+struct IRes { ok: bool, v: i32, es_bool: bool }
+
+fn ires_no() -> IRes { return IRes { ok: false, v: 0, es_bool: false }; }
+
+fn eval_bin_i(op: str, a: i32, b: i32) -> IRes {
+    if op == "+" || op == "add" {
+        let r = a_f64_i32(a) + a_f64_i32(b);
+        if !cabe_i32_f(r) { return ires_no(); }
+        return IRes { ok: true, v: a_i32_f64(r), es_bool: false };
+    }
+    if op == "-" || op == "sub" {
+        let r = a_f64_i32(a) - a_f64_i32(b);
+        if !cabe_i32_f(r) { return ires_no(); }
+        return IRes { ok: true, v: a_i32_f64(r), es_bool: false };
+    }
+    if op == "*" || op == "mul" {
+        let r = a_f64_i32(a) * a_f64_i32(b);
+        if !cabe_i32_f(r) { return ires_no(); }
+        return IRes { ok: true, v: a_i32_f64(r), es_bool: false };
+    }
+    if op == "/" || op == "div" {
+        if b == 0 || (a == i32_min_opt() && b == -1) { return ires_no(); }
+        return IRes { ok: true, v: a / b, es_bool: false };
+    }
+    if op == "%" || op == "mod" {
+        if b == 0 || (a == i32_min_opt() && b == -1) { return ires_no(); }
+        let r = a - (a / b) * b;
+        return IRes { ok: true, v: r, es_bool: false };
+    }
+    if op == "<<" || op == "shl" {
+        if b < 0 || b > 31 { return ires_no(); }
+        let mut r = a_f64_i32(a);
+        let mut k = 0;
+        while k < b { r = r * 2.0f64; k = k + 1; }
+        if !cabe_i32_f(r) { return ires_no(); }
+        return IRes { ok: true, v: a_i32_f64(r), es_bool: false };
+    }
+    if op == ">>" || op == "ashr" {
+        if b < 0 || b > 31 { return ires_no(); }
+        return IRes { ok: true, v: a >> b, es_bool: false };
+    }
+    if op == "&" { return IRes { ok: true, v: a & b, es_bool: false }; }
+    if op == "|" { return IRes { ok: true, v: a | b, es_bool: false }; }
+    if op == "^" { return IRes { ok: true, v: a ^ b, es_bool: false }; }
+    if op == "&&" {
+        let mut r = 0;
+        if a != 0 && b != 0 { r = 1; }
+        return IRes { ok: true, v: r, es_bool: true };
+    }
+    if op == "||" {
+        let mut r = 0;
+        if a != 0 || b != 0 { r = 1; }
+        return IRes { ok: true, v: r, es_bool: true };
+    }
+    if op == "==" { if a == b { return IRes { ok: true, v: 1, es_bool: true }; } return IRes { ok: true, v: 0, es_bool: true }; }
+    if op == "!=" { if a != b { return IRes { ok: true, v: 1, es_bool: true }; } return IRes { ok: true, v: 0, es_bool: true }; }
+    if op == "<" { if a < b { return IRes { ok: true, v: 1, es_bool: true }; } return IRes { ok: true, v: 0, es_bool: true }; }
+    if op == ">" { if a > b { return IRes { ok: true, v: 1, es_bool: true }; } return IRes { ok: true, v: 0, es_bool: true }; }
+    if op == "<=" { if a <= b { return IRes { ok: true, v: 1, es_bool: true }; } return IRes { ok: true, v: 0, es_bool: true }; }
+    if op == ">=" { if a >= b { return IRes { ok: true, v: 1, es_bool: true }; } return IRes { ok: true, v: 0, es_bool: true }; }
+    return ires_no();
+}
+
+fn es_op_pura(op: str) -> bool {
+    if op == "+" || op == "-" || op == "*" || op == "/" || op == "%" { return true; }
+    if op == "<<" || op == ">>" || op == "&" || op == "|" || op == "^" { return true; }
+    if op == "&&" || op == "||" || op == "==" || op == "!=" { return true; }
+    if op == "<" || op == ">" || op == "<=" || op == ">=" { return true; }
+    if op == "add" || op == "sub" || op == "mul" || op == "div" || op == "mod" { return true; }
+    if op == "shl" || op == "ashr" || op == "streq" { return true; }
+    if op == "f+" || op == "f-" || op == "f*" || op == "f/" { return true; }
+    if op == "d+" || op == "d-" || op == "d*" || op == "d/" { return true; }
+    if op == "fconst" || op == "dconst" || op == "const" || op == "boolconst" { return true; }
+    if op == "fneg" || op == "dneg" || op == "cast" || op == "bitcast" || op == "zero" { return true; }
+    if op == "alias" || op == "phi" { return true; }
+    if op == "cast_i32_f32" || op == "cast_i32_f64" || op == "cast_f32_i32" { return true; }
+    if op == "cast_f64_i32" || op == "cast_f32_f64" || op == "cast_f64_f32" { return true; }
+    if op == "sitofp_f32" || op == "sitofp_f64" || op == "fptosi_f32" || op == "fptosi_f64" { return true; }
+    if op == "fpext" || op == "fptrunc" { return true; }
+    if op == "fadd" || op == "fsub" || op == "fmul" || op == "fdiv" { return true; }
+    if op == "dadd" || op == "dsub" || op == "dmul" || op == "ddiv" { return true; }
+    if op == "fcmp_eq" || op == "fcmp_ne" || op == "fcmp_lt" || op == "fcmp_gt" || op == "fcmp_le" || op == "fcmp_ge" { return true; }
+    if op == "dcmp_eq" || op == "dcmp_ne" || op == "dcmp_lt" || op == "dcmp_gt" || op == "dcmp_le" || op == "dcmp_ge" { return true; }
+    return false;
+}
+
+struct PVal { ok: bool, num: i32, es_bool: bool }
+
+struct PVals {
+    nom: Vec<str>, num: Vec<i32>, es_b: Vec<i32>
+}
+
+fn pvals_nuevo() -> PVals {
+    return PVals { nom: Vec<str>::nuevo(), num: Vec<i32>::nuevo(), es_b: Vec<i32>::nuevo() };
+}
+
+fn pvals_set(vs: &mut PVals, nom: str, num: i32, es_bool: bool) {
+    let mut i = 0;
+    while i < vs.nom.len() {
+        if vs.nom[i] == nom {
+            vs.num.set(i, num);
+            if es_bool { vs.es_b.set(i, 1); } else { vs.es_b.set(i, 0); }
+            return;
+        }
+        i = i + 1;
+    }
+    vs.nom.push(nom);
+    vs.num.push(num);
+    if es_bool { vs.es_b.push(1); } else { vs.es_b.push(0); }
+}
+
+fn pvals_del(vs: &mut PVals, nom: str) {
+    let mut i = 0;
+    while i < vs.nom.len() {
+        if vs.nom[i] == nom {
+            vs.nom.remove(i);
+            vs.num.remove(i);
+            vs.es_b.remove(i);
+            return;
+        }
+        i = i + 1;
+    }
+}
+
+fn pvals_get(vs: &PVals, nom: str) -> PVal {
+    let mut i = 0;
+    while i < vs.nom.len() {
+        if vs.nom[i] == nom {
+            return PVal { ok: true, num: vs.num[i], es_bool: vs.es_b[i] != 0 };
+        }
+        i = i + 1;
+    }
+    return PVal { ok: false, num: 0, es_bool: false };
+}
+
+struct FVal { ok: bool, tip: str, val: f64 }
+
+struct PFlts {
+    nom: Vec<str>, tip: Vec<str>, val: Vec<f64>
+}
+
+fn pflts_nuevo() -> PFlts {
+    return PFlts { nom: Vec<str>::nuevo(), tip: Vec<str>::nuevo(), val: Vec<f64>::nuevo() };
+}
+
+fn pflts_set(fs: &mut PFlts, nom: str, tip: str, val: f64) {
+    let mut i = 0;
+    while i < fs.nom.len() {
+        if fs.nom[i] == nom {
+            fs.tip.set(i, tip);
+            fs.val.set(i, val);
+            return;
+        }
+        i = i + 1;
+    }
+    fs.nom.push(nom);
+    fs.tip.push(tip);
+    fs.val.push(val);
+}
+
+fn pflts_del(fs: &mut PFlts, nom: str) {
+    let mut i = 0;
+    while i < fs.nom.len() {
+        if fs.nom[i] == nom {
+            fs.nom.remove(i);
+            fs.tip.remove(i);
+            fs.val.remove(i);
+            return;
+        }
+        i = i + 1;
+    }
+}
+
+fn pflts_get(fs: &PFlts, nom: str) -> FVal {
+    let mut i = 0;
+    while i < fs.nom.len() {
+        if fs.nom[i] == nom {
+            return FVal { ok: true, tip: fs.tip[i], val: fs.val[i] };
+        }
+        i = i + 1;
+    }
+    return FVal { ok: false, tip: "", val: 0.0f64 };
+}
+
+fn pborra(vs: &mut PVals, fs: &mut PFlts, t: str) {
+    pvals_del(vs, t);
+    pflts_del(fs, t);
+}
+
+fn pvalor_entero(vs: &PVals, ref: str) -> PVal {
+    let r = recorta(ref);
+    if es_entero_simple(r) {
+        return PVal { ok: true, num: entero_simple(r), es_bool: false };
+    }
+    let v = pvals_get(vs, r);
+    if v.ok && v.es_bool {
+        return PVal { ok: false, num: 0, es_bool: false };
+    }
+    return v;
+}
+
+fn pflotante_ref(fs: &PFlts, ref: str, tipo: str) -> FVal {
+    let r = recorta(ref);
+    if es_float_lit(r) {
+        let mut v: f64 = parse_float(r);
+        if tipo == "f32" { v = ronda_f32(v); }
+        if !es_finito(v) { return FVal { ok: false, tip: "", val: 0.0f64 }; }
+        return FVal { ok: true, tip: tipo, val: v };
+    }
+    let f = pflts_get(fs, r);
+    if f.ok && f.tip == tipo {
+        return f;
+    }
+    return FVal { ok: false, tip: "", val: 0.0f64 };
+}
+
+struct DefL { ok: bool, dest: str, rhs: str }
+
+fn parse_def(s: str) -> DefL {
+    let mut i = 0;
+    while i < s.len() && es_espacio_c(s.char_at(i)) { i = i + 1; }
+    if i + 1 >= s.len() || s.char_at(i) != "%" || s.char_at(i + 1) != "t" {
+        return DefL { ok: false, dest: "", rhs: "" };
+    }
+    let mut j = i + 2;
+    let ini = j;
+    while j < s.len() && es_digito_c(s.char_at(j)) { j = j + 1; }
+    if j == ini { return DefL { ok: false, dest: "", rhs: "" }; }
+    let dest = trozo(s, i, j - i);
+    while j < s.len() && es_espacio_c(s.char_at(j)) { j = j + 1; }
+    if j >= s.len() || s.char_at(j) != "=" {
+        return DefL { ok: false, dest: "", rhs: "" };
+    }
+    j = j + 1;
+    while j < s.len() && es_espacio_c(s.char_at(j)) { j = j + 1; }
+    let rhs = recorta(trozo(s, j, s.len() - j));
+    return DefL { ok: true, dest: dest, rhs: rhs };
+}
+
+struct ULine { ok: bool, op: str, src: str }
+
+fn parse_un(rhs: str) -> ULine {
+    if rhs.len() < 4 { return ULine { ok: false, op: "", src: "" }; }
+    let op = rhs.char_at(0);
+    if op != "-" && op != "!" && op != "~" { return ULine { ok: false, op: "", src: "" }; }
+    if rhs.char_at(1) != "%" || rhs.char_at(2) != "t" { return ULine { ok: false, op: "", src: "" }; }
+    let mut i = 3;
+    if i >= rhs.len() || !es_digito_c(rhs.char_at(i)) { return ULine { ok: false, op: "", src: "" }; }
+    while i < rhs.len() && es_digito_c(rhs.char_at(i)) { i = i + 1; }
+    if i != rhs.len() { return ULine { ok: false, op: "", src: "" }; }
+    return ULine { ok: true, op: op, src: trozo(rhs, 1, rhs.len() - 1) };
+}
+
+fn lee_operando(s: str, ini: i32) -> i32 {
+    let mut i = ini;
+    if i < s.len() && s.char_at(i) == "-" { i = i + 1; }
+    if i < s.len() && s.char_at(i) == "%" {
+        if i + 1 < s.len() && s.char_at(i + 1) == "t" { i = i + 2; } else { return -1; }
+        let a = i;
+        while i < s.len() && es_digito_c(s.char_at(i)) { i = i + 1; }
+        if i == a { return -1; }
+        return i;
+    }
+    let a = i;
+    while i < s.len() && es_digito_c(s.char_at(i)) { i = i + 1; }
+    if i == a { return -1; }
+    if a > ini && s.char_at(ini) == "-" { return i; }
+    if a == ini && ini < s.len() && s.char_at(ini) == "-" { return i; }
+    return i;
+}
+
+struct BLine { ok: bool, op: str, a: str, b: str }
+
+fn parse_bin(rhs: str) -> BLine {
+    let mut i = 0;
+    while i < rhs.len() && !es_espacio_c(rhs.char_at(i)) { i = i + 1; }
+    if i == 0 || i >= rhs.len() { return BLine { ok: false, op: "", a: "", b: "" }; }
+    let op = trozo(rhs, 0, i);
+    while i < rhs.len() && es_espacio_c(rhs.char_at(i)) { i = i + 1; }
+    let ai = lee_operando(rhs, i);
+    if ai <= i { return BLine { ok: false, op: "", a: "", b: "" }; }
+    let a = trozo(rhs, i, ai - i);
+    i = ai;
+    if i >= rhs.len() || rhs.char_at(i) != "," { return BLine { ok: false, op: "", a: "", b: "" }; }
+    i = i + 1;
+    while i < rhs.len() && es_espacio_c(rhs.char_at(i)) { i = i + 1; }
+    let bi = lee_operando(rhs, i);
+    if bi <= i { return BLine { ok: false, op: "", a: "", b: "" }; }
+    let b = trozo(rhs, i, bi - i);
+    i = bi;
+    while i < rhs.len() && es_espacio_c(rhs.char_at(i)) { i = i + 1; }
+    if i != rhs.len() { return BLine { ok: false, op: "", a: "", b: "" }; }
+    return BLine { ok: true, op: op, a: a, b: b };
+}
+
+struct FBinL { ok: bool, tipo: str, op: str, a: str, b: str }
+
+fn parse_fbin(rhs: str) -> FBinL {
+    let mut ops: Vec<str> = Vec<str>::nuevo();
+    ops.push("fadd"); ops.push("fsub"); ops.push("fmul"); ops.push("fdiv");
+    ops.push("dadd"); ops.push("dsub"); ops.push("dmul"); ops.push("ddiv");
+    let mut oi = 0;
+    while oi < ops.len() {
+        let p = ops[oi];
+        let mut q: String = String::nuevo();
+        q.push_str(p);
+        q.push_str(" ");
+        let qs = q.to_str();
+        if rhs.starts_with(qs) {
+            let cola = recorta(trozo(rhs, qs.len(), rhs.len() - qs.len()));
+            let cp = cola.index_of(",");
+            if cp <= 0 { return FBinL { ok: false, tipo: "", op: "", a: "", b: "" }; }
+            let a = recorta(trozo(cola, 0, cp));
+            let b = recorta(trozo(cola, cp + 1, cola.len() - cp - 1));
+            if a.len() == 0 || b.len() == 0 { return FBinL { ok: false, tipo: "", op: "", a: "", b: "" }; }
+            let tipo = if p.char_at(0) == "f" { "f32" } else { "f64" };
+            let op = trozo(p, 1, p.len() - 1);
+            return FBinL { ok: true, tipo: tipo, op: op, a: a, b: b };
+        }
+        oi = oi + 1;
+    }
+    return FBinL { ok: false, tipo: "", op: "", a: "", b: "" };
+}
+
+struct FCmpL { ok: bool, tipo: str, pred: str, a: str, b: str }
+
+fn parse_fcmp(rhs: str) -> FCmpL {
+    let mut tipo = "";
+    let mut ini = 0;
+    if rhs.starts_with("fcmp_") { tipo = "f32"; ini = 5; }
+    else if rhs.starts_with("dcmp_") { tipo = "f64"; ini = 5; }
+    else { return FCmpL { ok: false, tipo: "", pred: "", a: "", b: "" }; }
+    let mut j = ini;
+    while j < rhs.len() && es_word_c(rhs.char_at(j)) { j = j + 1; }
+    if j == ini { return FCmpL { ok: false, tipo: "", pred: "", a: "", b: "" }; }
+    let pred = trozo(rhs, ini, j - ini);
+    if j >= rhs.len() || !es_espacio_c(rhs.char_at(j)) { return FCmpL { ok: false, tipo: "", pred: "", a: "", b: "" }; }
+    while j < rhs.len() && es_espacio_c(rhs.char_at(j)) { j = j + 1; }
+    let cola = recorta(trozo(rhs, j, rhs.len() - j));
+    let cp = cola.index_of(",");
+    if cp <= 0 { return FCmpL { ok: false, tipo: "", pred: "", a: "", b: "" }; }
+    let a = recorta(trozo(cola, 0, cp));
+    let b = recorta(trozo(cola, cp + 1, cola.len() - cp - 1));
+    if a.len() == 0 || b.len() == 0 { return FCmpL { ok: false, tipo: "", pred: "", a: "", b: "" }; }
+    return FCmpL { ok: true, tipo: tipo, pred: pred, a: a, b: b };
+}
+
+struct CastL { ok: bool, op: str, ref: str }
+
+fn parse_cast(rhs: str) -> CastL {
+    let mut ops: Vec<str> = Vec<str>::nuevo();
+    ops.push("sitofp_f32"); ops.push("sitofp_f64"); ops.push("fptosi_f32");
+    ops.push("fptosi_f64"); ops.push("fpext"); ops.push("fptrunc");
+    let mut i = 0;
+    while i < ops.len() {
+        let p = ops[i];
+        let mut q: String = String::nuevo();
+        q.push_str(p);
+        q.push_str(" ");
+        let qs = q.to_str();
+        if rhs.starts_with(qs) {
+            let ref = recorta(trozo(rhs, qs.len(), rhs.len() - qs.len()));
+            if ref.len() > 0 { return CastL { ok: true, op: p, ref: ref }; }
+            return CastL { ok: false, op: "", ref: "" };
+        }
+        i = i + 1;
+    }
+    return CastL { ok: false, op: "", ref: "" };
+}
+
+fn eval_flt_bin(op: str, a: f64, b: f64, tipo: str) -> FVal {
+    let mut r: f64 = 0.0f64;
+    if op == "add" { r = a + b; }
+    else if op == "sub" { r = a - b; }
+    else if op == "mul" { r = a * b; }
+    else if op == "div" {
+        if b == 0.0f64 { return FVal { ok: false, tip: "", val: 0.0f64 }; }
+        r = a / b;
+    } else { return FVal { ok: false, tip: "", val: 0.0f64 }; }
+    if tipo == "f32" { r = ronda_f32(r); }
+    if !es_finito(r) { return FVal { ok: false, tip: "", val: 0.0f64 }; }
+    return FVal { ok: true, tip: tipo, val: r };
+}
+
+fn pliega_ssa(texto: str) -> Res {
+    let mut vs = pvals_nuevo();
+    let mut fs = pflts_nuevo();
+    let lineas = splitlines_py(texto);
+    let mut salida: Vec<str> = Vec<str>::nuevo();
+    let mut cambios = 0;
+    let mut li = 0;
+    while li < lineas.len() {
+        let l = lineas[li];
+        let s = recorta(l);
+        if s.starts_with("fn ") || s == "}" || (s.ends_with(":") && !s.starts_with(".")) {
+            while vs.nom.len() > 0 {
+                vs.nom.remove(vs.nom.len() - 1);
+                vs.num.remove(vs.num.len() - 1);
+                vs.es_b.remove(vs.es_b.len() - 1);
+            }
+            while fs.nom.len() > 0 {
+                fs.nom.remove(fs.nom.len() - 1);
+                fs.tip.remove(fs.tip.len() - 1);
+                fs.val.remove(fs.val.len() - 1);
+            }
+            salida.push(l);
+            li = li + 1;
+            continue;
+        }
+        let def = parse_def(l);
+        if def.ok && def.rhs.starts_with("const ") {
+            let val = recorta(trozo(def.rhs, 6, def.rhs.len() - 6));
+            if es_entero_simple(val) {
+                let t = def.dest;
+                pborra(&mut vs, &mut fs, t);
+                pvals_set(&mut vs, t, entero_simple(val), false);
+                salida.push(l);
+                li = li + 1;
+                continue;
+            }
+        }
+        if def.ok && def.rhs.starts_with("boolconst ") {
+            let val = recorta(trozo(def.rhs, 10, def.rhs.len() - 10));
+            if val == "0" || val == "1" {
+                let t = def.dest;
+                pborra(&mut vs, &mut fs, t);
+                let n = if val == "1" { 1 } else { 0 };
+                pvals_set(&mut vs, t, n, true);
+                salida.push(l);
+                li = li + 1;
+                continue;
+            }
+        }
+        if def.ok && (def.rhs.starts_with("fconst ") || def.rhs.starts_with("dconst ")) {
+            let es_f = def.rhs.starts_with("fconst ");
+            let pref = if es_f { 7 } else { 7 };
+            let val = recorta(trozo(def.rhs, pref, def.rhs.len() - pref));
+            if es_float_lit(val) {
+                let t = def.dest;
+                let tipo = if es_f { "f32" } else { "f64" };
+                let mut v: f64 = parse_float(val);
+                if es_f { v = ronda_f32(v); }
+                pborra(&mut vs, &mut fs, t);
+                if es_finito(v) { pflts_set(&mut fs, t, tipo, v); }
+                salida.push(l);
+                li = li + 1;
+                continue;
+            }
+        }
+        if def.ok && (def.rhs.starts_with("fneg ") || def.rhs.starts_with("dneg ")) {
+            let tipo = if def.rhs.starts_with("fneg ") { "f32" } else { "f64" };
+            let pref = 5;
+            let ref = recorta(trozo(def.rhs, pref, def.rhs.len() - pref));
+            if ref.len() > 0 {
+                let t = def.dest;
+                let v = pflotante_ref(&fs, ref, tipo);
+                pborra(&mut vs, &mut fs, t);
+                if v.ok {
+                    let mut r = -v.val;
+                    if tipo == "f32" { r = ronda_f32(r); }
+                    let txt = formatea_flotante(r, tipo);
+                    if txt != "" {
+                        let mut linea: String = String::nuevo();
+                        linea.push_str("    ");
+                        linea.push_str(t);
+                        linea.push_str(" = ");
+                        if tipo == "f32" { linea.push_str("fconst "); } else { linea.push_str("dconst "); }
+                        linea.push_str(txt);
+                        salida.push(linea.to_str());
+                        pflts_set(&mut fs, t, tipo, r);
+                        cambios = cambios + 1;
+                        li = li + 1;
+                        continue;
+                    }
+                }
+                salida.push(l);
+                li = li + 1;
+                continue;
+            }
+        }
+        if def.ok {
+            let u = parse_un(def.rhs);
+            if u.ok {
+                let t = def.dest;
+                let pv = pvals_get(&vs, u.src);
+                if pv.ok {
+                    let mut hecho = false;
+                    let mut res = 0;
+                    let mut esb = false;
+                    let mut linea: String = String::nuevo();
+                    if u.op == "-" && !pv.es_bool && pv.num != i32_min_opt() {
+                        res = -pv.num;
+                        esb = false;
+                        hecho = true;
+                    } else if u.op == "!" && pv.es_bool {
+                        if pv.num != 0 { res = 0; } else { res = 1; }
+                        esb = true;
+                        hecho = true;
+                    } else if u.op == "~" && !pv.es_bool {
+                        res = ~pv.num;
+                        esb = false;
+                        hecho = true;
+                    }
+                    if hecho {
+                        pborra(&mut vs, &mut fs, t);
+                        linea.push_str("    ");
+                        linea.push_str(t);
+                        linea.push_str(" = ");
+                        if esb { linea.push_str("boolconst "); } else { linea.push_str("const "); }
+                        linea.push_str(entero_a_texto(res));
+                        salida.push(linea.to_str());
+                        pvals_set(&mut vs, t, res, esb);
+                        cambios = cambios + 1;
+                        li = li + 1;
+                        continue;
+                    }
+                }
+                pborra(&mut vs, &mut fs, t);
+                salida.push(l);
+                li = li + 1;
+                continue;
+            }
+        }
+        if def.ok {
+            let fb = parse_fbin(def.rhs);
+            if fb.ok {
+                let t = def.dest;
+                let va = pflotante_ref(&fs, fb.a, fb.tipo);
+                let vb = pflotante_ref(&fs, fb.b, fb.tipo);
+                pborra(&mut vs, &mut fs, t);
+                if va.ok && vb.ok {
+                    let r = eval_flt_bin(fb.op, va.val, vb.val, fb.tipo);
+                    if r.ok {
+                        let txt = formatea_flotante(r.val, fb.tipo);
+                        if txt != "" {
+                            let mut linea: String = String::nuevo();
+                            linea.push_str("    ");
+                            linea.push_str(t);
+                            linea.push_str(" = ");
+                            if fb.tipo == "f32" { linea.push_str("fconst "); } else { linea.push_str("dconst "); }
+                            linea.push_str(txt);
+                            salida.push(linea.to_str());
+                            pflts_set(&mut fs, t, fb.tipo, r.val);
+                            cambios = cambios + 1;
+                            li = li + 1;
+                            continue;
+                        }
+                    }
+                }
+                salida.push(l);
+                li = li + 1;
+                continue;
+            }
+        }
+        if def.ok {
+            let fc = parse_fcmp(def.rhs);
+            if fc.ok {
+                let t = def.dest;
+                let va = pflotante_ref(&fs, fc.a, fc.tipo);
+                let vb = pflotante_ref(&fs, fc.b, fc.tipo);
+                pborra(&mut vs, &mut fs, t);
+                if va.ok && vb.ok {
+                    let mut valido = false;
+                    let mut r = false;
+                    if fc.pred == "eq" { valido = true; r = va.val == vb.val; }
+                    else if fc.pred == "ne" { valido = true; r = va.val != vb.val; }
+                    else if fc.pred == "lt" { valido = true; r = va.val < vb.val; }
+                    else if fc.pred == "gt" { valido = true; r = va.val > vb.val; }
+                    else if fc.pred == "le" { valido = true; r = va.val <= vb.val; }
+                    else if fc.pred == "ge" { valido = true; r = va.val >= vb.val; }
+                    if valido {
+                        let mut n = 0;
+                        if r { n = 1; }
+                        let mut linea: String = String::nuevo();
+                        linea.push_str("    ");
+                        linea.push_str(t);
+                        linea.push_str(" = boolconst ");
+                        linea.push_str(entero_a_texto(n));
+                        salida.push(linea.to_str());
+                        pvals_set(&mut vs, t, n, true);
+                        cambios = cambios + 1;
+                        li = li + 1;
+                        continue;
+                    }
+                }
+                salida.push(l);
+                li = li + 1;
+                continue;
+            }
+        }
+        if def.ok {
+            let cs = parse_cast(def.rhs);
+            if cs.ok {
+                let t = def.dest;
+                pborra(&mut vs, &mut fs, t);
+                if cs.op == "sitofp_f32" || cs.op == "sitofp_f64" {
+                    let pv = pvalor_entero(&vs, cs.ref);
+                    if pv.ok {
+                        let tipo = if cs.op == "sitofp_f32" { "f32" } else { "f64" };
+                        let mut r: f64 = a_f64_i32(pv.num);
+                        if tipo == "f32" { r = ronda_f32(r); }
+                        let txt = formatea_flotante(r, tipo);
+                        if txt != "" {
+                            let mut linea: String = String::nuevo();
+                            linea.push_str("    ");
+                            linea.push_str(t);
+                            linea.push_str(" = ");
+                            if tipo == "f32" { linea.push_str("fconst "); } else { linea.push_str("dconst "); }
+                            linea.push_str(txt);
+                            salida.push(linea.to_str());
+                            pflts_set(&mut fs, t, tipo, r);
+                            cambios = cambios + 1;
+                            li = li + 1;
+                            continue;
+                        }
+                    }
+                } else if cs.op == "fptosi_f32" || cs.op == "fptosi_f64" {
+                    let tipo = if cs.op == "fptosi_f32" { "f32" } else { "f64" };
+                    let fv = pflotante_ref(&fs, cs.ref, tipo);
+                    if fv.ok && fv.val >= -2147483648.0f64 && fv.val <= 2147483647.0f64 {
+                        let r = a_i32_f64(fv.val);
+                        let mut linea: String = String::nuevo();
+                        linea.push_str("    ");
+                        linea.push_str(t);
+                        linea.push_str(" = const ");
+                        linea.push_str(entero_a_texto(r));
+                        salida.push(linea.to_str());
+                        pvals_set(&mut vs, t, r, false);
+                        cambios = cambios + 1;
+                        li = li + 1;
+                        continue;
+                    }
+                } else if cs.op == "fpext" {
+                    let fv = pflotante_ref(&fs, cs.ref, "f32");
+                    if fv.ok {
+                        let txt = formatea_flotante(fv.val, "f64");
+                        if txt != "" {
+                            let mut linea: String = String::nuevo();
+                            linea.push_str("    ");
+                            linea.push_str(t);
+                            linea.push_str(" = dconst ");
+                            linea.push_str(txt);
+                            salida.push(linea.to_str());
+                            pflts_set(&mut fs, t, "f64", fv.val);
+                            cambios = cambios + 1;
+                            li = li + 1;
+                            continue;
+                        }
+                    }
+                } else if cs.op == "fptrunc" {
+                    let fv = pflotante_ref(&fs, cs.ref, "f64");
+                    if fv.ok {
+                        let r = ronda_f32(fv.val);
+                        let txt = formatea_flotante(r, "f32");
+                        if txt != "" {
+                            let mut linea: String = String::nuevo();
+                            linea.push_str("    ");
+                            linea.push_str(t);
+                            linea.push_str(" = fconst ");
+                            linea.push_str(txt);
+                            salida.push(linea.to_str());
+                            pflts_set(&mut fs, t, "f32", r);
+                            cambios = cambios + 1;
+                            li = li + 1;
+                            continue;
+                        }
+                    }
+                }
+                salida.push(l);
+                li = li + 1;
+                continue;
+            }
+        }
+        if def.ok {
+            let bn = parse_bin(def.rhs);
+            if bn.ok {
+                let t = def.dest;
+                let mut a_ok = false;
+                let mut b_ok = false;
+                let mut av = 0;
+                let mut bv = 0;
+                if bn.op == "&&" || bn.op == "||" {
+                    let pa = pvals_get(&vs, bn.a);
+                    let pb = pvals_get(&vs, bn.b);
+                    if pa.ok && pb.ok && pa.es_bool && pb.es_bool {
+                        a_ok = true; b_ok = true; av = pa.num; bv = pb.num;
+                    }
+                } else {
+                    let pa = pvalor_entero(&vs, bn.a);
+                    let pb = pvalor_entero(&vs, bn.b);
+                    a_ok = pa.ok; b_ok = pb.ok; av = pa.num; bv = pb.num;
+                }
+                pborra(&mut vs, &mut fs, t);
+                if a_ok && b_ok {
+                    let r = eval_bin_i(bn.op, av, bv);
+                    if r.ok {
+                        let mut linea: String = String::nuevo();
+                        linea.push_str("    ");
+                        linea.push_str(t);
+                        linea.push_str(" = ");
+                        if r.es_bool { linea.push_str("boolconst "); } else { linea.push_str("const "); }
+                        linea.push_str(entero_a_texto(r.v));
+                        salida.push(linea.to_str());
+                        pvals_set(&mut vs, t, r.v, r.es_bool);
+                        cambios = cambios + 1;
+                        li = li + 1;
+                        continue;
+                    }
+                }
+                salida.push(l);
+                li = li + 1;
+                continue;
+            }
+        }
+        if def.ok {
+            let t = def.dest;
+            pborra(&mut vs, &mut fs, t);
+        }
+        salida.push(l);
+        li = li + 1;
+    }
+    return Res { texto: une_lineas(&salida), cambios: cambios };
+}
+
+fn alias_idx(de: &Vec<str>, a: &Vec<str>, nombre: str) -> i32 {
+    let mut i = 0;
+    while i < de.len() {
+        if de[i] == nombre { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn alias_set(de: &mut Vec<str>, a: &mut Vec<str>, nom: str, val: str) {
+    let idx = alias_idx(de, a, nom);
+    if idx >= 0 {
+        a.set(idx, val);
+    } else {
+        de.push(nom);
+        a.push(val);
+    }
+}
+
+fn resuelve_alias(de: &Vec<str>, a: &Vec<str>, nombre: str) -> str {
+    let mut actual = nombre;
+    let mut vistos: Vec<str> = Vec<str>::nuevo();
+    let mut siguiendo = true;
+    while siguiendo {
+        if lista_contiene(&vistos, actual) {
+            siguiendo = false;
+        } else {
+            let idx = alias_idx(de, a, actual);
+            if idx < 0 {
+                siguiendo = false;
+            } else {
+                vistos.push(actual);
+                actual = a[idx];
+            }
+        }
+    }
+    return actual;
+}
+
+fn sust_alias_fuera(bl: str, de: &Vec<str>, a: &Vec<str>) -> str {
+    let mut out: String = String::nuevo();
+    let q = comilla_txt();
+    let mut i = 0;
+    let mut en = false;
+    while i < bl.len() {
+        let c = bl.char_at(i);
+        if en {
+            out.push_str(c);
+            if c == q { en = false; }
+            i = i + 1;
+        } else if c == q {
+            en = true;
+            out.push_str(c);
+            i = i + 1;
+        } else if c == "%" && i + 2 < bl.len() && bl.char_at(i + 1) == "t" && es_digito_c(bl.char_at(i + 2)) {
+            let mut j = i + 2;
+            while j < bl.len() && es_digito_c(bl.char_at(j)) { j = j + 1; }
+            let tok = trozo(bl, i, j - i);
+            out.push_str(resuelve_alias(de, a, tok));
+            i = j;
+        } else {
+            out.push_str(c);
+            i = i + 1;
+        }
+    }
+    return out.to_str();
+}
+
+fn clave_constante(op: str, valor: str) -> str {
+    let v = recorta(valor);
+    if op == "const" || op == "boolconst" {
+        if es_entero_simple(v) {
+            let mut s: String = String::nuevo();
+            s.push_str("i|");
+            s.push_str(op);
+            s.push_str("|");
+            s.push_str(entero_a_texto(entero_simple(v)));
+            return s.to_str();
+        }
+    } else if op == "fconst" || op == "dconst" {
+        if es_float_lit(v) {
+            let mut x = parse_float(v);
+            if op == "fconst" { x = ronda_f32(x); }
+            let tipo = if op == "fconst" { "f32" } else { "f64" };
+            let txt = formatea_flotante(x, tipo);
+            if txt != "" {
+                let mut s: String = String::nuevo();
+                s.push_str("f|");
+                s.push_str(op);
+                s.push_str("|");
+                s.push_str(txt);
+                return s.to_str();
+            }
+        }
+    }
+    let mut s: String = String::nuevo();
+    s.push_str("s|");
+    s.push_str(op);
+    s.push_str("|");
+    s.push_str(v);
+    return s.to_str();
+}
+
+struct MapaC {
+    nom: Vec<str>, clave: Vec<str>, texto: Vec<str>
+}
+
+fn mapac_nuevo() -> MapaC {
+    return MapaC { nom: Vec<str>::nuevo(), clave: Vec<str>::nuevo(), texto: Vec<str>::nuevo() };
+}
+
+fn mapac_set(m: &mut MapaC, nom: str, clave: str, texto: str) {
+    let mut i = 0;
+    while i < m.nom.len() {
+        if m.nom[i] == nom {
+            m.clave.set(i, clave);
+            m.texto.set(i, texto);
+            return;
+        }
+        i = i + 1;
+    }
+    m.nom.push(nom);
+    m.clave.push(clave);
+    m.texto.push(texto);
+}
+
+fn mapac_idx(m: &MapaC, nom: str) -> i32 {
+    let mut i = 0;
+    while i < m.nom.len() {
+        if m.nom[i] == nom { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn mapac_get_clave(m: &MapaC, nom: str) -> str {
+    let i = mapac_idx(m, nom);
+    if i < 0 { return ""; }
+    return m.clave[i];
+}
+
+fn mapac_get_texto(m: &MapaC, nom: str) -> str {
+    let i = mapac_idx(m, nom);
+    if i < 0 { return ""; }
+    return m.texto[i];
+}
+
+struct FirmaLine { ok: bool, indent: str, nombre: str, resto: str }
+
+fn parse_firma_fn_linea(bl: str) -> FirmaLine {
+    let mut i = 0;
+    while i < bl.len() && es_espacio_c(bl.char_at(i)) { i = i + 1; }
+    let indent = trozo(bl, 0, i);
+    if i + 9 > bl.len() || trozo(bl, i, 9) != "firma_fn " { return FirmaLine { ok: false, indent: "", nombre: "", resto: "" }; }
+    let mut j = i + 9;
+    let ini = j;
+    while j < bl.len() && es_word_c(bl.char_at(j)) { j = j + 1; }
+    if j == ini || j >= bl.len() || bl.char_at(j) != ":" {
+        return FirmaLine { ok: false, indent: "", nombre: "", resto: "" };
+    }
+    let nombre = trozo(bl, ini, j - ini);
+    let resto = trozo(bl, j + 1, bl.len() - j - 1);
+    return FirmaLine { ok: true, indent: indent, nombre: nombre, resto: resto };
+}
+
+fn quita_pct_inicial(s: str) -> str {
+    let mut i = 0;
+    while i < s.len() && s.char_at(i) == "%" { i = i + 1; }
+    return trozo(s, i, s.len() - i);
+}
+
+fn propaga_alias_ssa(texto: str) -> Res {
+    let lineas = splitlines_py(texto);
+    let mut salida: Vec<str> = Vec<str>::nuevo();
+    let mut cambios = 0;
+    let mut i = 0;
+    while i < lineas.len() {
+        let l = lineas[i];
+        if !recorta(l).starts_with("fn ") {
+            salida.push(l);
+            i = i + 1;
+            continue;
+        }
+        let mut fin = i;
+        while fin < lineas.len() && recorta(lineas[fin]) != "}" { fin = fin + 1; }
+        let mut bloque: Vec<str> = Vec<str>::nuevo();
+        let mut bi = i;
+        let lim = if fin < lineas.len() { fin + 1 } else { lineas.len() };
+        while bi < lim { bloque.push(lineas[bi]); bi = bi + 1; }
+        let nbl = bloque.len();
+        let mut alias_de: Vec<str> = Vec<str>::nuevo();
+        let mut alias_a: Vec<str> = Vec<str>::nuevo();
+        let mut cmap = mapac_nuevo();
+        let mut elim: Vec<i32> = Vec<i32>::nuevo();
+        let mut idx = 1;
+        while idx < nbl - 1 {
+            let bl = bloque[idx];
+            let def = parse_def(bl);
+            if def.ok && (def.rhs.starts_with("const ") || def.rhs.starts_with("boolconst ") || def.rhs.starts_with("fconst ") || def.rhs.starts_with("dconst ")) {
+                let mut op = "";
+                let mut valor = "";
+                if def.rhs.starts_with("const ") {
+                    op = "const";
+                    valor = recorta(trozo(def.rhs, 6, def.rhs.len() - 6));
+                } else if def.rhs.starts_with("boolconst ") {
+                    op = "boolconst";
+                    valor = recorta(trozo(def.rhs, 10, def.rhs.len() - 10));
+                } else if def.rhs.starts_with("fconst ") {
+                    op = "fconst";
+                    valor = recorta(trozo(def.rhs, 7, def.rhs.len() - 7));
+                } else {
+                    op = "dconst";
+                    valor = recorta(trozo(def.rhs, 7, def.rhs.len() - 7));
+                }
+                if valor.len() > 0 {
+                    let clave = clave_constante(op, valor);
+                    let mut txt: String = String::nuevo();
+                    txt.push_str(op);
+                    txt.push_str(" ");
+                    txt.push_str(valor);
+                    mapac_set(&mut cmap, def.dest, clave, txt.to_str());
+                }
+            }
+            if def.ok && def.rhs.starts_with("alias ") {
+                let origen = recorta(trozo(def.rhs, 6, def.rhs.len() - 6));
+                if es_palabra_pct(origen) && def.dest != origen {
+                    alias_set(&mut alias_de, &mut alias_a, def.dest, origen);
+                    elim.push(idx);
+                }
+            }
+            idx = idx + 1;
+        }
+        let mut cambio_phi = true;
+        while cambio_phi {
+            cambio_phi = false;
+            idx = 1;
+            while idx < nbl - 1 {
+                if !lista_i_contiene_p(&elim, idx) {
+                    let bl = bloque[idx];
+                    let def = parse_def(bl);
+                    if def.ok && def.rhs.starts_with("phi ") {
+                        let r2 = recorta(trozo(def.rhs, 4, def.rhs.len() - 4));
+                        let sp = r2.index_of(" ");
+                        if sp > 0 {
+                            let cola = recorta(trozo(r2, sp + 1, r2.len() - sp - 1));
+                            if cola.len() > 0 {
+                                let pares = cola.split(",");
+                                let mut entradas: Vec<str> = Vec<str>::nuevo();
+                                let mut ok_ent = true;
+                                let mut pi = 0;
+                                while pi < pares.len() {
+                                    let par = recorta(pares[pi]);
+                                    let cp = par.index_of(":");
+                                    if cp < 0 {
+                                        ok_ent = false;
+                                    } else {
+                                        let valor = recorta(trozo(par, cp + 1, par.len() - cp - 1));
+                                        if valor.len() == 0 {
+                                            ok_ent = false;
+                                        } else if ok_ent {
+                                            entradas.push(resuelve_alias(&alias_de, &alias_a, valor));
+                                        }
+                                    }
+                                    pi = pi + 1;
+                                }
+                                if ok_ent && entradas.len() > 0 {
+                                    let mut iguales = true;
+                                    let mut ei = 1;
+                                    while ei < entradas.len() {
+                                        if entradas[ei] != entradas[0] { iguales = false; }
+                                        ei = ei + 1;
+                                    }
+                                    if iguales {
+                                        let valor = entradas[0];
+                                        if valor != def.dest {
+                                            alias_set(&mut alias_de, &mut alias_a, def.dest, valor);
+                                            elim.push(idx);
+                                            cambio_phi = true;
+                                        }
+                                    } else {
+                                        let mut claves_ok = true;
+                                        let primera = mapac_get_clave(&cmap, entradas[0]);
+                                        if primera == "" { claves_ok = false; }
+                                        ei = 0;
+                                        while ei < entradas.len() {
+                                            let k = mapac_get_clave(&cmap, entradas[ei]);
+                                            if k == "" || k != primera { claves_ok = false; }
+                                            ei = ei + 1;
+                                        }
+                                        if claves_ok {
+                                            let txt_phi = mapac_get_texto(&cmap, entradas[0]);
+                                            let mut sa = 0;
+                                            while sa < bl.len() && es_espacio_c(bl.char_at(sa)) { sa = sa + 1; }
+                                            let sangria = trozo(bl, 0, sa);
+                                            let mut nueva: String = String::nuevo();
+                                            nueva.push_str(sangria);
+                                            nueva.push_str(def.dest);
+                                            nueva.push_str(" = ");
+                                            nueva.push_str(txt_phi);
+                                            bloque.set(idx, nueva.to_str());
+                                            mapac_set(&mut cmap, def.dest, primera, txt_phi);
+                                            cambios = cambios + 1;
+                                            cambio_phi = true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                idx = idx + 1;
+            }
+        }
+        let mut vistas: Vec<str> = Vec<str>::nuevo();
+        salida.push(bloque[0]);
+        idx = 1;
+        while idx < nbl - 1 {
+            let mut bl = bloque[idx];
+            if lista_i_contiene_p(&elim, idx) {
+                cambios = cambios + 1;
+            } else {
+                let mf = parse_firma_fn_linea(bl);
+                if mf.ok {
+                    let clave = concat2("%", mf.nombre);
+                    let mut nombre = mf.nombre;
+                    if alias_idx(&alias_de, &alias_a, clave) >= 0 {
+                        nombre = quita_pct_inicial(resuelve_alias(&alias_de, &alias_a, clave));
+                    }
+                    if !lista_contiene(&vistas, nombre) {
+                        vistas.push(nombre);
+                        let mut linea: String = String::nuevo();
+                        linea.push_str(mf.indent);
+                        linea.push_str("firma_fn ");
+                        linea.push_str(nombre);
+                        linea.push_str(":");
+                        linea.push_str(mf.resto);
+                        salida.push(linea.to_str());
+                    }
+                } else {
+                    if alias_de.len() > 0 {
+                        bl = sust_alias_fuera(bl, &alias_de, &alias_a);
+                    }
+                    salida.push(bl);
+                }
+            }
+            idx = idx + 1;
+        }
+        if fin < lineas.len() { salida.push(lineas[fin]); }
+        i = fin + 1;
+    }
+    return Res { texto: une_lineas(&salida), cambios: cambios };
+}
+
+fn lista_i_contiene_p(v: &Vec<i32>, x: i32) -> bool {
+    let mut i = 0;
+    while i < v.len() {
+        if v[i] == x { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn recolecta_temps(linea: str, usados: &mut Vec<str>) {
+    let mut i = 0;
+    while i < linea.len() {
+        if linea.char_at(i) == "%" && i + 2 < linea.len() && linea.char_at(i + 1) == "t" && es_digito_c(linea.char_at(i + 2)) {
+            let mut j = i + 2;
+            while j < linea.len() && es_digito_c(linea.char_at(j)) { j = j + 1; }
+            let tok = trozo(linea, i, j - i);
+            if !lista_contiene(usados, tok) { usados.push(tok); }
+            i = j;
+        } else {
+            i = i + 1;
+        }
+    }
+}
+
+fn primer_token(s: str) -> str {
+    let mut i = 0;
+    while i < s.len() && !es_espacio_c(s.char_at(i)) { i = i + 1; }
+    return trozo(s, 0, i);
+}
+
+fn firma_fn_nombre_sb(sb: str) -> str {
+    if !sb.starts_with("firma_fn") { return ""; }
+    let mut i = 8;
+    if i >= sb.len() || !es_espacio_c(sb.char_at(i)) { return ""; }
+    while i < sb.len() && es_espacio_c(sb.char_at(i)) { i = i + 1; }
+    let ini = i;
+    while i < sb.len() && es_word_c(sb.char_at(i)) { i = i + 1; }
+    if i == ini || i >= sb.len() || sb.char_at(i) != ":" { return ""; }
+    return trozo(sb, ini, i - ini);
+}
+
+fn opt_ef_descartables(e: &ver_VefMapa) -> Vec<str> {
+    let mut seguras: Vec<str> = Vec<str>::nuevo();
+    let mut cambio = true;
+    while cambio {
+        cambio = false;
+        let mut i = 0;
+        while i < e.nom.len() {
+            let nom = e.nom[i];
+            if lista_contiene(&seguras, nom) { i = i + 1; continue; }
+            let mut ok = e.pura[i] == 1 && recorta(e.escr[i]) == ""
+                && e.arit[i] == 0 && e.ind[i] == 0 && e.io[i] == 0
+                && e.ent[i] == 0 && e.pan[i] == 0 && e.gpu[i] == 0
+                && e.lli[i] == 0 && e.bw[i] == 0;
+            if ok {
+                let llas = ver_vef_csv_tokens(e.lla[i]);
+                let mut k = 0;
+                while k < llas.len() && ok {
+                    let c = llas[k];
+                    if c == "println" || c == "lee" || c == "argv" {
+                        ok = false;
+                    } else if !lista_contiene(&seguras, c) {
+                        ok = false;
+                    }
+                    k = k + 1;
+                }
+            }
+            if ok {
+                seguras.push(nom);
+                cambio = true;
+            }
+            i = i + 1;
+        }
+    }
+    return seguras;
+}
+
+fn opt_ef_es_arit_panico(op: str) -> bool {
+    if op == "+" || op == "-" || op == "*" || op == "/" || op == "%" { return true; }
+    if op == "<<" || op == ">>" || op == "add" || op == "sub" || op == "mul" { return true; }
+    if op == "div" || op == "mod" || op == "shl" || op == "ashr" { return true; }
+    if op == "cast" || op == "cast_i32_f32" || op == "cast_i32_f64" { return true; }
+    if op == "cast_f32_i32" || op == "cast_f64_i32" || op == "cast_f32_f64" { return true; }
+    if op == "cast_f64_f32" || op == "sitofp_f32" || op == "sitofp_f64" { return true; }
+    if op == "fptosi_f32" || op == "fptosi_f64" || op == "fpext" { return true; }
+    if op == "fptrunc" || op == "bitcast" { return true; }
+    if op == "fadd" || op == "fsub" || op == "fmul" || op == "fdiv" { return true; }
+    if op == "dadd" || op == "dsub" || op == "dmul" || op == "ddiv" { return true; }
+    if op == "fneg" || op == "dneg" || op == "f+" || op == "f-" { return true; }
+    if op == "f*" || op == "f/" || op == "d+" || op == "d-" || op == "d*" || op == "d/" { return true; }
+    return false;
+}
+
+fn nombre_fn_cab(s: str) -> str {
+    if !s.starts_with("fn ") { return ""; }
+    let mut i = 3;
+    while i < s.len() && es_espacio_c(s.char_at(i)) { i = i + 1; }
+    let ini = i;
+    while i < s.len() && es_word_c(s.char_at(i)) { i = i + 1; }
+    if i == ini { return ""; }
+    return trozo(s, ini, i - ini);
+}
+
+fn elimina_muertos_ssa_base(texto: str, con_ef: bool, ef: &ver_VefMapa) -> Res {
+    let mut descartables: Vec<str> = Vec<str>::nuevo();
+    let mut panico: Vec<str> = Vec<str>::nuevo();
+    if con_ef {
+        descartables = opt_ef_descartables(ef);
+        let mut pi = 0;
+        while pi < ef.nom.len() {
+            if ef.arit[pi] == 1 { panico.push(ef.nom[pi]); }
+            pi = pi + 1;
+        }
+    }
+    let lineas = splitlines_py(texto);
+    let mut salida: Vec<str> = Vec<str>::nuevo();
+    let mut cambios = 0;
+    let mut i = 0;
+    while i < lineas.len() {
+        let l = lineas[i];
+        let s = recorta(l);
+        if !s.starts_with("fn ") {
+            salida.push(l);
+            i = i + 1;
+            continue;
+        }
+        let actual_fn = nombre_fn_cab(s);
+        let mut j = i + 1;
+        let mut cuerpo: Vec<str> = Vec<str>::nuevo();
+        while j < lineas.len() && recorta(lineas[j]) != "}" {
+            cuerpo.push(lineas[j]);
+            j = j + 1;
+        }
+        let mut eliminados: Vec<str> = Vec<str>::nuevo();
+        let mut seguir = true;
+        while seguir {
+            let mut usados: Vec<str> = Vec<str>::nuevo();
+            let mut ci = 0;
+            while ci < cuerpo.len() {
+                let bl = cuerpo[ci];
+                let sb = recorta(bl);
+                let def = parse_def(bl);
+                let resto = if def.ok { def.rhs } else { sb };
+                let limpio = quita_cadenas(resto);
+                recolecta_temps(limpio, &mut usados);
+                ci = ci + 1;
+            }
+            let mut a_quitar: Vec<i32> = Vec<i32>::nuevo();
+            ci = 0;
+            while ci < cuerpo.len() {
+                let bl = cuerpo[ci];
+                let def = parse_def(bl);
+                let mut tratado = false;
+                if def.ok && def.rhs.len() > 0 {
+                    tratado = true;
+                    let dest = def.dest;
+                    if !lista_contiene(&usados, dest) {
+                        let op = primer_token(def.rhs);
+                        let mut op_base = op;
+                        if op.len() > 1 && (op.char_at(0) == "-" || op.char_at(0) == "!" || op.char_at(0) == "~") {
+                            op_base = trozo(op, 0, 1);
+                        }
+                        if es_op_pura(op_base) {
+                            let mut conserva = false;
+                            if con_ef && opt_ef_es_arit_panico(op_base) {
+                                if ver_vef_idx(ef, actual_fn) < 0 || lista_contiene(&panico, actual_fn) {
+                                    conserva = true;
+                                }
+                            }
+                            if !conserva {
+                                a_quitar.push(ci);
+                                if !lista_contiene(&eliminados, dest) { eliminados.push(dest); }
+                            }
+                        } else if op_base == "call" {
+                            let cl = parse_call_linea(bl);
+                            if cl.ok && lista_contiene(&descartables, cl.callee) {
+                                a_quitar.push(ci);
+                                if !lista_contiene(&eliminados, dest) { eliminados.push(dest); }
+                            }
+                        }
+                    }
+                }
+                if !tratado && !def.ok {
+                    let cl = parse_call_linea(bl);
+                    if cl.ok && cl.dest == "" && lista_contiene(&descartables, cl.callee) {
+                        a_quitar.push(ci);
+                    }
+                }
+                ci = ci + 1;
+            }
+            if a_quitar.len() == 0 {
+                seguir = false;
+            } else {
+                cambios = cambios + a_quitar.len();
+                let mut nuevo: Vec<str> = Vec<str>::nuevo();
+                ci = 0;
+                while ci < cuerpo.len() {
+                    if !lista_i_contiene_p(&a_quitar, ci) { nuevo.push(cuerpo[ci]); }
+                    ci = ci + 1;
+                }
+                cuerpo = nuevo;
+            }
+        }
+        let mut limpio: Vec<str> = Vec<str>::nuevo();
+        let mut ci = 0;
+        while ci < cuerpo.len() {
+            let bl = cuerpo[ci];
+            let sb = recorta(bl);
+            let fnom = firma_fn_nombre_sb(sb);
+            if fnom != "" && lista_contiene(&eliminados, concat2("%", fnom)) {
+                cambios = cambios + 1;
+            } else {
+                limpio.push(bl);
+            }
+            ci = ci + 1;
+        }
+        salida.push(l);
+        ci = 0;
+        while ci < limpio.len() { salida.push(limpio[ci]); ci = ci + 1; }
+        if j < lineas.len() { salida.push(lineas[j]); }
+        i = j + 1;
+    }
+    return Res { texto: une_lineas(&salida), cambios: cambios };
+}
+
+fn elimina_muertos_ssa(texto: str) -> Res {
+    let ef = ver_vef_nuevo();
+    return elimina_muertos_ssa_base(texto, false, &ef);
+}
+
+fn elimina_muertos_ssa_ef(texto: str, efectos_txt: str) -> Res {
+    let mut ef = ver_vef_carga(efectos_txt);
+    ver_vef_cierra(&mut ef);
+    return elimina_muertos_ssa_base(texto, true, &ef);
+}
+
+struct ConstExact { ok: bool, dest: str, val: i32 }
+
+fn parse_const_exact(s: str) -> ConstExact {
+    if s.len() < 13 || !s.starts_with("%t") { return ConstExact { ok: false, dest: "", val: 0 }; }
+    let mut j = 2;
+    if j >= s.len() || !es_digito_c(s.char_at(j)) { return ConstExact { ok: false, dest: "", val: 0 }; }
+    while j < s.len() && es_digito_c(s.char_at(j)) { j = j + 1; }
+    if j + 9 > s.len() { return ConstExact { ok: false, dest: "", val: 0 }; }
+    if trozo(s, j, 9) != " = const " { return ConstExact { ok: false, dest: "", val: 0 }; }
+    let val = trozo(s, j + 9, s.len() - j - 9);
+    if !es_entero_simple(val) { return ConstExact { ok: false, dest: "", val: 0 }; }
+    return ConstExact { ok: true, dest: trozo(s, 0, j), val: entero_simple(val) };
+}
+
+struct BExact { ok: bool, dest: str, op: str, a: str, b: str }
+
+fn valid_op_ia(tok: str) -> bool {
+    return es_entero_simple(tok) || es_palabra_pct(tok);
+}
+
+fn parse_bin_exact(s: str) -> BExact {
+    if s.len() < 10 || !s.starts_with("%t") { return BExact { ok: false, dest: "", op: "", a: "", b: "" }; }
+    let mut j = 2;
+    if j >= s.len() || !es_digito_c(s.char_at(j)) { return BExact { ok: false, dest: "", op: "", a: "", b: "" }; }
+    while j < s.len() && es_digito_c(s.char_at(j)) { j = j + 1; }
+    if j + 3 > s.len() || trozo(s, j, 3) != " = " { return BExact { ok: false, dest: "", op: "", a: "", b: "" }; }
+    let dest = trozo(s, 0, j);
+    let mut i = j + 3;
+    let oi = i;
+    while i < s.len() && s.char_at(i) != " " { i = i + 1; }
+    if i == oi || i >= s.len() { return BExact { ok: false, dest: "", op: "", a: "", b: "" }; }
+    let op = trozo(s, oi, i - oi);
+    i = i + 1;
+    let ai = i;
+    while i < s.len() && s.char_at(i) != "," { i = i + 1; }
+    if i == ai || i + 1 >= s.len() || s.char_at(i) != "," || s.char_at(i + 1) != " " {
+        return BExact { ok: false, dest: "", op: "", a: "", b: "" };
+    }
+    let a = trozo(s, ai, i - ai);
+    let b = trozo(s, i + 2, s.len() - i - 2);
+    if !valid_op_ia(a) || !valid_op_ia(b) { return BExact { ok: false, dest: "", op: "", a: "", b: "" }; }
+    return BExact { ok: true, dest: dest, op: op, a: a, b: b };
+}
+
+fn alias_o_const_ia(dest: str, ref: str) -> str {
+    let mut s: String = String::nuevo();
+    s.push_str("    ");
+    s.push_str(dest);
+    if es_palabra_pct(ref) {
+        s.push_str(" = alias ");
+    } else {
+        s.push_str(" = const ");
+    }
+    s.push_str(ref);
+    return s.to_str();
+}
+
+fn aplica_egraph_ssa(texto: str) -> Res {
+    let mut vs = pvals_nuevo();
+    let lineas = splitlines_py(texto);
+    let mut salida: Vec<str> = Vec<str>::nuevo();
+    let mut cambios = 0;
+    let mut i = 0;
+    while i < lineas.len() {
+        let l = lineas[i];
+        let s = recorta(l);
+        if s.starts_with("fn ") || s == "}" || s.ends_with(":") {
+            while vs.nom.len() > 0 {
+                vs.nom.remove(vs.nom.len() - 1);
+                vs.num.remove(vs.num.len() - 1);
+                vs.es_b.remove(vs.es_b.len() - 1);
+            }
+            salida.push(l);
+            i = i + 1;
+            continue;
+        }
+        let ce = parse_const_exact(s);
+        if ce.ok {
+            pvals_set(&mut vs, ce.dest, ce.val, false);
+            salida.push(l);
+            i = i + 1;
+            continue;
+        }
+        let bn = parse_bin_exact(s);
+        if bn.ok {
+            let mut va = PVal { ok: false, num: 0, es_bool: false };
+            let mut vb = PVal { ok: false, num: 0, es_bool: false };
+            if es_entero_simple(bn.a) { va = PVal { ok: true, num: entero_simple(bn.a), es_bool: false }; } else { va = pvals_get(&vs, bn.a); }
+            if es_entero_simple(bn.b) { vb = PVal { ok: true, num: entero_simple(bn.b), es_bool: false }; } else { vb = pvals_get(&vs, bn.b); }
+            let mut hecho = false;
+            if bn.op == "+" && vb.ok && vb.num == 0 {
+                salida.push(alias_o_const_ia(bn.dest, bn.a));
+                hecho = true;
+            } else if bn.op == "+" && va.ok && va.num == 0 {
+                salida.push(alias_o_const_ia(bn.dest, bn.b));
+                hecho = true;
+            } else if bn.op == "*" && ((vb.ok && vb.num == 0) || (va.ok && va.num == 0)) {
+                salida.push(concat2(concat2("    ", bn.dest), " = const 0"));
+                hecho = true;
+            } else if bn.op == "*" && vb.ok && vb.num == 1 {
+                salida.push(alias_o_const_ia(bn.dest, bn.a));
+                hecho = true;
+            } else if bn.op == "*" && va.ok && va.num == 1 {
+                salida.push(alias_o_const_ia(bn.dest, bn.b));
+                hecho = true;
+            } else if bn.op == "-" && vb.ok && vb.num == 0 {
+                salida.push(alias_o_const_ia(bn.dest, bn.a));
+                hecho = true;
+            }
+            if hecho {
+                cambios = cambios + 1;
+                i = i + 1;
+                continue;
+            }
+        }
+        salida.push(l);
+        i = i + 1;
+    }
+    return Res { texto: une_lineas(&salida), cambios: cambios };
+}
+
+fn ia_val(tok: str, cv: &PVals) -> PVal {
+    if es_entero_simple(tok) { return PVal { ok: true, num: entero_simple(tok), es_bool: false }; }
+    return pvals_get(cv, tok);
+}
+
+fn aplica_ia_ssa(texto: str) -> Res {
+    let mut cv = pvals_nuevo();
+    let lineas = splitlines_py(texto);
+    let mut salida: Vec<str> = Vec<str>::nuevo();
+    let mut cambios = 0;
+    let mut i = 0;
+    while i < lineas.len() {
+        let l = lineas[i];
+        let s = recorta(l);
+        if s.starts_with("fn ") || s == "}" || s.ends_with(":") {
+            while cv.nom.len() > 0 {
+                cv.nom.remove(cv.nom.len() - 1);
+                cv.num.remove(cv.num.len() - 1);
+                cv.es_b.remove(cv.es_b.len() - 1);
+            }
+            salida.push(l);
+            i = i + 1;
+            continue;
+        }
+        let ce = parse_const_exact(s);
+        if ce.ok {
+            pvals_set(&mut cv, ce.dest, ce.val, false);
+            salida.push(l);
+            i = i + 1;
+            continue;
+        }
+        let bn = parse_bin_exact(s);
+        if bn.ok && (bn.op == "+" || bn.op == "-" || bn.op == "*" || bn.op == "/" || bn.op == "%") {
+            let a_var = es_palabra_pct(bn.a);
+            let b_var = es_palabra_pct(bn.b);
+            let va = ia_val(bn.a, &cv);
+            let vb = ia_val(bn.b, &cv);
+            let mut hecho = false;
+            if a_var && bn.a == bn.b && bn.op == "-" {
+                salida.push(concat2(concat2("    ", bn.dest), " = const 0"));
+                hecho = true;
+            }
+            if !hecho && a_var && vb.ok {
+                if (bn.op == "+" && vb.num == 0) || (bn.op == "*" && vb.num == 1) || (bn.op == "-" && vb.num == 0) || (bn.op == "/" && vb.num == 1) {
+                    salida.push(alias_o_const_ia(bn.dest, bn.a));
+                    hecho = true;
+                } else if (bn.op == "*" && vb.num == 0) || (bn.op == "%" && vb.num == 1) {
+                    salida.push(concat2(concat2("    ", bn.dest), " = const 0"));
+                    hecho = true;
+                }
+            }
+            if !hecho && bn.op == "+" && !va.ok && !vb.ok && a_var && b_var && bn.a != bn.b {
+                let mut s2: String = String::nuevo();
+                s2.push_str("    ");
+                s2.push_str(bn.dest);
+                s2.push_str(" = + ");
+                s2.push_str(bn.b);
+                s2.push_str(", ");
+                s2.push_str(bn.a);
+                salida.push(s2.to_str());
+                hecho = true;
+            }
+            if !hecho && bn.op == "*" && !va.ok && !vb.ok && a_var && b_var && bn.a != bn.b {
+                let mut s2: String = String::nuevo();
+                s2.push_str("    ");
+                s2.push_str(bn.dest);
+                s2.push_str(" = * ");
+                s2.push_str(bn.b);
+                s2.push_str(", ");
+                s2.push_str(bn.a);
+                salida.push(s2.to_str());
+                hecho = true;
+            }
+            if !hecho && va.ok && b_var && es_entero_simple(bn.a) {
+                if (bn.op == "+" && va.num == 0) || (bn.op == "*" && va.num == 1) {
+                    salida.push(alias_o_const_ia(bn.dest, bn.b));
+                    hecho = true;
+                } else if bn.op == "*" && va.num == 0 {
+                    salida.push(concat2(concat2("    ", bn.dest), " = const 0"));
+                    hecho = true;
+                }
+            }
+            if hecho {
+                cambios = cambios + 1;
+                i = i + 1;
+                continue;
+            }
+        }
+        salida.push(l);
+        i = i + 1;
+    }
+    return Res { texto: une_lineas(&salida), cambios: cambios };
+}
+
+fn rstrip_ws(s: str) -> str {
+    let mut fin = s.len() - 1;
+    while fin >= 0 && es_espacio_c(s.char_at(fin)) { fin = fin - 1; }
+    return trozo(s, 0, fin + 1);
+}
+
+struct Firma {
+    ok: bool, nombre: str, ret: str, pn: Vec<str>, pt: Vec<str>
+}
+
+fn parse_firma(cab: str) -> Firma {
+    let mut i = 0;
+    while i < cab.len() && es_espacio_c(cab.char_at(i)) { i = i + 1; }
+    if i + 2 > cab.len() || trozo(cab, i, 2) != "fn" {
+        return Firma { ok: false, nombre: "", ret: "", pn: Vec<str>::nuevo(), pt: Vec<str>::nuevo() };
+    }
+    i = i + 2;
+    let w0 = i;
+    while i < cab.len() && es_espacio_c(cab.char_at(i)) { i = i + 1; }
+    if i == w0 { return Firma { ok: false, nombre: "", ret: "", pn: Vec<str>::nuevo(), pt: Vec<str>::nuevo() }; }
+    let ni = i;
+    while i < cab.len() && es_word_c(cab.char_at(i)) { i = i + 1; }
+    if i == ni || i >= cab.len() || cab.char_at(i) != "(" {
+        return Firma { ok: false, nombre: "", ret: "", pn: Vec<str>::nuevo(), pt: Vec<str>::nuevo() };
+    }
+    let nombre = trozo(cab, ni, i - ni);
+    i = i + 1;
+    let pi = i;
+    while i < cab.len() && cab.char_at(i) != ")" { i = i + 1; }
+    if i >= cab.len() { return Firma { ok: false, nombre: "", ret: "", pn: Vec<str>::nuevo(), pt: Vec<str>::nuevo() }; }
+    let params_txt = trozo(cab, pi, i - pi);
+    i = i + 1;
+    while i < cab.len() && es_espacio_c(cab.char_at(i)) { i = i + 1; }
+    if i + 2 > cab.len() || trozo(cab, i, 2) != "->" {
+        return Firma { ok: false, nombre: "", ret: "", pn: Vec<str>::nuevo(), pt: Vec<str>::nuevo() };
+    }
+    i = i + 2;
+    while i < cab.len() && es_espacio_c(cab.char_at(i)) { i = i + 1; }
+    let ri = i;
+    while i < cab.len() && !es_espacio_c(cab.char_at(i)) && cab.char_at(i) != "{" { i = i + 1; }
+    if i == ri { return Firma { ok: false, nombre: "", ret: "", pn: Vec<str>::nuevo(), pt: Vec<str>::nuevo() }; }
+    let ret = trozo(cab, ri, i - ri);
+    while i < cab.len() && es_espacio_c(cab.char_at(i)) { i = i + 1; }
+    if i >= cab.len() || cab.char_at(i) != "{" {
+        return Firma { ok: false, nombre: "", ret: "", pn: Vec<str>::nuevo(), pt: Vec<str>::nuevo() };
+    }
+    let mut pn: Vec<str> = Vec<str>::nuevo();
+    let mut pt: Vec<str> = Vec<str>::nuevo();
+    let ptrim = recorta(params_txt);
+    if ptrim.len() > 0 {
+        let params = ptrim.split(",");
+        let mut k = 0;
+        while k < params.len() {
+            let pp = recorta(params[k]);
+            let cp = pp.index_of(":");
+            if cp < 0 { return Firma { ok: false, nombre: "", ret: "", pn: Vec<str>::nuevo(), pt: Vec<str>::nuevo() }; }
+            pn.push(recorta(trozo(pp, 0, cp)));
+            pt.push(recorta(trozo(pp, cp + 1, pp.len() - cp - 1)));
+            k = k + 1;
+        }
+    }
+    return Firma { ok: true, nombre: nombre, ret: ret, pn: pn, pt: pt };
+}
+
+struct PartesSSA {
+    cabecera: Vec<str>, fn_cab: Vec<str>, ini: Vec<i32>, fin: Vec<i32>, lineas: Vec<str>
+}
+
+fn parte_funciones(texto: str) -> PartesSSA {
+    let ls = splitlines_py(texto);
+    let mut p = PartesSSA { cabecera: Vec<str>::nuevo(), fn_cab: Vec<str>::nuevo(), ini: Vec<i32>::nuevo(), fin: Vec<i32>::nuevo(), lineas: Vec<str>::nuevo() };
+    let mut en = false;
+    let mut cab_actual = "";
+    let mut ini_actual = 0;
+    let mut i = 0;
+    while i < ls.len() {
+        let l = ls[i];
+        let s = recorta(l);
+        if !en {
+            if s.starts_with("fn ") {
+                en = true;
+                cab_actual = l;
+                ini_actual = p.lineas.len();
+            } else {
+                p.cabecera.push(l);
+            }
+        } else {
+            if s == "}" {
+                p.fn_cab.push(cab_actual);
+                p.ini.push(ini_actual);
+                p.fin.push(p.lineas.len());
+                en = false;
+            } else {
+                p.lineas.push(l);
+            }
+        }
+        i = i + 1;
+    }
+    if en {
+        p.fn_cab.push(cab_actual);
+        p.ini.push(ini_actual);
+        p.fin.push(p.lineas.len());
+    }
+    return p;
+}
+
+fn busca_fn(p: &PartesSSA, nombre: str) -> i32 {
+    let mut i = 0;
+    while i < p.fn_cab.len() {
+        let f = parse_firma(p.fn_cab[i]);
+        if f.ok && f.nombre == nombre { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn recolecta_llamadas(s: str, out: &mut Vec<str>) {
+    let mut i = 0;
+    while i < s.len() {
+        let mut m = false;
+        if i + 4 <= s.len() && trozo(s, i, 4) == "call" {
+            let ok_prev = i == 0 || !es_word_c(s.char_at(i - 1));
+            if ok_prev {
+                let mut j = i + 4;
+                let w0 = j;
+                while j < s.len() && es_espacio_c(s.char_at(j)) { j = j + 1; }
+                if j > w0 && j < s.len() && es_word_c(s.char_at(j)) {
+                    let ni = j;
+                    while j < s.len() && es_word_c(s.char_at(j)) { j = j + 1; }
+                    if j < s.len() && s.char_at(j) == "(" {
+                        let nom = trozo(s, ni, j - ni);
+                        if !lista_contiene(out, nom) { out.push(nom); }
+                        i = j + 1;
+                        m = true;
+                    }
+                }
+            }
+        }
+        if !m { i = i + 1; }
+    }
+}
+
+fn llamadas_de(p: &PartesSSA, nombre: str) -> Vec<str> {
+    let mut out: Vec<str> = Vec<str>::nuevo();
+    let idx = busca_fn(p, nombre);
+    if idx < 0 { return out; }
+    let mut i = p.ini[idx];
+    while i < p.fin[idx] {
+        recolecta_llamadas(p.lineas[i], &mut out);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn recursiva_desde(p: &PartesSSA, n: str, pila: &Vec<str>) -> bool {
+    if lista_contiene(pila, n) { return true; }
+    let mut nueva: Vec<str> = Vec<str>::nuevo();
+    let mut k = 0;
+    while k < pila.len() { nueva.push(pila[k]); k = k + 1; }
+    nueva.push(n);
+    let cs = llamadas_de(p, n);
+    k = 0;
+    while k < cs.len() {
+        let c = cs[k];
+        if busca_fn(p, c) >= 0 {
+            if recursiva_desde(p, c, &nueva) { return true; }
+        }
+        k = k + 1;
+    }
+    return false;
+}
+
+fn es_funcion_fragil(p: &PartesSSA, idx: i32) -> bool {
+    let f = parse_firma(p.fn_cab[idx]);
+    if !f.ok { return true; }
+    if f.nombre == "main" { return true; }
+    let mut i = p.ini[idx];
+    let mut rets = 0;
+    let mut tiene_ret_void = false;
+    let mut ultimo = "";
+    let mut hay_no_vacio = false;
+    while i < p.fin[idx] {
+        let l = p.lineas[i];
+        let s = recorta(l);
+        if s.len() == 0 { i = i + 1; continue; }
+        hay_no_vacio = true;
+        ultimo = s;
+        if s.ends_with(":") { return true; }
+        if s.starts_with("slot") && (s.len() == 4 || !es_word_c(s.char_at(4))) { return true; }
+        if s.starts_with("ret") { rets = rets + 1; }
+        if s.index_of("phi ") >= 0 { tiene_ret_void = true; }
+        i = i + 1;
+    }
+    if rets != 1 { return true; }
+    if !hay_no_vacio || !ultimo.starts_with("ret ") { return true; }
+    if tiene_ret_void { return true; }
+    return false;
+}
+
+fn es_inst_def_ssa(l: str) -> bool {
+    let d = parse_def(l);
+    return d.ok && d.rhs.len() > 0;
+}
+
+fn es_inlinable(p: &PartesSSA, idx: i32) -> bool {
+    let f = parse_firma(p.fn_cab[idx]);
+    if !f.ok || es_funcion_fragil(p, idx) { return false; }
+    let vacia: Vec<str> = Vec<str>::nuevo();
+    if recursiva_desde(p, f.nombre, &vacia) { return false; }
+    let mut cuenta = 0;
+    let mut i = p.ini[idx];
+    while i < p.fin[idx] {
+        let l = p.lineas[i];
+        let s = recorta(l);
+        if s.len() == 0 { i = i + 1; continue; }
+        cuenta = cuenta + 1;
+        if cuenta > 24 { return false; }
+        if !s.starts_with("ret ") && !es_inst_def_ssa(l) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+struct CallL { ok: bool, indent: str, dest: str, callee: str, args: str }
+
+fn parse_call_linea(l: str) -> CallL {
+    let mut i = 0;
+    while i < l.len() && es_espacio_c(l.char_at(i)) { i = i + 1; }
+    let indent = trozo(l, 0, i);
+    let mut dest = "";
+    if i + 2 < l.len() && l.char_at(i) == "%" && l.char_at(i + 1) == "t" && es_digito_c(l.char_at(i + 2)) {
+        let di = i;
+        i = i + 2;
+        while i < l.len() && es_digito_c(l.char_at(i)) { i = i + 1; }
+        dest = trozo(l, di, i - di);
+    }
+    while i < l.len() && es_espacio_c(l.char_at(i)) { i = i + 1; }
+    if i < l.len() && l.char_at(i) == "=" { i = i + 1; }
+    while i < l.len() && es_espacio_c(l.char_at(i)) { i = i + 1; }
+    if i + 4 > l.len() || trozo(l, i, 4) != "call" { return CallL { ok: false, indent: "", dest: "", callee: "", args: "" }; }
+    i = i + 4;
+    let w0 = i;
+    while i < l.len() && es_espacio_c(l.char_at(i)) { i = i + 1; }
+    if i == w0 || i >= l.len() || !es_word_c(l.char_at(i)) { return CallL { ok: false, indent: "", dest: "", callee: "", args: "" }; }
+    let ci = i;
+    while i < l.len() && es_word_c(l.char_at(i)) { i = i + 1; }
+    if i >= l.len() || l.char_at(i) != "(" { return CallL { ok: false, indent: "", dest: "", callee: "", args: "" }; }
+    let callee = trozo(l, ci, i - ci);
+    let ap = i + 1;
+    let mut fin = l.len() - 1;
+    while fin >= ap && es_espacio_c(l.char_at(fin)) { fin = fin - 1; }
+    if fin < ap || l.char_at(fin) != ")" { return CallL { ok: false, indent: "", dest: "", callee: "", args: "" }; }
+    let args = trozo(l, ap, fin - ap);
+    return CallL { ok: true, indent: indent, dest: dest, callee: callee, args: args };
+}
+
+struct RenT { texto: str, cont: i32 }
+
+fn token_es_param(tok: str, params: &Vec<str>) -> bool {
+    let mut i = 0;
+    while i < params.len() {
+        if tok == concat2("%", params[i]) { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn renombra_temps_cuerpo(txt: str, params: &Vec<str>, cont_ini: i32) -> RenT {
+    let q = comilla_txt();
+    let mut out: String = String::nuevo();
+    let mut map_de: Vec<str> = Vec<str>::nuevo();
+    let mut map_a: Vec<str> = Vec<str>::nuevo();
+    let mut cont = cont_ini;
+    let mut i = 0;
+    while i < txt.len() {
+        let c = txt.char_at(i);
+        if c == q {
+            out.push_str(c);
+            i = i + 1;
+            while i < txt.len() {
+                let c2 = txt.char_at(i);
+                out.push_str(c2);
+                if c2 == "\\" && i + 1 < txt.len() {
+                    out.push_str(txt.char_at(i + 1));
+                    i = i + 2;
+                } else if c2 == q {
+                    i = i + 1;
+                    break;
+                } else {
+                    i = i + 1;
+                }
+            }
+        } else if c == "%" && i + 2 < txt.len() && txt.char_at(i + 1) == "t" && es_digito_c(txt.char_at(i + 2)) {
+            let mut j = i + 2;
+            while j < txt.len() && es_digito_c(txt.char_at(j)) { j = j + 1; }
+            let tok = trozo(txt, i, j - i);
+            if token_es_param(tok, params) {
+                out.push_str(tok);
+            } else {
+                let idx = alias_idx(&map_de, &map_a, tok);
+                if idx >= 0 {
+                    out.push_str(map_a[idx]);
+                } else {
+                    let nuevo = concat2("%t", entero_a_texto(cont));
+                    cont = cont + 1;
+                    map_de.push(tok);
+                    map_a.push(nuevo);
+                    out.push_str(nuevo);
+                }
+            }
+            i = j;
+        } else {
+            out.push_str(c);
+            i = i + 1;
+        }
+    }
+    return RenT { texto: out.to_str(), cont: cont };
+}
+
+fn sust_param_fuera(txt: str, p: str, arg: str) -> str {
+    let q = comilla_txt();
+    let mut out: String = String::nuevo();
+    let mut i = 0;
+    let plen = p.len();
+    while i < txt.len() {
+        let c = txt.char_at(i);
+        if c == q {
+            out.push_str(c);
+            i = i + 1;
+            while i < txt.len() {
+                let c2 = txt.char_at(i);
+                out.push_str(c2);
+                if c2 == "\\" && i + 1 < txt.len() {
+                    out.push_str(txt.char_at(i + 1));
+                    i = i + 2;
+                } else if c2 == q {
+                    i = i + 1;
+                    break;
+                } else {
+                    i = i + 1;
+                }
+            }
+        } else if c == "%" && plen > 0 && i + 1 + plen <= txt.len() && trozo(txt, i + 1, plen) == p {
+            let finp = i + 1 + plen;
+            if finp == txt.len() || !es_word_c(txt.char_at(finp)) {
+                out.push_str(arg);
+                i = finp;
+            } else {
+                out.push_str(c);
+                i = i + 1;
+            }
+        } else {
+            out.push_str(c);
+            i = i + 1;
+        }
+    }
+    return out.to_str();
+}
+
+struct RenC { lineas: Vec<str>, cont: i32 }
+
+fn renombra_cuerpo(cuerpo: &Vec<str>, params: &Vec<str>, args: &Vec<str>, indent: str, cont_ini: i32) -> RenC {
+    let texto_c = une_lineas(cuerpo);
+    let rt = renombra_temps_cuerpo(texto_c, params, cont_ini);
+    let mut t = rt.texto;
+    let mut k = 0;
+    while k < params.len() {
+        t = sust_param_fuera(t, params[k], args[k]);
+        k = k + 1;
+    }
+    let ls = splitlines_py(t);
+    let mut out: Vec<str> = Vec<str>::nuevo();
+    k = 0;
+    while k < ls.len() {
+        let mut z: String = String::nuevo();
+        z.push_str(indent);
+        z.push_str(recorta(ls[k]));
+        out.push(z.to_str());
+        k = k + 1;
+    }
+    return RenC { lineas: out, cont: rt.cont };
+}
+
+struct RetL { tipo: str, val: str }
+
+fn clasifica_ret(r: str) -> RetL {
+    if r == "ret void" { return RetL { tipo: "void", val: "" }; }
+    if !r.starts_with("ret") { return RetL { tipo: "none", val: "" }; }
+    let mut i = 3;
+    let w0 = i;
+    while i < r.len() && es_espacio_c(r.char_at(i)) { i = i + 1; }
+    if i == w0 { return RetL { tipo: "none", val: "" }; }
+    let qret = comilla_txt();
+    if i < r.len() && r.char_at(i) == qret {
+        let q0 = i;
+        let mut k = i + 1;
+        let mut ok = true;
+        let mut cerrado = false;
+        while k < r.len() && ok && !cerrado {
+            let c = r.char_at(k);
+            if c == "\\" {
+                if k + 1 >= r.len() { ok = false; k = r.len(); }
+                else { k = k + 2; }
+            } else if c == qret {
+                k = k + 1;
+                cerrado = true;
+                let mut j = k;
+                while j < r.len() && es_espacio_c(r.char_at(j)) { j = j + 1; }
+                if j != r.len() { ok = false; }
+            } else {
+                k = k + 1;
+            }
+        }
+        if ok && cerrado { return RetL { tipo: "str", val: trozo(r, q0, k - q0) }; }
+        return RetL { tipo: "none", val: "" };
+    }
+    let ti = i;
+    while i < r.len() && !es_espacio_c(r.char_at(i)) { i = i + 1; }
+    let tok = trozo(r, ti, i - ti);
+    let mut j = i;
+    while j < r.len() && es_espacio_c(r.char_at(j)) { j = j + 1; }
+    if j != r.len() { return RetL { tipo: "none", val: "" }; }
+    if es_palabra_pct(tok) { return RetL { tipo: "var", val: tok }; }
+    if es_entero_simple(tok) { return RetL { tipo: "int", val: tok }; }
+    if tok == "true" || tok == "false" { return RetL { tipo: "bool", val: tok }; }
+    if es_float_lit(tok) { return RetL { tipo: "float", val: tok }; }
+    return RetL { tipo: "none", val: "" };
+}
+
+fn inline_ssa(texto: str) -> Res {
+    let pp = parte_funciones(texto);
+    let nfn = pp.fn_cab.len();
+    let mut fragiles: Vec<str> = Vec<str>::nuevo();
+    let mut i = 0;
+    while i < nfn {
+        let f = parse_firma(pp.fn_cab[i]);
+        if es_funcion_fragil(&pp, i) && f.ok { fragiles.push(f.nombre); }
+        i = i + 1;
+    }
+    let mut inl: Vec<str> = Vec<str>::nuevo();
+    i = 0;
+    while i < nfn {
+        let f = parse_firma(pp.fn_cab[i]);
+        if !f.ok { i = i + 1; continue; }
+        if lista_contiene(&fragiles, f.nombre) { i = i + 1; continue; }
+        if es_inlinable(&pp, i) { inl.push(f.nombre); }
+        i = i + 1;
+    }
+    if inl.len() == 0 { return Res { texto: texto, cambios: 0 }; }
+    let mut cont = max_temp_texto(texto) + 1;
+    let mut cambios = 0;
+    let mut out_lines: Vec<str> = Vec<str>::nuevo();
+    i = 0;
+    while i < pp.cabecera.len() { out_lines.push(pp.cabecera[i]); i = i + 1; }
+    let mut fi = 0;
+    while fi < nfn {
+        let f_act = parse_firma(pp.fn_cab[fi]);
+        let mut cuerpo: Vec<str> = Vec<str>::nuevo();
+        i = pp.ini[fi];
+        while i < pp.fin[fi] { cuerpo.push(pp.lineas[i]); i = i + 1; }
+        let mut vuelta = 0;
+        while vuelta < 16 {
+            let mut salida: Vec<str> = Vec<str>::nuevo();
+            let mut local = 0;
+            let mut li = 0;
+            while li < cuerpo.len() {
+                let l = cuerpo[li];
+                let cl = parse_call_linea(l);
+                if !cl.ok {
+                    salida.push(l);
+                    li = li + 1;
+                    continue;
+                }
+                if !lista_contiene(&inl, cl.callee) || cl.callee == f_act.nombre {
+                    salida.push(l);
+                    li = li + 1;
+                    continue;
+                }
+                let idxc = busca_fn(&pp, cl.callee);
+                if idxc < 0 {
+                    salida.push(l);
+                    li = li + 1;
+                    continue;
+                }
+                let fcal = parse_firma(pp.fn_cab[idxc]);
+                let mut cuerpo_in: Vec<str> = Vec<str>::nuevo();
+                let mut cj = pp.ini[idxc];
+                while cj < pp.fin[idxc] {
+                    let sl = recorta(pp.lineas[cj]);
+                    if sl.len() > 0 { cuerpo_in.push(sl); }
+                    cj = cj + 1;
+                }
+                let mut args: Vec<str> = Vec<str>::nuevo();
+                if recorta(cl.args).len() > 0 {
+                    let ap = cl.args.split(",");
+                    let mut ak = 0;
+                    while ak < ap.len() { args.push(recorta(ap[ak])); ak = ak + 1; }
+                }
+                if args.len() != fcal.pn.len() {
+                    salida.push(l);
+                    li = li + 1;
+                    continue;
+                }
+                let rc = renombra_cuerpo(&cuerpo_in, &fcal.pn, &args, cl.indent, cont);
+                cont = rc.cont;
+                let copia = rc.lineas;
+                if copia.len() == 0 {
+                    salida.push(l);
+                    li = li + 1;
+                    continue;
+                }
+                let ret_linea = recorta(copia[copia.len() - 1]);
+                if !ret_linea.starts_with("ret") {
+                    salida.push(l);
+                    li = li + 1;
+                    continue;
+                }
+                let rl = clasifica_ret(ret_linea);
+                let dest = cl.dest;
+                if dest == "" && ret_linea != "ret void" {
+                    salida.push(l);
+                    li = li + 1;
+                    continue;
+                }
+                if dest != "" && fcal.ret == "void" {
+                    salida.push(l);
+                    li = li + 1;
+                    continue;
+                }
+                let mut k = 0;
+                let ncpy = copia.len() - 1;
+                if ret_linea == "ret void" {
+                    if fcal.ret != "void" {
+                        salida.push(l);
+                        li = li + 1;
+                        continue;
+                    }
+                    while k < ncpy { salida.push(copia[k]); k = k + 1; }
+                } else if dest != "" && rl.tipo == "var" {
+                    while k < ncpy { salida.push(copia[k]); k = k + 1; }
+                    let mut z: String = String::nuevo();
+                    z.push_str(cl.indent); z.push_str(dest); z.push_str(" = alias "); z.push_str(rl.val);
+                    salida.push(z.to_str());
+                } else if dest != "" && rl.tipo == "int" {
+                    while k < ncpy { salida.push(copia[k]); k = k + 1; }
+                    let mut z: String = String::nuevo();
+                    z.push_str(cl.indent); z.push_str(dest); z.push_str(" = const "); z.push_str(rl.val);
+                    salida.push(z.to_str());
+                } else if dest != "" && rl.tipo == "bool" {
+                    while k < ncpy { salida.push(copia[k]); k = k + 1; }
+                    let mut z: String = String::nuevo();
+                    z.push_str(cl.indent); z.push_str(dest); z.push_str(" = boolconst ");
+                    z.push_str(if rl.val == "true" { "1" } else { "0" });
+                    salida.push(z.to_str());
+                } else if dest != "" && rl.tipo == "float" && (fcal.ret == "f32" || fcal.ret == "f64") {
+                    while k < ncpy { salida.push(copia[k]); k = k + 1; }
+                    let mut z: String = String::nuevo();
+                    z.push_str(cl.indent); z.push_str(dest);
+                    z.push_str(if fcal.ret == "f32" { " = fconst " } else { " = dconst " });
+                    z.push_str(rl.val);
+                    salida.push(z.to_str());
+                } else if dest != "" && rl.tipo == "str" {
+                    while k < ncpy { salida.push(copia[k]); k = k + 1; }
+                    let mut z: String = String::nuevo();
+                    z.push_str(cl.indent); z.push_str(dest); z.push_str(" = const "); z.push_str(rl.val);
+                    salida.push(z.to_str());
+                } else {
+                    salida.push(l);
+                    li = li + 1;
+                    continue;
+                }
+                local = local + 1;
+                cambios = cambios + 1;
+                li = li + 1;
+            }
+            cuerpo = salida;
+            if local == 0 { vuelta = 16; } else { vuelta = vuelta + 1; }
+        }
+        out_lines.push(pp.fn_cab[fi]);
+        i = 0;
+        while i < cuerpo.len() { out_lines.push(cuerpo[i]); i = i + 1; }
+        out_lines.push("}");
+        out_lines.push("");
+        fi = fi + 1;
+    }
+    let joined = une_lineas(&out_lines);
+    return Res { texto: concat2(rstrip_ws(joined), "\n"), cambios: cambios };
+}
+
+fn opt_error_rechazo(codigo: str, msg: str) -> str {
+    let mut z: String = String::nuevo();
+    z.push_str("ERROR|"); z.push_str(codigo); z.push_str("|"); z.push_str(msg);
+    return z.to_str();
+}
+
+fn opt_error_de_diagnostico(d: str) -> str {
+    let a = d.index_of("|");
+    if a < 0 { return opt_error_rechazo("?", d); }
+    let r1 = trozo(d, a + 1, d.len() - a - 1);
+    let b = r1.index_of("|");
+    if b < 0 { return opt_error_rechazo("?", d); }
+    let r2 = trozo(r1, b + 1, r1.len() - b - 1);
+    let c = r2.index_of("|");
+    if c < 0 { return opt_error_rechazo("?", d); }
+    return opt_error_rechazo(trozo(r2, 0, c), trozo(r2, c + 1, r2.len() - c - 1));
+}
+
+fn optimiza_ssa(texto: str, efectos_txt: str, inline: bool, max_vueltas: i32, usar_ia: bool, pruebas_internas: bool, tiene_ef: bool) -> str {
+    let mut ef = ver_vef_carga(efectos_txt);
+    ver_vef_cierra(&mut ef);
+    let mut actual = texto;
+    let mut total = 0;
+    let mut vueltas = 0;
+    while vueltas < max_vueltas {
+        let mut cambios = 0;
+        let mut r = pliega_ssa(actual);
+        actual = r.texto;
+        cambios = cambios + r.cambios;
+        r = procesa_sccp(actual);
+        actual = r.texto;
+        cambios = cambios + r.cambios;
+        r = propaga_alias_ssa(actual);
+        actual = r.texto;
+        cambios = cambios + r.cambios;
+        r = procesa_cse(actual);
+        actual = r.texto;
+        cambios = cambios + r.cambios;
+        r = propaga_alias_ssa(actual);
+        actual = r.texto;
+        cambios = cambios + r.cambios;
+        if usar_ia {
+            r = aplica_ia_ssa(actual);
+            actual = r.texto;
+            cambios = cambios + r.cambios;
+        }
+        r = aplica_egraph_ssa(actual);
+        actual = r.texto;
+        cambios = cambios + r.cambios;
+        if inline {
+            r = inline_ssa(actual);
+            actual = r.texto;
+            cambios = cambios + r.cambios;
+        }
+        r = elimina_muertos_ssa_base(actual, tiene_ef, &ef);
+        actual = r.texto;
+        cambios = cambios + r.cambios;
+        total = total + cambios;
+        if cambios == 0 {
+            vueltas = max_vueltas;
+        } else {
+            vueltas = vueltas + 1;
+        }
+    }
+    if total > 0 {
+        let mut z: String = String::nuevo();
+        z.push_str("; opt-ssa: ");
+        z.push_str(entero_a_texto(total));
+        z.push_str(" cambios\n");
+        z.push_str(actual);
+        actual = z.to_str();
+    }
+    if tiene_ef {
+        let ds = ver_verifica_con_efectos_pruebas(actual, true, efectos_txt, pruebas_internas);
+        if ds.len() > 0 { return opt_error_de_diagnostico(ds[0]); }
+    }
+    return actual;
+}
+
+fn emitir_cabecera(sec: str, nombre: str, cambios: i32, flag: i32) {
+    let mut z: String = String::nuevo();
+    z.push_str(sec);
+    z.push_str("|");
+    z.push_str(nombre);
+    z.push_str("|");
+    z.push_str(entero_a_texto(cambios));
+    z.push_str("|");
+    z.push_str(entero_a_texto(flag));
+    emitir(z.to_str());
+}
+
+fn flag_nl(texto: str) -> i32 {
+    if texto.len() > 0 && texto.char_at(texto.len() - 1) == "\n" { return 1; }
+    return 0;
+}
+
+fn emitir_lineas_txt(texto: str) {
+    let ls = splitlines_py(texto);
+    let mut k = 0;
+    while k < ls.len() {
+        emitir1("L|", ls[k]);
+        k = k + 1;
+    }
+}
+
+fn emitir_seccion(nombre: str, r: Res) {
+    emitir_cabecera("SEC", nombre, r.cambios, flag_nl(r.texto));
+    emitir_lineas_txt(r.texto);
+}
+
+fn emitir_opcion(nombre: str, texto: str) {
+    emitir_cabecera("OPT", nombre, 0, flag_nl(texto));
+    emitir_lineas_txt(texto);
+}
+
+fn procesa_texto_opt(rel: str, texto: str) {
+    emitir1("FICHERO|", rel);
+    emitir_seccion("pliega", pliega_ssa(texto));
+    emitir_seccion("alias", propaga_alias_ssa(texto));
+    emitir_seccion("muertos", elimina_muertos_ssa(texto));
+    emitir_seccion("inline", inline_ssa(texto));
+    emitir_seccion("egraph", aplica_egraph_ssa(texto));
+    emitir_opcion("optimiza_sin_inline", optimiza_ssa(texto, "", false, 6, false, false, false));
+    emitir_opcion("optimiza_con_inline", optimiza_ssa(texto, "", true, 6, false, false, false));
+    emitir_opcion("optimiza_ia", optimiza_ssa(texto, "", true, 6, true, false, false));
+    emitir_opcion("optimiza_sin_inline_ia", optimiza_ssa(texto, "", false, 6, true, false, false));
+    emitir_opcion("optimiza_max0", optimiza_ssa(texto, "", true, 0, true, false, false));
+    emitir_opcion("optimiza_max1", optimiza_ssa(texto, "", true, 1, true, false, false));
+    emitir_opcion("optimiza_max_neg", optimiza_ssa(texto, "", true, -1, true, false, false));
+}
+
+fn procesa_fichero_opt(base: str, rel: str) {
+    let mut ruta: String = String::nuevo();
+    ruta.push_str(base);
+    ruta.push_str(rel);
+    procesa_texto_opt(rel, leer_fichero(ruta.to_str()));
+}
+
+fn procesa_fichero_opt_ef(base: str, nom: str) {
+    let mut rssa: String = String::nuevo();
+    rssa.push_str(base); rssa.push_str(nom); rssa.push_str(".ssa");
+    let mut ref: String = String::nuevo();
+    ref.push_str(base); ref.push_str(nom); ref.push_str(".ef");
+    let texto = leer_fichero(rssa.to_str());
+    let ef_txt = leer_fichero(ref.to_str());
+    emitir1("FICHERO|", concat2(nom, ".ssa"));
+    emitir_seccion("muertos", elimina_muertos_ssa_ef(texto, ef_txt));
+    emitir_opcion("optimiza_ef", optimiza_ssa(texto, ef_txt, true, 6, true, false, true));
+    emitir_opcion("optimiza_ef_sin_inline", optimiza_ssa(texto, ef_txt, false, 6, false, false, true));
+    emitir_opcion("optimiza_ef_sin_ia", optimiza_ssa(texto, ef_txt, true, 6, false, false, true));
+    emitir_opcion("optimiza_ef_max0", optimiza_ssa(texto, ef_txt, true, 0, true, false, true));
+    emitir_opcion("optimiza_ef_max1", optimiza_ssa(texto, ef_txt, true, 1, true, false, true));
+    emitir_opcion("optimiza_ef_max_neg", optimiza_ssa(texto, ef_txt, true, -1, true, false, true));
+}
+
+fn opt_procesa_indice_archivos(base: str, indice: str) {
+    let txt_ind = leer_fichero(indice);
+    let lin_ind = txt_ind.split("\n");
+    let mut ci = 0;
+    while ci < lin_ind.len() {
+        let nom = recorta(lin_ind[ci]);
+        if nom != "" && !nom.starts_with(";") {
+            procesa_fichero_opt(base, nom);
+        }
+        ci = ci + 1;
+    }
+}
+
+fn opt_procesa_indice_ef(base: str, indice: str) {
+    let txt_ind = leer_fichero(indice);
+    let lin_ind = txt_ind.split("\n");
+    let mut ci = 0;
+    while ci < lin_ind.len() {
+        let nom = recorta(lin_ind[ci]);
+        if nom != "" && !nom.starts_with(";") {
+            procesa_fichero_opt_ef(base, nom);
+        }
+        ci = ci + 1;
+    }
+}
+
+fn procesa_neg_pruebas() {
+    let texto = leer_fichero("stage1/casos_opt_pruebas/viva.ssa");
+    let texto_aridad = leer_fichero("stage1/casos_opt_pruebas/viva_aridad.ssa");
+    let ef_txt = leer_fichero("stage1/casos_opt_pruebas/viva.ef");
+    let ef_sin_memoria = leer_fichero("stage1/casos_opt_pruebas/viva_sin_memoria.ef");
+    emitir1("FICHERO|", "pruebas_neg/viva.ssa");
+    emitir_opcion("optimiza_ef", optimiza_ssa(texto, ef_txt, true, 6, true, false, true));
+    emitir_opcion("optimiza_ef_pruebas", optimiza_ssa(texto, ef_txt, true, 6, true, true, true));
+    emitir_opcion("optimiza_ef_pruebas_sin_memoria", optimiza_ssa(texto, ef_sin_memoria, true, 6, true, true, true));
+    emitir_opcion("optimiza_ef_pruebas_aridad", optimiza_ssa(texto_aridad, ef_txt, true, 6, true, true, true));
+    let texto_liberar = leer_fichero("stage1/casos_opt_pruebas/liberar.ssa");
+    let ef_liberar = leer_fichero("stage1/casos_opt_pruebas/liberar.ef");
+    let ef_liberar_sin_memoria = leer_fichero("stage1/casos_opt_pruebas/liberar_sin_memoria.ef");
+    emitir1("FICHERO|", "pruebas_neg/liberar.ssa");
+    emitir_opcion("optimiza_ef", optimiza_ssa(texto_liberar, ef_liberar, true, 6, true, false, true));
+    emitir_opcion("optimiza_ef_pruebas", optimiza_ssa(texto_liberar, ef_liberar, true, 6, true, true, true));
+    emitir_opcion("optimiza_ef_pruebas_sin_memoria", optimiza_ssa(texto_liberar, ef_liberar_sin_memoria, true, 6, true, true, true));
+    let texto_general = leer_fichero("stage1/casos_opt_pruebas/ir108_general.ssa");
+    let ef_general = leer_fichero("stage1/casos_opt_pruebas/ir108_general.ef");
+    emitir1("FICHERO|", "pruebas_neg/ir108_general.ssa");
+    emitir_opcion("optimiza_ef", optimiza_ssa(texto_general, ef_general, true, 6, true, false, true));
+    let texto_pura = leer_fichero("stage1/casos_opt_pruebas/ir109_pura.ssa");
+    let ef_pura = leer_fichero("stage1/casos_opt_pruebas/ir109_pura.ef");
+    emitir1("FICHERO|", "pruebas_neg/ir109_pura.ssa");
+    emitir_opcion("optimiza_ef", optimiza_ssa(texto_pura, ef_pura, true, 6, true, false, true));
+    let texto_estructural = leer_fichero("stage1/casos_opt_pruebas/estructural.ssa");
+    let texto_valido = leer_fichero("stage1/casos_opt_pruebas/valido_min.ssa");
+    let ef_vacio = leer_fichero("stage1/casos_opt_pruebas/vacio.ef");
+    emitir1("FICHERO|", "pruebas_neg/vacio_ef.ssa");
+    emitir_opcion("optimiza_sin_ef_invalido", optimiza_ssa(texto_estructural, "", true, 6, true, false, false));
+    emitir_opcion("optimiza_ef_vacio", optimiza_ssa(texto_valido, ef_vacio, true, 6, true, false, true));
+    emitir_opcion("optimiza_ef_vacio_estructural", optimiza_ssa(texto_estructural, ef_vacio, true, 6, true, false, true));
+}
+
+fn main() -> i32 {
+    emitir("STAGE1_OPT_SSA");
+    opt_procesa_indice_archivos("tests/paridad_buffy/ssa/", "tests/paridad_buffy/ssa/_indice_opt.txt");
+    opt_procesa_indice_archivos("stage1/casos_opt/", "stage1/casos_opt/_indice.txt");
+    opt_procesa_indice_ef("stage1/casos_opt_ef/", "stage1/casos_opt_ef/_indice.txt");
+    procesa_neg_pruebas();
+    return 0;
+}
+

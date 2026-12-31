@@ -1,0 +1,6 @@
+module m;
+struct Caja<T> { valor: T }
+fn main() -> i32 {
+    let c: Caja<i32> = Caja<i32> { valor: 7 };
+    return c.valor;
+}

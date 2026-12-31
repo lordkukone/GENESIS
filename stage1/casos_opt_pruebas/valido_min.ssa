@@ -1,4 +1,5 @@
-fn main() -> i32 {
+fn main(x: i32) -> i32 {
     %t1 = const 1
-    ret %t1
+    %t2 = + %x, %t1
+    ret %x
 }

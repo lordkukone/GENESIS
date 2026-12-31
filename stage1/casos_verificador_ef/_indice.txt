@@ -1,0 +1,10 @@
+ok.ssa|base_ok
+falta_io.ssa|base_ok
+panico_no_previsto.ssa|base_ok
+pura_mal.ssa|base_ok
+falta_entorno.ssa|base_entorno
+falta_panico.ssa|base_panico
+ok_leer_fichero.ssa|base_leer_fichero
+ok_escribir_fichero.ssa|base_escribir_fichero
+ok_anexar_fichero.ssa|base_anexar_fichero
+ok_borrar_fichero.ssa|base_borrar_fichero

@@ -1,0 +1,17 @@
+module t;
+enum E { P { x: i32, y: str, z: bool }, U }
+fn f(e: E) -> i32 {
+    match e {
+        E::P { x, .. } => return x,
+        E::U => return 0,
+    }
+}
+fn g(e: E) -> i32 {
+    match e {
+        E::P { .. } => return 1,
+        E::U => return 0,
+    }
+}
+fn main() -> i32 {
+    return f(E::P { x: 5, y: "q", z: true }) + g(E::P { x: 1, y: "w", z: false });
+}

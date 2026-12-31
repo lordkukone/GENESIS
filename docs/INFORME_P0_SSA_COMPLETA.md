@@ -11,7 +11,7 @@ tipos IR, ver `README.md` y `docs/ESTADO_REAL.md`.
 
 ## 1. Auditoría previa (antes de modificar)
 
-- Repositorio real: `G:/GENESIS` (Windows 11, Git Bash). La rama original
+- Repositorio real en el directorio del proyecto (Windows 11, Git Bash). La rama original
   `feat/genesis-arquitectura-10` estaba en `6780bac` (MCP de Xoxete); el
   trabajo previo sin commit se conservó en `c0cc04c` sobre la rama nueva.
 - Suites no-Vulkan: **18/18 en verde, 0 fallos**. Suite Vulkan documentada como
@@ -127,14 +127,14 @@ Sin cambios en `gen_c.py` ni en la IR de slots (`gen_ir.py`, `gen_opt.py`):
 ## 5. Pruebas ejecutadas
 
 Comando: `for t in tests/correr_*.py` (todas las suites; Vulkan aparte).
-Resultado: en este árbol hay 5 suites fuera de los conteos verdes (C/LLVM/SSA/diferencial por `fn_retorno_fn.gen` y tipos IR por golden `closure_anidada.gen`); la tabla muestra las suites verdes y los pendientes sin contarlos como verdes. El resto del informe conserva las mediciones de la fase P0 (23/12/2026).
+Resultado: en este árbol las 32 suites están en verde (0 fallos), incluidos C/LLVM/SSA/diferencial (108/108) y tipos IR (golden IR/C/LLVM 84/84). El resto del informe conserva las mediciones de la fase P0 (23/12/2026).
 
 | Suite | Resultado |
 |---|---|
-| `correr_tests.py` (C) | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; fuera de los conteos verdes |
-| `correr_tests_llvm.py` | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; 9/9 regresiones LLVM verdes; fuera de los conteos verdes |
-| `correr_tests_ssa.py` | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; 39 `phi`, 5/5 regresiones SSA y 22/22 valores verdes; fuera de los conteos verdes |
-| `correr_diferencial.py` | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; argv 1/1 verde; fuera de los conteos verdes |
+| `correr_tests.py` (C) | 108/108 pruebas · 0 fallos |
+| `correr_tests_llvm.py` | 108/108 OK · 0 fallos · 9/9 regresiones LLVM |
+| `correr_tests_ssa.py` | 108/108 OK · 39 `phi` · 5/5 regresiones SSA · 22/22 valores |
+| `correr_diferencial.py` | 108/108 programas · 0 fallos · argv 1/1 |
 | `correr_verificador.py` | 85/85 válidas · 45 negativos · 5 regresiones CFG · 10 de efectos · 4 temporales |
 | `correr_optimizador.py` | 76/76 |
 | `correr_pases_ssa.py` | 29/29 |
@@ -145,16 +145,15 @@ Resultado: en este árbol hay 5 suites fuera de los conteos verdes (C/LLVM/SSA/d
 | `correr_genericos.py` | 119/119 |
 | `correr_gpu_buffering.py` | 48/48 (incluye adaptativo en biblioteca, banco y `gpu(cuda)`) |
 | `correr_memoria.py` | 86/86 con ownership, préstamos locales y COPY/MOVE (closures en parámetros, campos y arrays) |
-| `correr_referencias.py` | 165/165 |
+| `correr_referencias.py` | 169/169 |
 | `correr_option_result.py` | 53/53 |
 | `correr_span.py` | OK |
 | `correr_tipos_comun.py` | 32/32 |
-| `correr_tipos_ir.py` | No verde en este árbol: golden desactualizado para `closure_anidada.gen` en IR/C/LLVM; fuera de los conteos verdes |
+| `correr_tipos_ir.py` | 10/10 pruebas · golden IR/C/LLVM 84/84 |
 | `correr_verificador_ast.py` | 17/17 |
 | `correr_graphics_vulkan.py` | 24/24 en la corrida del 27/12/2026 (suite de ventana/entrada sintética) |
 
-Las suites fuera de los conteos verdes se indican arriba; las suites verdes no
-tuvieron fallos. La suite Vulkan es sensible al foco de la ventana; en la
+Todas las suites de la tabla están en verde y no tuvieron fallos. La suite Vulkan es sensible al foco de la ventana; en la
 corrida del 27/12/2026 pasó completa. No se modificó el backend Vulkan.
 
 ## 6. Benchmarks antes/después

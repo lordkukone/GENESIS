@@ -1,0 +1,15 @@
+; caso|entrada|rutas_extra
+basico|stage1/casos_modulos/basico/entrada.gen|
+anidado|stage1/casos_modulos/anidado/entrada.gen|
+diamante|stage1/casos_modulos/diamante/entrada.gen|
+ciclo|stage1/casos_modulos/ciclo/a.gen|
+autociclo|stage1/casos_modulos/autociclo/a.gen|
+std_explicito|stage1/casos_modulos/std_math/entrada.gen|
+rutas_extra|stage1/casos_modulos/rutas_extra/entrada.gen|stage1/casos_modulos/libs,stage1/casos_modulos/paquetes/paquete
+enlace_colision|stage1/casos_modulos/enlace_colision/entrada.gen|
+enlace_unico|stage1/casos_modulos/enlace_unico/entrada.gen|
+enlace_ambiguo|stage1/casos_modulos/enlace_ambiguo/entrada.gen|
+enlace_no_importado|stage1/casos_modulos/enlace_no_importado/entrada.gen|
+enlace_no_declarado|stage1/casos_modulos/enlace_no_declarado/entrada.gen|
+enlace_tipo|stage1/casos_modulos/enlace_tipo/entrada.gen|
+enlace_main_importado|stage1/casos_modulos/enlace_main_importado/entrada.gen|

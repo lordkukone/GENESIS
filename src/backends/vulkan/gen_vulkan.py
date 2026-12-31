@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
 # GENESIS - backend Vulkan compute (v0): gpu(cuda) for simple -> GLSL -> SPIR-V -> host C++
-import os, re, subprocess, sys, tempfile
+import os, re, shutil, subprocess, sys, tempfile
+_SRC = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+if _SRC not in sys.path:
+    sys.path.insert(0, _SRC)
+from gen_entorno import gxx_path, entorno_con  # noqa: E402
 
 SHADER = '''#version 450
 layout(local_size_x = 64) in;
@@ -120,8 +124,8 @@ int main(int argc, char** argv) {
 '''
 
 
-VC = r"C:\VulkanSDK\1.4.363.0"
-GXX = r"C:\msys64\mingw64\bin\g++.exe"
+VC = os.environ.get('VULKAN_SDK') or os.environ.get('VK_SDK_PATH') or ''
+GXX = gxx_path()
 
 def genera_vulkan_de_fuente(texto, desc=None):
     n = 16777216
@@ -152,8 +156,9 @@ def main(argv):
     hc = os.path.join(d, "host.cpp"); exe = os.path.join(d, "vk.exe")
     open(sc, "w", encoding="utf-8").write(sh)
     open(hc, "w", encoding="utf-8").write(ho)
-    env = dict(os.environ); env["PATH"] = r"C:\msys64\mingw64\bin;" + env.get("PATH", "")
-    r = subprocess.run([os.path.join(VC, "Bin", "glslc.exe"), sc, "-o", spv], capture_output=True, text=True, env=env)
+    env = entorno_con(GXX)
+    glslc = shutil.which('glslc') or os.path.join(VC, 'Bin', 'glslc.exe')
+    r = subprocess.run([glslc, sc, "-o", spv], capture_output=True, text=True, env=env)
     if r.returncode != 0:
         sys.stderr.write((r.stderr or "")[-400:]); return 1
     r = subprocess.run([GXX, "-O2", "-I" + os.path.join(VC, "Include"), hc, "-o", exe,

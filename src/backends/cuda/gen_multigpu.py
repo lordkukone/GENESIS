@@ -7,8 +7,13 @@ import subprocess
 import sys
 import tempfile
 
-CU = r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.4"
-VCV = r"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
+_SRC = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+if _SRC not in sys.path:
+    sys.path.insert(0, _SRC)
+from gen_entorno import nvcc_path, vcvars_path, entorno_con  # noqa: E402
+
+NVCC = nvcc_path()
+VCV = vcvars_path()
 
 CUERPO = r"""#include <cuda_runtime.h>
 #include <cstdio>
@@ -97,12 +102,18 @@ def main(argv):
     d = tempfile.mkdtemp(prefix="genesis_mgpu_")
     f = os.path.join(d, "mg.cu"); exe = os.path.join(d, "mg.exe")
     open(f, "w", encoding="utf-8").write(cu)
-    cmd = 'cmd /c ""%s" >nul 2>&1 && "%s\\bin\\nvcc.exe" -O3 -std=c++17 -arch=sm_120 "%s" -o "%s"' % (VCV, CU, f, exe)
-    r = subprocess.run(cmd, shell=True, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+    if os.name == 'nt':
+        if not VCV:
+            sys.stderr.write('multigpu: no se encontro vcvars64.bat (defina GENESIS_VCVARS)\n')
+            return 1
+        cmd = 'cmd /c ""%s" >nul 2>&1 && "%s" -O3 -std=c++17 -arch=sm_120 "%s" -o "%s"' % (VCV, NVCC, f, exe)
+        r = subprocess.run(cmd, shell=True, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+    else:
+        r = subprocess.run([NVCC, '-O3', '-std=c++17', '-arch=sm_120', f, '-o', exe],
+                           capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=600)
     if r.returncode != 0:
         sys.stderr.write(((r.stdout or "") + (r.stderr or ""))[-500:]); return 1
-    env = dict(os.environ); env["PATH"] = os.path.join(CU, "bin", "x64") + ";" + env.get("PATH", "")
-    return subprocess.run([exe], env=env).returncode
+    return subprocess.run([exe], env=entorno_con(NVCC)).returncode
 
 
 if __name__ == "__main__":

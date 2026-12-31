@@ -1,0 +1,22 @@
+module t;
+fn id<T>(x: T) -> T {
+    let y: T = x;
+    return y;
+}
+fn id2<T>(x: T) = x
+fn suma<T>(a: T, b: T) -> T = a + b
+fn doble<T>(x: T) -> T {
+    return suma(x, x);
+}
+fn triple(x: i32) -> i32 = x * 3
+fn aplicar<T>(f: fn(T) -> T, x: T) -> T = f(x)
+fn main() -> i32 {
+    let a = id(3);
+    let b = id2(2.5f32);
+    let c = doble(4.5f64);
+    let d = aplicar(triple, 5);
+    if id(true) {
+        return a + (b as i32) + (c as i32) + d;
+    }
+    return 0;
+}

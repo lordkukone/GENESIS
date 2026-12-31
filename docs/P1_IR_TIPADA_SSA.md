@@ -129,10 +129,10 @@ los convierte al diagnostico uniforme.
 
 | Suite | Resultado |
 |---|---|
-| `tests/correr_tests.py` (C) | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; fuera de los conteos verdes |
-| `tests/correr_tests_llvm.py` (LLVM) | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; 9/9 regresiones LLVM verdes; fuera de los conteos verdes |
-| `tests/correr_tests_ssa.py` (SSA+LLVM) | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; 39 nodos phi, 5/5 regresiones SSA y 22/22 valores verdes; fuera de los conteos verdes |
-| `tests/correr_diferencial.py` | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; argv real 1/1 verde; fuera de los conteos verdes |
+| `tests/correr_tests.py` (C) | 108/108 pruebas · 0 fallos |
+| `tests/correr_tests_llvm.py` (LLVM) | 108/108 OK · 0 fallos · 9/9 regresiones LLVM |
+| `tests/correr_tests_ssa.py` (SSA+LLVM) | 108/108 OK · 39 nodos phi · 5/5 regresiones SSA · 22/22 valores |
+| `tests/correr_diferencial.py` | 108/108 programas · 0 fallos · argv real 1/1 |
 | `tests/correr_verificador.py` | 85/85 IR validas (normal, optimizada y SSA, con y sin efectos) + 45 casos invalidos rechazados + 5 regresiones CFG + 10 regresiones de efectos + 4 temporales (IR108/IR109) |
 | `tests/correr_optimizador.py` | 76/76 pruebas del optimizador (plegado de enteros/bool/flotantes y casts en SSA, DCE de slots y SSA a punto fijo con `phi` y sin/con efectos, conservacion de panico aritmetico, negacion, escrituras funcionales, `while`, indice potencial, alias y `phi` triviales, inlining encadenado de un bloque, promocion, pipeline C/LLVM optimizado, cadenas y alcance por funcion) |
 | `tests/correr_pases_ssa.py` | 29/29 pruebas (SCCP, CSE/GVN, plegado de ramas/bloques muertos y `phi` constantes, alias y `phi` triviales) |
@@ -142,7 +142,7 @@ los convierte al diagnostico uniforme.
 | `tests/correr_enums.py` | 147/147 pruebas de enums generales, métodos en enums genéricos (`impl Caja<T>`), tuplas con acceso `t.0` y destructuring `let (a, b) = t`, `match` exhaustivo con subpatrones anidados de struct/tupla/variante (incluidas variantes dentro de variantes, structs, tuplas y Option/Result) y `..`, genéricos con inferencia desde retorno y temporales sin colisión |
 | `tests/correr_efectos.py` | 69/69 pruebas de efectos, alias por raíz, seguridad de bucles y pánico aritmético en desplazamientos/casts/asignaciones compuestas |
 | `tests/correr_memoria.py` | 86/86 pruebas de memoria mutable indexada, ownership, préstamos locales, COPY/MOVE (`Copy`/`Move`, `clonar`/`clone`, closures en parámetros, campos y arrays y rechazo de uso tras mover), compuestas tipadas y diferencial C/LLVM/SSA/SSA-opt |
-| `tests/correr_referencias.py` | 165/165 pruebas de referencias `&T`/`&mut T`, NLL, retorno de referencias con origen verificado y COPY/MOVE |
+| `tests/correr_referencias.py` | 169/169 pruebas de referencias `&T`/`&mut T`, NLL, retorno de referencias con origen verificado y COPY/MOVE |
 | `tests/correr_gpu_buffering.py` | 48/48 pruebas de buffering CUDA (single/double/triple/adaptive con reeval, compartido por banco y backend directo) |
 | `tests/correr_graphics_vulkan.py` | 24/24 pruebas en la corrida del 27/12/2026 de ventana/swapchain Vulkan, timings y entrada sintética y modo inválido |
 | `tests/correr_verificador_ast.py` | 17/17 pruebas del AST, spans, ciclos y JSON |
@@ -184,7 +184,7 @@ de linea de comandos declarados en el comentario `// argv:` para las cuatro suit
 - Seguridad de memoria parcial: hay limites de arrays, asignacion indexada
   mutable con raiz `mut`, referencias `&T`/`&mut T`, prestamos locales con NLL,
   retorno de referencias con origen verificado y COPY/MOVE (golden de tipos IR
-  pendiente de actualizar en este árbol por `closure_anidada.gen`) y aritmetica
+  actualizado, 84/84) y aritmetica
   segura (constantes y runtime, incluido overflow
   de `+`/`-`/`*` y negacion); faltan lifetimes nominales/sintaxis de lifetime,
   borrowing completo, RAII y alias analysis completo.

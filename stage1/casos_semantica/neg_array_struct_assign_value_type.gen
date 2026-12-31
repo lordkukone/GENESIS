@@ -1,0 +1,7 @@
+module t;
+struct S { v: [i32; 2] }
+fn main() -> i32 {
+    let mut s = S { v: [1, 2] };
+    s.v[0] = true;
+    return 0;
+}

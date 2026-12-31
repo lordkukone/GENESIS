@@ -1,0 +1,7 @@
+module m;
+trait G { fn id<U>(self, x: U) -> U; }
+struct S { v: i32 }
+impl G for S {
+    fn id<V, W>(self, x: V) -> V { return x; }
+}
+fn main() -> i32 { return 0; }

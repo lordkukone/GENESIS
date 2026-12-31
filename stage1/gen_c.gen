@@ -1,0 +1,248 @@
+module gen_c;
+
+// Backend C minimo de Stage1 para el subconjunto de IR de gen_ir.gen:
+// funciones i32/bool/void, const/boolconst, slots, load/store, aritmetica y
+// comparaciones, llamadas, if/else, while/for, break/continue y ret.
+// No cubre structs, arrays, strings, floats, closures ni runtime __rt_*.
+
+fn gc_recorta(s: str) -> str {
+    let mut out: String = String::nuevo();
+    if s.len() == 0 { return out.to_str(); }
+    let mut ini = 0;
+    while ini < s.len() && (s.char_at(ini) == " " || s.char_at(ini) == "\t" || s.char_at(ini) == "\r") { ini = ini + 1; }
+    let mut fin = s.len() - 1;
+    while fin >= ini && (s.char_at(fin) == " " || s.char_at(fin) == "\t" || s.char_at(fin) == "\r") { fin = fin - 1; }
+    let mut i = ini;
+    while i <= fin {
+        out.push_str(s.char_at(i));
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn gc_trozo(s: str, ini: i32, fin: i32) -> str {
+    let mut out: String = String::nuevo();
+    let mut i = ini;
+    while i < fin && i < s.len() {
+        if i >= 0 { out.push_str(s.char_at(i)); }
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn gc_sin_pct(s: str) -> str {
+    let mut out: String = String::nuevo();
+    let mut i = 0;
+    while i < s.len() {
+        let ch = s.char_at(i);
+        if ch != "%" { out.push_str(ch); }
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn gc_tipo(t: str) -> str {
+    if t == "bool" { return "bool"; }
+    if t == "void" { return "void"; }
+    if t == "f32" { return "float"; }
+    if t == "f64" { return "double"; }
+    return "int32_t";
+}
+
+fn gc_label(l: str) -> str {
+    let mut ini = 0;
+    if l.len() > 0 && l.char_at(0) == "." { ini = 1; }
+    return gc_recorta(gc_trozo(l, ini, l.len()));
+}
+
+fn gc_busca_tipo(noms: &Vec<str>, tipos: &Vec<str>, nom: str) -> str {
+    let mut i = 0;
+    while i < noms.len() {
+        if noms[i] == nom { return tipos[i]; }
+        i = i + 1;
+    }
+    return "int32_t";
+}
+
+fn gc_une_args(s: str) -> str {
+    if gc_recorta(s) == "" { return ""; }
+    let partes = s.split(", ");
+    let mut out = "";
+    let mut i = 0;
+    while i < partes.len() {
+        if i > 0 { out = out + ", "; }
+        out = out + gc_sin_pct(gc_recorta(partes[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn gc_c_de_ir(ir: str) -> str {
+    let mut out = "#include <stdint.h>\n#include <stdbool.h>\n#include <stdio.h>\n#include <stdlib.h>\n\n";
+    let mut noms: Vec<str> = Vec<str>::nuevo();
+    let mut tipos: Vec<str> = Vec<str>::nuevo();
+    let lineas = ir.split("\n");
+    let mut idx = 0;
+    while idx < lineas.len() {
+        let l = gc_recorta(lineas[idx]);
+        if l != "" {
+            if l.starts_with("fn ") {
+                noms = Vec<str>::nuevo();
+                tipos = Vec<str>::nuevo();
+                let p_par = l.index_of("(");
+                let p_fin = l.index_of(")");
+                let p_fle = l.index_of("->");
+                let p_ll = l.index_of("{");
+                let nombre = gc_recorta(gc_trozo(l, 3, p_par));
+                let ret = gc_recorta(gc_trozo(l, p_fle + 2, p_ll));
+                let pars = gc_recorta(gc_trozo(l, p_par + 1, p_fin));
+                let mut plist = "";
+                if pars != "" {
+                    let pp = pars.split(", ");
+                    let mut q = 0;
+                    while q < pp.len() {
+                        let par = gc_recorta(pp[q]);
+                        let dosp = par.index_of(":");
+                        let pn = gc_recorta(gc_trozo(par, 0, dosp));
+                        let pt = gc_recorta(gc_trozo(par, dosp + 1, par.len()));
+                        if q > 0 { plist = plist + ", "; }
+                        plist = plist + gc_tipo(pt) + " " + pn;
+                        q = q + 1;
+                    }
+                }
+                if nombre == "main" {
+                    if plist == "" { out = out + "int main(void) {\n"; }
+                    else { out = out + "int main(" + plist + ") {\n"; }
+                } else {
+                    if plist == "" { plist = "void"; }
+                    out = out + gc_tipo(ret) + " " + nombre + "(" + plist + ") {\n";
+                }
+            } else if l == "}" {
+                out = out + "}\n\n";
+                noms = Vec<str>::nuevo();
+                tipos = Vec<str>::nuevo();
+            } else if l.ends_with(":") {
+                let lab = gc_label(gc_trozo(l, 0, l.len() - 1));
+                out = out + lab + ":\n";
+            } else if l.starts_with("slot ") {
+                let ps = l.split(" ");
+                let tipo = gc_tipo(gc_recorta(ps[1]));
+                let nom = gc_sin_pct(gc_recorta(ps[2]));
+                noms.push(nom);
+                tipos.push(tipo);
+                out = out + "    " + tipo + " " + nom + " = 0;\n";
+            } else if l.starts_with("store ") {
+                let ps = l.split(", ");
+                if ps.len() >= 2 {
+                    let slot = gc_sin_pct(gc_recorta(gc_trozo(ps[0], 6, ps[0].len())));
+                    let val = gc_sin_pct(gc_recorta(ps[1]));
+                    out = out + "    " + slot + " = " + val + ";\n";
+                }
+            } else if l.starts_with("brfalse ") {
+                let ps = l.split(", ");
+                if ps.len() >= 2 {
+                    let cond = gc_sin_pct(gc_recorta(gc_trozo(ps[0], 8, ps[0].len())));
+                    let lab = gc_label(gc_recorta(ps[1]));
+                    out = out + "    if (!(" + cond + ")) goto " + lab + ";\n";
+                }
+            } else if l.starts_with("jump ") {
+                let lab = gc_label(gc_recorta(gc_trozo(l, 5, l.len())));
+                out = out + "    goto " + lab + ";\n";
+            } else if l == "ret" || l == "ret void" {
+                out = out + "    return;\n";
+            } else if l.starts_with("ret ") {
+                let val = gc_sin_pct(gc_recorta(gc_trozo(l, 4, l.len())));
+                out = out + "    return " + val + ";\n";
+            } else if l.starts_with("panic ") {
+                let val = gc_sin_pct(gc_recorta(gc_trozo(l, 6, l.len())));
+                out = out + "    fprintf(stderr, \"PANIC: %s\\n\", " + val + "); exit(1);\n";
+            } else if l.starts_with("call ") {
+                let p_par = l.index_of("(");
+                let p_fin = l.index_of(")");
+                let fn = gc_recorta(gc_trozo(l, 5, p_par));
+                let args = gc_recorta(gc_trozo(l, p_par + 1, p_fin));
+                out = out + "    " + fn + "(" + gc_une_args(args) + ");\n";
+            } else {
+                let p_eq = l.index_of(" = ");
+                if p_eq >= 0 {
+                    let dest = gc_sin_pct(gc_recorta(gc_trozo(l, 0, p_eq)));
+                    let resto = gc_recorta(gc_trozo(l, p_eq + 3, l.len()));
+                    if resto.starts_with("fconst ") {
+                        let val = gc_recorta(gc_trozo(resto, 7, resto.len()));
+                        out = out + "    float " + dest + " = " + val + "f;\n";
+                    } else if resto.starts_with("const ") {
+                        let val = gc_recorta(gc_trozo(resto, 6, resto.len()));
+                        if val.index_of(".") >= 0 {
+                            out = out + "    float " + dest + " = " + val + "f;\n";
+                        } else {
+                            out = out + "    int32_t " + dest + " = " + val + ";\n";
+                        }
+                    } else if resto.starts_with("boolconst ") {
+                        let val = gc_recorta(gc_trozo(resto, 10, resto.len()));
+                        let mut b = "false";
+                        if val == "1" { b = "true"; }
+                        out = out + "    bool " + dest + " = " + b + ";\n";
+                    } else if resto.starts_with("load ") {
+                        let slot = gc_sin_pct(gc_recorta(gc_trozo(resto, 5, resto.len())));
+                        let tipo = gc_busca_tipo(&noms, &tipos, slot);
+                        out = out + "    " + tipo + " " + dest + " = " + slot + ";\n";
+                    } else if resto.starts_with("call ") {
+                        let p_par = resto.index_of("(");
+                        let p_fin = resto.index_of(")");
+                        let fn = gc_recorta(gc_trozo(resto, 5, p_par));
+                        let args = gc_recorta(gc_trozo(resto, p_par + 1, p_fin));
+                        out = out + "    int32_t " + dest + " = " + fn + "(" + gc_une_args(args) + ");\n";
+                    } else if resto.starts_with("!") && (resto.len() < 2 || resto.char_at(1) != "=") {
+                        let v = gc_sin_pct(gc_recorta(gc_trozo(resto, 1, resto.len())));
+                        out = out + "    bool " + dest + " = !(" + v + ");\n";
+                    } else if resto.starts_with("~") {
+                        let v = gc_sin_pct(gc_recorta(gc_trozo(resto, 1, resto.len())));
+                        out = out + "    int32_t " + dest + " = ~(" + v + ");\n";
+                    } else if resto.starts_with("-") && resto.index_of(", ") < 0 {
+                        let v = gc_sin_pct(gc_recorta(gc_trozo(resto, 1, resto.len())));
+                        out = out + "    int32_t " + dest + " = -(" + v + ");\n";
+                    } else if resto.starts_with("fcmp_") {
+                        let ps = resto.split(", ");
+                        if ps.len() >= 2 {
+                            let p0 = gc_recorta(ps[0]).split(" ");
+                            if p0.len() >= 2 {
+                                let opn = gc_recorta(p0[0]);
+                                let a = gc_sin_pct(gc_recorta(p0[1]));
+                                let b = gc_sin_pct(gc_recorta(ps[1]));
+                                let mut op = "==";
+                                if opn == "fcmp_lt" { op = "<"; }
+                                if opn == "fcmp_le" { op = "<="; }
+                                if opn == "fcmp_gt" { op = ">"; }
+                                if opn == "fcmp_ge" { op = ">="; }
+                                if opn == "fcmp_eq" { op = "=="; }
+                                if opn == "fcmp_ne" { op = "!="; }
+                                out = out + "    bool " + dest + " = " + a + " " + op + " " + b + ";\n";
+                            }
+                        }
+                    } else {
+                        let ps = resto.split(", ");
+                        if ps.len() >= 2 {
+                            let p0 = gc_recorta(ps[0]).split(" ");
+                            if p0.len() >= 2 {
+                                let op = gc_recorta(p0[0]);
+                                let a = gc_sin_pct(gc_recorta(p0[1]));
+                                let b = gc_sin_pct(gc_recorta(ps[1]));
+                                let mut tipo = "int32_t";
+                                if op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">=" {
+                                    tipo = "bool";
+                                }
+                                out = out + "    " + tipo + " " + dest + " = " + a + " " + op + " " + b + ";\n";
+                            }
+                        }
+                    }
+                } else {
+                    out = out + "    /* no bajado: " + l + " */\n";
+                }
+            }
+        }
+        idx = idx + 1;
+    }
+    return out;
+}
+
+fn main() -> i32 { return 0; }

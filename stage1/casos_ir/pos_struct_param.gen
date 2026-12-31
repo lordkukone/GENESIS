@@ -1,0 +1,12 @@
+module caso;
+
+struct Punto { x: i32, y: i32 }
+
+fn suma(p: Punto) -> i32 {
+    return p.x + p.y;
+}
+
+fn main() -> i32 {
+    let q = Punto { x: 5, y: 7 };
+    return suma(q);
+}

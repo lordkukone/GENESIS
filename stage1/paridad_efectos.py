@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Paridad del piloto stage1/gen_efectos.gen contra gen_efectos.py.
 
-Corpus: tests/paridad_buffy/efectos/*.gen
+Corpus: tests/paridad_buffy/efectos/*.gen y stage1/casos_opt_ef/*.gen
 Comando exacto: PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_efectos.py
 """
 import os
@@ -13,6 +13,40 @@ TESTS = os.path.join(RAIZ, 'tests')
 sys.path.insert(0, TESTS)
 
 import paridad_buffy  # noqa: E402
+
+CASOS_OPT_EF = os.path.join(RAIZ, 'stage1', 'casos_opt_ef')
+CASOS_PRUEBAS = os.path.join(RAIZ, 'stage1', 'casos_opt_pruebas')
+
+
+def _lineas_indice(ruta):
+    if not os.path.exists(ruta):
+        return []
+    with open(ruta, encoding='utf-8') as f:
+        lineas = f.read().splitlines()
+    return [l.strip() for l in lineas
+            if l.strip() and not l.strip().startswith(';')]
+
+
+def esperado_extra():
+    res = {}
+    indice = os.path.join(CASOS_OPT_EF, '_indice.txt')
+    for base in _lineas_indice(indice):
+        nombre = base + '.gen'
+        with open(os.path.join(CASOS_OPT_EF, nombre), encoding='utf-8') as f:
+            res[nombre] = paridad_buffy.efectos_de_texto(f.read())
+    return res
+
+
+def esperado_pruebas():
+    with open(os.path.join(CASOS_PRUEBAS, 'viva.gen'), encoding='utf-8') as f:
+        fuente = f.read()
+    ast = paridad_buffy.parsear(fuente)
+    paridad_buffy.analiza(ast, pruebas_internas=True)
+    res = {}
+    for clave, flag in (('pruebas/viva_false.gen', False),
+                        ('pruebas/viva_true.gen', True)):
+        res[clave] = paridad_buffy.analiza_efectos(ast, pruebas_internas=flag)
+    return res
 
 
 def _lista(csv):
@@ -113,6 +147,8 @@ def main():
         return 1
     obtenido = parsear_salida(r.stdout)
     esperado = paridad_buffy.actual_efectos()
+    esperado.update(esperado_extra())
+    esperado.update(esperado_pruebas())
     fallos = 0
     for archivo in sorted(esperado):
         if archivo not in obtenido:

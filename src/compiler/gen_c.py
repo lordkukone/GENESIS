@@ -25,6 +25,7 @@ from gen_tipos_ir import (  # noqa: E402
 from gen_ir import a_ir  # noqa: E402
 from gen_opt import optimiza  # noqa: E402
 from gen_stdlib_rt import RT_FIRMAS_TODAS, usa_runtime, rt_c_code, mem_c_code  # noqa: E402
+from gen_entorno import gcc_path, entorno_con, flags_libm  # noqa: E402
 
 CMP_OPS = ('==', '!=', '<', '>', '<=', '>=', '&&', '||')
 
@@ -877,10 +878,9 @@ if __name__ == '__main__':
         src = os.path.join(d, 'prog.c')
         exe = os.path.join(d, 'prog.exe')
         open(src, 'w', encoding='utf-8').write(c)
-        gcc = r'C:\msys64\mingw64\bin\gcc.exe'
-        env = dict(os.environ)
-        env['PATH'] = r'C:\msys64\mingw64\bin;' + env.get('PATH', '')
-        r = subprocess.run([gcc, src, '-O3', '-march=native', '-o', exe], capture_output=True, text=True, env=env)
+        gcc = gcc_path()
+        env = entorno_con(gcc)
+        r = subprocess.run([gcc, src, '-O3', '-march=native', '-o', exe] + flags_libm(), capture_output=True, text=True, env=env)
         if r.returncode != 0:
             print('GCC FALLO:', r.stderr[:800])
             raise SystemExit(1)

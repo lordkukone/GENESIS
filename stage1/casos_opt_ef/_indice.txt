@@ -1,0 +1,5 @@
+dce_pura
+dce_io
+dce_panico
+dce_indice
+dce_while

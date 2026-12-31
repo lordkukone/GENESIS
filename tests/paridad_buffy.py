@@ -94,7 +94,8 @@ def actual_cfg():
 
 def actual_ssa():
     res = {}
-    for ruta in _archivos('ir/cfg_*.ir') + _archivos('ssa/*.ssa'):
+    for ruta in (_archivos('ir/cfg_*.ir') + _archivos('ir/malo_*.ir')
+                 + _archivos('ssa/*.ssa')):
         nombre = os.path.basename(ruta)
         try:
             res[nombre] = a_ssa(_leer(ruta))
@@ -132,6 +133,35 @@ def optimizador_de_texto(texto):
         'optimiza_sin_inline': optimiza_ssa(texto, inline=False, usar_ia=False),
         'optimiza_con_inline': optimiza_ssa(texto, inline=True, usar_ia=False),
         'optimiza_ia': optimiza_ssa(texto, inline=True, usar_ia=True),
+        'optimiza_sin_inline_ia': optimiza_ssa(texto, inline=False, usar_ia=True),
+        'optimiza_max0': optimiza_ssa(texto, max_vueltas=0),
+        'optimiza_max1': optimiza_ssa(texto, max_vueltas=1),
+        'optimiza_max_neg': optimiza_ssa(texto, max_vueltas=-1),
+    }
+
+
+def efectos_de_texto(texto):
+    ast = parsear(texto)
+    analiza(ast)
+    return analiza_efectos(ast)
+
+
+def optimizador_de_texto_efectos(texto, efectos):
+    d_out, d_n = elimina_muertos_ssa(texto, efectos=efectos)
+    return {
+        'muertos': {'texto': d_out, 'cambios': d_n},
+        'optimiza_ef': optimiza_ssa(texto, efectos=efectos,
+                                    inline=True, usar_ia=True),
+        'optimiza_ef_sin_inline': optimiza_ssa(texto, efectos=efectos,
+                                               inline=False, usar_ia=False),
+        'optimiza_ef_sin_ia': optimiza_ssa(texto, efectos=efectos,
+                                           inline=True, usar_ia=False),
+        'optimiza_ef_max0': optimiza_ssa(texto, efectos=efectos,
+                                         inline=True, max_vueltas=0, usar_ia=True),
+        'optimiza_ef_max1': optimiza_ssa(texto, efectos=efectos,
+                                         inline=True, max_vueltas=1, usar_ia=True),
+        'optimiza_ef_max_neg': optimiza_ssa(texto, efectos=efectos,
+                                            inline=True, max_vueltas=-1, usar_ia=True),
     }
 
 
@@ -158,12 +188,15 @@ def actual_verificador():
 def actual_pipeline():
     """Flujo CFG/SSA -> verificador -> pases -> optimizador -> verificador."""
     res = {}
-    rutas = _archivos('ir/cfg_*.ir') + _archivos('ssa/*.ssa')
+    rutas = (_archivos('ir/cfg_*.ir') + _archivos('ir/malo_*.ir')
+             + _archivos('ssa/*.ssa'))
     for ruta in rutas:
         rel = os.path.relpath(ruta, CORPUS).replace(os.sep, '/')
         texto = _leer(ruta)
         ssa_texto = texto
         ssa_error = None
+        normal = ([d.to_dict() for d in verificar_ir(texto, exigir_ssa=False)]
+                  if rel.startswith('ir/') else None)
         if rel.startswith('ir/'):
             try:
                 ssa_texto = a_ssa(texto)
@@ -172,6 +205,7 @@ def actual_pipeline():
         if ssa_error is not None:
             res[rel] = {
                 'ssa': {'texto': '', 'error': ssa_error},
+                'verificador_ir': normal,
                 'verificador_ssa': None,
                 'pases': None,
                 'optimizador': None,
@@ -186,6 +220,7 @@ def actual_pipeline():
         dopt = [d.to_dict() for d in verificar_ir(opt, exigir_ssa=True)]
         res[rel] = {
             'ssa': {'texto': ssa_texto, 'error': None},
+            'verificador_ir': normal,
             'verificador_ssa': diags,
             'pases': {
                 'sccp': {'texto': sccp_t, 'cambios': n_sccp},

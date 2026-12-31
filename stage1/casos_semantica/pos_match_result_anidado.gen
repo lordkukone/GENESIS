@@ -1,0 +1,12 @@
+module t;
+fn f(r: Result<Option<i32>, str>) -> i32 {
+    match r {
+        Ok(Some(x)) => return x,
+        Ok(None) => return 0,
+        Err(e) => return 0,
+    }
+}
+fn main() -> i32 {
+    let r: Result<Option<i32>, str> = Ok(Some(2));
+    return f(r);
+}

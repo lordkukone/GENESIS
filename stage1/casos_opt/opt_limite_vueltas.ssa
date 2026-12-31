@@ -1,0 +1,8 @@
+fn encadena(x: i32) -> i32 {
+    %t1 = const 0
+    %t2 = + %x, %t1
+    %t3 = - %t2, %t2
+    %t4 = + %t3, 1
+    %t5 = * %t4, 1
+    ret %t5
+}

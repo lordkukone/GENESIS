@@ -1,0 +1,8 @@
+module caso;
+
+fn main() -> i32 {
+    let a = (6 & 3) | (1 ^ 2);
+    let b = 1 << 2;
+    let c = 8 >> 1;
+    return a + b + c;
+}

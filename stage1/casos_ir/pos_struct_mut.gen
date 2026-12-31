@@ -1,0 +1,10 @@
+module caso;
+
+struct Par { a: i32, b: i32 }
+
+fn main() -> i32 {
+    mut p = Par { a: 2, b: 4 };
+    p.a = 9;
+    p.b += 3;
+    return p.a + p.b;
+}

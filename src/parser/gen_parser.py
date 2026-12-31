@@ -511,6 +511,9 @@ class Parser:
                 ret = self.tipo()
             return ('fn', ret, tuple(params))
         nombre = self.come(tipo='ID')[1]
+        while self.es('::'):
+            self.come('::')
+            nombre = nombre + '::' + self.come(tipo='ID')[1]
         # genericos simples: tensor<f16>[1024, 1024]
         if self.es('<'):
             self.come('<')
@@ -1206,12 +1209,27 @@ def _candidatos_modulo(base, ruta, rutas_extra):
     return None
 
 
-def parsear_archivo(ruta, _vistos=None, _cargados=None, rutas_extra=None):
+def _modulo_nombre(ast, ruta):
+    for d in ast.attrs['decls']:
+        if d.kind == 'module':
+            return d.attrs['nombre']
+    base = os.path.basename(ruta)
+    if base.endswith('.gen'):
+        return base[:-4]
+    return base
+
+
+def parsear_archivo(ruta, _vistos=None, _cargados=None, rutas_extra=None,
+                    _modulos=None):
     """Parsea un .gen resolviendo `use` como modulo.gen o ruta::modulo.gen.
 
     Busca en el directorio del archivo, `rutas_extra`, `RUTAS_MODULO` y `std/`.
     Detecta ciclos y carga cada modulo una sola vez (un diamante no es ciclo).
+    Conserva metadatos de modulo (`modulos`, `modulo_raiz`) y el espacio de
+    nombres (`_modulo_ns`) de cada declaracion para el enlazado semantico.
     """
+    raiz_llamada = _modulos is None
+    _modulos = [] if _modulos is None else _modulos
     _vistos = set() if _vistos is None else _vistos
     _cargados = set() if _cargados is None else _cargados
     ruta = os.path.abspath(ruta)
@@ -1223,18 +1241,41 @@ def parsear_archivo(ruta, _vistos=None, _cargados=None, rutas_extra=None):
     _cargados.add(ruta)
     with open(ruta, encoding='utf-8') as f:
         ast = parsear(f.read())
+    ns = _modulo_nombre(ast, ruta)
+    info = {'ns': ns, 'ruta': ruta, 'imports': []}
+    _modulos.append(info)
     base = os.path.dirname(ruta)
     decls = []
     for d in ast.attrs['decls']:
         if d.kind == 'use':
             candidato = _candidatos_modulo(base, d.attrs['ruta'], rutas_extra)
             if candidato:
-                hijo = parsear_archivo(candidato, _vistos, _cargados, rutas_extra)
-                decls.extend(x for x in hijo.attrs['decls'] if x.kind not in ('module', 'use'))
+                cand_abs = os.path.abspath(candidato)
+                info['imports'].append({'ruta': d.attrs['ruta'], 'archivo': cand_abs})
+                hijo = parsear_archivo(candidato, _vistos, _cargados, rutas_extra,
+                                       _modulos)
+                for x in hijo.attrs['decls']:
+                    if x.kind in ('module', 'use'):
+                        continue
+                    if (x.kind == 'fn' and x.attrs.get('nombre') == 'main'
+                            and not x.attrs.get('receptor')):
+                        continue
+                    decls.append(x)
             continue
+        if d.kind in ('module', 'use'):
+            decls.append(d)
+            continue
+        d.attrs['_modulo_ns'] = ns
         decls.append(d)
     _vistos.remove(ruta)
     ast.attrs['decls'] = decls
+    if raiz_llamada:
+        por_ruta = {m['ruta']: m['ns'] for m in _modulos}
+        for m in _modulos:
+            for imp in m['imports']:
+                imp['ns'] = por_ruta.get(imp['archivo'], '')
+        ast.attrs['modulo_raiz'] = ns
+        ast.attrs['modulos'] = _modulos
     return ast
 
 

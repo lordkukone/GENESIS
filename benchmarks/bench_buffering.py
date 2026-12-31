@@ -24,47 +24,42 @@ import sys
 import tempfile
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(RAIZ, 'src'))
+from gen_entorno import nvcc_path, vcvars_path, entorno_con  # noqa: E402
 FUENTE = os.path.join(RAIZ, 'benchmarks', 'omega_buffering.cu')
 SALIDA = os.path.join(RAIZ, 'benchmarks', 'resultados_omega')
 EXE = os.path.join(RAIZ, 'benchmarks', 'omega_buffering.exe')
-VCVARS_CANDIDATOS = [
-    r'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat',
-    r'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat',
-    r'C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Auxiliary\Build\vcvars64.bat',
-]
 
 
 def busca_nvcc():
-    n = shutil.which('nvcc')
-    if n:
+    n = nvcc_path()
+    if shutil.which(n) or os.path.isfile(n):
         return n
-    base = r'C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA'
-    if os.path.isdir(base):
-        for v in sorted(os.listdir(base), reverse=True):
-            p = os.path.join(base, v, 'bin', 'nvcc.exe')
-            if os.path.isfile(p):
-                return p
-    raise SystemExit('no encuentro nvcc')
+    raise SystemExit('no encuentro nvcc (defina GENESIS_NVCC o PATH)')
 
 
 def compila(arch='sm_120'):
     nvcc = busca_nvcc()
-    vcvars = next((p for p in VCVARS_CANDIDATOS if os.path.isfile(p)), None)
-    if not vcvars:
-        raise SystemExit('no encuentro vcvars64.bat')
-    bat = os.path.join(tempfile.gettempdir(), 'genesis_bench_buffering_build.bat')
-    with open(bat, 'w', encoding='utf-8') as f:
-        f.write('@echo off\r\n')
-        f.write('call "%s"\r\n' % vcvars)
-        f.write('"%s" -std=c++17 -O3 -arch=%s "%s" -o "%s"\r\n' % (nvcc, arch, FUENTE, EXE))
-        f.write('exit /b %errorlevel%\r\n')
-    try:
-        r = subprocess.run(['cmd', '/c', bat], capture_output=True, text=True)
-    finally:
+    if os.name == 'nt':
+        vcvars = vcvars_path()
+        if not vcvars:
+            raise SystemExit('no encuentro vcvars64.bat (defina GENESIS_VCVARS)')
+        bat = os.path.join(tempfile.gettempdir(), 'genesis_bench_buffering_build.bat')
+        with open(bat, 'w', encoding='utf-8') as f:
+            f.write('@echo off\r\n')
+            f.write('call "%s"\r\n' % vcvars)
+            f.write('"%s" -std=c++17 -O3 -arch=%s "%s" -o "%s"\r\n' % (nvcc, arch, FUENTE, EXE))
+            f.write('exit /b %errorlevel%\r\n')
         try:
-            os.remove(bat)
-        except OSError:
-            pass
+            r = subprocess.run(['cmd', '/c', bat], capture_output=True, text=True)
+        finally:
+            try:
+                os.remove(bat)
+            except OSError:
+                pass
+    else:
+        r = subprocess.run([nvcc, '-std=c++17', '-O3', '-arch=' + arch, FUENTE, '-o', EXE],
+                           capture_output=True, text=True, env=entorno_con(nvcc))
     if r.returncode != 0:
         print(r.stdout[-2000:])
         print(r.stderr[-2000:])

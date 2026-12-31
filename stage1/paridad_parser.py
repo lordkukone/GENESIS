@@ -1,6 +1,8 @@
 
+import os
 import sys
-sys.path.insert(0, r"G:\GENESIS\src\parser")
+_RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(_RAIZ, 'src', 'parser'))
 from gen_parser import parsear
 
 def ttxt(t):
@@ -104,7 +106,11 @@ for d in ast.attrs["decls"]:
         partes.append("(impl %s %s)" % (head, " ".join(fntxt(m) for m in a["metodos"])))
     elif k == "fn": partes.append(fntxt(d))
 esperado = "".join(partes)
-obtenido = open(r"H:\Xoxete\workspace\parser8.out", encoding="utf-8", errors="replace").read().strip()
+ruta_gen = os.environ.get('GENESIS_PARSER_GEN_OUT') or (sys.argv[1] if len(sys.argv) > 1 else '')
+if not ruta_gen:
+    print("DIF: falta la salida del parser en GENESIS (use GENESIS_PARSER_GEN_OUT o un argumento)")
+    sys.exit(2)
+obtenido = open(ruta_gen, encoding="utf-8", errors="replace").read().strip()
 print("PARIDAD EXACTA" if esperado == obtenido else "DIF")
 if esperado != obtenido:
     for i in range(min(len(esperado), len(obtenido))):

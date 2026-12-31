@@ -1,0 +1,14 @@
+module caso;
+
+fn sombra(x: i32) -> i32 {
+    let y = x;
+    if y > 0 {
+        let y = y - 1;
+        return y;
+    }
+    return y;
+}
+
+fn main() -> i32 {
+    return sombra(4) + sombra(0);
+}

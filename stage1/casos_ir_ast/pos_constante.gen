@@ -1,0 +1,6 @@
+AST|CASE|pos_constante.gen
+AST|PROG
+AST|FN|main|i32|0
+AST|BLOCK|1
+AST|RETURN|i32
+AST|NUM|42|i32

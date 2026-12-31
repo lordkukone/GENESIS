@@ -1,0 +1,12 @@
+module t;
+struct A { v: [i32; 2] }
+impl A {
+    fn pon(mut self, i: i32, x: i32) -> i32 {
+        self.v[i] = x;
+        return self.v[i];
+    }
+}
+fn main() -> i32 {
+    let mut a = A { v: [1, 2] };
+    return a.pon(0, 7);
+}
