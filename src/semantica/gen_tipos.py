@@ -2565,7 +2565,7 @@ def _prepara_enumctor(n, amb, enum_nombre, variante, valores, via,
 
 
 _VEC_MUTANTES = frozenset(('push', 'pop', 'set', 'clear', 'reverse', 'sort',
-                            'insert', 'remove', 'extend', 'free'))
+                            'sort_by', 'insert', 'remove', 'extend', 'free'))
 _BUF_MUTANTES = frozenset(('push_str', 'push', 'clear', 'set_str', 'free'))
 _MAPA_MUTANTES = frozenset(('insertar', 'meter', 'quitar'))
 
@@ -3391,7 +3391,10 @@ def _comprueba_metodo_vec(n, amb, tb, nombre_m):
         raise ErrorTipos('Vec<%s>.%s espera %d argumentos, le das %d' % (
             _nombre_tipo(elem), nombre_m, len(params), len(args)), nodo=n)
     for i, (a, esp_kind) in enumerate(zip(args, params), 1):
-        esperado = elem if esp_kind == 'T' else (tb if esp_kind == 'V' else esp_kind)
+        if esp_kind == 'CMP':
+            esperado = ('fn', 'i32', (elem, elem))
+        else:
+            esperado = elem if esp_kind == 'T' else (tb if esp_kind == 'V' else esp_kind)
         t = comprueba_expr(a, amb, esperado)
         if not _compatible(esperado, t):
             raise ErrorTipos('Vec<%s>.%s arg %d: esperaba %s, das %s' % (

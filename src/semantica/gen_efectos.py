@@ -284,6 +284,11 @@ class _Analizador(object):
                 ef.une(self._analiza_expr(fn.attrs['base']))
                 nombre = fn.attrs['nombre']
                 ef.llamadas.add(nombre)
+                if n.attrs.get('builtin_metodo', {}).get('metodo') == 'sort_by':
+                    # La bajada llama al comparador de forma indirecta y usa
+                    # aritmetica de indices (+/-) en el bucle de insercion.
+                    ef.llamadas_indirectas.add('<sort_by>')
+                    ef.panico_aritmetico = True
                 if nombre not in self.defs and not _es_builtin(nombre, self.pruebas_internas):
                     ef.llamadas_indirectas.add(nombre)
             else:

@@ -229,6 +229,96 @@ fn main() -> i32 {
 }
 '''
 
+PROG_SORT_BY_I32 = '''module t;
+use std::vec;
+fn descendente(a: i32, b: i32) -> i32 = b - a
+fn main() -> i32 {
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    v.push(3);
+    v.push(1);
+    v.push(4);
+    v.push(2);
+    v.sort_by(descendente);
+    if v[0] != 4 { return 1; }
+    if v[1] != 3 { return 2; }
+    if v[2] != 2 { return 3; }
+    if v[3] != 1 { return 4; }
+    println("sort_by i32 ok");
+    return 0;
+}
+'''
+
+PROG_SORT_BY_STR = '''module t;
+use std::vec;
+fn por_longitud(a: str, b: str) -> i32 = len(b) - len(a)
+fn main() -> i32 {
+    mut v: Vec<str> = Vec<str>::nuevo();
+    v.push("a");
+    v.push("cccc");
+    v.push("bb");
+    v.ordenar_por(por_longitud);
+    if v[0] != "cccc" { return 1; }
+    if v[1] != "bb" { return 2; }
+    if v[2] != "a" { return 3; }
+    println("sort_by str ok");
+    return 0;
+}
+'''
+
+PROG_SORT_BY_F64 = '''module t;
+use std::vec;
+fn cmp_f64(a: f64, b: f64) -> i32 {
+    if a > b { return 1; }
+    if a < b { return -1; }
+    return 0;
+}
+fn main() -> i32 {
+    mut v: Vec<f64> = Vec<f64>::nuevo();
+    v.push(3.5f64);
+    v.push(1.25f64);
+    v.push(2.75f64);
+    v.sort_by(cmp_f64);
+    if v[0] != 1.25f64 { return 1; }
+    if v[1] != 2.75f64 { return 2; }
+    if v[2] != 3.5f64 { return 3; }
+    println("sort_by f64 ok");
+    return 0;
+}
+'''
+
+PROG_SORT_BY_CLOSURE = '''module t;
+use std::vec;
+fn main() -> i32 {
+    let signo = -1;
+    let cmp = |a: i32, b: i32| (a - b) * signo;
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    v.push(5);
+    v.push(2);
+    v.push(9);
+    v.sort_by(cmp);
+    if v[0] != 9 { return 1; }
+    if v[1] != 5 { return 2; }
+    if v[2] != 2 { return 3; }
+    println("sort_by closure ok");
+    return 0;
+}
+'''
+
+PROG_SORT_BY_VACIO = '''module t;
+use std::vec;
+fn asc(a: i32, b: i32) -> i32 = a - b
+fn main() -> i32 {
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    v.sort_by(asc);
+    v.push(42);
+    v.sort_by(asc);
+    if v[0] != 42 { return 1; }
+    if v.len() != 1 { return 2; }
+    println("sort_by vacio ok");
+    return 0;
+}
+'''
+
 NEGATIVOS = [
     ('Vec elemento no soportado',
      '''module t;
@@ -405,6 +495,35 @@ fn main() -> i32 {
     return 0;
 }
 ''', 'destino de asignacion no valido'),
+    ('Vec sort_by firma comparador incorrecta',
+     '''module t;
+use std::vec;
+fn mal(a: bool, b: bool) -> i32 = 0
+fn main() -> i32 {
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    v.sort_by(mal);
+    return 0;
+}
+''', 'esperaba fn(i32, i32) -> i32'),
+    ('Vec sort_by retorno comparador incorrecto',
+     '''module t;
+use std::vec;
+fn mal(a: i32, b: i32) -> bool = a < b
+fn main() -> i32 {
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    v.sort_by(mal);
+    return 0;
+}
+''', 'esperaba fn(i32, i32) -> i32'),
+    ('Vec sort_by sin argumento',
+     '''module t;
+use std::vec;
+fn main() -> i32 {
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    v.sort_by();
+    return 0;
+}
+''', 'espera 1 argumentos, le das 0'),
 ]
 
 
@@ -590,6 +709,21 @@ def main():
                         '; '.join(fallos) or 'C, LLVM, SSA+LLVM y SSA-opt+LLVM'))
     except Exception as e:
         pruebas.append(('String substr/trim, to_str(i32) y str + str', False, str(e)[:200]))
+
+    for nombre, prog, salida in (
+        ('Vec.sort_by i32 descendente', PROG_SORT_BY_I32, 'sort_by i32 ok\n'),
+        ('Vec.ordenar_por str por longitud', PROG_SORT_BY_STR, 'sort_by str ok\n'),
+        ('Vec.sort_by f64', PROG_SORT_BY_F64, 'sort_by f64 ok\n'),
+        ('Vec.sort_by closure capturada', PROG_SORT_BY_CLOSURE, 'sort_by closure ok\n'),
+        ('Vec.sort_by vector vacio y unitario', PROG_SORT_BY_VACIO, 'sort_by vacio ok\n'),
+    ):
+        try:
+            info_sb = prepara(prog)
+            fallos = probar_vias(info_sb, 0, salida)
+            pruebas.append((nombre, not fallos,
+                            '; '.join(fallos) or 'C, LLVM, SSA+LLVM y SSA-opt+LLVM'))
+        except Exception as e:
+            pruebas.append((nombre, False, str(e)[:200]))
 
     for nombre, texto, fragmento in NEGATIVOS:
         pruebas.append(('error ' + nombre, not espera_error(texto, fragmento), fragmento))

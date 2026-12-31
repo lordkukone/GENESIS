@@ -743,7 +743,7 @@ def c_de_ir(ir_texto):
                     ret, _ref(m.group(1)), cast, cv, cv, (', ' + args) if args else ''))
                 tipos_temp[m.group(1)] = 'fn' if ret == '__gen_fn' else ret
                 continue
-            out.append('    %s %s = %s(%s);' % (ret, _ref(m.group(1)), nombre, args))
+            out.append('    %s %s = %s(%s);' % (ret, _ref(m.group(1)), _ref(nombre), args))
             tipos_temp[m.group(1)] = ret
             continue
         m = re.match(r'call (%?\w+)\((.*)\)', s)
@@ -764,7 +764,7 @@ def c_de_ir(ir_texto):
                 out.append('    ((%s)%s.code)(%s.env%s);' % (
                     cast, cv, cv, (', ' + args) if args else ''))
                 continue
-            out.append('    %s(%s);' % (nombre, _ref(m.group(2))))
+            out.append('    %s(%s);' % (_ref(nombre), _ref(m.group(2))))
             continue
         m = re.match(r'argv (.+)', s)
         if m:

@@ -91,6 +91,8 @@ VEC_METODOS = {
     'ultimo': ('last', 'T', []),
     'sort': ('sort', 'void', []),
     'ordenar': ('sort', 'void', []),
+    'sort_by': ('sort_by', 'void', ['CMP']),
+    'ordenar_por': ('sort_by', 'void', ['CMP']),
     'insert': ('insert', 'void', ['i32', 'T']),
     'insertar': ('insert', 'void', ['i32', 'T']),
     'remove': ('remove', 'T', ['i32']),
