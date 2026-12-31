@@ -377,6 +377,22 @@ fn main() -> i32 {
 }
 '''
 
+PROG_VEC_COUNT = '''module t;
+use std::vec;
+fn par(x: i32) -> bool = x % 2 == 0
+fn main() -> i32 {
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    v.push(1); v.push(2); v.push(3); v.push(4); v.push(5);
+    if v.count(par) != 2 { return 1; }
+    if v.contar(|x: i32| x > 3) != 2 { return 2; }
+    if v.count(|x: i32| x > 10) != 0 { return 3; }
+    mut w: Vec<str> = Vec<str>::nuevo();
+    w.push("hola"); w.push("hi"); w.push("mundo");
+    if w.count(|s: str| len(s) > 3) != 2 { return 4; }
+    println("count ok");
+    return 0;
+}
+'''
 PROG_VEC_ITER_ALIAS = '''module t;
 use std::vec;
 fn doble(x: i32) -> i32 = x * 2
@@ -650,6 +666,15 @@ fn main() -> i32 {
     return 0;
 }
 ''', 'espera 1 argumentos, le das 0'),
+    ('Vec count predicado mal tipado',
+     '''module t;
+use std::vec;
+fn mal(x: str) -> bool = x == "a"
+fn main() -> i32 {
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    return v.count(mal);
+}
+''', 'esperaba fn(i32) -> bool'),
 ]
 
 
@@ -845,6 +870,7 @@ def main():
         ('Vec.map/filter/sum/any/all', PROG_VEC_MAP_FILTER_SUM, 'iter ok\n'),
         ('Vec.map/filter/any/all con closure capturada', PROG_VEC_ITER_CLOSURE, 'iter closure ok\n'),
         ('Vec.mapear/filtrar/sumar/cualquiera/todos alias', PROG_VEC_ITER_ALIAS, 'iter alias ok\n'),
+        ('Vec.count/contar', PROG_VEC_COUNT, 'count ok\n'),
     ):
         try:
             info_sb = prepara(prog)

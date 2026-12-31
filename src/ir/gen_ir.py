@@ -2329,9 +2329,13 @@ class Baja:
             return ''
         if canon == 'sort_by':
             return self._baja_vec_sort_by(p, args[0], elem)
-        if canon in ('map', 'filter', 'sum', 'any', 'all'):
+        if canon in ('map', 'filter', 'sum', 'any', 'all', 'count'):
             return self._baja_vec_iter(p, args[0] if args else None, elem, canon,
                                        info.get('elem_out'))
+        if canon == 'retain':
+            return self._baja_vec_retain(p, args[0], elem)
+        if canon == 'index_of':
+            return self._baja_vec_index_of(p, args[0], elem)
         if canon == 'insert':
             self._llama_rt('__rt_vec_insert_' + sfx, [p, args[0], args[1]], 'void')
             return ''
@@ -2479,9 +2483,10 @@ class Baja:
             self.tipos[p_out] = 'str'
 
         acc_slot = None
-        if canon == 'sum':
-            acc_slot = self._crea_slot_oculto(elem, 'itacc')
-            self.emite('store %%%s, %s' % (acc_slot, self._cero(elem)))
+        if canon in ('sum', 'count'):
+            acc_tipo = elem if canon == 'sum' else 'i32'
+            acc_slot = self._crea_slot_oculto(acc_tipo, 'itacc')
+            self.emite('store %%%s, %s' % (acc_slot, self._cero(acc_tipo)))
 
         res_slot = None
         if canon in ('any', 'all'):
@@ -2541,6 +2546,13 @@ class Baja:
             self.lineas.append(l_fail + ':')
             self.emite('store %%%s, %s' % (res_slot, boolk(0)))
             self.emite('jump ' + l_end)
+        elif canon == 'count':
+            ok = self.temp()
+            self.emite('%s = call %s(%s)' % (ok, comp, v))
+            self.tipos[ok] = 'bool'
+            self.emite('brfalse %s, %s' % (ok, l_next))
+            acc = ld(acc_slot, 'i32')
+            self.emite('store %%%s, %s' % (acc_slot, bip('+', acc, k(1))))
         self.lineas.append(l_next + ':')
         self.emite('store %%%s, %s' % (i_slot, bip('+', ld(i_slot, 'i32'), k(1))))
         self.emite('jump ' + l_loop)
@@ -2551,8 +2563,85 @@ class Baja:
                 elem_out if canon == 'map' else elem,))))
         if canon == 'sum':
             return ld(acc_slot, elem)
+        if canon == 'count':
+            return ld(acc_slot, 'i32')
         return ld(res_slot, 'bool')
 
+    def _baja_vec_retain(self, p, comp, elem):
+        """Retain in-place: conserva elementos donde predicado devuelve true."""
+        self.tipos[comp] = 'fn'
+        self._declara_firma_fn(comp.lstrip('%'), ('bool', (elem,)))
+        sfx = ELEM_SFX.get(elem, 'i32')
+        def k(n):
+            t = self.temp(); self.emite('%s = const %d' % (t, n)); self.tipos[t] = 'i32'; return t
+        def bip(op, a, b, tipo='i32'):
+            t = self.temp(); self.emite('%s = %s %s, %s' % (t, op, a, b)); self.tipos[t] = 'bool' if op[0] in '<>!=' else tipo; return t
+        def ld(slot, tipo):
+            t = self.temp(); self.emite('%s = load %%%s' % (t, slot)); self.tipos[t] = tipo; return t
+        len_slot = self._crea_slot_oculto('i32', 'rtlen')
+        i_slot = self._crea_slot_oculto('i32', 'rti')
+        w_slot = self._crea_slot_oculto('i32', 'rtw')
+        n_slot = self._crea_slot_oculto('i32', 'rtn')
+        v_len = self._llama_rt('__rt_vec_len', [p], 'i32')
+        self.emite('store %%%s, %s' % (len_slot, v_len))
+        self.emite('store %%%s, %s' % (i_slot, k(0)))
+        self.emite('store %%%s, %s' % (w_slot, k(0)))
+        self.emite('store %%%s, %s' % (n_slot, k(0)))
+        l_loop = self.etiqueta(); l_end = self.etiqueta(); l_next = self.etiqueta()
+        self.lineas.append(l_loop + ':')
+        self.emite('brfalse %s, %s' % (bip('<', ld(i_slot, 'i32'), ld(len_slot, 'i32')), l_end))
+        t_i = ld(i_slot, 'i32')
+        v = self._llama_rt('__rt_vec_get_' + sfx, [p, t_i], elem)
+        ok = self.temp(); self.emite('%s = call %s(%s)' % (ok, comp, v)); self.tipos[ok] = 'bool'
+        self.emite('brfalse %s, %s' % (ok, l_next))
+        w = ld(w_slot, 'i32')
+        self._llama_rt('__rt_vec_set_' + sfx, [p, w, v], 'void')
+        self.emite('store %%%s, %s' % (w_slot, bip('+', w, k(1))))
+        self.emite('store %%%s, %s' % (n_slot, bip('+', ld(n_slot, 'i32'), k(1))))
+        self.lineas.append(l_next + ':')
+        self.emite('store %%%s, %s' % (i_slot, bip('+', ld(i_slot, 'i32'), k(1))))
+        self.emite('jump ' + l_loop)
+        self.lineas.append(l_end + ':')
+        l_pop = self.etiqueta(); l_pop_end = self.etiqueta()
+        self.lineas.append(l_pop + ':')
+        cur_len = self._llama_rt('__rt_vec_len', [p], 'i32')
+        self.emite('brfalse %s, %s' % (bip('>', cur_len, ld(n_slot, 'i32')), l_pop_end))
+        self._llama_rt('__rt_vec_pop_' + sfx, [p], elem)
+        self.emite('jump ' + l_pop)
+        self.lineas.append(l_pop_end + ':')
+        return ''
+
+
+    def _baja_vec_index_of(self, p, buscado, elem):
+        sfx = ELEM_SFX.get(elem, 'i32')
+        def k(n):
+            t=self.temp(); self.emite('%s = const %d' % (t,n)); self.tipos[t]='i32'; return t
+        def bip(op,a,b,tipo='i32'):
+            t=self.temp(); self.emite('%s = %s %s, %s' % (t,op,a,b)); self.tipos[t]='bool' if op in ('==','!=','<','>','<=','>=') else tipo; return t
+        def ld(slot,tipo):
+            t=self.temp(); self.emite('%s = load %%%s' % (t,slot)); self.tipos[t]=tipo; return t
+        len_slot=self._crea_slot_oculto('i32','io_len')
+        i_slot=self._crea_slot_oculto('i32','io_i')
+        r_slot=self._crea_slot_oculto('i32','io_r')
+        self.emite('store %%%s, %s' % (len_slot, self._llama_rt('__rt_vec_len',[p],'i32')))
+        self.emite('store %%%s, %s' % (i_slot, k(0)))
+        self.emite('store %%%s, %s' % (r_slot, k(-1)))
+        l_loop=self.etiqueta(); l_end=self.etiqueta(); l_next=self.etiqueta()
+        self.lineas.append(l_loop+':')
+        self.emite('brfalse %s, %s' % (bip('<', ld(i_slot,'i32'), ld(len_slot,'i32')), l_end))
+        v=self._llama_rt('__rt_vec_get_'+sfx,[p, ld(i_slot,'i32')], elem)
+        if elem=='str':
+            eq=self.temp(); self.emite('%s = streq %s, %s' % (eq,v,buscado)); self.tipos[eq]='bool'
+            self.emite('brfalse %s, %s' % (eq,l_next))
+        else:
+            self.emite('brfalse %s, %s' % (bip('==', v, buscado), l_next))
+        self.emite('store %%%s, %s' % (r_slot, ld(i_slot,'i32')))
+        self.emite('jump '+l_end)
+        self.lineas.append(l_next+':')
+        self.emite('store %%%s, %s' % (i_slot, bip('+', ld(i_slot,'i32'), k(1))))
+        self.emite('jump '+l_loop)
+        self.lineas.append(l_end+':')
+        return ld(r_slot,'i32')
     def _baja_metodo_canal(self, n, fn, info):
         p = self._extrae_ptr_struct(fn.attrs['base'])
         args = [self.baja_expr(a) for a in n.attrs['args']]
