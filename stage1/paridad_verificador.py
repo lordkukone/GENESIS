@@ -66,12 +66,8 @@ def _ef_csv(valores):
     return ','.join(sorted(valores))
 
 
-def _ef_entero(valor):
-    return 0 if valor is None else valor
-
-
 def _ef_pad5(valor):
-    return '%05d' % _ef_entero(valor)
+    return '%05d' % (valor or 0)
 
 
 def _ef_reduccion(red):
@@ -80,48 +76,33 @@ def _ef_reduccion(red):
         _ef_pad5(red['linea']), _ef_pad5(red['columna']))
 
 
+_EF_CAMPOS_F_FLAG = (
+    'pura', 'io', 'entorno', 'panico', 'panico_aritmetico', 'panico_indice',
+    'gpu', 'memoria', 'retorno_temprano', 'bucle_while', 'llamada_indirecta',
+)
+_EF_CAMPOS_F_CSV = ('llamadas', 'llamadas_indirectas', 'lecturas', 'escrituras')
+
+
 def serializa_efectos(ef):
     """Serializa el dict de gen_efectos.py al formato textual de los .ef."""
     lineas = []
     for nombre in sorted(ef['funciones']):
         f = ef['funciones'][nombre]
-        lineas.append('F|' + '|'.join([
-            nombre,
-            _ef_flag(f['pura']),
-            _ef_flag(f['io']),
-            _ef_flag(f['entorno']),
-            _ef_flag(f['panico']),
-            _ef_flag(f['panico_aritmetico']),
-            _ef_flag(f['panico_indice']),
-            _ef_flag(f['gpu']),
-            _ef_flag(f['memoria']),
-            _ef_flag(f['retorno_temprano']),
-            _ef_flag(f['bucle_while']),
-            _ef_flag(f['llamada_indirecta']),
-            _ef_csv(f['llamadas']),
-            _ef_csv(f['llamadas_indirectas']),
-            _ef_csv(f['lecturas']),
-            _ef_csv(f['escrituras']),
-        ]))
+        campos = ([nombre]
+                  + [_ef_flag(f[c]) for c in _EF_CAMPOS_F_FLAG]
+                  + [_ef_csv(f[c]) for c in _EF_CAMPOS_F_CSV])
+        lineas.append('F|' + '|'.join(campos))
     for b in sorted(ef['bucles'], key=lambda x: x['id']):
         reducciones = sorted(_ef_reduccion(r) for r in b['reducciones'])
-        lineas.append('B|' + '|'.join([
-            str(_ef_entero(b['id'])),
-            b['tipo'],
-            b['funcion'],
-            str(_ef_entero(b['linea'])),
-            str(_ef_entero(b['columna'])),
-            b['variable'] or '-',
-            _ef_flag(b['paralelizable']),
-            _ef_csv(b['motivos']),
-            _ef_csv(b['escrituras_compartidas']),
-            ';'.join(reducciones),
-            _ef_csv(b['llamadas']),
-            _ef_csv(b['lecturas']),
-            _ef_flag(b['io']),
-            _ef_flag(b['panico']),
-            _ef_flag(b['gpu']),
-        ]))
+        campos = [
+            str(b['id']), b['tipo'], b['funcion'],
+            str(b['linea'] or 0), str(b['columna'] or 0),
+            b['variable'] or '-', _ef_flag(b['paralelizable']),
+            _ef_csv(b['motivos']), _ef_csv(b['escrituras_compartidas']),
+            ';'.join(reducciones), _ef_csv(b['llamadas']), _ef_csv(b['lecturas']),
+            _ef_flag(b['io']), _ef_flag(b['panico']), _ef_flag(b['gpu']),
+        ]
+        lineas.append('B|' + '|'.join(campos))
     r = ef['resumen']
     lineas.append('R|%d|%d|%d|%d' % (
         r['funciones'], r['funciones_puras'],
@@ -130,7 +111,10 @@ def serializa_efectos(ef):
 
 
 def revisa_casos_ef():
-    """Comprueba que cada .ef coincide con la serializacion Python."""
+    """Comprueba que cada .ef coincide con la serializacion Python.
+
+    Devuelve (total, fallos) para incluirlo en el TOTAL global.
+    """
     fallos = 0
     nombres = sorted(n for n in os.listdir(CASOS_EF) if n.endswith('.ef'))
     for nombre in nombres:
@@ -156,7 +140,7 @@ def revisa_casos_ef():
         print('FALLA %-28s .ef no coincide con la serializacion Python; %s'
               % ('ef-serial/' + nombre, detalle))
         fallos += 1
-    return fallos
+    return len(nombres), fallos
 
 
 def esperado_casos_ef():
@@ -253,8 +237,9 @@ def main():
         if archivo not in esperado:
             print('FALLA %-28s sobra en la salida del port' % archivo)
             fallos += 1
-    fallos += revisa_casos_ef()
-    print('TOTAL=%d FALLOS=%d' % (len(esperado), fallos))
+    total_ef, fallos_ef = revisa_casos_ef()
+    fallos += fallos_ef
+    print('TOTAL=%d FALLOS=%d' % (len(esperado) + total_ef, fallos))
     return 1 if fallos else 0
 
 

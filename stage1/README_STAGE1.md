@@ -15,7 +15,7 @@
 | CFG | `stage1/gen_cfg.gen` | paridad exacta en el corpus CFG; `TOTAL=6 FALLOS=0` |
 | Efectos | `stage1/gen_efectos.gen` | paridad exacta; `TOTAL=10 FALLOS=0` (incluye `pruebas/viva_false` y `viva_true` con `__rt_memoria_*`) |
 | SSA | `stage1/gen_ssa.gen` | paridad exacta; `TOTAL=17 FALLOS=0` |
-| Verificador | `stage1/gen_verificador.gen` | **78/78 codigos IR implementados**, 76/78 ejercitados; `TOTAL=130 FALLOS=0` (17 corpus + 100 casos extra + 10 con efectos + 3 de `pruebas_internas`); `IR108`/`IR109` contrastan solo funciones presentes en ambos lados y los campos IO, entorno, panico, llamada indirecta, GPU, memoria, panico aritmetico (solo no previsto) y pureza; `panico_indice`, `bucle_while`, `escrituras` y `retorno_temprano` no se contrastan |
+| Verificador | `stage1/gen_verificador.gen` | **78/78 codigos IR implementados**, 76/78 ejercitados; `TOTAL=137 FALLOS=0` (17 corpus + 100 casos extra + 10 con efectos + 3 de `pruebas_internas` + 7 comprobaciones `.ef`); `IR108`/`IR109` contrastan solo funciones presentes en ambos lados y los campos IO, entorno, panico, llamada indirecta, GPU, memoria, panico aritmetico (solo no previsto) y pureza; `panico_indice`, `bucle_while`, `escrituras` y `retorno_temprano` no se contrastan |
 | Pases SSA | `stage1/gen_pases_ssa.gen` | paridad exacta en 3/3 corpus `pass_*.ssa` (SCCP/CSE/resumen); `TOTAL=3 FALLOS=0` |
 | Optimizador SSA | `stage1/gen_opt_ssa_base.gen` -> `stage1/gen_opt_ssa.gen` (generado) | `TOTAL=20 FALLOS=0` (15 casos de corpus: 3 corpus + 7 extra + 5 con efectos, mas 5 contratos negativos: `viva`, `ir108_general`, `ir109_pura`, `liberar` y `vacio_ef`), `NEGATIVAS=5/5`; con `.ef` (incluso vacío) valida la salida con el verificador embebido completo (`ver_verifica_con_efectos_pruebas`) y `pruebas_internas`; la DCE con `.ef` reutiliza `ver_VefMapa`/`ver_vef_carga`/`ver_vef_cierra` del verificador y no mantiene un parser `.ef` propio; `tiene_ef` distingue ausencia de `.ef` de `.ef` vacío (validación estructural y DCE como `efectos={}`; sin `.ef` no valida y la DCE va sin efectos); API de corpus con efectos, `inline`, `max_vueltas`, `usar_ia`; devuelve el primer diagnóstico como `ERROR|codigo|mensaje` |
 | Tipos compartidos | `stage1/gen_tipos_ir.gen` | paridad exacta 63/63 lineas contra `gen_tipos_ir.py` (tipos, arrays, mapas C/LLVM, helpers i32); representacion textual adaptada |
@@ -119,7 +119,7 @@ bd794f7b3e2ee07decf804bcf5e75e871e5f3a62bc74fcbebb907fc8d68e0fc3  stage1/paridad
 37a031a5f27c8010cb67eaf2d7d499670cbc0f9ed5cd512f03fd3cd2afaac863  stage1/paridad_cfg.py
 e19cac4961e057e55f53c6e195d40fba5a31692bad3c4fcb8b2dedfd6fa34064  stage1/paridad_efectos.py
 2d8c087be5b9910071799481e9b8c1e1e5f26f295394fae6c0d82570c20af3f7  stage1/paridad_ssa.py
-8ef5ad19e8aeee78ca20f8fa0faf47123f7b0aec763bd2b07cd3334bf8d54ad8  stage1/paridad_verificador.py
+cccd6e60bcf1717c6858501837e1e8e458f0ed8968f90827238bfa290d81c347  stage1/paridad_verificador.py
 bbcf6fbc70c450a80646c6d121062f1f67fbf563ca2b7eb4c11819dde4665430  stage1/paridad_pases.py
 6607f97e9f348d8349c5b04681bff558cbd25eb1ab87c5e2cb69c97fb9f0d698  stage1/paridad_opt.py
 2e06e0687fb6692e93b15bbfd010b2100f22a6b8380f808d0d8a730019f60858  stage1/paridad_tipos_ir.py
