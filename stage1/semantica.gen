@@ -3285,8 +3285,29 @@ fn sem_params_abiertos(c: &mut SemCtx, par: i32, ret: str, self_t: str) -> bool 
             let pn = sem_atom_h(c, p, 0);
             let mut pt = sem_atom_h(c, p, 1);
             if pn == "self" && (pt == "None" || pt == "") { pt = self_t; }
-            if sem_tipo_array_abierto(pt) { return true; }
+            if pt == "fn" || sem_tipo_array_abierto(pt) { return true; }
         }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn sem_fn_tiene_fn_bare(c: &mut SemCtx, fi: i32) -> bool {
+    let par = c.fn_par[fi];
+    let n = sem_nhijos(c, par);
+    let mut i = 0;
+    while i < n {
+        let p = sem_hijo(c, par, i);
+        if p >= 0 && sem_es_nodo(c, p) && sem_atom_h(c, p, 1) == "fn" { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn sem_esp_tiene_fi(c: &mut SemCtx, fi: i32) -> bool {
+    let mut i = 0;
+    while i < c.esp_fi.len() {
+        if c.esp_fi[i] == fi { return true; }
         i = i + 1;
     }
     return false;
@@ -4931,9 +4952,11 @@ fn sem_especializa_abierta(c: &mut SemCtx, calln: i32, fi: i32, esp: str, self_t
     while ai < nargs && !c.fallo {
         let pnode = sem_hijo(c, parnode, inicio_p + ai);
         let pt = sem_atom_h(c, pnode, 1);
+        let mut pt_use = pt;
+        if pt == "fn" && sem_es_tipo_fn(arg_tipos[ai]) { pt_use = arg_tipos[ai]; }
         let argnode = arg_nodos[ai];
         let mut pend = false;
-        if sem_es_tipo_fn(pt) && sem_tipo_array_abierto(pt) && !sem_es_nodo(c, argnode) {
+        if sem_es_tipo_fn(pt_use) && sem_tipo_array_abierto(pt_use) && !sem_es_nodo(c, argnode) {
             let an = c.txt[argnode];
             let fia = sem_fn_busca(c, an);
             if fia >= 0 && c.fn_gen[fia] == "" && c.fn_arr[fia] != 0 {
@@ -4947,8 +4970,8 @@ fn sem_especializa_abierta(c: &mut SemCtx, calln: i32, fi: i32, esp: str, self_t
         if !pend {
             let desc = nombre + " arg " + entero_a_texto(ai + base_arg);
             let mut largos: Vec<i32> = Vec<i32>::nuevo();
-            if !sem_unifica(c, pt, arg_tipos[ai], &eg, &mut ev, desc, argnode, &mut largos) { return ""; }
-            let pc = sem_sust_largos_idx(pt, &mut largos);
+            if !sem_unifica(c, pt_use, arg_tipos[ai], &eg, &mut ev, desc, argnode, &mut largos) { return ""; }
+            let pc = sem_sust_largos_idx(pt_use, &mut largos);
             if sem_tipo_array_abierto(pc) {
                 sem_falla_n(c, argnode, "SEM007", desc + ": no se pudo concretar la longitud de " + pc);
                 return "";
@@ -7527,7 +7550,7 @@ fn sem_pre_firmas_rec(c: &mut SemCtx, node: i32, claves: &mut Vec<str>, vals: &m
         if callee >= 0 && !sem_es_nodo(c, callee) {
             let nombre = c.txt[callee];
             let fi = sem_fn_busca(c, nombre);
-            if fi >= 0 && c.fn_gen[fi] == "" && c.fn_arr[fi] == 0 {
+            if fi >= 0 && c.fn_gen[fi] == "" && (c.fn_arr[fi] == 0 || sem_fn_tiene_fn_bare(c, fi)) {
                 let parnode = c.fn_par[fi];
                 let npar = sem_nhijos(c, parnode);
                 let nargs = sem_nhijos(c, node) - 2;
@@ -7634,6 +7657,13 @@ fn sem_analiza_todo(c: &mut SemCtx) {
     let mut i = 0;
     while i < c.fn_nom.len() && !c.fallo {
         if c.fn_gen[i] == "" && c.fn_arr[i] == 0 { sem_analiza_fn(c, i); }
+        i = i + 1;
+    }
+    i = 0;
+    while i < c.fn_nom.len() && !c.fallo {
+        if c.fn_gen[i] == "" && c.fn_arr[i] != 0 && sem_fn_tiene_fn_bare(c, i) && !sem_esp_tiene_fi(c, i) {
+            sem_analiza_fn(c, i);
+        }
         i = i + 1;
     }
 }

@@ -61,3 +61,6 @@ fn_como_valor_local.gen
 fn_como_valor_local_tipos.gen
 fn_firma_explicita.gen
 fn_retorno_fn.gen
+fn_como_valor.gen
+fn_como_valor_firma.gen
+fn_como_valor_tipos.gen
