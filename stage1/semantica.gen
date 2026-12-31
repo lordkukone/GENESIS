@@ -4377,7 +4377,12 @@ fn sem_ejecuta_instancia(c: &mut SemCtx, fi: i32, params_conc: &Vec<str>, ret_co
     let cuerpo = c.fn_cuer[fi];
     if !c.fallo && cuerpo >= 0 {
         if sem_es_nodo(c, cuerpo) && sem_kind(c, cuerpo) == "bloque" {
-            sem_bloque(c, cuerpo);
+            let termina = sem_bloque(c, cuerpo);
+            if !c.fallo && ret_conc != "void" && ret_conc != "None" && ret_conc != "" && termina == 0 {
+                let nombre = sem_nombre_espec(c.fn_nom[fi], vals);
+                let fnodo = c.fn_nodo[fi];
+                sem_falla_n(c, fnodo, "SEM001", nombre + " declara -> " + ret_conc + " pero puede no retornar");
+            }
         } else {
             let tv = sem_expr(c, cuerpo);
             if !c.fallo && tv != ret_conc {

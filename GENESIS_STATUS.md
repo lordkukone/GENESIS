@@ -142,8 +142,9 @@ Añadidos 43 casos en `stage1/casos_semantica/` (15 positivos, 28 negativos) y a
 
 - `stage1/paridad_ir.py`: valida los 3 casos `enlace_*` contra el oráculo Python y el caso nuevo `pos_for_rango.gen`; `TOTAL=15 FALLOS=0 LINEAS_IR=395`.
 - `FOR`: `stage1/semantica.gen` emite `AST|FOR|var|i32` y `stage1/gen_ir.gen` baja `for` a IR; `pos_for_rango.gen` en `casos_ir/` y `casos_ir_ast/`.
-- Backend C mínimo y compilador: `stage1/gen_c.gen` (`gc_c_de_ir`), `stage1/compilador.gen` (objetivo por índice 1-based de `tests/programas/_indice.txt`; se retiró `objetivo_c.txt`) y `stage1/paridad_c.py`; compila con gcc y ejecuta con paridad Stage0 `bucle_for.gen` (rc=45), `bool_fn.gen` (rc=1) y `bucle_while.gen` (rc=10); `TOTAL=3 FALLOS=0 MARCADOR=3/108`.
+- Backend C mínimo y compilador: `stage1/gen_c.gen` (`gc_c_de_ir`), `stage1/compilador.gen` (objetivo por índice 1-based de `tests/programas/_indice.txt`; la lista versionada `stage1/objetivo_c.txt` contiene los 21 programas y `paridad_c.py` la lee en solo lectura) y `stage1/paridad_c.py`; compila con gcc y ejecuta con paridad Stage0 `bucle_for.gen` (rc=45), `bool_fn.gen` (rc=1) y `bucle_while.gen` (rc=10); `TOTAL=3 FALLOS=0 MARCADOR=3/108`.
 - Sincronizacion con OpenCode (30/12/2026): se integran los 3 fixes puntuales de `stage1/gen_c.gen` de `xoxete/stage1-ola-16-108` (`dd40af1`) y la lista de 21 objetivos en `stage1/paridad_c.py`; `TOTAL=21 FALLOS=0 MARCADOR=21/108`.
+- Cierre 31/12/2026: compuerta con `stage1/objetivo_c.txt` de 21 programas y `stage1/paridad_c.py` no mutante (`--objetivo`, `--jobs`, compilador reutilizado una vez); `paridad_c.py --jobs 8` -> `TOTAL=21 OK=21 FALLOS=0 MARCADOR=21/108` (40,9 s); arreglo de retorno completo en genericos monomorfizados -> `paridad_rechazos.py` `EXACTOS=17 DISTINTOS=6 ACEPTA=0 RECHAZOS=17/23`; `paridad_semantica.py` `TOTAL=355 FALLOS=0`; `gen_c.gen` corrige la sintaxis `panic` para Stage0.
 
 ## Matriz de estado
 

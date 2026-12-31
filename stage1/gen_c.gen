@@ -41,6 +41,18 @@ fn gc_sin_pct(s: str) -> str {
     return out.to_str();
 }
 
+fn gc_comilla() -> str {
+    let mut s: String = String::nuevo();
+    s.push(34);
+    return s.to_str();
+}
+
+fn gc_bs() -> str {
+    let mut s: String = String::nuevo();
+    s.push(92);
+    return s.to_str();
+}
+
 fn gc_tipo(t: str) -> str {
     if t == "bool" { return "bool"; }
     if t == "void" { return "void"; }
@@ -155,7 +167,7 @@ fn gc_c_de_ir(ir: str) -> str {
                 out = out + "    return " + val + ";\n";
             } else if l.starts_with("panic ") {
                 let val = gc_sin_pct(gc_recorta(gc_trozo(l, 6, l.len())));
-                out = out + "    fprintf(stderr, \"PANIC: %s\\n\", " + val + "); exit(1);\n";
+                out = out + "    fprintf(stderr, " + gc_comilla() + "PANIC: %s" + gc_bs() + "n" + gc_comilla() + ", " + val + "); exit(1);" + gc_bs() + "n";
             } else if l.starts_with("call ") {
                 let p_par = l.index_of("(");
                 let p_fin = l.index_of(")");

@@ -1,24 +1,19 @@
 # Marcador Stage1
 
-Fecha: 2026-12-30
-Rama base: buffy/p0-ssa-completa @ 3eb4c6f (WIP local de Buffy)
+Fecha: 2026-12-31
+Rama: `buffy/p0-ssa-completa` (base `e9a77f6`)
 
-## Marcador de bootstrap (definición del PROMPT MAESTRO v2)
-- Programas del corpus compilados por Stage1 con paridad Stage0: **0/108**
-- Motivo: no existe todavía el camino Stage1 completo (IR completo + backend C en GENESIS + runtime/CLI nativa + bootstrap). El puente AST->IR cubre 18/18 casos de subconjunto (medido en worktree aislado), no programas de corpus end-to-end por Stage1.
+Ver `MARCADOR_STAGE1.md` para la definición congelada y la evidencia completa.
 
-## Paridades Stage1 medidas (WIP Buffy, G:\GENESIS, 2026-12-30)
-- paridad_ir.py: 11/11 (305 líneas IR)
-- paridad_semantica.py: 321/321 (109 positivos, 212 negativos)
-- paridad_modulos.py: 7/7
-- paridad_firmas.py: FRS=175/176 (diferencia conocida: lambda hoisted doble)
-- paridad_pipeline.py: 21/21 (negativas 12/12)
+## Estado medido
 
-## Puerta Bloque 0
-- [x] LICENSE Apache-2.0 (Copyright 2026 Ramon)
-- [x] CI GitHub Actions (Windows + Linux) — fichero creado, ejecución pendiente de push
-- [ ] README/ROADMAP corregidos con estado medido y fecha (sin tocar WIP de Buffy)
-- [ ] Rutas absolutas Win32/C:\msys64/G:/GENESIS eliminadas del código
-- [ ] windows.h condicional / equivalentes POSIX
-- [ ] agente sin OPENAI_API_KEY a endpoint arbitrario (lista blanca)
-- [ ] CI verde en Windows y Linux
+- Válidos con paridad Stage1: **21/108** (`PYTHONDONTWRITEBYTECODE=1 python -u stage1/paridad_c.py --jobs 8` -> `TOTAL=21 OK=21 FALLOS=0 MARCADOR=21/108`, 40,897 s).
+- Rechazos `error_*.gen` exactos: **17/23** (`PYTHONDONTWRITEBYTECODE=1 python -u stage1/paridad_rechazos.py` -> `TOTAL=23 EXACTOS=17 DISTINTOS=6 ACEPTA=0 SIN_SALIDA=0 RECHAZOS=17/23`, 29 s); los 6 distintos están listados en `MARCADOR_STAGE1.md`.
+- Arreglado el fallo grave `error_retorno_generico_falta.gen` (antes aceptado; ahora `SEM001 3:1 id__i32 declara -> i32 pero puede no retornar`).
+- `stage1/objetivo_c.txt` contiene los 21 programas y `stage1/paridad_c.py` no lo modifica.
+
+## Pendiente de Stage1
+
+- Faltan 64/108 válidos y 6/23 rechazos exactos.
+- `panico_en_funcion.gen` no está en los 21 válidos.
+- Stage2/Stage3, Python fuera del PATH y CI verde Windows/Linux siguen pendientes de verificar.
