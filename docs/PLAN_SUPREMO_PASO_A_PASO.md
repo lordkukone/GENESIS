@@ -67,7 +67,7 @@
 [x] APIs para agentes (LSP completo y MCP propio por stdio) y generación/reparación automática verificada (`tests/correr_agentes.py` 115/115)
 
 ## FASE 7 - UNIVERSAL
-[~] Biblioteca estándar mínima (`std::math`, `std::io`, `std::string`, `std::buffer`, `std::vec`, `std::map`, `std::fs`, `std::error`; 34/34); falta una biblioteca estándar amplia
+[~] Biblioteca estándar mínima (`std::math`, `std::io`, `std::string`, `std::buffer`, `std::vec`, `std::map`, `std::fs`, `std::error`; 52/52); falta una biblioteca estándar amplia
 [~] Gestor de paquetes locales con `genesis.json`; faltan resolución de versiones/red y enlazado general
 [ ] Networking
 [ ] Interfaces gráficas
