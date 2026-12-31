@@ -74,7 +74,7 @@ def _usa_closures(ir_texto):
     return False
 
 
-def llvm_de_ir(ir_texto):
+def llvm_de_ir(ir_texto, posix=None):
     lineas = ir_texto.splitlines()
     sin_cadenas = re.sub(r'"(?:\\.|[^"\\])*"', '""', ir_texto)
     reservados_llvm = set(re.findall(r'%([A-Za-z_]\w*)', sin_cadenas))
@@ -368,11 +368,12 @@ def llvm_de_ir(ir_texto):
         emite_tipo(nombre, vistos_tipos)
     usa_tareas = '__rt_tarea_' in ir_texto
     if usa_rt:
-        cabecera.extend(rt_llvm_code(ir_texto).splitlines())
+        cabecera.extend(rt_llvm_code(ir_texto, posix=posix).splitlines())
     if usa_mem:
         cabecera.extend(mem_llvm_code(con_tareas=usa_tareas).strip('\n').splitlines())
     if usa_rt or usa_mem:
-        cabecera.extend(tareas_llvm_code(con_tareas=usa_tareas).strip('\n').splitlines())
+        cabecera.extend(tareas_llvm_code(con_tareas=usa_tareas,
+                                          posix=posix).strip('\n').splitlines())
     if usa_rt:
         cabecera.extend(_mapa_llvm_variantes())
     cabecera.append('')

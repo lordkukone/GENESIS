@@ -57,7 +57,9 @@ def _huellas_actuales():
         ast = parsear_archivo(ruta)
         analiza(ast)
         ir = a_ir(ast)
-        salidas = {'ir': ir, 'c': c_de_ir(ir), 'llvm': llvm_de_ir(ir)}
+        salidas = {'ir': ir, 'c': c_de_ir(ir),
+                   'llvm': llvm_de_ir(ir, posix=False),
+                   'llvm_posix': llvm_de_ir(ir, posix=True)}
         actual[nombre] = {
             k: {'sha256': hashlib.sha256(v.encode('utf-8')).hexdigest(),
                 'len': len(v)}
@@ -68,13 +70,18 @@ def _huellas_actuales():
 
 def _compara_salida(kind, actual, golden):
     malos = []
+    campos = ('llvm', 'llvm_posix') if kind == 'llvm' else (kind,)
     for nombre in sorted(golden):
         if nombre not in actual:
             malos.append('%s: falta' % nombre)
             continue
-        if actual[nombre].get(kind) != golden[nombre][kind]:
-            malos.append('%s: %r != %r' % (
-                nombre, actual[nombre].get(kind), golden[nombre][kind]))
+        for campo in campos:
+            if actual[nombre].get(campo) != golden[nombre].get(campo):
+                etiqueta = nombre if campo == 'llvm' else '%s [%s]' % (
+                    nombre, campo)
+                malos.append('%s: %r != %r' % (
+                    etiqueta, actual[nombre].get(campo),
+                    golden[nombre].get(campo)))
     return malos
 
 
@@ -102,7 +109,7 @@ def _diffs(actual, golden):
         if nombre not in actual:
             cambios.append('%s: eliminado' % nombre)
             continue
-        for kind in ('ir', 'c', 'llvm'):
+        for kind in ('ir', 'c', 'llvm', 'llvm_posix'):
             viejo = golden[nombre].get(kind)
             nuevo = actual[nombre].get(kind)
             if viejo != nuevo:
