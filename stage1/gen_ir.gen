@@ -353,9 +353,7 @@ fn ir_ast_stmt(lines: &Vec<str>, p: &mut IrP, ast: &mut IrAst) -> i32 {
         while i < narm && p.p < lines.len() {
             let la = lines[p.p];
             p.p = p.p + 1;
-            let mut pat = ir_ast_tok(la, 2);
-            if pat == "true" { pat = "1"; }
-            if pat == "false" { pat = "0"; }
+            let pat = ir_ast_tok(la, 2);
             let body = ir_ast_bloque(lines, p, ast);
             let arm = ir_nodo(ast, "arm", pat, "", body, -1, -1);
             arms = ir_enlaza(ast, arms, arm);
@@ -587,10 +585,7 @@ fn ir_baja_expr(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> IrV {
             nombre = ir_busca_slot(c, ast.s[base]);
         } else {
             let bv = ir_baja_expr(c, ast, base);
-            c.h = c.h + 1;
-            nombre = "__g" + ir_itoa(c.h);
-            c.slots.push(nombre);
-            ir_set_slot_tipo(c, nombre, bv.tipo);
+            nombre = ir_slot_oculto(c, "g", bv.tipo);
             ir_emite(c, "slot " + bv.tipo + " %" + nombre);
             ir_emite(c, "store %" + nombre + ", " + bv.tmp);
         }
@@ -599,11 +594,8 @@ fn ir_baja_expr(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> IrV {
         return IrV { tmp: t, tipo: ast.t[n] };
     }
     if k == "structlit" {
-        c.h = c.h + 1;
-        let slot = "__st" + ir_itoa(c.h);
         let tipo = ast.s[n];
-        c.slots.push(slot);
-        ir_set_slot_tipo(c, slot, tipo);
+        let slot = ir_slot_oculto(c, "st", tipo);
         ir_emite(c, "slot " + tipo + " %" + slot);
         let mut x = ast.a[n];
         while x >= 0 {
@@ -844,12 +836,11 @@ fn ir_baja_sentencia(c: &mut IrCtx, ast: &mut IrAst, n: i32) {
         let v = ir_baja_expr(c, ast, vn);
         let opc = ast.b[n];
         let partes = base_txt.split(".");
-        let mut root = ir_busca_slot(c, base_txt);
-        if partes.len() > 0 { root = ir_busca_slot(c, partes[0]); }
+        let root = ir_busca_slot(c, partes[0]);
         let mut pasos: Vec<str> = Vec<str>::nuevo();
-        let mut i = 0;
+        let mut i = 1;
         while i < partes.len() {
-            if i > 0 { pasos.push(partes[i]); }
+            pasos.push(partes[i]);
             i = i + 1;
         }
         pasos.push(campo);
@@ -1146,19 +1137,12 @@ fn ir_baja_fn(c: &mut IrCtx, ast: &mut IrAst, f: i32) {
     let cuerpo_fn = ast.b[f];
     ir_baja_bloque(c, ast, cuerpo_fn);
     let mut ini = c.out.len() - 1;
-    let mut ultimo = "";
-    let mut hallado = false;
-    while ini >= 0 && !hallado {
-        if c.out[ini] != "" {
-            ultimo = ir_recorta(c.out[ini]);
-            hallado = true;
-        } else {
-            ini = ini - 1;
-        }
-    }
+    while ini >= 0 && c.out[ini] == "" { ini = ini - 1; }
     let mut termina = false;
-    if ultimo == "ret void" || ultimo == "ret" { termina = true; }
-    if ultimo.starts_with("ret ") { termina = true; }
+    if ini >= 0 {
+        let ultimo = ir_recorta(c.out[ini]);
+        termina = ultimo == "ret" || ultimo.starts_with("ret ");
+    }
     if !termina {
         if ret == "void" {
             ir_emite(c, "ret void");

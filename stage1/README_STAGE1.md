@@ -66,13 +66,17 @@ PYTHONDONTWRITEBYTECODE=1 python tests/paridad_buffy.py
 
 - **31/12:** ola de structs y diagnosticos: el puente AST->IR y `gen_c.gen` cubren structs no genericos anidados, campos encadenados, reordenacion topologica y retorno implicito (5 casos nuevos; `paridad_ir.py` `TOTAL=33 FALLOS=0 LINEAS_IR=1179`); `compilador.gen` expone el diagnostico de `semantica.gen` con `sem_diag_texto` (`ruta:linea:columna: semantica[codigo] mensaje`) en vez de rc=1 en silencio; el retorno completo de genericos monomorfizados sigue cerrado (`error_retorno_generico_falta.gen` exacto, `paridad_rechazos.py` `TOTAL=23 EXACTOS=17 DISTINTOS=6 ACEPTA=0`); `paridad_c.py` queda en `TOTAL=22 OK=22 FALLOS=0 MARCADOR=22/108` y `paridad_semantica.py` en `TOTAL=355 FALLOS=0`. Siguen rojos: 6 rechazos con codigo/linea/columna/mensaje distinto y el puente de programas NO_AST, arrays abiertos y metodos genericos.
 
+- **31/12:** revisión de la ampliación de structs, arrays y control: `gen_ir.gen` reutiliza `ir_slot_oculto` en `getfield` y `structlit`, quita la búsqueda doble de raíz en `setfield`, elimina la normalización duplicada de patrones booleanos en `match` y simplifica el retorno implícito; `semantica.gen` quita la variable intermedia `anot` en `let` y calcula el tipo de asignación solo cuando hace falta. Los 30 casos de `casos_ir/` mantienen paridad exacta y no se retira ninguno. `paridad_ir.py` `TOTAL=33 FALLOS=0 LINEAS_IR=1179`, `paridad_firmas.py` `FRS=175`, `paridad_semantica.py` `TOTAL=355 FALLOS=0`, `paridad_c.py` `TOTAL=22 OK=22 FALLOS=0 MARCADOR=22/108` y `paridad_rechazos.py` `TOTAL=23 EXACTOS=17 DISTINTOS=6 ACEPTA=0`.
+
+- **31/12:** cierre de diagnosticos de rechazo en `semantica.gen`: se validan comparaciones de valores `fn`, firmas de parametros `fn` desconocidas y distintas, captura inmutable en lambdas, codigo del retorno `Option` y mensaje de `return` en `void`; `paridad_rechazos.py` queda en `TOTAL=23 EXACTOS=23 DISTINTOS=0 ACEPTA=0 SIN_SALIDA=0 RECHAZOS=23/23`, `paridad_semantica.py` en `TOTAL=355 FALLOS=0 POSITIVOS=126 NEGATIVAS=229` y `paridad_firmas.py` en `FRS=175`. Sello 31/12/2026: tirada limpia de `paridad_c.py --jobs 8` -> `TOTAL=22 OK=22 FALLOS=0 MARCADOR=22/108` (43 s; incluye los 21 anteriores y `dos_structs.gen`; hash de `objetivo_c.txt` `37007b610ca2cd6ba943db1b47501e5e855f9192308816bf879738a1602d66f5`).
+
 ## Hashes SHA-256 del estado actual
 
 ```text
 a3de98f4192bab1fa8ee3a26d74fca4ef28bcdccbf87941652c314a06a2ee9fd  stage1/lexer.gen
 3b48e526c28a39d6cb789723b70ecf27ef855546c49f6363ef0c196565b5d0fa  stage1/parser.gen
 f1ce31d68781010f6090ad5cf8e44d22ee3c64402a9de7b67dcf6390e3ab690b  stage1/cargador_modulos.gen
-686f1de1ef3b35b5f58a68d38bc3d0dc17422d67c781d5fb15c0ffcdcc379f14  stage1/semantica.gen
+6744a1ee40da3640944dec0f9e85870cb9c8d230bdd25cdc50fe6769695bdda8  stage1/semantica.gen
 c974c05db2765a3939c1f9a47f10d42923969c096e4b01e8fe6a9a6b1f9e5359  stage1/gen_cfg.gen
 f5ffb4cd9261d557469efd3415a965e39247947919c0dc96c38572b2bbe5df45  stage1/gen_efectos.gen
 86edce399aa4363da1657f94d62a287f7fd552ad2da58942c8fc377356607ec8  stage1/gen_ssa.gen
@@ -81,7 +85,7 @@ f9dbf6217d6f5bbf6418228e366c27ad8a476e0f6e9c1f50d0b0a27794a2f4a3  stage1/gen_pas
 0bf3f54c70c93ac9cdc7405aee49d9e92f1edcaf8e84a36f128e124f8881e6d3  stage1/gen_opt_ssa_base.gen
 8cf223bb956d133b09d958e579299ff3c80b777e5863636248ff23265f897e6e  stage1/gen_opt_ssa.gen
 e3edf416b296a479a8c228b0e879c80e69aaedf3368ed6a000a56187296b8629  stage1/gen_tipos_ir.gen
-8fd35fd727e8d8b54e9749687801c43e440e9c075d94e896d999b82c1676651a  stage1/gen_ir.gen
+cc9e631dfcf546fe57abda1cee8046bc6881338f9f442cecd99c9c8ad9c16dab  stage1/gen_ir.gen
 d1fcad8be91c424751193e8f830f768e79d8f4aee23dd2a7f3e7da46b60feb2d  stage1/gen_c.gen
 a245bcbac7cba5ebd5e4da01233b21d8c9796d709350e395d934e9aa471767c1  stage1/compilador.gen
 0286b5859a4daefbaded8b21928e006f8167fa4c9b28fb44d59cf38aa315321d  stage1/gen_pipeline.gen
