@@ -44,6 +44,7 @@ def main():
     global pruebas
     if os.name != 'nt':
         print('SKIP: backend Vulkan win32 solo se prueba en Windows')
+        print('\nVulkan grafico: 0 pruebas · 0 fallos')
         return 0
     try:
         import build_vulkan
@@ -52,6 +53,7 @@ def main():
         build_vulkan.glslc()
     except Exception as e:
         print('SKIP: no hay Vulkan SDK/g++/glslc utilizable: %s' % e)
+        print('\nVulkan grafico: 0 pruebas · 0 fallos')
         return 0
 
     shaders_src = os.path.join(RAIZ, 'src', 'backends', 'vulkan', 'shaders')
@@ -159,6 +161,22 @@ def main():
                       'mide entrada -> presentacion con reloj calibrado',
                       'n=%s medio=%.3f ms' % (datos.get('input_to_present_count'),
                                               datos.get('input_to_present_mean_ms', 0)))
+
+        # 4b) Perdida de foco a mitad de la entrada sintetica.
+        r, datos = corre(['--present-mode', 'fifo', '--target-fps', '60',
+                          '--input-test', '--input-focus-loss-frame', '10',
+                          '--frames', '20', '--warmup', '5'])
+        check(r.returncode == 0 and datos is not None,
+              'prueba de perdida de foco ejecuta')
+        if datos:
+            check(datos.get('input_focus_lost') is True and
+                  datos.get('input_sent') == 10,
+                  'al perder el foco deja de enviar la tecla',
+                  'perdido=%s enviados=%s' % (
+                      datos.get('input_focus_lost'), datos.get('input_sent')))
+            check(datos.get('input_foreign_keys') == 0,
+                  'la tecla sintetica no llega a la otra ventana',
+                  'teclas_ajenas=%s' % datos.get('input_foreign_keys'))
 
         # 5) Modo inexistente: error claro, sin crash.
         r, datos = corre(['--present-mode', 'inexistente', '--frames', '1', '--warmup', '0'])

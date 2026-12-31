@@ -1,0 +1,10 @@
+module caso;
+
+fn nada(x: i32) {
+    let y = x + 1;
+}
+
+fn main() -> i32 {
+    nada(7);
+    return 0;
+}

@@ -13,7 +13,7 @@ Un solo lenguaje con doble interfaz (texto + AST), una IR propia, un compilador 
 
 ## Módulos
 ```
-genesis-language ..... sintaxis, tipos, semantica          G:\GENESIS\src\language
+genesis-language ..... sintaxis, tipos, semantica          src/language
 genesis-parser ....... lexer, parser, AST canonico         src\parser
 genesis-ir ........... IR propia sobre MLIR (dialectos)    src\ir
 genesis-compiler ..... optimizacion, lowers, codegen       src\compiler

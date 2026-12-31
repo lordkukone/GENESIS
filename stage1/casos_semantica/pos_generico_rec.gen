@@ -1,0 +1,5 @@
+fn id<T>(x: T) -> T { let y = id(x); return y; }
+fn main() -> i32 {
+    let a = id(3);
+    return a;
+}

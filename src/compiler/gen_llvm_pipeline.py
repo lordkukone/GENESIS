@@ -26,62 +26,32 @@ for _sub in ('', 'parser', 'semantica', 'ir', 'compiler'):
     if _ruta not in __import__('sys').path:
         __import__('sys').path.insert(0, _ruta)
 from diagnostico import ErrorBackendParametros, ErrorBackendRuntime  # noqa: E402
-
-_CLANG_CANDIDATOS = [
-    r'C:\Program Files\LLVM\bin\clang.exe',
-    r'C:\Program Files\LLVM\bin\clang',
-    '/usr/bin/clang', '/usr/local/bin/clang',
-]
-_GCC_CANDIDATOS = [
-    r'C:\msys64\mingw64\bin\gcc.exe',
-    '/usr/bin/gcc', '/usr/local/bin/gcc',
-]
-_OPT_CANDIDATOS = [
-    r'C:\Program Files\LLVM\bin\opt.exe',
-    '/usr/bin/opt', '/usr/local/bin/opt',
-    '/usr/lib/llvm/bin/opt',
-]
-_LLC_CANDIDATOS = [
-    r'C:\Program Files\LLVM\bin\llc.exe',
-    '/usr/bin/llc', '/usr/local/bin/llc',
-]
-_MLIR_CANDIDATOS = [
-    r'C:\Program Files\LLVM\bin\mlir-opt.exe',
-    '/usr/bin/mlir-opt', '/usr/local/bin/mlir-opt',
-]
-_LLD_CANDIDATOS = [
-    r'C:\Program Files\LLVM\bin\ld.lld.exe',
-    r'C:\Program Files\LLVM\bin\lld-link.exe',
-    r'C:\Program Files\LLVM\bin\lld.exe',
-    '/usr/bin/ld.lld', '/usr/local/bin/ld.lld',
-    '/usr/bin/lld', '/usr/local/bin/lld',
-    '/usr/lib/llvm/bin/ld.lld',
-]
+from gen_entorno import clang_path, gcc_path, flags_libm  # noqa: E402
 
 
-def _busca(nombres, candidatos):
+def _busca(nombres, candidatos=()):
     for n in nombres:
         r = shutil.which(n)
         if r:
             return r
     for c in candidatos:
-        if os.path.isfile(c):
+        if c and os.path.isfile(c):
             return c
     return None
 
 
 def herramientas():
     return {
-        'clang': _busca(['clang'], _CLANG_CANDIDATOS),
-        'gcc': _busca(['gcc'], _GCC_CANDIDATOS),
-        'opt': _busca(['opt'], _OPT_CANDIDATOS),
-        'llc': _busca(['llc'], _LLC_CANDIDATOS),
-        'llvm-as': _busca(['llvm-as'], []),
-        'llvm-config': _busca(['llvm-config'], []),
-        'mlir-opt': _busca(['mlir-opt'], _MLIR_CANDIDATOS),
-        'lld': _busca(['ld.lld', 'lld-link', 'lld'], _LLD_CANDIDATOS),
-        'gdb': _busca(['gdb'], []),
-        'lldb': _busca(['lldb'], []),
+        'clang': clang_path() if shutil.which(clang_path()) or os.path.isfile(clang_path()) else None,
+        'gcc': gcc_path() if shutil.which(gcc_path()) or os.path.isfile(gcc_path()) else None,
+        'opt': _busca(['opt']),
+        'llc': _busca(['llc']),
+        'llvm-as': _busca(['llvm-as']),
+        'llvm-config': _busca(['llvm-config']),
+        'mlir-opt': _busca(['mlir-opt']),
+        'lld': _busca(['ld.lld', 'lld-link', 'lld']),
+        'gdb': _busca(['gdb']),
+        'lldb': _busca(['lldb']),
     }
 
 
@@ -292,12 +262,12 @@ def compila_llvm(ir_texto, salida, opt=2, ssa=False, optimizar_ssa=False,
             try:
                 _ejecuta([tools['llc'], '-O%d' % opt, '-filetype=obj',
                           ruta_ll, '-o', ruta_o])
-                _ejecuta([clang, ruta_o, '-o', salida])
+                _ejecuta([clang, ruta_o, '-o', salida] + flags_libm())
                 informe['llc'] = True
                 return informe
             except RuntimeError:
                 pass
-        cmd = [clang, '-O%d' % opt, ruta_ll, '-o', salida]
+        cmd = [clang, '-O%d' % opt, ruta_ll, '-o', salida] + flags_libm()
         if formato == 'obj':
             cmd.insert(2, '-c')
         elif formato == 'asm':

@@ -1,0 +1,8 @@
+module t;
+fn ident<T>(a: [T]) -> [T] { return a; }
+fn primero<T>(a: [T]) -> T = a[0]
+fn main() -> i32 {
+    let a = [3, 4];
+    let b = ident(a);
+    return primero(b) + b[1];
+}

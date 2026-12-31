@@ -1,0 +1,12 @@
+module t;
+struct A { v: [i32; 2] }
+impl A {
+    fn sube(mut self) -> i32 {
+        self.v[0] += 3;
+        return self.v[0];
+    }
+}
+fn main() -> i32 {
+    let mut a = A { v: [1, 2] };
+    return a.sube();
+}

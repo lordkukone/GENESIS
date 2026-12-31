@@ -1,0 +1,10 @@
+module t;
+struct P { x: i32, y: i32 }
+enum E { C { p: P }, U }
+fn f(e: E) -> i32 {
+    match e {
+        E::C { p: P { x, z, .. } } => return x,
+        E::U => return 0,
+    }
+}
+fn main() -> i32 { return 0; }

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # GENESIS - backend WebGL2 (v0): gpu(cuda) for simple -> HTML + GLSL ES 3.00 (transform feedback)
-import os, re, subprocess, sys, tempfile
+import os, re, shutil, subprocess, sys, tempfile
 
 HTML = r"""<!doctype html><meta charset="utf-8"><body><pre id="out"></pre><script>
 const N = @N@;
@@ -45,7 +45,14 @@ out.textContent = 'WEBGL2 transform-feedback add N=' + N + ': ' + (t1 - t0).toFi
 }
 </script></body>"""
 
-CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+def _chrome_path():
+    p = os.environ.get('GENESIS_CHROME') or shutil.which('chrome') or shutil.which('google-chrome') or shutil.which('chromium')
+    if p:
+        return p
+    base = os.environ.get('ProgramFiles', '')
+    return os.path.join(base, 'Google', 'Chrome', 'Application', 'chrome.exe') if base else 'chrome'
+
+CHROME = _chrome_path()
 
 def genera_webgl_de_fuente(texto, desc=None):
     n = 1048576

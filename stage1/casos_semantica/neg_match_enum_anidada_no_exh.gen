@@ -1,0 +1,12 @@
+module t;
+enum A { X, Y }
+enum E { Par(A), Otro }
+fn f(e: E) -> i32 {
+    match e {
+        E::Par(A::X) => return 1,
+        E::Otro => return 2,
+    }
+}
+fn main() -> i32 {
+    return 0;
+}

@@ -1,0 +1,10 @@
+module t;
+struct P { x: i32 }
+fn f(p: P) -> i32 {
+    match p {
+        _ => return 0,
+    }
+}
+fn main() -> i32 {
+    return f(P { x: 1 });
+}

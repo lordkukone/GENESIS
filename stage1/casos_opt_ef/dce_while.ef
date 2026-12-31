@@ -1,0 +1,4 @@
+F|espera|1|0|0|0|1|0|0|0|0|1|0|||i,n|i
+F|main|1|0|0|0|0|0|0|0|0|0|0|espera|||
+B|1|while|espera|5|5|-|0|bucle_while_no_soportado,escritura_compartida:i|i|i:+=:1:00005:00019||i,n|0|0|0
+R|2|2|1|0

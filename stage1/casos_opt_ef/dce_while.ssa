@@ -1,0 +1,9 @@
+fn espera(n: i32) -> i32 {
+    %t1 = const 0
+    ret %t1
+}
+fn main() -> i32 {
+    %t1 = call espera(3)
+    %t2 = const 0
+    ret %t2
+}

@@ -1,0 +1,3 @@
+opt_basico.ssa
+opt_flotantes.ssa
+opt_ia.ssa

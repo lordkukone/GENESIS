@@ -1,0 +1,12 @@
+module m;
+trait Tomar { fn dame<U>(self, x: U) -> U; }
+struct S { v: i32 }
+impl Tomar for S {
+    fn dame<V>(self, x: V) -> V { return x; }
+}
+fn main() -> i32 {
+    let s = S { v: 1 };
+    let b = s.dame(false);
+    if b { return 1; }
+    return 0;
+}

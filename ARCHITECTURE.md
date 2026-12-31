@@ -1,13 +1,13 @@
 # GENESIS — Arquitectura actual
 
-Fecha: 23/12/2026 · Rama: `feat/genesis-arquitectura-10`.
+Fecha: 23/12/2026 · Rama: `feat/genesis-arquitectura-10`. Nota de estado (30/12/2026): Stage1 sigue en **21/108** (`MARCADOR_STAGE1.md`); el Bloque 0 dejó runtime portable POSIX/Win32, toolchain por PATH/env, lista blanca del agente, `LICENSE` Apache-2.0 y CI Windows/Linux (pendiente de ejecutar en GitHub Actions).
 
 Este documento describe la arquitectura **real** del compilador en este estado.
 No es la especificación futura; lo aspiracional está en `ROADMAP.md` y en
-`docs/GENESIS_LANGUAGE_SPEC.md`. Estado medido actual: 23 suites de CPU/CI en
-verde de 28 del runner (5 fuera de los conteos verdes; más 4 suites
-independientes; ver `README.md`); cifras completas en `README.md` y
-`docs/ESTADO_REAL.md`.
+`docs/GENESIS_LANGUAGE_SPEC.md`. Medición histórica Stage0 del 28/12/2026: 28 suites de CPU/CI en
+verde de 28 del runner (0 fuera de los conteos verdes; 32/32 suites en verde,
+con las 4 suites independientes; ver `README.md`); estado actual y cifras en `README.md` y
+`docs/ESTADO_REAL.md` (fecha 30/12/2026, Stage1 21/108).
 
 ## Pipeline real
 
@@ -86,8 +86,7 @@ está en `docs/GENESIS_PLAN_10.md`.
 - Pruebas de equivalencia y API en `tests/correr_tipos_comun.py` (32 pruebas);
   `tests/correr_tipos_ir.py` (10 pruebas) compara hashes SHA-256 y longitudes de
   IR, C y LLVM para los 84 programas válidos con `main` contra
-  `tests/golden_tipos_ir.json`; en este árbol el golden está desactualizado por
-  `closure_anidada.gen` (fuera de los conteos verdes).
+  `tests/golden_tipos_ir.json`; el golden está actualizado (84/84).
 - `src/tipos/gen_tipos_comun.py` es solo una reexportación compatible de
   `gen_tipos_ir`.
 
@@ -140,11 +139,15 @@ está en `docs/GENESIS_PLAN_10.md`.
   informan pero no se paralelizan.
 - API JSON (`analiza_efectos`, `analiza_texto`, `analiza_archivo`) y CLI.
 - El verificador de IR acepta `efectos` opcional y contrasta el cierre
-  transitivo de IO, entorno, pánico, llamadas indirectas, pánico aritmético
-  y pureza (IR108/IR109). La DCE de slots y SSA consume pureza, escrituras y
+  transitivo de IO, entorno, pánico, llamadas indirectas, GPU, memoria,
+  pánico aritmético (solo si la IR lo tiene y el análisis no) y pureza
+  (IR108/IR109) en funciones presentes en ambos lados; `panico_indice`,
+  `bucle_while`, `escrituras` y `retorno_temprano` no se contrastan y solo
+  guían la DCE. La DCE de slots y SSA consume pureza, escrituras, índice y
   pánico aritmético, conserva operaciones con pánico potencial y retira solo
-  llamadas directas descartables; `optimiza_ssa` verifica su salida con
-  efectos.
+  llamadas directas descartables; en Stage1 reutiliza el mapa del verificador
+  (`ver_VefMapa`/`ver_vef_*`) y `optimiza_ssa` verifica su salida con el mismo
+  verificador (IR108/IR109).
 - Pruebas en `tests/correr_efectos.py` (69 pruebas).
 
 ### Memoria mutable, ownership, COPY/MOVE y referencias
@@ -168,11 +171,10 @@ está en `docs/GENESIS_PLAN_10.md`.
   ni capturadas en closures, y sin borrow checker completo tipo Rust.
 - Golden de tipos IR: `tests/correr_tipos_ir.py` (10 pruebas) compara SHA-256 y
   longitud de IR/C/LLVM de los 84 programas válidos con `main` contra
-  `tests/golden_tipos_ir.json`; en este árbol el golden está desactualizado
-  por `closure_anidada.gen` (fuera de los conteos verdes); no cubre SSA,
+  `tests/golden_tipos_ir.json`; el golden está actualizado (84/84); no cubre SSA,
   errores ni ejecución.
 - Pruebas en `tests/correr_memoria.py` (86), `tests/correr_referencias.py`
-  (165) y `tests/correr_tipos_ir.py` (10, pendiente de golden).
+  (169) y `tests/correr_tipos_ir.py` (10, golden 84/84 actualizado).
 
 ### IR textual (`src/ir/gen_ir.py`)
 
@@ -295,7 +297,7 @@ asociado y coincidencia de firma con `global`, `store` y `phi`.
 - `tests/correr_verificador_ast.py` (17 pruebas), `tests/correr_fuzz.py`
   (29 pruebas con semilla fija, diferencial generado con enums/match y negativos, fuzzer diferencial SSA crudo vs SSA-opt y optimización con efectos),
   `tests/correr_tipos_comun.py` (32 pruebas de mapas/helpers de tipos y payloads
-  `fn`) y `tests/correr_tipos_ir.py` (10 pruebas de golden de IR/C/LLVM para 84 programas; pendiente de actualizar en este árbol).
+  `fn`) y `tests/correr_tipos_ir.py` (10 pruebas de golden de IR/C/LLVM para 84 programas; golden 84/84 actualizado).
 - Runners C, LLVM, SSA+LLVM, diferencial, verificador y optimizador; el runner
   diferencial compara código de salida y salida impresa entre C, LLVM y
   SSA+LLVM; `correr_optimizador.py` prueba los pases y ejecuta C optimizado;

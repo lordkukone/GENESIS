@@ -1,0 +1,7 @@
+module usa_std;
+use std::math;
+use noexiste::algo;
+use math::abs_i32;
+fn main() -> i32 {
+    return abs_i32(-4);
+}

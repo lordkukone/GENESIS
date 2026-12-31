@@ -1,0 +1,8 @@
+fn id(x: i32) -> i32 {
+    ret %x
+}
+fn main() -> i32 {
+    %t1 = call id(3)
+    %t2 = const 0
+    ret %t2
+}

@@ -1,0 +1,12 @@
+module t;
+struct A { v: [i32; 2] }
+impl A {
+    fn cambia(mut self) -> i32 {
+        self.v[1] = 9;
+        return self.v[1];
+    }
+}
+fn main() -> i32 {
+    let mut a = A { v: [1, 2] };
+    return a.cambia();
+}

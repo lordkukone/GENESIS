@@ -125,6 +125,7 @@ def _clave_cache(ruta, via, opt):
 
 def _compila_c(info, salida, opt=2, debug=False, pgo=None, lto=False):
     from gen_c import c_de_ir
+    from gen_entorno import flags_libm
     from gen_llvm_pipeline import herramientas
     tools = herramientas()
     gcc = tools.get('gcc')
@@ -136,7 +137,7 @@ def _compila_c(info, salida, opt=2, debug=False, pgo=None, lto=False):
         fuente = os.path.join(d, 'prog.c')
         with open(fuente, 'w', encoding='utf-8') as f:
             f.write(c)
-        cmd = [gcc, fuente, '-O%d' % opt, '-o', salida]
+        cmd = [gcc, fuente, '-O%d' % opt, '-o', salida] + flags_libm()
         if debug:
             cmd.append('-g')
         if pgo == 'generate':
@@ -163,10 +164,62 @@ def _compila_llvm(info, salida, opt=2, via='llvm', debug=False, pgo=None, lto=Fa
         formato='exe', debug=debug, pgo=pgo, lto=lto)
 
 
+def cmd_modulos(args):
+    from gen_parser import parsear_archivo
+    from gen_enlace import tabla_enlace
+    from gen_tipos import analiza
+    from gen_verificador_ast import verificar_ast
+    rutas = _rutas_para(args.archivo)
+    try:
+        ast = parsear_archivo(args.archivo, rutas_extra=rutas)
+        d_ast = verificar_ast(ast)
+        if d_ast:
+            raise RuntimeError(str(d_ast[0]))
+        simbolos, planos, importaciones, raiz = tabla_enlace(ast)
+        analiza(ast)
+        d_ast = verificar_ast(ast)
+        if d_ast:
+            raise RuntimeError(str(d_ast[0]))
+    except Exception as e:
+        if getattr(args, 'json', False):
+            print(json.dumps({'ok': False, 'error': str(e)}, ensure_ascii=False))
+        else:
+            print('ERROR:', e)
+        return 1
+    datos = {
+        'ok': True,
+        'raiz': raiz,
+        'modulos': [
+            {'ns': m.get('ns', ''),
+             'ruta': os.path.relpath(m.get('ruta', ''), os.getcwd()),
+             'imports': [imp.get('ns', '') for imp in m.get('imports') or []
+                         if imp.get('ns')]}
+            for m in ast.attrs.get('modulos') or []],
+        'simbolos': [
+            {'modulo': ns, 'nombre': nombre, 'plano': planos[(ns, nombre)],
+             'tipo': simbolos[ns][nombre]}
+            for ns in sorted(simbolos) for nombre in sorted(simbolos[ns])],
+        'importaciones': importaciones,
+    }
+    if args.json:
+        print(json.dumps(datos, ensure_ascii=False, indent=2))
+        return 0
+    print('raiz: %s' % raiz)
+    for m in datos['modulos']:
+        print('modulo: %s (%s) imports=[%s]' % (
+            m['ns'], m['ruta'], ', '.join(m['imports'])))
+    for s in datos['simbolos']:
+        print('simbolo: %s::%s -> %s (%s)' % (
+            s['modulo'], s['nombre'], s['plano'], s['tipo']))
+    return 0
+
+
 def cmd_check(args):
     from diagnostico import analiza_fuente, formatea_diagnosticos, a_json
     texto = open(args.archivo, encoding='utf-8').read()
-    diags, _ = analiza_fuente(texto, args.archivo, efectos=True)
+    rutas = _rutas_para(args.archivo)
+    diags, _ = analiza_fuente(texto, args.archivo, efectos=True,
+                              rutas_extra=rutas)
     if diags and getattr(args, 'reparar', True):
         from gen_repair import repara
         if not getattr(args, 'json', False):
@@ -181,7 +234,8 @@ def cmd_check(args):
             with open(args.archivo, 'w', encoding='utf-8') as f:
                 f.write(texto)
             print('reparado (%s): %s' % (r.get('titulo'), args.archivo))
-            diags, _ = analiza_fuente(texto, args.archivo, efectos=True)
+            diags, _ = analiza_fuente(texto, args.archivo, efectos=True,
+                                      rutas_extra=rutas)
         if not diags:
             return 0
     if args.json:
@@ -562,6 +616,7 @@ def main(argv=None):
     sub = p.add_subparsers(dest='cmd', required=True)
 
     c = sub.add_parser('check'); c.add_argument('archivo'); c.add_argument('--json', action='store_true'); c.add_argument('--reparar', action='store_true', default=True)
+    m = sub.add_parser('modulos'); m.add_argument('archivo'); m.add_argument('--json', action='store_true')
     c.add_argument('--no-reparar', dest='reparar', action='store_false'); c.add_argument('--write', action='store_true')
 
     def opciones_build(sp):
@@ -623,6 +678,8 @@ def main(argv=None):
     args = p.parse_args(argv)
     if args.cmd == 'check':
         return cmd_check(args)
+    if args.cmd == 'modulos':
+        return cmd_modulos(args)
     if args.cmd in ('build', 'run'):
         # extrae argumentos del programa tras '--'
         extra = []

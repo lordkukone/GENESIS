@@ -59,10 +59,13 @@ class CFG:
 
     def dominadores(self, alcanzables=None):
         """dom[b] = conjunto de bloques que dominan b (incluido b)."""
-        alcanzables = set(alcanzables if alcanzables is not None else self.alcanzables())
-        if self.entrada not in alcanzables:
+        base = set(alcanzables if alcanzables is not None else self.alcanzables())
+        if self.entrada not in base:
             return {}
-        dom = {b: set(alcanzables) for b in alcanzables}
+        # Recorrer en orden de bloque para no depender del hash de los set.
+        orden = [b.nombre for b in self.bloques if b.nombre in base]
+        alcanzables = set(orden)
+        dom = {b: set(alcanzables) for b in orden}
         dom[self.entrada] = {self.entrada}
         cambio = True
         while cambio:
@@ -91,7 +94,8 @@ class CFG:
                 continue
             estrictos = d - {b}
             if estrictos:
-                idom[b] = max(estrictos, key=lambda x: len(dom.get(x, ())))
+                idom[b] = max(sorted(estrictos),
+                              key=lambda x: len(dom.get(x, ())))
         return idom
 
     def fronteras(self, dom=None, idom=None):

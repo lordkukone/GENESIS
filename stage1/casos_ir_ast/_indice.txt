@@ -1,0 +1,26 @@
+; AST tipado minimo emitido por stage1/semantica.gen
+pos_constante.gen
+pos_suma_params.gen
+pos_locales_aritmetica.gen
+pos_asignacion.gen
+pos_if_else.gen
+pos_if_sombra.gen
+pos_while_control.gen
+pos_logicos.gen
+pos_bitops.gen
+pos_llamada_void.gen
+pos_temporal_reservado.gen
+pos_for_rango.gen
+pos_struct_lit.gen
+pos_struct_mut.gen
+pos_struct_param.gen
+pos_struct_nested.gen
+pos_array_lit.gen
+pos_array_bucle.gen
+pos_control_ifexpr_assert.gen
+pos_control_match.gen
+pos_control_panic.gen
+pos_struct_for.gen
+pos_for_break_continue.gen
+pos_struct_nested_mut.gen
+pos_for_sombra.gen

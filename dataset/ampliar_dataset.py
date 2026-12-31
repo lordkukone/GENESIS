@@ -10,7 +10,7 @@ import random
 import re
 import sys
 
-RAIZ = r'G:\GENESIS'
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RAIZ, 'src', 'parser'))
 sys.path.insert(0, os.path.join(RAIZ, 'src', 'semantica'))
 from gen_parser import parsear  # noqa: E402

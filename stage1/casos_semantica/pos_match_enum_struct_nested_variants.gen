@@ -1,0 +1,14 @@
+module t;
+enum I { U, V(i32), W { x: i32, y: i32 } }
+enum E { C { i: I, n: i32 }, U }
+fn f(e: E) -> i32 {
+    match e {
+        E::C { i: I::U, n } => return n,
+        E::C { i: I::V(v), .. } => return v,
+        E::C { i: I::W { x, .. }, .. } => return x,
+        E::U => return 0,
+    }
+}
+fn main() -> i32 {
+    return f(E::C { i: I::W { x: 2, y: 3 }, n: 1 });
+}

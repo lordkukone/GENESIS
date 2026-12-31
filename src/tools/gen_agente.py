@@ -24,6 +24,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+from urllib.parse import urlparse
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.abspath(os.path.join(RAIZ, '..'))
@@ -159,6 +160,7 @@ def normaliza_prueba(prueba, indice=0, timeout=10.0):
     return salida
 
 
+<<<<<<< HEAD
 _ENDPOINTS_CONFIABLES = {'api.openai.com', 'localhost', '127.0.0.1', '::1'}
 
 
@@ -187,6 +189,20 @@ def _endpoint_permite_clave(endpoint):
     if host in _ENDPOINTS_CONFIABLES or _endpoint_privado(host):
         return True
     return False
+=======
+_ENDPOINTS_PERMITIDOS_BASE = ('api.openai.com', '127.0.0.1', 'localhost', '::1')
+
+
+def _endpoints_permitidos():
+    """Lista blanca de hosts; se amplia con GENESIS_LLM_ENDPOINTS_PERMITIDOS."""
+    hosts = set(_ENDPOINTS_PERMITIDOS_BASE)
+    extra = os.environ.get('GENESIS_LLM_ENDPOINTS_PERMITIDOS', '')
+    for h in extra.split(','):
+        h = (h or '').strip().lower()
+        if h:
+            hosts.add(h)
+    return hosts
+>>>>>>> origin/buffy/p0-ssa-completa
 
 
 def _url_chat(url):
@@ -200,10 +216,26 @@ def _url_chat(url):
     return u + '/v1/chat/completions'
 
 
+def _valida_endpoint(url):
+    endpoint = _url_chat(url)
+    p = urlparse(endpoint)
+    if p.scheme not in ('http', 'https'):
+        raise ValueError('URL del modelo debe usar http o https')
+    host = (p.hostname or '').lower()
+    permitidos = _endpoints_permitidos()
+    if not host or host not in permitidos:
+        raise ValueError(
+            'endpoint no permitido: %s (permitidos: %s; amplie con '
+            'GENESIS_LLM_ENDPOINTS_PERMITIDOS)' % (
+                host or '?', ', '.join(sorted(permitidos))))
+    return endpoint
+
+
 def generador_openai(url, modelo=None, api_key=None, timeout=120,
                      sistema=None, max_tokens=4096):
     """Devuelve un generador que consulta un modelo compatible con OpenAI."""
-    endpoint = _url_chat(url)
+    endpoint = _valida_endpoint(url)
+    host_endpoint = (urlparse(endpoint).hostname or '').lower()
 
     def generador(mensajes):
         cuerpo = {
@@ -213,7 +245,10 @@ def generador_openai(url, modelo=None, api_key=None, timeout=120,
             'temperature': 0.2,
         }
         cabeceras = {'Content-Type': 'application/json'}
-        clave = api_key or os.environ.get('GENESIS_LLM_API_KEY') or os.environ.get('OPENAI_API_KEY')
+        clave = api_key or os.environ.get('GENESIS_LLM_API_KEY')
+        # OPENAI_API_KEY solo se envia al endpoint oficial de OpenAI.
+        if not clave and host_endpoint == 'api.openai.com':
+            clave = os.environ.get('OPENAI_API_KEY')
         if clave:
             if not _endpoint_permite_clave(endpoint):
                 raise ValueError(
@@ -324,6 +359,7 @@ def _compila_codigo(texto, directorio, via='c', opt=2, ruta='<agente>'):
         exe = os.path.join(directorio, 'programa.exe')
         if via == 'c':
             from gen_c import c_de_ir
+            from gen_entorno import flags_libm
             from diagnostico import ErrorBackendRuntime
             gcc = herramientas().get('gcc')
             if not gcc:
@@ -334,7 +370,7 @@ def _compila_codigo(texto, directorio, via='c', opt=2, ruta='<agente>'):
                 f.write(c_de_ir(ir_opt))
             env = dict(os.environ)
             env['PATH'] = os.path.dirname(gcc) + os.pathsep + env.get('PATH', '')
-            r = subprocess.run([gcc, fuente, '-O%d' % opt, '-o', exe],
+            r = subprocess.run([gcc, fuente, '-O%d' % opt, '-o', exe] + flags_libm(),
                                capture_output=True, text=True, env=env,
                                encoding='utf-8', errors='replace')
             if r.returncode != 0:

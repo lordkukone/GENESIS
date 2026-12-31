@@ -1,0 +1,5 @@
+module a;
+use b;
+fn a() -> i32 {
+    return b() + 2;
+}

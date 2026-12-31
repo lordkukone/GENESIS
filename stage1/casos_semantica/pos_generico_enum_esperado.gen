@@ -1,0 +1,6 @@
+module m;
+enum Caja<T> { Vacia, Con(T) }
+fn main() -> i32 {
+    let c: Caja<i32> = Caja::Vacia;
+    match c { Caja::Vacia => { return 0; }, Caja::Con(v) => { return v; } }
+}

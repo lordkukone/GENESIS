@@ -1,0 +1,33 @@
+module compilador;
+use semantica;
+use gen_ir;
+use gen_c;
+
+// Compilador minimo de un programa del corpus:
+// tests/programas/<objetivo> -> semantica.gen -> AST -> gen_ir.gen -> IR -> gen_c.gen -> C.
+// El objetivo se elige con argv(1): numero 1-based de linea de tests/programas/_indice.txt.
+// Uso: PYTHONDONTWRITEBYTECODE=1 python src/tools/gen_cli.py run --via c stage1/compilador.gen -- <indice>
+fn main() -> i32 {
+    let obj = argv(1);
+    let lineas = leer_fichero("tests/programas/_indice.txt").split("\n");
+    let mut nombre = "";
+    let mut n = 0;
+    let mut i = 0;
+    while i < lineas.len() {
+        let l = sem_recorta(lineas[i]);
+        if l != "" && !l.starts_with(";") {
+            n = n + 1;
+            if n == obj { nombre = l; }
+        }
+        i = i + 1;
+    }
+    if nombre == "" { return 1; }
+    let ruta = "tests/programas/" + nombre;
+    let fuente = leer_fichero(ruta);
+    let ast = sem_ast_texto(nombre, fuente);
+    if ast == "" { return 1; }
+    let ir = ir_texto_de_caso(ast);
+    let c = gc_c_de_ir(ir);
+    println("{}", c);
+    return 0;
+}

@@ -1,0 +1,4 @@
+module util;
+fn util_val() -> i32 {
+    return 5;
+}

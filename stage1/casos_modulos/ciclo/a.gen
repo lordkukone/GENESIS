@@ -1,0 +1,5 @@
+module a;
+use b;
+fn main() -> i32 {
+    return 0;
+}

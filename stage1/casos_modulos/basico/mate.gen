@@ -1,0 +1,4 @@
+module mate;
+fn no_debe_cargarse() -> i32 {
+    return 99;
+}

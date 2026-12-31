@@ -11,7 +11,7 @@
 [x] Tipos: i32, f32, f64, bool, str, void, structs, arrays
 [x] Funciones (bloque y forma corta), if/else-if, for, while, let/mut, println, lee
 [x] Errores de tipos con mensaje claro
-[x] 108 ficheros `.gen` en `tests/programas` (85 válidos, incl. `lib.gen` saltado, + 23 tests de error; 111 `.gen` en `tests/`); C/LLVM/SSA+LLVM/diferencial fuera de los conteos verdes por `fn_retorno_fn.gen` (`__gen_mem_free_ptr`)
+[x] 108 ficheros `.gen` en `tests/programas` (85 válidos, incl. `lib.gen` saltado, + 23 tests de error; 111 `.gen` en `tests/`); C/LLVM/SSA+LLVM/diferencial 108/108 en verde
 [x] Módulos locales: `use` carga `modulo.gen` del mismo directorio (con detección de ciclos)
 [x] Lambdas sin captura, closures con captura por valor y captura mutable por referencia (celdas heap), valores `fn` completos y `argv(i)` integrados y medidos (C, LLVM, SSA y diferencial)
 [x] Funciones como valor en parametros y variables locales `fn` (firma explicita o inferida)
@@ -20,7 +20,7 @@
 [~] Paquetes, biblioteca estándar y enlazado general entre módulos: pendientes
 [x] Monomorfización real de funciones, métodos y structs genéricos por llamada (impl/traits, IR/backends sin `$T`/`T`, `tests/correr_genericos.py` 119/119)
 [x] `Option`/`Result` con `?` (`tests/correr_option_result.py` 53/53) y enums generales con `match` exhaustivo, patrones de structs y variantes con `..` (`tests/correr_enums.py` 147/147, con tuplas, acceso `t.0`, destructuring `let (a, b) = t`, patrones anidados exhaustivos con variantes anidadas y `..`, inferencia de genéricos por tipo de retorno y métodos en `impl Caja<T> { ... }`)
-[x] Memoria mutable indexada segura y ownership: `a[i] = v`, campos anidados, límites en compilación/ejecución, raíz `mut` explícita y parámetros `mut x: T` por valor, préstamos locales con NLL, retorno de referencias con origen verificado, COPY/MOVE (`Copy`/`Move`, `clonar`/`clone` y rechazo de uso tras mover), sin alias mutables y diferencial C/LLVM/SSA/SSA-opt (`tests/correr_memoria.py` 86/86 con ownership; `tests/correr_referencias.py` 165/165; golden de tipos IR pendiente de actualizar en este árbol)
+[x] Memoria mutable indexada segura y ownership: `a[i] = v`, campos anidados, límites en compilación/ejecución, raíz `mut` explícita y parámetros `mut x: T` por valor, préstamos locales con NLL, retorno de referencias con origen verificado, COPY/MOVE (`Copy`/`Move`, `clonar`/`clone` y rechazo de uso tras mover), sin alias mutables y diferencial C/LLVM/SSA/SSA-opt (`tests/correr_memoria.py` 86/86 con ownership; `tests/correr_referencias.py` 169/169; golden de tipos IR 84/84 actualizado)
 [x] Efectos, alias por raíz y seguridad de bucles (`tests/correr_efectos.py` 69/69); integración de pureza/escrituras/pánico aritmético en la DCE de slots y SSA, verificación de efectos en `optimiza_ssa`, verificación opcional en el verificador de IR (IR108/IR109) y cableado en el pipeline; verificador AST 17/17, fuzzing 29/29 (con enums/match generados, negativos, fuzzer diferencial C/LLVM/SSA/SSA-opt de SSA crudo vs SSA-opt y no regresión de optimización con efectos) y mapas/helpers de tipos 32/32
 [x] Seguridad aritmética: IR104, pánicos `PANIC: desplazamiento fuera de rango`, `PANIC: cast a i32 con NaN`, `PANIC: cast a i32 con infinito` y `PANIC: cast a i32 fuera de rango` en C/LLVM/SSA (`tests/correr_constantes.py` 100/100)
 [~] Traits/impl con resolución estática y métodos genéricos monomorfizados; faltan traits genéricos de tipo, despacho dinámico, associated types, const generics y genéricos como valor
@@ -30,12 +30,12 @@
 [x] Verificación básica (tipos antes de bajar)
 [x] Optimizaciones sobre IR de slots y SSA: promoción de parámetros, plegado de constantes enteras/bool/flotantes y casts, propagación de alias y `phi` triviales, DCE a punto fijo con `phi`, inlining encadenado de un bloque; DCE opcional con pureza/escrituras/pánico aritmético de `gen_efectos`, conservando operaciones con pánico potencial, negación, escrituras funcionales, `while` e índice potencial (76/76 pruebas del optimizador; medición SSA en `BENCHMARKS_BASELINE.md` §7)
 [x] Backend nativo 1: C (gcc)
-[~] Backend nativo 2: LLVM IR (clang) - 9/9 regresiones LLVM verdes; suite principal fuera de los conteos verdes por `fn_retorno_fn.gen` (`__gen_mem_free_ptr`)
+[x] Backend nativo 2: LLVM IR (clang) - 108/108 OK y 9/9 regresiones LLVM verdes
 [x] IR tipada: i32/f32/f64/bool/str/struct/array + casts explicitos `as`
 [x] Verificador de invariantes de la IR (85/85 IR validas normal/optimizada/SSA con y sin efectos, 45 casos invalidos rechazados, 5 regresiones CFG, 10 de efectos y 4 temporales, IR101–IR109)
 [x] CFG, dominadores, fronteras de dominancia (gen_cfg.py)
-[~] SSA completa con nodos phi (gen_ssa.py) - 39 phis, 5/5 regresiones SSA y 22/22 regresiones SSA de valores verdes (structs, arrays, closures y fn; sin `slot`/`load`/`store`); suite SSA+LLVM fuera de los conteos verdes por `fn_retorno_fn.gen`
-[~] Suite diferencial C vs LLVM vs SSA+LLVM - fuera de los conteos verdes en este árbol por `fn_retorno_fn.gen` (`__gen_mem_free_ptr`)
+[x] SSA completa con nodos phi (gen_ssa.py) - 108/108 OK, 39 phis, 5/5 regresiones SSA y 22/22 regresiones SSA de valores verdes (structs, arrays, closures y fn; sin `slot`/`load`/`store`)
+[x] Suite diferencial C vs LLVM vs SSA+LLVM - 108/108 programas y argv 1/1 en verde
 [~] E-graphs, superoptimizador, STOKE e IA verificada: mini e-graph y bucle IA verificado integrados en `optimiza_ssa`/CLI; `mini_superoptimizador.py` y `stoke_mini.py` siguen aislados y sin medir
 [ ] MLIR de verdad (necesita LLVM dev; aparcado)
 [ ] Polyhedral (Polly)

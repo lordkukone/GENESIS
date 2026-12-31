@@ -145,13 +145,15 @@ def desde_excepcion(exc, fase='desconocida', ruta='', codigo=None):
         linea, columna)]
 
 
-def analiza_fuente(texto, ruta='<memoria>', efectos=False):
+def analiza_fuente(texto, ruta='<memoria>', efectos=False, rutas_extra=None):
     """Ejecuta parser -> AST -> semántica -> IR -> verificador.
 
     Devuelve (diagnosticos, artefactos). Nunca lanza excepciones.
     `artefactos` contiene las claves `ast`, `ir`, `efectos` cuando se alcanzan.
+    Si `rutas_extra` no es None y `ruta` es un fichero, usa parsear_archivo
+    para resolver modulos con espacios de nombres y enlazado.
     """
-    from gen_parser import parsear
+    from gen_parser import parsear, parsear_archivo
     from gen_verificador_ast import verificar_ast
     from gen_tipos import analiza
     from gen_ir import a_ir
@@ -159,7 +161,10 @@ def analiza_fuente(texto, ruta='<memoria>', efectos=False):
 
     art = {}
     try:
-        ast = parsear(texto)
+        if rutas_extra is not None and os.path.isfile(ruta):
+            ast = parsear_archivo(ruta, rutas_extra=rutas_extra)
+        else:
+            ast = parsear(texto)
     except Exception as e:
         return desde_excepcion(e, 'sintaxis', ruta, 'SYN001'), art
     art['ast'] = ast

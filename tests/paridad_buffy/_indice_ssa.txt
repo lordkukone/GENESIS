@@ -1,0 +1,17 @@
+ir/cfg_basico.ir
+ir/cfg_bloque_vacio.ir
+ir/cfg_bucle.ir
+ir/cfg_etiqueta_duplicada.ir
+ir/cfg_inalcanzable.ir
+ir/cfg_salto_inexistente.ir
+ir/malo_cierre.ir
+ir/malo_etiqueta.ir
+ir/malo_tipo.ir
+ssa/malo_phi.ssa
+ssa/malo_slot_ssa.ssa
+ssa/opt_basico.ssa
+ssa/opt_flotantes.ssa
+ssa/opt_ia.ssa
+ssa/pass_cse.ssa
+ssa/pass_phi.ssa
+ssa/pass_sccp.ssa

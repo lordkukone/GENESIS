@@ -1,0 +1,7 @@
+module optef;
+
+fn imprime(x: i32) -> void { println("{}", x); }
+fn main() -> i32 {
+    imprime(1);
+    return 0;
+}

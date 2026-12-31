@@ -1,0 +1,9 @@
+module t;
+struct C { k: i32 }
+impl C {
+    fn lee(self, a: [i32]) -> i32 = a[2]
+}
+fn main() -> i32 {
+    let c = C { k: 1 };
+    return c.lee([1, 2]);
+}

@@ -1,0 +1,7 @@
+module efver;
+
+fn borra(ruta: str) -> i32 = __rt_fs_borrar(ruta)
+fn main() -> i32 {
+    let borrado = borra("datos.txt");
+    return borrado;
+}

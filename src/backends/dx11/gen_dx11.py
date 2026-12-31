@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
 # GENESIS - backend DirectX 11 compute (v0): gpu(cuda) for simple -> HLSL -> D3DCompile -> Dispatch
 import os, re, subprocess, sys, tempfile
+_SRC = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+if _SRC not in sys.path:
+    sys.path.insert(0, _SRC)
+from gen_entorno import gxx_path, entorno_con  # noqa: E402
 
 HOST = r'''#include <d3d11.h>
 #include <d3dcompiler.h>
@@ -63,7 +67,7 @@ int main() {
 '''
 
 
-GXX = r"C:\msys64\mingw64\bin\g++.exe"
+GXX = gxx_path()
 
 def genera_dx11_de_fuente(texto, desc=None):
     n = 16777216
@@ -91,8 +95,8 @@ def main(argv):
     d = tempfile.mkdtemp(prefix="genesis_dx11_")
     cf = os.path.join(d, "host.cpp"); exe = os.path.join(d, "dx.exe")
     open(cf, "w", encoding="utf-8").write(genera_dx11_de_fuente(texto, desc))
-    env = dict(os.environ); env["PATH"] = r"C:\msys64\mingw64\bin;" + env.get("PATH", "")
-    r = subprocess.run([GXX, "-O2", "-I" + r"C:\msys64\mingw64\include", cf, "-o", exe, "-ld3d11", "-ld3dcompiler"],
+    env = entorno_con(GXX)
+    r = subprocess.run([GXX, "-O2", cf, "-o", exe, "-ld3d11", "-ld3dcompiler"],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     if r.returncode != 0:
         sys.stderr.write((r.stderr or "")[-600:]); return 1

@@ -1,0 +1,16 @@
+AST|CASE|pos_llamada_void.gen
+AST|PROG
+AST|FN|nada|void|1
+AST|PARAM|x|i32
+AST|BLOCK|1
+AST|LET|y|i32|0
+AST|BINOP|+|i32
+AST|ID|x|i32
+AST|NUM|1|i32
+AST|FN|main|i32|0
+AST|BLOCK|2
+AST|EXPRSTMT|void
+AST|CALL|nada|void|1
+AST|NUM|7|i32
+AST|RETURN|i32
+AST|NUM|0|i32

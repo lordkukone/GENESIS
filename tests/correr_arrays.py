@@ -31,9 +31,8 @@ from gen_verificador import exige_ir_valida  # noqa: E402
 from correr_diferencial import compara_vias  # noqa: E402
 from arnes import panico_correcto  # noqa: E402
 
-ENV = dict(os.environ)
-ENV['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
-               + ENV.get('PATH', ''))
+from gen_entorno import entorno_toolchain  # noqa: E402
+ENV = entorno_toolchain()
 
 
 def prepara(fuente):
@@ -55,7 +54,9 @@ def probar_ejecucion(nombre, fuente, codigo, prefijo):
             r_c, r_ll, r_ssa = compara_vias(ir, d, ENV, prefijo)
         finally:
             shutil.rmtree(d, ignore_errors=True)
-        ok = r_c == r_ll == r_ssa and r_c[0] == codigo
+        # En POSIX el codigo de salida observable es modulo 256.
+        esperado = codigo % 256 if os.name != 'nt' else codigo
+        ok = r_c == r_ll == r_ssa and r_c[0] == esperado
         return (ok, nombre, 'C=%r LLVM=%r SSA=%r' % (r_c, r_ll, r_ssa))
     except Exception as e:
         return (False, nombre, str(e)[:180])

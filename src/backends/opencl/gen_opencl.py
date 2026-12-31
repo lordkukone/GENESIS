@@ -88,11 +88,19 @@ def _main(argv):
     d = tempfile.mkdtemp(prefix="genesis_ocl_")
     cf = os.path.join(d, "host.c"); exe = os.path.join(d, "ocl.exe")
     open(cf, "w", encoding="utf-8").write(c)
-    gcc = r"C:\msys64\mingw64\bin\gcc.exe"
-    inc = r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.4\include"
-    lib = r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.4\lib\x64"
-    env = dict(os.environ); env["PATH"] = r"C:\msys64\mingw64\bin;" + env.get("PATH", "")
-    r = subprocess.run([gcc, "-O2", "-I" + inc, cf, "-o", exe, "-L" + lib, "-lOpenCL"],
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+    from gen_entorno import gcc_path, entorno_con
+    gcc = gcc_path()
+    cuda = os.environ.get('CUDA_PATH', '')
+    inc = os.path.join(cuda, 'include') if cuda else ''
+    lib = os.path.join(cuda, 'lib', 'x64') if cuda else ''
+    extra = []
+    if inc:
+        extra.append("-I" + inc)
+    if lib:
+        extra.extend(["-L" + lib])
+    env = entorno_con(gcc)
+    r = subprocess.run([gcc, "-O2"] + extra + [cf, "-o", exe, "-lOpenCL"],
                        env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         sys.stderr.write(r.stderr[-600:]); return 1

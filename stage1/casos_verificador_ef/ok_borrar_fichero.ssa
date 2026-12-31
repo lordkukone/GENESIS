@@ -1,0 +1,9 @@
+fn borra(ruta: str) -> i32 {
+    %t2 = call __rt_fs_borrar(%ruta)
+    ret %t2
+}
+fn main() -> i32 {
+    %t3 = const "datos.txt"
+    %t4 = call borra(%t3)
+    ret %t4
+}

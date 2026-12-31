@@ -1,0 +1,7 @@
+module t;
+fn aplica(f: fn([i32]) -> [i32], a: [i32]) -> [i32] { return f(a); }
+fn doble(a: [i32]) -> [i32] { return [a[0] * 2, a[1] * 2]; }
+fn main() -> i32 {
+    let b = aplica(doble, [3, 4]);
+    return b[0] + b[1];
+}

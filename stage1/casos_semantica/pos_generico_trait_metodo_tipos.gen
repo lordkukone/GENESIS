@@ -1,0 +1,30 @@
+module t;
+struct P { x: i32 }
+struct Q { y: i32 }
+trait Transforma {
+    fn transforma<T>(self, v: T) -> T;
+    fn duplica<T>(self, v: T) -> T {
+        return self.transforma(v);
+    }
+}
+impl Transforma for P {
+    fn transforma<T>(self, v: T) -> T = v
+}
+impl Transforma for Q {
+    fn transforma<T>(self, v: T) -> T {
+        let w: T = v;
+        return w;
+    }
+}
+fn main() -> i32 {
+    let p = P { x: 2 };
+    let q = Q { y: 1 };
+    let a = p.transforma(4);
+    let b = q.transforma(true);
+    let c = p.duplica(6);
+    let d = q.duplica(2.5f32);
+    if b {
+        return a + c + (d as i32) + p.x + q.y;
+    }
+    return 0;
+}

@@ -1,0 +1,6 @@
+module m;
+struct Caja<T> { v: T }
+impl Caja {
+    fn get(self) -> i32 { return 0; }
+}
+fn main() -> i32 { return 0; }

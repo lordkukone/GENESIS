@@ -2,8 +2,7 @@
 
 Fecha: 22/12/2026 · Rama: `feat/p0-p1-genesis` · Entorno: Intel Core i9-10900K
 (10 núcleos / 20 hilos), Windows 11 Pro 10.0.26300, Python 3.12.9, gcc de
-MSYS2 (`C:\msys64\mingw64\bin\gcc.exe`), clang 23.1.7
-(`C:\Program Files\LLVM\bin\clang.exe`), `PYTHONDONTWRITEBYTECODE=1`.
+MSYS2 y clang 23.1.7 en PATH, `PYTHONDONTWRITEBYTECODE=1`. Medición histórica del 22/12/2026; el estado actual está en `README.md` y `docs/ESTADO_REAL.md`.
 
 Las cifras de esta página son mediciones reales de este entorno. No se usan
 cifras históricas no re-medidas.

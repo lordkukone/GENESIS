@@ -7,6 +7,7 @@ Uso: python gen_llvm.py [archivo.gen]
 """
 import os
 import re
+import struct
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parser'))
@@ -31,18 +32,15 @@ CMP_FLT = {'lt': 'olt', 'gt': 'ogt', 'eq': 'oeq', 'ne': 'une', 'le': 'ole', 'ge'
 
 
 def _fmt_float(v, es_float=False):
-    import math
-    import struct
-    texto = str(v)
     try:
-        x = float(texto)
+        x = float(v)
     except (ValueError, TypeError):
-        return texto
+        return str(v)
     if es_float:
         try:
             x = struct.unpack('<f', struct.pack('<f', x))[0]
         except OverflowError:
-            x = math.copysign(float('inf'), x)
+            x = float('-inf') if x < 0 else float('inf')
     return '0x%016X' % struct.unpack('<Q', struct.pack('<d', x))[0]
 
 
@@ -349,14 +347,13 @@ def llvm_de_ir(ir_texto):
         emite_tipo(nombre, vistos_tipos)
     for nombre in orden_arrays:
         emite_tipo(nombre, vistos_tipos)
-    if usa_mem and not usa_rt:
-        cabecera.append('declare i32 @WaitForSingleObject(ptr, i32)')
+    usa_tareas = '__rt_tarea_' in ir_texto
     if usa_rt:
-        cabecera.extend(rt_llvm_code().splitlines())
+        cabecera.extend(rt_llvm_code(ir_texto).splitlines())
     if usa_mem:
-        cabecera.extend(mem_llvm_code().strip('\n').splitlines())
+        cabecera.extend(mem_llvm_code(con_tareas=usa_tareas).strip('\n').splitlines())
     if usa_rt or usa_mem:
-        cabecera.extend(tareas_llvm_code().strip('\n').splitlines())
+        cabecera.extend(tareas_llvm_code(con_tareas=usa_tareas).strip('\n').splitlines())
     if usa_rt:
         cabecera.extend(_mapa_llvm_variantes())
     cabecera.append('')

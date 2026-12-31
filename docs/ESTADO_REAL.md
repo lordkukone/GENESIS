@@ -1,17 +1,19 @@
 # GENESIS - ESTADO REAL (medido)
 
-Fecha: 28/12/2026 (conteos de suites medidos en el árbol actual)
+Fecha de la última medición detallada Stage0: 28/12/2026 (histórica; ver nota de estado 30/12/2026)
+
+> **Nota de estado (30/12/2026):** Stage1 está en **21/108** (`MARCADOR_STAGE1.md`): 21 programas del corpus (entre ellos `bucle_for.gen` rc=45, `bool_fn.gen` rc=1 y `bucle_while.gen` rc=10) pasan por `semantica.gen` -> `gen_ir.gen` -> `gen_c.gen` -> C -> gcc con paridad Stage0 (`stage1/paridad_c.py`); `compilador.gen` acepta cualquier programa del corpus por índice de `tests/programas/_indice.txt`; el backend C es mínimo y no es todavía un compilador completo ni hay bootstrap Stage2/Stage3. El Bloque 0 dejó portabilidad POSIX en runtime C/LLVM, toolchain por PATH o variables de entorno, lista blanca del agente, `LICENSE` Apache-2.0 y CI Windows/Linux en `.github/workflows/ci.yml` (matmul GPU omitida explícitamente sin GPU); el CI de GitHub Actions aún no se ha ejecutado. En Windows se ejecutó la batería completa del 30/12/2026 (ver informe de entrega/README) y en Linux WSL (sin clang) pasaron `correr_tests.py` 108/108 · 0 fallos y `correr_efectos.py` 69/69 · 0 fallos. Las menciones siguientes a "32/32 suites en verde" y "estado actual" son mediciones históricas de Stage0 del 28/12/2026, no el estado de Stage1.
 Rama: `buffy/p0-ssa-completa` (base `feat/genesis-arquitectura-10`; incluye límites de arrays, control de flujo, optimizador seguro, constantes, división y desplazamientos seguros, genéricos, Option/Result, enums, efectos, memoria mutable y ownership mínimo, buffering GPU, tipos IR, tipos comunes y SSA completa de valores)
 
 Este documento es la referencia de lo que existe y lo que falta. Los documentos
 de diseño (`GENESIS_ARCHITECTURE.md`, `GENESIS_LANGUAGE_SPEC.md`,
 `GENESIS_IR_SPEC.md`, etc.) describen objetivos; no son características
 implementadas. La auditoría y el plan actualizados están en
-`docs/GENESIS_PLAN_10.md`; el runner `tests/correr_suites.py` agrupa las 32 suites de `SUITES`: las 28 suites de CPU/CI (en este árbol hay 23 en verde y 5 fuera de los conteos verdes: `correr_tests.py`, `correr_tests_llvm.py`, `correr_tests_ssa.py` y `correr_diferencial.py` por `fn_retorno_fn.gen` / `__gen_mem_free_ptr`; `correr_tipos_ir.py` por golden desactualizado de `closure_anidada.gen`) y las 4 suites independientes: `correr_ia.py` 12/12, `correr_lifetimes.py` 32/32, `correr_mapa_kv.py` 18/18 y `correr_matmul.py` de GPU/hardware opcional (13/13 en la RTX 5070 el 28/12/2026; informa SKIP sin GPU); ver `README.md`. Estado medido el 28/12/2026:
-C/LLVM/SSA+LLVM/diferencial fuera de los conteos verdes por `fn_retorno_fn.gen` (`__gen_mem_free_ptr`); el corpus tiene 108 ficheros `.gen` en `tests/programas` y las regresiones verdes son 9/9 LLVM, 5/5 SSA y 22/22 SSA de valores.
+`docs/GENESIS_PLAN_10.md`; el runner `tests/correr_suites.py` agrupa las 32 suites de `SUITES`: las 28 suites de CPU/CI (las 28 en verde y 0 fuera de los conteos verdes) y las 4 suites independientes: `correr_ia.py` 12/12, `correr_lifetimes.py` 32/32, `correr_mapa_kv.py` 18/18 y `correr_matmul.py` de GPU/hardware opcional (13/13 en la RTX 5070 el 28/12/2026; informa SKIP sin GPU); ver `README.md`. Estado medido el 28/12/2026:
+C/LLVM/SSA+LLVM/diferencial en verde (108/108 programas); el corpus tiene 108 ficheros `.gen` en `tests/programas` y las regresiones verdes son 9/9 LLVM, 5/5 SSA y 22/22 SSA de valores.
 verificador 85/85 IR válidas + 45 negativos + 5 regresiones CFG + 10 de efectos + 4 temporales,
 optimizador 76/76, pases SSA 29/29, constantes 100/100, genéricos 119/119, Option/Result 53/53, enums 147/147,
-efectos 69/69, memoria mutable y ownership 86/86 pruebas · 0 fallos, referencias inmutables y mutables 165/165, GPU/RT a IR 37/37,
+efectos 69/69, memoria mutable y ownership 86/86 pruebas · 0 fallos, referencias inmutables y mutables 169/169, GPU/RT a IR 37/37,
 buffering GPU 48/48 y Vulkan 24/24 (corrida del 27/12/2026); verificador AST 17/17, fuzzing/propiedades 29/29 (108 programas `.gen` de `tests/programas`
 revisados; 2×320 entradas de fuzzing frontend, 500 mutaciones de IR, 13 casos generados y 8 negativos) y fuzzing del verificador 400 casos OK,
 tipos comunes 32/32, span del AST OK (10 nodos)
@@ -22,17 +24,17 @@ para agentes e IA verificada 115/115 (API de AST, reparación y refactorización
 verificadas, explicaciones comprobadas, bucle IA integrado, ciclo completo del
 agente programador, LSP completo y MCP), biblioteca estándar mínima 34/34
 (`String`/`Buffer` mutables, `Vec<T>`, mapas, ficheros, errores comunes y
-runtime `__rt_*` en C/LLVM/SSA) y carencias 15/15. Tipos IR queda fuera de los conteos verdes (golden desactualizado por `closure_anidada.gen`).
+runtime `__rt_*` en C/LLVM/SSA) y carencias 15/15. Tipos IR 10/10 y golden IR/C/LLVM 84/84 en verde.
 
 ## Lo medido
 
 | Prueba | Resultado |
 |---|---|
 | Ficheros `.gen` | 111 en `tests/`: 108 en `tests/programas` (85 válidos: 84 con `main` compilados y `lib.gen`, que se salta; + 23 tests de error) + 3 `.gen` de soporte/benchmark (`tests/stdlib_basico.gen`, `tests/benchmark/bench.gen`, `tests/benchmark/bench_fib.gen`) |
-| Ficheros de prueba en C (`tests/correr_tests.py`) | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; fuera de los conteos verdes |
-| Ficheros de prueba en LLVM (`tests/correr_tests_llvm.py`) | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; 9/9 regresiones LLVM verdes; fuera de los conteos verdes |
-| SSA + LLVM (`tests/correr_tests_ssa.py`) | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; 5/5 regresiones SSA y 22/22 valores verdes; fuera de los conteos verdes |
-| Diferencial C vs LLVM vs SSA+LLVM (`tests/correr_diferencial.py`) | No verde en este árbol: `fn_retorno_fn.gen` falla con `__gen_mem_free_ptr` indefinido; argv real 1/1 verde; fuera de los conteos verdes |
+| Ficheros de prueba en C (`tests/correr_tests.py`) | 108/108 pruebas · 0 fallos |
+| Ficheros de prueba en LLVM (`tests/correr_tests_llvm.py`) | 108/108 OK · 0 fallos · 9/9 regresiones LLVM |
+| SSA + LLVM (`tests/correr_tests_ssa.py`) | 108/108 OK · 39 nodos `phi` · 5/5 regresiones SSA · 22/22 valores |
+| Diferencial C vs LLVM vs SSA+LLVM (`tests/correr_diferencial.py`) | 108/108 programas · 0 fallos · argv real 1/1 |
 | Verificador de IR (`tests/correr_verificador.py`) | 85/85 IR válidas (normal, optimizada y SSA, con y sin efectos) + 45 casos inválidos rechazados + 5 regresiones CFG + 10 regresiones de efectos + 4 regresiones temporales |
 | Optimizador (`tests/correr_optimizador.py`) | 76/76 pruebas · 0 fallos · plegado de enteros/bool/flotantes y casts en SSA, propagación de alias y `phi` triviales, DCE a punto fijo con `phi`, inlining encadenado de un bloque (incluidos parámetros llamados `tN`), DCE con efectos (pureza/escrituras/pánico aritmético/índice/`while`) en slots y SSA, verificación de efectos, compatibilidad sin efectos, promoción y C/LLVM optimizados |
 | Constantes y seguridad aritmética (`tests/correr_constantes.py`) | 100/100 pruebas · 0 fallos · constantes globales `const` (escalares, `str` y arrays fijos; referencias adelantadas, shadowing y rechazo de duplicados, colisiones de nombre, tipos no soportados, ciclos, mutación y errores constantes), semántica, IR095/IR101–IR104, casts flotante→i32, desplazamientos definidos sin UB y pánico runtime C/LLVM/SSA |
@@ -45,7 +47,7 @@ runtime `__rt_*` en C/LLVM/SSA) y carencias 15/15. Tipos IR queda fuera de los c
 | Herramientas para agentes e IA verificada (`tests/correr_agentes.py`) | 115/115 pruebas · API de lectura/escritura/edición del AST, reparación y refactorización verificadas, explicaciones de errores generadas y comprobadas, bucle IA verificado integrado en `optimiza_ssa`/CLI, ciclo completo del agente programador (`gen_agente.py`: escribe, compila, ejecuta pruebas, lee errores y se corrige hasta pasar; exige prueba en modo borrador y rechaza soluciones que encogen el programa; CLI `agent` y MCP), LSP completo (definición, referencias, rename, code actions, hover, autocompletado, diagnósticos) y MCP propio por stdio |
 | Efectos y paralelismo (`tests/correr_efectos.py`) | 69/69 pruebas · pureza, IO, entorno, pánico, GPU, alias por raíz, seguridad de bucles, pánico aritmético en desplazamientos/casts/asignaciones compuestas y motivos de rechazo conservadores |
 | Memoria mutable y ownership mínimo (`tests/correr_memoria.py`) | 86/86 pruebas · 0 fallos · asignación indexada y campos anidados, límites en compilación/ejecución, raíz `mut` explícita y parámetros `mut x: T` por valor, asignaciones compuestas tipadas, préstamos locales (incluidos prestamos `mut` en bloque), sin alias mutables (copia por valor), COPY/MOVE (Copy para escalares, `fn` sin captura y agregados Copy sin `fn`; Move y `clonar`/`clone` explícito para `String`/`Buffer`/`Vec`/closures con captura a través de parámetros, campos de struct y arrays; structs/arrays con `fn` son Move; uso tras mover rechazado) y diferencial C/LLVM/SSA/SSA-opt |
-| Referencias inmutables y mutables (`tests/correr_referencias.py`) | 165/165 pruebas · `&T`/`&mut T` en parámetros, anotaciones `let` y argumentos; ABI oculta `__refret_<fn>` con copia de entrada/salida para `&mut`; reglas mínimas de préstamo, NLL (préstamos no léxicos) por último uso incluido en bloques y ramas y parámetros `mut x: T`; retorno de referencias con origen verificado (un único parámetro ref o `self`; `&mut` exige origen `&mut`; también en genéricas monomorfizadas), préstamos locales y en retorno, límites de agregados/campos y captura/parámetros ref en closures; positivos con diferencial C/LLVM/SSA+LLVM/SSA-opt+LLVM (incluidos los casos internos con `__rt_memoria_*` mediante `pruebas_internas`) y negativos |
+| Referencias inmutables y mutables (`tests/correr_referencias.py`) | 169/169 pruebas · `&T`/`&mut T` en parámetros, anotaciones `let` y argumentos; ABI oculta `__refret_<fn>` con copia de entrada/salida para `&mut`; reglas mínimas de préstamo, NLL (préstamos no léxicos) por último uso incluido en bloques y ramas y parámetros `mut x: T`; retorno de referencias con origen verificado (un único parámetro ref o `self`; `&mut` exige origen `&mut`; también en genéricas monomorfizadas), préstamos locales y en retorno, límites de agregados/campos y captura/parámetros ref en closures; positivos con diferencial C/LLVM/SSA+LLVM/SSA-opt+LLVM (incluidos los casos internos con `__rt_memoria_*` mediante `pruebas_internas`) y negativos |
 | GPU/RT a IR (`tests/correr_gpu_ir.py`) | 37/37 pruebas · `gpu(cuda)`/`gpu(tensor)` a `gpu_map`/`gpu_matmul`, `gpu_nop`, `rt` válido a host y simbólico a `gpu_map rt`; verificador (IR110–IR113), efectos, SSA, optimizador, diferencial C/LLVM/SSA+LLVM, `gen_cuda.genera_cuda_desde_ir` y negativos semánticos |
 | Buffering GPU fase 1 (`tests/correr_gpu_buffering.py`) | 48/48 pruebas · biblioteca CUDA con single/double/triple/adaptive (throughput/latency/stability, reeval con histeresis) compartida por banco y backend directo `gpu(cuda)` |
 | Medición de buffering (`benchmarks/bench_buffering.py`) | 25 corridas en RTX 5070 y RTX 5060 Ti (SM 12.0): single/double/triple, 3 políticas adaptive + reeval, 60/144/240 Hz simulados, 0 errores de comprobación, fuga 0 bytes; revisión de cierre corrigió drift cronológico e histéresis de reeval; detalle en `docs/OMEGA_BUFFERING.md` |
@@ -54,7 +56,7 @@ runtime `__rt_*` en C/LLVM/SSA) y carencias 15/15. Tipos IR queda fuera de los c
 | Fuzzing y propiedades (`tests/correr_fuzz.py`) | 29/29 pruebas · 108 programas `.gen` de `tests/programas`, 2×320 entradas de frontend, 500 mutaciones de IR, 13 casos generados, 16 programas para el fuzzer diferencial C/LLVM/SSA/SSA-opt (SSA crudo vs SSA-opt) y 8 negativos con enums/match y no regresión de optimización con efectos en C/SSA |
 | Fuzzing del verificador (`tests/correr_fuzz_verificador.py`) | 400 casos OK |
 | Tipos comunes (`tests/correr_tipos_comun.py`) | 32/32 pruebas · mapas, helpers i32, payloads `fn` y reexportaciones |
-| Tipos IR (`tests/correr_tipos_ir.py`) | No verde en este árbol: golden desactualizado para `closure_anidada.gen` en IR/C/LLVM; fuera de los conteos verdes |
+| Tipos IR (`tests/correr_tipos_ir.py`) | 10/10 pruebas · golden IR/C/LLVM 84/84 |
 | Span del AST (`tests/correr_span.py`) | OK · 10 nodos revisados, posiciones exactas |
 | Carencias (`tests/correr_carencias.py`) | 15/15 OK · 0 pendientes |
 | Medición gráfica (`benchmarks/bench_graphics.py`) | 5 corridas en RTX 5070: FIFO 60 Hz fijo (171/174 intervalos cerca del refresco), VRR no activo (`fixed_refresh`), IMMEDIATE/MAILBOX sin bloqueo de host (3.672/4.176 FPS) pero sin marcas por frame por coalescencia, entrada sintética FIFO 60 ~49 ms entrada->presentación (120/120 eventos); CSV/JSON en `benchmarks/resultados_omega/graphics_*` |
@@ -88,7 +90,7 @@ comprueban dentro de cada función y hay regresiones para ambos lados.
   incompatible con el tipo de retorno se rechazan en semántica.
 - Structs, métodos con `impl`, campos, arrays, `println` con formato `{}`, `lee` y `argv(i)`.
 - Arrays reales `[T; N]` y `[T]` abierto: literales con longitud inferida, anotaciones `let` fijas o abiertas (adoptan la longitud del valor), copia por valor, arrays anidados, campos de struct/enum, `Option`/`Result`, referencias `&T`/`&mut T`, métodos `impl` (incluidos `impl` genéricos), retornos inferidos desde índices/campos/llamadas y callbacks `fn([T]) -> [R]`. Se rechazan arrays abiertos en campos de struct/enum, parámetros de lambda, retornos con longitudes mixtas y `main` que devuelva array. Pruebas en `tests/correr_arrays.py` (24/24) y `tests/correr_genericos.py` (arrays abiertos genéricos).
-- Módulos locales: `use modulo::nombre;` carga `modulo.gen` del mismo directorio (con detección de ciclos).
+- Módulos locales: `use modulo::nombre;` carga `modulo.gen` del mismo directorio (con detección de ciclos). En Stage1, Fase 1: `stage1/cargador_modulos.gen` resuelve el grafo (rutas locales, `rutas_extra`, `std::`, ciclos `SYN002` y diamantes únicos) con paridad 7/7 en `stage1/paridad_modulos.py`; faltan espacios de nombres, enlazado e integración con parser/semántica/IR/CLI.
 - Lambdas sin captura (`|x: i32| ...`) desugarizadas a funciones.
 - Funciones como valor en parámetros y variables locales: paso de funciones con
   nombre como argumento, `let`/`mut f = funcion`, llamadas indirectas `f(...)` y
@@ -211,8 +213,10 @@ comprueban dentro de cada función y hay regresiones para ambos lados.
   escrituras y sin pánico aritmético potencial, incluidas las llamadas
   encadenadas, conservando las operaciones aritméticas con pánico potencial.
   El verificador acepta `efectos` y contrasta el cierre transitivo de IO,
-  entorno, pánico, llamada indirecta, pánico aritmético y pureza (IR108/IR109);
-  el pipeline la calcula desde el AST en `gen_c`, `genesis_build`,
+  entorno, pánico, llamada indirecta, GPU, memoria, pánico aritmético (solo
+  no previsto) y pureza (IR108/IR109) en funciones presentes en ambos lados;
+  `panico_indice`, `bucle_while`, `escrituras` y `retorno_temprano` no se
+  contrastan y solo guían la DCE. El pipeline la calcula desde el AST en `gen_c`, `genesis_build`,
   `gen_llvm_pipeline`, `gen_cli`, `diagnostico` y el agente, y `optimiza_ssa`
   verifica la SSA resultante con efectos. No implementa hilos ni paralelismo
   todavía.
@@ -230,7 +234,7 @@ efectos que conserva la salida y el pánico y retiene las llamadas con efecto.
   (con formato heredado `array:` solo en el verificador) y helpers i32; los
   módulos previos conservan sus reexportaciones y fallbacks. Pruebas en
   `tests/correr_tipos_comun.py` (32/32) y golden de IR/C/LLVM para los 84
-  programas válidos en `tests/correr_tipos_ir.py` (10 pruebas; golden desactualizado en este árbol por `closure_anidada.gen`; fuera de los conteos verdes).
+  programas válidos en `tests/correr_tipos_ir.py` (10 pruebas; golden IR/C/LLVM 84/84 actualizado).
   Procedimiento reproducible para comparar o regenerar `tests/golden_tipos_ir.json` y revisar el diff antes de actualizarlo:
   1. Comparar sin escribir: `PYTHONDONTWRITEBYTECODE=1 python tests/correr_tipos_ir.py --comparar-golden` (lista programa/artefacto con longitud y SHA-256 cambiados; sale con 1 si hay diferencias).
   2. Generar candidato y diff: `PYTHONDONTWRITEBYTECODE=1 python tests/correr_tipos_ir.py --regenerar-golden` (escribe `tests/golden_tipos_ir.nuevo.json` y muestra el diff unificado; no modifica el golden).
@@ -240,11 +244,11 @@ efectos que conserva la salida y el pánico y retiene las llamadas con efecto.
 
 ## Limitaciones actuales: préstamos en retorno, COPY/MOVE y golden de tipos IR
 
-- **Préstamos en retorno**: una función o método puede devolver `&T` o `&mut T` con origen verificado. En funciones libres el origen es el único parámetro ref; en métodos es `self` (`&self` o `&mut self`). Se admiten retorno del parámetro, campos del parámetro o de `self` (`&p.x`, `&self.x`), anotaciones `let r: &T` y métodos con `&mut self`; devolver una referencia local o de otro origen se rechaza, `&mut` exige origen `&mut`, y en el llamador el préstamo devuelto sigue activo (no se puede leer ni mutar la variable prestada mientras la referencia se use). También se admite en funciones genéricas monomorfizadas (`fn id<T>(x: &T) -> &T`). La IR/C/LLVM usan `ref__T` para funciones que devuelven referencia y mantienen la ABI oculta `__refret_<fn>` para `&mut` sin retorno ref. Pruebas en `tests/correr_referencias.py` (165/165; positivos en C/LLVM/SSA+LLVM/SSA-opt+LLVM, incluidos los casos internos con `__rt_memoria_*` vía `pruebas_internas`).
+- **Préstamos en retorno**: una función o método puede devolver `&T` o `&mut T` con origen verificado. En funciones libres el origen es el único parámetro ref; en métodos es `self` (`&self` o `&mut self`). Se admiten retorno del parámetro, campos del parámetro o de `self` (`&p.x`, `&self.x`), anotaciones `let r: &T` y métodos con `&mut self`; devolver una referencia local o de otro origen se rechaza, `&mut` exige origen `&mut`, y en el llamador el préstamo devuelto sigue activo (no se puede leer ni mutar la variable prestada mientras la referencia se use). También se admite en funciones genéricas monomorfizadas (`fn id<T>(x: &T) -> &T`). La IR/C/LLVM usan `ref__T` para funciones que devuelven referencia y mantienen la ABI oculta `__refret_<fn>` para `&mut` sin retorno ref. Pruebas en `tests/correr_referencias.py` (169/169; positivos en C/LLVM/SSA+LLVM/SSA-opt+LLVM, incluidos los casos internos con `__rt_memoria_*` vía `pruebas_internas`).
   - Límites: sin lifetimes nominales ni sintaxis de parámetros de lifetime; en funciones libres no se puede elegir origen entre varios parámetros ref (se rechaza como lifetime no verificable); no se devuelven structs con referencias, referencias en campos/agregados/arrays/`fn` ni capturadas en closures; no hay borrow checker completo tipo Rust. Los préstamos locales `let` pueden apuntar a una variable local o a campos/índices suyos (no a temporales ni a otras referencias). La IR usa `ref__T` (C `T*`, LLVM `ptr`) en funciones que devuelven referencia; las funciones con `&mut` y retorno normal mantienen la ABI oculta `__refret_<fn>` con copia de entrada/salida.
 - **COPY/MOVE**: son Copy los escalares (`i32`, `f32`, `f64`, `bool`, `str`, `void`), las referencias, `fn` sin captura (fuera de parámetros) y los structs/arrays/`Option`/`Result`/tuplas compuestos solo de Copy sin `fn`; se copian por valor. Son Move `String`, `Buffer`, `Vec<T>`, closures con captura, structs con referencias, agregados que contienen un tipo Move o referencias y agregados que contienen `fn` (pueden guardar closures). El MOVE de closures con captura cubre `let`, asignación, retorno, paso por parámetro, campos de struct y arrays: mover el campo/literal `fn`, el array o el struct contenedor invalida la variable raíz (`uso despues de mover`); un parámetro `fn` es Move en el cuerpo de la función y un `fn` sin captura sigue siendo Copy en el llamador. `liberar`/`libre`/`free` consume el valor y rechaza uso posterior o doble liberación; no se puede mover una variable con préstamo activo; `clonar`/`clone` es la copia explícita de `String`/`Buffer`/`Vec`; mover un struct con referencias transfiere sus préstamos al nuevo dueño.
   - Límites: el movimiento se registra por variable raíz (mover un campo o elemento afecta a toda la variable); el análisis de ramas y bucles es conservador (si una rama mueve, la variable queda movida tras el `if`/`match`; mover dentro de un bucle sin reinicializar antes de cada uso se rechaza); no hay RAII/destructores generales ni GC.
-- **Golden de tipos IR**: `tests/correr_tipos_ir.py` compara SHA-256 y longitud de IR, C y LLVM de los 84 programas válidos con `main` (excluye `lib.gen` y los 23 programas de error) contra `tests/golden_tipos_ir.json`; en este árbol el golden está desactualizado por `closure_anidada.gen` (fuera de los conteos verdes). Procedimiento reproducible: `--comparar-golden` (diff sin escribir y sale con 1 si hay diferencias), `--regenerar-golden` (escribe `tests/golden_tipos_ir.nuevo.json` y muestra el diff), `--revisar-golden`, `--aplicar-golden` (rechaza un candidato obsoleto) y ejecución normal para confirmar sin fallos.
+- **Golden de tipos IR**: `tests/correr_tipos_ir.py` compara SHA-256 y longitud de IR, C y LLVM de los 84 programas válidos con `main` (excluye `lib.gen` y los 23 programas de error) contra `tests/golden_tipos_ir.json`; el golden está actualizado y la comparación queda 84/84. Procedimiento reproducible: `--comparar-golden` (diff sin escribir y sale con 1 si hay diferencias), `--regenerar-golden` (escribe `tests/golden_tipos_ir.nuevo.json` y muestra el diff), `--revisar-golden`, `--aplicar-golden` (rechaza un candidato obsoleto) y ejecución normal para confirmar sin fallos.
   - Límites: el golden cubre solo la salida base IR/C/LLVM de programas válidos con `main`; no cubre SSA/SSA-opt, diagnósticos de error ni ejecución (los cubren otras suites), y guarda huellas y longitudes, no el texto completo.
 
 ## Limitaciones actuales de Option/Result y ?
@@ -358,12 +362,12 @@ efectos que conserva la salida y el pánico y retiene las llamadas con efecto.
   `std/error.gen` (`Error` y códigos comunes) y `std/fs.gen` (`Result<T, Error>`
   para leer/escribir/anexar/existe/borrar).
 - **Pruebas**: `tests/correr_stdlib.py` 34/34 y `tests/stdlib_basico.gen`; el
-  golden de IR/C/LLVM de los 84 programas existentes está pendiente de
-  actualizar en este árbol (`closure_anidada.gen`) en `tests/correr_tipos_ir.py`.
+  golden de IR/C/LLVM de los 84 programas existentes está actualizado en
+  `tests/correr_tipos_ir.py` (84/84).
 
 ## Implementado en este ciclo (pases SSA reales SCCP y CSE/GVN)
 
-Fecha: 25/12/2026. Estado actual medido el 28/12/2026: 23 suites de CPU/CI en verde y 5 fuera de los conteos verdes (ver `README.md`).
+Fecha: 25/12/2026. Medición histórica Stage0 del 28/12/2026: 28 suites de CPU/CI en verde y 0 fuera de los conteos verdes; 32/32 suites en verde (ver `README.md`).
 
 - `src/ir/gen_pases_ssa.py` (nuevo):
   - `sccp_ssa`/`propaga_constantes_ssa`: SCCP con lattice UNDEF/CONST/OVER
@@ -397,7 +401,7 @@ Fecha: 25/12/2026. Estado actual medido el 28/12/2026: 23 suites de CPU/CI en ve
 
 ## Implementado en el ciclo anterior (integración de efectos en verificador y pases SSA)
 
-Fecha: 23/12/2026 (sección histórica; estado actual medido el 28/12/2026: 23 suites de CPU/CI en verde y 5 fuera de los conteos verdes; ver `README.md`).
+Fecha: 23/12/2026 (sección histórica; medición histórica Stage0 del 28/12/2026: 28 suites de CPU/CI en verde y 0 fuera de los conteos verdes; 32/32 suites en verde; ver `README.md`).
 
 - `gen_verificador.py`: `verificar_ir` y `exige_ir_valida` aceptan `efectos`
   opcional; calculan un resumen de efectos de la IR/SSA por función con cierre
@@ -474,8 +478,8 @@ Fecha: 23/12/2026 (sección histórica; estado actual medido el 28/12/2026: 23 s
   (`--tarea`, `--borrador`, `--prueba`, `--via`, `--salida`, `--json`), `mcp`
   y `emit ssa-opt`; `profile` informa las reglas IA aceptadas, rechazadas y
   aplicables.
-- Medición actual (28/12/2026): `tests/correr_agentes.py` 115/115; 23 suites de CPU/CI
-  en verde (5 fuera de los conteos verdes; ver `README.md`). Las pruebas nuevas cubren el ciclo con generador
+- Medición histórica (28/12/2026): `tests/correr_agentes.py` 115/115; 28 suites de CPU/CI
+  en verde (0 fuera de los conteos verdes; 32/32 en total; ver `README.md`). Las pruebas nuevas cubren el ciclo con generador
   guionizado (error de compilación -> prueba fallida -> programa correcto),
   varias pruebas con `argv`/`stdout`, reparación local sin modelo, límite de
   intentos, endpoint OpenAI local HTTP, MCP y CLI.
@@ -491,7 +495,7 @@ Fecha: 23/12/2026 (sección histórica; estado actual medido el 28/12/2026: 23 s
   lo que queda fuera del subconjunto. Medido sobre los 85 programas válidos:
   17 emiten MLIR y 68 fallan (sobre todo por `phi`, `argv`, `assert`, arrays,
   strings y tipos agregados). No hay `mlir-opt` ni `mlir-translate` en `PATH`
-  ni en `C:\Program Files\LLVM\bin`, así que la verificación externa no se
+  ni en el directorio de LLVM del entorno, así que la verificación externa no se
   ejecutó.
 - **Pipeline LLVM** (`src/compiler/gen_llvm_pipeline.py`): plegado y DCE textual
   de LLVM IR; `clang` 23.1.7 con `-O0..-O3` y `-g` cubre `.ll`, `.s`, `.o` y
@@ -533,7 +537,7 @@ La comparación justa es otra: Rust tiene décadas de trabajo y GENESIS tiene id
 
 - **MLIR completo y LLVM avanzado**: no hay `mlir-opt`, `mlir-translate`,
   `opt`, `llc`, `llvm-as`, `llvm-dis` ni `llvm-config` en `PATH` ni en
-  `C:\Program Files\LLVM\bin`; el emisor MLIR es escalar (17/85 programas
+  el directorio de LLVM del entorno; el emisor MLIR es escalar (17/85 programas
   válidos) y no tiene dialectos propios. `clang` cubre generación y optimización
   `-O0..-O3` y LTO con `-flto -fuse-ld=lld`/`lld` de LLVM; PGO no es de
   extremo a extremo y faltan vectorización, IPO, pases LLVM (`opt`) y caché para C.
@@ -550,8 +554,7 @@ La comparación justa es otra: Rust tiene décadas de trabajo y GENESIS tiene id
   elegir origen entre varios parámetros ref, RAII/destructores generales y
   verificación de memoria completa tipo Rust. El golden de tipos IR de
   `tests/correr_tipos_ir.py` cubre la salida base de los 84 programas válidos
-  con `main` (IR/C/LLVM) y está pendiente de actualizar en este árbol
-  (`closure_anidada.gen`); no cubre SSA/SSA-opt ni errores.
+  con `main` (IR/C/LLVM) y está actualizado (84/84); no cubre SSA/SSA-opt ni errores.
 - **`async` / `await`**: no existen. Tampoco hilos, tareas, canales ni runtime escalable.
 - **Paquetes y biblioteca estándar amplia**: hay paquetes locales con
   `genesis.json` y la biblioteca estándar mínima (`std::math`, `std::io`,

@@ -3639,7 +3639,7 @@ fn ef_ef_analiza_expr(c: &mut ef_Ctx, n: i32) -> ef_Ef {
                 ef.io = 1; ef.ent = 1; ef.lla = ef_ef_csv_anade(ef.lla, nombre);
             } else if nombre == "argv" {
                 ef.ent = 1; ef.lla = ef_ef_csv_anade(ef.lla, nombre);
-            } else if nombre == "leer_fichero" || nombre == "escribir_fichero" {
+            } else if nombre == "leer_fichero" || nombre == "escribir_fichero" || nombre == "__rt_fs_leer" || nombre == "__rt_fs_escribir" || nombre == "__rt_fs_anexar" || nombre == "__rt_fs_borrar" {
                 ef.io = 1; ef.lla = ef_ef_csv_anade(ef.lla, nombre);
                 ef.lli = ef_ef_csv_anade(ef.lli, nombre);
             } else if nombre == "to_str" || nombre == "len" || nombre == "__rt_str_len" {
@@ -4388,11 +4388,12 @@ fn ef_ef_efectos_fuente_opt(fuente: str, pruebas_internas: bool) -> str {
 
 
 
-
 // ===== stage1/gen_verificador.gen =====
 // Port de src/ir/gen_verificador.py a GENESIS.
 // Cubre el corpus tests/paridad_buffy/{ir,ssa} con paridad exacta:
 // analisis de IR, CFG basico, tipos, operandos, etiquetas, ret y SSA.
+// `VefMapa` guarda tambien panico_indice, bucle_while y escrituras para que
+// el optimizador reutilice el parser; IR108/IR109 no contrastan esos campos.
 
 fn ver_es_letra_c(c: str) -> bool {
     if c.len() != 1 { return false; }
@@ -6612,16 +6613,18 @@ fn ver_segundo_pase(p: &mut ver_Prog, ls: &Vec<str>, es_ssa: bool) {
 
 struct ver_VefMapa {
     nom: Vec<str>, pura: Vec<i32>, io: Vec<i32>, ent: Vec<i32>,
-    pan: Vec<i32>, arit: Vec<i32>, gpu: Vec<i32>, mem: Vec<i32>,
-    lli: Vec<i32>, lla: Vec<str>, linea: Vec<i32>, con_for: Vec<str>
+    pan: Vec<i32>, arit: Vec<i32>, ind: Vec<i32>, gpu: Vec<i32>,
+    bw: Vec<i32>, mem: Vec<i32>, lli: Vec<i32>, lla: Vec<str>,
+    escr: Vec<str>, linea: Vec<i32>, con_for: Vec<str>
 }
 
 fn ver_vef_nuevo() -> ver_VefMapa {
     return ver_VefMapa {
         nom: Vec<str>::nuevo(), pura: Vec<i32>::nuevo(), io: Vec<i32>::nuevo(),
         ent: Vec<i32>::nuevo(), pan: Vec<i32>::nuevo(), arit: Vec<i32>::nuevo(),
-        gpu: Vec<i32>::nuevo(), mem: Vec<i32>::nuevo(), lli: Vec<i32>::nuevo(),
-        lla: Vec<str>::nuevo(), linea: Vec<i32>::nuevo(), con_for: Vec<str>::nuevo()
+        ind: Vec<i32>::nuevo(), gpu: Vec<i32>::nuevo(), bw: Vec<i32>::nuevo(),
+        mem: Vec<i32>::nuevo(), lli: Vec<i32>::nuevo(), lla: Vec<str>::nuevo(),
+        escr: Vec<str>::nuevo(), linea: Vec<i32>::nuevo(), con_for: Vec<str>::nuevo()
     };
 }
 
@@ -6680,10 +6683,13 @@ fn ver_vef_carga(txt: str) -> ver_VefMapa {
                 m.ent.push(ver_vef_entero(p[4]));
                 m.pan.push(ver_vef_entero(p[5]));
                 m.arit.push(ver_vef_entero(p[6]));
+                m.ind.push(ver_vef_entero(p[7]));
                 m.gpu.push(ver_vef_entero(p[8]));
+                m.bw.push(ver_vef_entero(p[11]));
                 m.mem.push(ver_vef_entero(p[9]));
                 m.lli.push(ver_vef_entero(p[12]));
                 m.lla.push(p[13]);
+                m.escr.push(p[16]);
                 m.linea.push(0);
             }
         } else if s.starts_with("B|") {
@@ -6745,10 +6751,13 @@ fn ver_vef_resumen_ir(p: &ver_Prog, ls: &Vec<str>, cf: &Vec<str>, pruebas_intern
             r.ent.push(0);
             r.pan.push(0);
             r.arit.push(0);
+            r.ind.push(0);
             r.gpu.push(0);
+            r.bw.push(0);
             r.mem.push(0);
             r.lli.push(0);
             r.lla.push("");
+            r.escr.push("");
             r.linea.push(p.fn_linea[i]);
         }
         i = i + 1;
@@ -6801,10 +6810,12 @@ fn ver_vef_resumen_ir(p: &ver_Prog, ls: &Vec<str>, cf: &Vec<str>, pruebas_intern
                     let fn = c.fn;
                     if pruebas_internas && ver_vef_es_rt_pruebas(fn) {
                         r.mem.set(cur, 1);
-                    } else if fn.starts_with("%") || ver_vef_idx(&r, fn) < 0 {
-                        if !ver_vef_es_rt_pura(fn) { r.lli.set(cur, 1); }
-                    } else if !ver_vef_es_rt_pura(fn) {
-                        r.lla.set(cur, ver_vef_csv_anade(r.lla[cur], fn));
+                    } else {
+                        if fn == "__rt_fs_leer" || fn == "__rt_fs_escribir" || fn == "__rt_fs_anexar" || fn == "__rt_fs_borrar" { r.io.set(cur, 1); }
+                        if !ver_vef_es_rt_pura(fn) {
+                            if fn.starts_with("%") || ver_vef_idx(&r, fn) < 0 { r.lli.set(cur, 1); }
+                            else { r.lla.set(cur, ver_vef_csv_anade(r.lla[cur], fn)); }
+                        }
                     }
                 }
             }
@@ -6885,7 +6896,6 @@ fn ver_verifica_con_efectos_pruebas(texto: str, es_ssa: bool, efectos_txt: str, 
 fn ver_verifica_con_efectos(texto: str, es_ssa: bool, efectos_txt: str) -> Vec<str> {
     return ver_verifica_con_efectos_pruebas(texto, es_ssa, efectos_txt, false);
 }
-
 
 fn ver_es_term(s: str) -> bool {
     let c = ver_clasifica_linea(s);
@@ -9986,7 +9996,7 @@ fn pas_resumen_ssa(texto: str) -> pas_Resumen {
 
 
 
-// ===== stage1/gen_opt_ssa.gen =====
+// ===== stage1/gen_opt_ssa_base.gen =====
 // Port piloto de src/ir/gen_opt_ssa.py a GENESIS.
 // Cubre el corpus tests/paridad_buffy/ssa/opt_*.ssa:
 // plegado, alias, DCE, inlining, e-graph, reglas IA y optimiza_ssa con
@@ -9996,6 +10006,8 @@ fn pas_resumen_ssa(texto: str) -> pas_Resumen {
 // sin flag y devuelve el primer diagnostico como `ERROR|codigo|mensaje`.
 // `tiene_ef` distingue ausencia de `.ef` de un `.ef` vacio: con `.ef` vacio se
 // ejecuta la validacion estructural completa, como `efectos={}` en Python.
+// La DCE con `.ef` reutiliza el mapa del verificador (`ver_VefMapa`,
+// `ver_vef_carga`, `ver_vef_cierra`); no mantiene un parser `.ef` propio.
 
 fn opt_es_letra_c(c: str) -> bool {
     if c.len() != 1 { return false; }
@@ -12856,76 +12868,7 @@ fn opt_firma_fn_nombre_sb(sb: str) -> str {
     return opt_trozo(sb, ini, i - ini);
 }
 
-struct opt_OptEf {
-    nom: Vec<str>, pura: Vec<i32>, io: Vec<i32>, ent: Vec<i32>,
-    pan: Vec<i32>, arit: Vec<i32>, ind: Vec<i32>, gpu: Vec<i32>,
-    bw: Vec<i32>, lli: Vec<i32>, lla: Vec<str>, escr: Vec<str>
-}
-
-fn opt_opt_ef_nuevo() -> opt_OptEf {
-    return opt_OptEf {
-        nom: Vec<str>::nuevo(), pura: Vec<i32>::nuevo(), io: Vec<i32>::nuevo(),
-        ent: Vec<i32>::nuevo(), pan: Vec<i32>::nuevo(), arit: Vec<i32>::nuevo(),
-        ind: Vec<i32>::nuevo(), gpu: Vec<i32>::nuevo(), bw: Vec<i32>::nuevo(),
-        lli: Vec<i32>::nuevo(), lla: Vec<str>::nuevo(), escr: Vec<str>::nuevo()
-    };
-}
-
-fn opt_opt_ef_entero(s: str) -> i32 {
-    if opt_recorta(s) == "1" { return 1; }
-    return 0;
-}
-
-fn opt_opt_ef_csv_tokens(csv: str) -> Vec<str> {
-    let mut res: Vec<str> = Vec<str>::nuevo();
-    if csv == "" { return res; }
-    let partes = csv.split(",");
-    let mut i = 0;
-    while i < partes.len() {
-        if partes[i] != "" { res.push(partes[i]); }
-        i = i + 1;
-    }
-    return res;
-}
-
-fn opt_opt_ef_idx(e: &opt_OptEf, nom: str) -> i32 {
-    let mut i = 0;
-    while i < e.nom.len() {
-        if e.nom[i] == nom { return i; }
-        i = i + 1;
-    }
-    return -1;
-}
-
-fn opt_opt_ef_carga(txt: str) -> opt_OptEf {
-    let mut e = opt_opt_ef_nuevo();
-    let lineas = opt_splitlines_py(txt);
-    let mut i = 0;
-    while i < lineas.len() {
-        let s = opt_recorta(lineas[i]);
-        if s.starts_with("F|") {
-            let p = s.split("|");
-            if p.len() >= 17 {
-                e.nom.push(p[1]);
-                e.pura.push(opt_opt_ef_entero(p[2]));
-                e.io.push(opt_opt_ef_entero(p[3]));
-                e.ent.push(opt_opt_ef_entero(p[4]));
-                e.pan.push(opt_opt_ef_entero(p[5]));
-                e.arit.push(opt_opt_ef_entero(p[6]));
-                e.ind.push(opt_opt_ef_entero(p[7]));
-                e.gpu.push(opt_opt_ef_entero(p[8]));
-                e.bw.push(opt_opt_ef_entero(p[11]));
-                e.lli.push(opt_opt_ef_entero(p[12]));
-                e.lla.push(p[13]);
-                e.escr.push(p[16]);
-            }
-        }
-        i = i + 1;
-    }
-    return e;
-}
-
-fn opt_opt_ef_descartables(e: &opt_OptEf) -> Vec<str> {
+fn opt_opt_ef_descartables(e: &ver_VefMapa) -> Vec<str> {
     let mut seguras: Vec<str> = Vec<str>::nuevo();
     let mut cambio = true;
     while cambio {
@@ -12939,7 +12882,7 @@ fn opt_opt_ef_descartables(e: &opt_OptEf) -> Vec<str> {
                 && e.ent[i] == 0 && e.pan[i] == 0 && e.gpu[i] == 0
                 && e.lli[i] == 0 && e.bw[i] == 0;
             if ok {
-                let llas = opt_opt_ef_csv_tokens(e.lla[i]);
+                let llas = ver_vef_csv_tokens(e.lla[i]);
                 let mut k = 0;
                 while k < llas.len() && ok {
                     let c = llas[k];
@@ -12959,38 +12902,6 @@ fn opt_opt_ef_descartables(e: &opt_OptEf) -> Vec<str> {
         }
     }
     return seguras;
-}
-
-fn opt_opt_ef_con_panico(e: &opt_OptEf) -> Vec<str> {
-    let mut pan: Vec<str> = Vec<str>::nuevo();
-    let mut i = 0;
-    while i < e.nom.len() {
-        if e.arit[i] == 1 { pan.push(e.nom[i]); }
-        i = i + 1;
-    }
-    let mut cambio = true;
-    while cambio {
-        cambio = false;
-        i = 0;
-        while i < e.nom.len() {
-            let nom = e.nom[i];
-            if !opt_lista_contiene(&pan, nom) {
-                let llas = opt_opt_ef_csv_tokens(e.lla[i]);
-                let mut k = 0;
-                let mut tiene = false;
-                while k < llas.len() && !tiene {
-                    if opt_lista_contiene(&pan, llas[k]) { tiene = true; }
-                    k = k + 1;
-                }
-                if tiene {
-                    pan.push(nom);
-                    cambio = true;
-                }
-            }
-            i = i + 1;
-        }
-    }
-    return pan;
 }
 
 fn opt_opt_ef_es_arit_panico(op: str) -> bool {
@@ -13019,12 +12930,16 @@ fn opt_nombre_fn_cab(s: str) -> str {
     return opt_trozo(s, ini, i - ini);
 }
 
-fn opt_elimina_muertos_ssa_base(texto: str, con_ef: bool, ef: &opt_OptEf) -> opt_Res {
+fn opt_elimina_muertos_ssa_base(texto: str, con_ef: bool, ef: &ver_VefMapa) -> opt_Res {
     let mut descartables: Vec<str> = Vec<str>::nuevo();
     let mut panico: Vec<str> = Vec<str>::nuevo();
     if con_ef {
         descartables = opt_opt_ef_descartables(ef);
-        panico = opt_opt_ef_con_panico(ef);
+        let mut pi = 0;
+        while pi < ef.nom.len() {
+            if ef.arit[pi] == 1 { panico.push(ef.nom[pi]); }
+            pi = pi + 1;
+        }
     }
     let lineas = opt_splitlines_py(texto);
     let mut salida: Vec<str> = Vec<str>::nuevo();
@@ -13077,7 +12992,7 @@ fn opt_elimina_muertos_ssa_base(texto: str, con_ef: bool, ef: &opt_OptEf) -> opt
                         if opt_es_op_pura(op_base) {
                             let mut conserva = false;
                             if con_ef && opt_opt_ef_es_arit_panico(op_base) {
-                                if opt_opt_ef_idx(ef, actual_fn) < 0 || opt_lista_contiene(&panico, actual_fn) {
+                                if ver_vef_idx(ef, actual_fn) < 0 || opt_lista_contiene(&panico, actual_fn) {
                                     conserva = true;
                                 }
                             }
@@ -13962,8 +13877,8 @@ fn opt_opt_error_de_diagnostico(d: str) -> str {
 }
 
 fn opt_optimiza_ssa(texto: str, efectos_txt: str, inline: bool, max_vueltas: i32, usar_ia: bool, pruebas_internas: bool, tiene_ef: bool) -> str {
-    let con_ef = tiene_ef;
-    let ef = opt_opt_ef_carga(efectos_txt);
+    let mut ef = ver_vef_carga(efectos_txt);
+    ver_vef_cierra(&mut ef);
     let mut actual = texto;
     let mut total = 0;
     let mut vueltas = 0;
@@ -13997,7 +13912,7 @@ fn opt_optimiza_ssa(texto: str, efectos_txt: str, inline: bool, max_vueltas: i32
             actual = r.texto;
             cambios = cambios + r.cambios;
         }
-        r = opt_elimina_muertos_ssa_base(actual, con_ef, &ef);
+        r = opt_elimina_muertos_ssa_base(actual, tiene_ef, &ef);
         actual = r.texto;
         cambios = cambios + r.cambios;
         total = total + cambios;
@@ -14015,7 +13930,7 @@ fn opt_optimiza_ssa(texto: str, efectos_txt: str, inline: bool, max_vueltas: i32
         z.push_str(actual);
         actual = z.to_str();
     }
-    if con_ef {
+    if tiene_ef {
         let ds = ver_verifica_con_efectos_pruebas(actual, true, efectos_txt, pruebas_internas);
         if ds.len() > 0 { return opt_opt_error_de_diagnostico(ds[0]); }
     }

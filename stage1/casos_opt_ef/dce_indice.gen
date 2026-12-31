@@ -1,0 +1,10 @@
+module optef;
+
+fn dinamico(i: i32) -> i32 {
+    let a = [10, 20, 30];
+    return a[i];
+}
+fn main() -> i32 {
+    let x = dinamico(1);
+    return 0;
+}

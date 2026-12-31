@@ -1,0 +1,10 @@
+module caso;
+
+fn main() -> i32 {
+    let i = 7;
+    mut s = 0;
+    for i in 0..3 {
+        s += i;
+    }
+    return s + i;
+}

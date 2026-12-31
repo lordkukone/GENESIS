@@ -66,7 +66,7 @@ class Baja:
         self.mem_pila = []
         self.fn_no_escapa = {}
         self.fn_retorna_param = {}
-        self.fn_retorna_sin_env = set()
+        self.usa_entornos_closure = False
         self.cl_celdas_mem = {}
         self.cl_closure_info = {}
         self.cl_sobrescritas = []
@@ -371,11 +371,10 @@ class Baja:
         pasos_info = self._tipos_lvalue(root_slot, pasos)
         self._escribe_lvalue(root_slot, pasos_info, valor)
 
-    def _resultado_llamada(self, t, ret, tipo_ir=None, callee=None):
+    def _resultado_llamada(self, t, ret, tipo_ir=None):
         tipo = tipo_ir if tipo_ir is not None else self._tipo_ast(ret)
         self.tipos[t] = tipo
-        if (_es_tipo_fn(tipo) and self.mem_pila
-                and callee not in self.fn_retorna_sin_env):
+        if _es_tipo_fn(tipo) and self.mem_pila and self.usa_entornos_closure:
             self._registra_mem(t, 'closure')
         return t
 
@@ -387,7 +386,7 @@ class Baja:
                 return ''
             t = self.temp()
             self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(temps)))
-            return self._resultado_llamada(t, ret_ast, ret_ir, callee=nombre)
+            return self._resultado_llamada(t, ret_ast, ret_ir)
         abi = meta['abi_ret']
         res = self.temp()
         self.emite('%s = call %s(%s)' % (res, nombre, ', '.join(temps)))
@@ -411,7 +410,7 @@ class Baja:
         if meta['ret_ir'] != 'void' and ret_ir != 'void':
             t = self.temp()
             self.emite('%s = getfield %%%s, ret' % (t, slot))
-            return self._resultado_llamada(t, ret_ast, ret_ir, callee=nombre)
+            return self._resultado_llamada(t, ret_ast, ret_ir)
         return ''
 
     # ------------------------------------------------------------ funciones
@@ -1155,6 +1154,36 @@ class Baja:
         self.mem_pila[-1]['registros'].append(rec)
         self.mem_registros.append(rec)
         return rec
+
+    def _rec_closure_de(self, temp):
+        """Busca el registro de closure que origina un temporal tras load/alias."""
+        vistos = set()
+        while temp and temp not in vistos:
+            vistos.add(temp)
+            info = self.cl_closure_info.get(temp)
+            if info is not None and info.get('rec') is not None:
+                return info['rec']
+            origen = None
+            slot = None
+            for linea in reversed(self.lineas):
+                s = linea.strip()
+                if s.startswith(temp + ' = load %'):
+                    slot = s.split('= load %', 1)[1].strip()
+                    break
+                if s.startswith(temp + ' = alias '):
+                    origen = s.split('= alias ', 1)[1].strip()
+                    break
+            if origen is not None:
+                temp = origen
+                continue
+            if slot is None:
+                return None
+            for linea in reversed(self.lineas):
+                s = linea.strip()
+                if s.startswith('store %' + slot + ', '):
+                    origen = s.split(', ', 1)[1].strip()
+                    break
+            temp = origen
 
     def _cl_anota_sobrescritura(self, kind, dest, idx_tok, idx_val, v, nodo):
         if not self.pila_bucles or nodo.kind != 'lambda':
@@ -2737,6 +2766,7 @@ class Baja:
             l_no = self.etiqueta()
             l_fin = self.etiqueta()
             self.emite('brfalse %s, %s' % (cond, l_no))
+            mem_ini = len(self.mem_registros)
             vs = self.baja_expr(n.attrs['si'])
             self.emite('store %%%s, %s' % (slot, vs))
             self.emite('jump ' + l_fin)
@@ -2747,6 +2777,16 @@ class Baja:
             te = self.temp()
             self.emite('%s = load %%%s' % (te, slot))
             self.tipos[te] = tipo_ir
+            recs_rama = [r for r in self.mem_registros[mem_ini:]
+                         if r['tipo'] == 'closure']
+            if tipo_ir == 'fn' and recs_rama and self.mem_pila:
+                for r in recs_rama:
+                    r['escapada'] = True
+                for v in (vs, vn):
+                    rec = self._rec_closure_de(v)
+                    if rec is not None:
+                        rec['escapada'] = True
+                self._registra_mem(te, 'closure')
             return te
         if k == 'spawn':
             llam_sp = n.attrs['expr']
@@ -3240,7 +3280,7 @@ class Baja:
                 return ''
             t = self.temp()
             self.emite('%s = call %s(%s)' % (t, nombre, ', '.join(temps)))
-            return self._resultado_llamada(t, ret, callee=nombre)
+            return self._resultado_llamada(t, ret)
         return 'undef'
 
     def _baja_println(self, n):
@@ -3336,68 +3376,29 @@ def _recolecta_temporales_reservados(ast):
     return res
 
 
-def _fn_retorna_fn_sin_entorno(d):
-    """True si la funcion solo devuelve referencias a funciones globales."""
-    if not _es_tipo_fn(d.attrs.get('ret')):
-        return False
-    params = d.attrs.get('params') or []
-    sombras = {p.attrs['nombre'] for p in params}
-    sombras.update(c[0] for c in (d.attrs.get('capturas') or []))
-    cuerpo = d.attrs.get('cuerpo')
-
-    def recoge_locales(nodo):
-        pila = [nodo]
-        while pila:
-            x = pila.pop()
-            if not isinstance(x, Nodo):
+def _usa_entornos_closure(ast):
+    """True si el AST contiene alguna closure con entorno capturado."""
+    pila = [ast]
+    vistos = set()
+    while pila:
+        x = pila.pop()
+        if isinstance(x, Nodo):
+            if id(x) in vistos:
                 continue
-            if x.kind in ('lambda', 'fn'):
-                continue
-            if x.kind in ('let', 'var'):
-                nombre = x.attrs.get('nombre')
-                if nombre:
-                    sombras.add(nombre)
-            for v in x.attrs.values():
-                if isinstance(v, Nodo):
-                    pila.append(v)
-                elif isinstance(v, (list, tuple)):
-                    pila.extend(y for y in v if isinstance(y, Nodo))
-    if cuerpo is None:
-        return True
-    if cuerpo.kind != 'bloque':
-        retornos = [cuerpo]
-    else:
-        recoge_locales(cuerpo)
-        retornos = []
-        pila = [cuerpo]
-        while pila:
-            x = pila.pop()
-            if not isinstance(x, Nodo):
-                continue
-            if x.kind in ('lambda', 'fn'):
-                continue
-            if x.kind == 'return':
-                if x.attrs.get('valor') is not None:
-                    retornos.append(x.attrs['valor'])
-                continue
-            for v in x.attrs.values():
-                if isinstance(v, Nodo):
-                    pila.append(v)
-                elif isinstance(v, (list, tuple)):
-                    pila.extend(y for y in v if isinstance(y, Nodo))
-    if not retornos:
-        return True
-    for r in retornos:
-        if r.kind != 'id':
-            return False
-        nombre = r.attrs.get('alias_de') or r.attrs.get('nombre')
-        if nombre in sombras or nombre not in FUNCIONES:
-            return False
-    return True
+            vistos.add(id(x))
+            if x.attrs.get('capturas'):
+                return True
+            pila.extend(x.attrs.values())
+        elif isinstance(x, dict):
+            pila.extend(x.values())
+        elif isinstance(x, (list, tuple, set)):
+            pila.extend(x)
+    return False
 
 
 def a_ir(ast):
     b = Baja(_recolecta_temporales_reservados(ast))
+    b.usa_entornos_closure = _usa_entornos_closure(ast)
     for d in ast.attrs['decls']:
         if d.kind == 'struct':
             nombre = d.attrs['nombre']
@@ -3414,13 +3415,6 @@ def a_ir(ast):
     for d in ast.attrs['decls']:
         if d.kind == 'enum':
             _registra_enum_ir(b, d)
-    for d in ast.attrs['decls']:
-        if d.kind == 'fn' and _fn_retorna_fn_sin_entorno(d):
-            b.fn_retorna_sin_env.add(d.attrs['nombre'])
-        elif d.kind == 'impl':
-            for m in d.attrs['metodos']:
-                if _fn_retorna_fn_sin_entorno(m):
-                    b.fn_retorna_sin_env.add(m.attrs['nombre'])
     for d in ast.attrs['decls']:
         if d.kind == 'fn' and d.attrs.get('capturas'):
             env_tipo = d.attrs['env_tipo']

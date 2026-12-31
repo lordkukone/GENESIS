@@ -8,6 +8,7 @@ Contiene:
   - implementacion C y LLVM IR de los helpers dinamicos (buffers, vectores y
     ficheros) que usan los backends cuando la IR contiene `__rt_`.
 """
+import os
 
 # Metodos de String/Buffer: alias -> (canonico, retorno, params sin self)
 BUF_METODOS = {
@@ -316,8 +317,13 @@ def rt_c_code():
     return _at_c_code() + r'''
 #include <string.h>
 #include <errno.h>
-#include <windows.h>
 #include <math.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <pthread.h>
+#include <unistd.h>
+#endif
 
 typedef struct { char* data; int32_t len; int32_t cap; } __gen_rt_buf;
 typedef struct { int64_t* data; int32_t len; int32_t cap; } __gen_rt_vec;
@@ -680,31 +686,52 @@ static const char* __rt_buf_minus(const char* h) {
     return __rt_buf_a_str(r);
 }
 
-/* ---- tareas (hilos reales, Windows) ---- */
+/* ---- tareas (hilos reales: Win32 o POSIX) ---- */
+#ifdef _WIN32
+typedef HANDLE __gen_hilo_t;
+static void __gen_hilo_esperar(__gen_hilo_t h) { WaitForSingleObject(h, INFINITE); }
+static void __gen_hilo_cerrar(__gen_hilo_t h) { CloseHandle(h); }
+#else
+typedef pthread_t __gen_hilo_t;
+static void __gen_hilo_esperar(__gen_hilo_t h) { pthread_join(h, NULL); }
+static void __gen_hilo_cerrar(__gen_hilo_t h) { (void)h; }
+#endif
 static void (*__gen_tareas_wait_fn)(void);
 #ifndef __GEN_TAREAS_VIVAS
 #define __GEN_TAREAS_VIVAS
 static int __gen_tareas_vivas = 0;
 #endif
-static HANDLE __gen_tareas_h[4096];
+static __gen_hilo_t __gen_tareas_h[4096];
 static int __gen_tareas_n = 0;
-static void __gen_tareas_esperar(void) { int i; for (i = 0; i < __gen_tareas_n; i++) WaitForSingleObject(__gen_tareas_h[i], INFINITE); __gen_tareas_n = 0; __gen_tareas_vivas = 0; }
-static void __gen_tareas_apunta(HANDLE h) { if (__gen_tareas_n < 4096) __gen_tareas_h[__gen_tareas_n++] = h; __gen_tareas_wait_fn = __gen_tareas_esperar; __gen_tareas_vivas += 1; }
-static void __gen_tareas_quita(HANDLE h) { int i; for (i = 0; i < __gen_tareas_n; i++) if (__gen_tareas_h[i] == h) { __gen_tareas_h[i] = __gen_tareas_h[--__gen_tareas_n]; __gen_tareas_vivas -= 1; return; } }
+static void __gen_tareas_esperar(void) { int i; for (i = 0; i < __gen_tareas_n; i++) __gen_hilo_esperar(__gen_tareas_h[i]); __gen_tareas_n = 0; __gen_tareas_vivas = 0; }
+static void __gen_tareas_apunta(__gen_hilo_t h) { if (__gen_tareas_n < 4096) __gen_tareas_h[__gen_tareas_n++] = h; __gen_tareas_wait_fn = __gen_tareas_esperar; __gen_tareas_vivas += 1; }
+static void __gen_tareas_quita(__gen_hilo_t h) { int i; for (i = 0; i < __gen_tareas_n; i++) if (__gen_tareas_h[i] == h) { __gen_tareas_h[i] = __gen_tareas_h[--__gen_tareas_n]; __gen_tareas_vivas -= 1; return; } }
 typedef int32_t (*__gen_rt_tarea_fn)(void);
-typedef struct { HANDLE h; __gen_rt_tarea_fn fn; int32_t res; } __gen_rt_tarea;
+typedef struct { __gen_hilo_t h; __gen_rt_tarea_fn fn; int32_t res; } __gen_rt_tarea;
+#ifdef _WIN32
 static DWORD WINAPI __gen_rt_tarea_proc(LPVOID p) {
     __gen_rt_tarea* t = (__gen_rt_tarea*)p;
     t->res = t->fn();
     return 0;
 }
+#else
+static void* __gen_rt_tarea_proc(void* p) {
+    __gen_rt_tarea* t = (__gen_rt_tarea*)p;
+    t->res = t->fn();
+    return NULL;
+}
+#endif
 static const char* __rt_tarea_lanzar_i32(__gen_rt_tarea_fn fnp) {
     __gen_rt_tarea* t = (__gen_rt_tarea*)malloc(sizeof(__gen_rt_tarea));
     if (!t) __gen_rt_panic("PANIC: sin memoria");
     t->fn = fnp;
     t->res = 0;
+#ifdef _WIN32
     t->h = CreateThread(0, 0, __gen_rt_tarea_proc, (LPVOID)t, 0, 0);
     if (!t->h) __gen_rt_panic("PANIC: no se pudo crear el hilo");
+#else
+    if (pthread_create(&t->h, NULL, __gen_rt_tarea_proc, t) != 0) __gen_rt_panic("PANIC: no se pudo crear el hilo");
+#endif
     __gen_tareas_apunta(t->h);
     return (const char*)t;
 }
@@ -712,47 +739,69 @@ static int32_t __rt_tarea_esperar_i32(const char* h) {
     __gen_rt_tarea* t = (__gen_rt_tarea*)(void*)h;
     int32_t r;
     __gen_tareas_quita(t->h);
-    WaitForSingleObject(t->h, INFINITE);
-    CloseHandle(t->h);
+    __gen_hilo_esperar(t->h);
+    __gen_hilo_cerrar(t->h);
     r = t->res;
     free(t);
     return r;
 }
 
 typedef int32_t (*__gen_rt_tarea_fn1)(int32_t);
-typedef struct { HANDLE h; __gen_rt_tarea_fn1 fn; int32_t res; int32_t arg; } __gen_rt_tarea1;
+typedef struct { __gen_hilo_t h; __gen_rt_tarea_fn1 fn; int32_t res; int32_t arg; } __gen_rt_tarea1;
+#ifdef _WIN32
 static DWORD WINAPI __gen_rt_tarea_proc1(LPVOID p) {
     __gen_rt_tarea1* t = (__gen_rt_tarea1*)p;
     t->res = t->fn(t->arg);
     return 0;
 }
+#else
+static void* __gen_rt_tarea_proc1(void* p) {
+    __gen_rt_tarea1* t = (__gen_rt_tarea1*)p;
+    t->res = t->fn(t->arg);
+    return NULL;
+}
+#endif
 static const char* __rt_tarea_lanzar_arg_i32(__gen_rt_tarea_fn1 fnp, int32_t arg) {
     __gen_rt_tarea1* t = (__gen_rt_tarea1*)malloc(sizeof(__gen_rt_tarea1));
     if (!t) __gen_rt_panic("PANIC: sin memoria");
     t->fn = fnp;
     t->res = 0;
     t->arg = arg;
+#ifdef _WIN32
     t->h = CreateThread(0, 0, __gen_rt_tarea_proc1, (LPVOID)t, 0, 0);
     if (!t->h) __gen_rt_panic("PANIC: no se pudo crear el hilo");
+#else
+    if (pthread_create(&t->h, NULL, __gen_rt_tarea_proc1, t) != 0) __gen_rt_panic("PANIC: no se pudo crear el hilo");
+#endif
     __gen_tareas_apunta(t->h);
     return (const char*)t;
 }
 
-/* ---- mutex i32 (SRWLock) ---- */
+/* ---- mutex i32 (Win32 SRWLock o pthread_mutex) ---- */
+#ifdef _WIN32
 typedef struct { SRWLOCK lock; int32_t v; } __gen_rt_mutex;
+static void __gen_mutex_init(__gen_rt_mutex* m) { InitializeSRWLock(&m->lock); }
+static void __gen_mutex_lock(__gen_rt_mutex* m) { AcquireSRWLockExclusive(&m->lock); }
+static void __gen_mutex_unlock(__gen_rt_mutex* m) { ReleaseSRWLockExclusive(&m->lock); }
+#else
+typedef struct { pthread_mutex_t lock; int32_t v; } __gen_rt_mutex;
+static void __gen_mutex_init(__gen_rt_mutex* m) { pthread_mutex_init(&m->lock, NULL); }
+static void __gen_mutex_lock(__gen_rt_mutex* m) { pthread_mutex_lock(&m->lock); }
+static void __gen_mutex_unlock(__gen_rt_mutex* m) { pthread_mutex_unlock(&m->lock); }
+#endif
 static const char* __rt_mutex_nuevo_i32(int32_t v) {
     __gen_rt_mutex* m = (__gen_rt_mutex*)malloc(sizeof(__gen_rt_mutex));
     if (!m) __gen_rt_panic("PANIC: sin memoria");
-    InitializeSRWLock(&m->lock);
+    __gen_mutex_init(m);
     m->v = v;
     return (const char*)m;
 }
 static int32_t __rt_mutex_cargar_i32(const char* h) {
     __gen_rt_mutex* m = (__gen_rt_mutex*)(void*)h;
     int32_t r;
-    AcquireSRWLockExclusive(&m->lock);
+    __gen_mutex_lock(m);
     r = m->v;
-    ReleaseSRWLockExclusive(&m->lock);
+    __gen_mutex_unlock(m);
     return r;
 }
 
@@ -829,9 +878,9 @@ static int32_t __rt_mapa_len_i32(const char* h) {
 }
 static void __rt_mutex_guardar_i32(const char* h, int32_t v) {
     __gen_rt_mutex* m = (__gen_rt_mutex*)(void*)h;
-    AcquireSRWLockExclusive(&m->lock);
+    __gen_mutex_lock(m);
     m->v = v;
-    ReleaseSRWLockExclusive(&m->lock);
+    __gen_mutex_unlock(m);
 }
 
 static const char* __rt_str_concat(const char* a, const char* b) {
@@ -1293,16 +1342,29 @@ static int32_t __rt_fs_borrar(const char* ruta) {
     return -1;
 }
 
-/* ---- canal (cola FIFO de i32, BLOQUEANTE: SRWLock + condvar) ---- */
+/* ---- canal (cola FIFO, BLOQUEANTE: Win32 SRWLock/condvar o POSIX) ---- */
 typedef struct __gen_rt_cnodo { int64_t v; struct __gen_rt_cnodo* next; } __gen_rt_cnodo;
+#ifdef _WIN32
 typedef struct { __gen_rt_cnodo* head; __gen_rt_cnodo* tail; int32_t n; SRWLOCK lock; CONDITION_VARIABLE cv; } __gen_rt_canal;
+static void __gen_canal_init(__gen_rt_canal* c) { InitializeSRWLock(&c->lock); InitializeConditionVariable(&c->cv); }
+static void __gen_canal_lock(__gen_rt_canal* c) { AcquireSRWLockExclusive(&c->lock); }
+static void __gen_canal_unlock(__gen_rt_canal* c) { ReleaseSRWLockExclusive(&c->lock); }
+static void __gen_canal_wake(__gen_rt_canal* c) { WakeConditionVariable(&c->cv); }
+static void __gen_canal_wait(__gen_rt_canal* c) { SleepConditionVariableSRW(&c->cv, &c->lock, INFINITE, 0); }
+#else
+typedef struct { __gen_rt_cnodo* head; __gen_rt_cnodo* tail; int32_t n; pthread_mutex_t lock; pthread_cond_t cv; } __gen_rt_canal;
+static void __gen_canal_init(__gen_rt_canal* c) { pthread_mutex_init(&c->lock, NULL); pthread_cond_init(&c->cv, NULL); }
+static void __gen_canal_lock(__gen_rt_canal* c) { pthread_mutex_lock(&c->lock); }
+static void __gen_canal_unlock(__gen_rt_canal* c) { pthread_mutex_unlock(&c->lock); }
+static void __gen_canal_wake(__gen_rt_canal* c) { pthread_cond_signal(&c->cv); }
+static void __gen_canal_wait(__gen_rt_canal* c) { pthread_cond_wait(&c->cv, &c->lock); }
+#endif
 
 static const char* __rt_canal_nuevo(void) {
     __gen_rt_canal* c = (__gen_rt_canal*)malloc(sizeof(__gen_rt_canal));
     if (!c) __gen_rt_panic("PANIC: sin memoria");
     c->head = 0; c->tail = 0; c->n = 0;
-    InitializeSRWLock(&c->lock);
-    InitializeConditionVariable(&c->cv);
+    __gen_canal_init(c);
     return (const char*)c;
 }
 static void __rt_canal_enviar_b64(const char* h, int64_t v) {
@@ -1310,27 +1372,27 @@ static void __rt_canal_enviar_b64(const char* h, int64_t v) {
     __gen_rt_cnodo* nd = (__gen_rt_cnodo*)malloc(sizeof(__gen_rt_cnodo));
     if (!nd) __gen_rt_panic("PANIC: sin memoria");
     nd->v = v; nd->next = 0;
-    AcquireSRWLockExclusive(&c->lock);
+    __gen_canal_lock(c);
     if (c->tail) c->tail->next = nd; else c->head = nd;
     c->tail = nd;
     c->n += 1;
-    ReleaseSRWLockExclusive(&c->lock);
-    WakeConditionVariable(&c->cv);
+    __gen_canal_unlock(c);
+    __gen_canal_wake(c);
 }
 static int64_t __rt_canal_recibir_b64(const char* h) {
     __gen_rt_canal* c = (__gen_rt_canal*)(void*)h;
     __gen_rt_cnodo* nd;
     int64_t v;
-    AcquireSRWLockExclusive(&c->lock);
+    __gen_canal_lock(c);
     while (!c->head) {
-        SleepConditionVariableSRW(&c->cv, &c->lock, INFINITE, 0);
+        __gen_canal_wait(c);
     }
     nd = c->head;
     v = nd->v;
     c->head = nd->next;
     if (!c->head) c->tail = 0;
     c->n -= 1;
-    ReleaseSRWLockExclusive(&c->lock);
+    __gen_canal_unlock(c);
     free(nd);
     return v;
 }
@@ -1410,8 +1472,10 @@ static double __rt_math_pow_f64(double a, double b) { return pow(a, b); }
 ''' + _mapa_c_variantes()
 
 
-def tareas_llvm_code():
-    """Helpers LLVM para esperar tareas vivas al liberar memoria."""
+def tareas_llvm_code(con_tareas=True, posix=None):
+    """Helpers LLVM para esperar tareas vivas al liberar memoria y mapa base."""
+    if posix is None:
+        posix = os.name != 'nt'
     lineas = [
         '@__gen_tareas_h = internal global [4096 x ptr] zeroinitializer',
         '@__gen_tareas_n = internal global i32 0',
@@ -1774,11 +1838,283 @@ def tareas_llvm_code():
         '  ret i32 %l',
         '}',
     ]
-    return '\n'.join(lineas) + '\n'
+    texto = '\n'.join(lineas) + '\n'
+    if posix and con_tareas:
+        viejo = ('  %h = load ptr, ptr %p\n'
+                 '  %w = call i32 @WaitForSingleObject(ptr %h, i32 -1)\n'
+                 '  br label %next')
+        nuevo = ('  %h = load ptr, ptr %p\n'
+                 '  %tid = load i64, ptr %h\n'
+                 '  %w = call i32 @pthread_join(i64 %tid, ptr null)\n'
+                 '  call void @free(ptr %h)\n'
+                 '  br label %next')
+        texto = texto.replace(viejo, nuevo)
+    if not con_tareas:
+        texto = _filtra_llvm_runtime(texto, False, True, True)
+    return texto
 
 
-def rt_llvm_code():
+def _filtra_llvm_runtime(texto, usa_tareas, usa_canal, usa_mutex):
+    """Quita funciones/tipos de runtime que el programa no usa."""
+    salida = []
+    lineas = texto.splitlines()
+    i = 0
+    while i < len(lineas):
+        l = lineas[i]
+        if l.startswith('%__rt_tarea') and not usa_tareas:
+            i += 1
+            continue
+        if not usa_tareas and '@__gen_tareas' in l and not l.startswith('define '):
+            i += 1
+            continue
+        if (l.startswith('%__rt_canal') or l.startswith('%__rt_cnodo')) and not usa_canal:
+            i += 1
+            continue
+        if l.startswith('define '):
+            bloque = [l]
+            i += 1
+            while i < len(lineas):
+                bloque.append(lineas[i])
+                if lineas[i] == '}':
+                    i += 1
+                    break
+                i += 1
+            hdr = bloque[0]
+            quitar = False
+            if not usa_tareas and 'tarea' in hdr:
+                quitar = True
+            if not usa_canal and '__rt_canal' in hdr:
+                quitar = True
+            if not usa_mutex and '__rt_mutex' in hdr:
+                quitar = True
+            if not quitar:
+                salida.extend(bloque)
+            continue
+        salida.append(l)
+        i += 1
+    return '\n'.join(salida) + '\n'
+
+
+_LLVM_BLOQUES_CANAL_MUTEX = {
+    'define ptr @__rt_canal_nuevo() {': [
+        'define ptr @__rt_canal_nuevo() {', 'entry:',
+        '  %c = call ptr @malloc(i64 32)', '  %n = icmp eq ptr %c, null',
+        '  br i1 %n, label %oom, label %ok', 'oom:',
+        '  call void @__rt_oom_fail()', '  unreachable', 'ok:',
+        '  %ph = getelementptr %__rt_canal, ptr %c, i32 0, i32 0',
+        '  store ptr null, ptr %ph',
+        '  %pt = getelementptr %__rt_canal, ptr %c, i32 0, i32 1',
+        '  store ptr null, ptr %pt',
+        '  %pn = getelementptr %__rt_canal, ptr %c, i32 0, i32 2',
+        '  store i32 0, ptr %pn',
+        '  %lk = call ptr @malloc(i64 4)', '  %lkn = icmp eq ptr %lk, null',
+        '  br i1 %lkn, label %oom2, label %ok2', 'oom2:',
+        '  call void @__rt_oom_fail()', '  unreachable', 'ok2:',
+        '  store i32 0, ptr %lk',
+        '  %ps = getelementptr %__rt_canal, ptr %c, i32 0, i32 3',
+        '  store ptr %lk, ptr %ps', '  ret ptr %c', '}',
+    ],
+    'define void @__rt_canal_enviar_b64(ptr %c, i64 %v) {': [
+        'define void @__rt_canal_enviar_b64(ptr %c, i64 %v) {', 'entry:',
+        '  %nd = call ptr @malloc(i64 16)', '  %nul = icmp eq ptr %nd, null',
+        '  br i1 %nul, label %oom, label %ok', 'oom:',
+        '  call void @__rt_oom_fail()', '  unreachable', 'ok:',
+        '  %pv = getelementptr %__rt_cnodo, ptr %nd, i32 0, i32 0',
+        '  store i64 %v, ptr %pv',
+        '  %pnx0 = getelementptr %__rt_cnodo, ptr %nd, i32 0, i32 1',
+        '  store ptr null, ptr %pnx0',
+        '  %ps = getelementptr %__rt_canal, ptr %c, i32 0, i32 3',
+        '  %lk = load ptr, ptr %ps', '  br label %spin', 'spin:',
+        '  %old = atomicrmw xchg ptr %lk, i32 1 seq_cst',
+        '  %was = icmp eq i32 %old, 0',
+        '  br i1 %was, label %lock, label %spin', 'lock:',
+        '  %ptailp = getelementptr %__rt_canal, ptr %c, i32 0, i32 1',
+        '  %tail = load ptr, ptr %ptailp', '  %hay = icmp ne ptr %tail, null',
+        '  br i1 %hay, label %enlazar, label %primero', 'enlazar:',
+        '  %ptailnext = getelementptr %__rt_cnodo, ptr %tail, i32 0, i32 1',
+        '  store ptr %nd, ptr %ptailnext', '  br label %fin', 'primero:',
+        '  %pheadp = getelementptr %__rt_canal, ptr %c, i32 0, i32 0',
+        '  store atomic ptr %nd, ptr %pheadp release, align 8',
+        '  br label %fin', 'fin:', '  store ptr %nd, ptr %ptailp',
+        '  %pnp = getelementptr %__rt_canal, ptr %c, i32 0, i32 2',
+        '  %nn = load i32, ptr %pnp', '  %nn1 = add i32 %nn, 1',
+        '  store i32 %nn1, ptr %pnp',
+        '  store atomic i32 0, ptr %lk seq_cst, align 4', '  ret void', '}',
+    ],
+    'define i64 @__rt_canal_recibir_b64(ptr %c) {': [
+        'define i64 @__rt_canal_recibir_b64(ptr %c) {', 'entry:',
+        '  %ps = getelementptr %__rt_canal, ptr %c, i32 0, i32 3',
+        '  %lk = load ptr, ptr %ps',
+        '  %pheadp = getelementptr %__rt_canal, ptr %c, i32 0, i32 0',
+        '  br label %espera', 'espera:',
+        '  %old = atomicrmw xchg ptr %lk, i32 1 seq_cst',
+        '  %was = icmp eq i32 %old, 0',
+        '  br i1 %was, label %lock, label %espera', 'lock:',
+        '  %h = load ptr, ptr %pheadp', '  %vacio = icmp eq ptr %h, null',
+        '  br i1 %vacio, label %soltar, label %ok', 'soltar:',
+        '  store atomic i32 0, ptr %lk seq_cst, align 4', '  br label %soltar_espera',
+        'soltar_espera:',
+        '  %hh = load atomic ptr, ptr %pheadp acquire, align 8',
+        '  %hv = icmp eq ptr %hh, null',
+        '  br i1 %hv, label %soltar_espera, label %espera', 'ok:',
+        '  %pv = getelementptr %__rt_cnodo, ptr %h, i32 0, i32 0',
+        '  %v = load i64, ptr %pv',
+        '  %pnext = getelementptr %__rt_cnodo, ptr %h, i32 0, i32 1',
+        '  %nx = load ptr, ptr %pnext',
+        '  store atomic ptr %nx, ptr %pheadp release, align 8',
+        '  %haymas = icmp ne ptr %nx, null',
+        '  br i1 %haymas, label %noreset, label %reset', 'reset:',
+        '  %ptailp = getelementptr %__rt_canal, ptr %c, i32 0, i32 1',
+        '  store ptr null, ptr %ptailp', '  br label %noreset', 'noreset:',
+        '  %pnp = getelementptr %__rt_canal, ptr %c, i32 0, i32 2',
+        '  %nn = load i32, ptr %pnp', '  %nn1 = sub i32 %nn, 1',
+        '  store i32 %nn1, ptr %pnp',
+        '  store atomic i32 0, ptr %lk seq_cst, align 4',
+        '  call void @free(ptr %h)', '  ret i64 %v', '}',
+    ],
+    'define ptr @__rt_mutex_nuevo_i32(i32 %v) {': [
+        'define ptr @__rt_mutex_nuevo_i32(i32 %v) {', 'entry:',
+        '  %m = call ptr @malloc(i64 16)', '  %n = icmp eq ptr %m, null',
+        '  br i1 %n, label %oom, label %ok', 'oom:',
+        '  call void @__rt_oom_fail()', '  unreachable', 'ok:',
+        '  store i32 0, ptr %m',
+        '  %pv = getelementptr i8, ptr %m, i64 8',
+        '  store i32 %v, ptr %pv', '  ret ptr %m', '}',
+    ],
+    'define i32 @__rt_mutex_cargar_i32(ptr %m) {': [
+        'define i32 @__rt_mutex_cargar_i32(ptr %m) {', 'entry:',
+        '  br label %spin', 'spin:',
+        '  %old = atomicrmw xchg ptr %m, i32 1 seq_cst',
+        '  %was = icmp eq i32 %old, 0',
+        '  br i1 %was, label %lock, label %spin', 'lock:',
+        '  %pv = getelementptr i8, ptr %m, i64 8',
+        '  %r = load i32, ptr %pv',
+        '  store atomic i32 0, ptr %m seq_cst, align 4', '  ret i32 %r', '}',
+    ],
+    'define void @__rt_mutex_guardar_i32(ptr %m, i32 %v) {': [
+        'define void @__rt_mutex_guardar_i32(ptr %m, i32 %v) {', 'entry:',
+        '  br label %spin', 'spin:',
+        '  %old = atomicrmw xchg ptr %m, i32 1 seq_cst',
+        '  %was = icmp eq i32 %old, 0',
+        '  br i1 %was, label %lock, label %spin', 'lock:',
+        '  %pv = getelementptr i8, ptr %m, i64 8',
+        '  store i32 %v, ptr %pv',
+        '  store atomic i32 0, ptr %m seq_cst, align 4', '  ret void', '}',
+    ],
+}
+
+_LLVM_BLOQUES_TAREAS_POSIX = {
+    'define i32 @__gen_rt_tarea_proc(ptr %p) {': [
+        'define ptr @__gen_rt_tarea_proc(ptr %p) {', 'entry:',
+        '  %pfn = getelementptr %__rt_tarea, ptr %p, i32 0, i32 1',
+        '  %fn = load ptr, ptr %pfn', '  %r = call i32 %fn()',
+        '  %pres = getelementptr %__rt_tarea, ptr %p, i32 0, i32 2',
+        '  store i32 %r, ptr %pres', '  ret ptr null', '}',
+    ],
+    'define i32 @__gen_rt_tarea_proc1(ptr %p) {': [
+        'define ptr @__gen_rt_tarea_proc1(ptr %p) {', 'entry:',
+        '  %pfn = getelementptr %__rt_tarea1, ptr %p, i32 0, i32 1',
+        '  %fn = load ptr, ptr %pfn',
+        '  %parg = getelementptr %__rt_tarea1, ptr %p, i32 0, i32 3',
+        '  %arg = load i32, ptr %parg', '  %r = call i32 %fn(i32 %arg)',
+        '  %pres = getelementptr %__rt_tarea1, ptr %p, i32 0, i32 2',
+        '  store i32 %r, ptr %pres', '  ret ptr null', '}',
+    ],
+    'define ptr @__rt_tarea_lanzar_i32(ptr %fnp) {': [
+        'define ptr @__rt_tarea_lanzar_i32(ptr %fnp) {', 'entry:',
+        '  %t = call ptr @malloc(i64 24)', '  %tn = icmp eq ptr %t, null',
+        '  br i1 %tn, label %oom, label %ok', 'oom:',
+        '  call void @__rt_oom_fail()', '  unreachable', 'ok:',
+        '  %pf = getelementptr %__rt_tarea, ptr %t, i32 0, i32 1',
+        '  store ptr %fnp, ptr %pf',
+        '  %pr = getelementptr %__rt_tarea, ptr %t, i32 0, i32 2',
+        '  store i32 0, ptr %pr', '  %tidp = call ptr @malloc(i64 8)',
+        '  %tidn = icmp eq ptr %tidp, null',
+        '  br i1 %tidn, label %oom2, label %ok2', 'oom2:',
+        '  call void @__rt_oom_fail()', '  unreachable', 'ok2:',
+        '  %rc = call i32 @pthread_create(ptr %tidp, ptr null, ptr @__gen_rt_tarea_proc, ptr %t)',
+        '  %rcn = icmp ne i32 %rc, 0',
+        '  br i1 %rcn, label %fail, label %ok3', 'fail:',
+        '  call void @__rt_oom_fail()', '  unreachable', 'ok3:',
+        '  %ph = getelementptr %__rt_tarea, ptr %t, i32 0, i32 0',
+        '  store ptr %tidp, ptr %ph',
+        '  call void @__gen_tareas_apunta(ptr %tidp)', '  ret ptr %t', '}',
+    ],
+    'define i32 @__rt_tarea_esperar_i32(ptr %t) {': [
+        'define i32 @__rt_tarea_esperar_i32(ptr %t) {', 'entry:',
+        '  %ph = getelementptr %__rt_tarea, ptr %t, i32 0, i32 0',
+        '  %tidp = load ptr, ptr %ph',
+        '  call void @__gen_tareas_quita(ptr %tidp)',
+        '  %tid = load i64, ptr %tidp',
+        '  %wr = call i32 @pthread_join(i64 %tid, ptr null)',
+        '  call void @free(ptr %tidp)',
+        '  %pr = getelementptr %__rt_tarea, ptr %t, i32 0, i32 2',
+        '  %r = load i32, ptr %pr', '  call void @free(ptr %t)',
+        '  ret i32 %r', '}',
+    ],
+    'define ptr @__rt_tarea_lanzar_arg_i32(ptr %fnp, i32 %arg) {': [
+        'define ptr @__rt_tarea_lanzar_arg_i32(ptr %fnp, i32 %arg) {', 'entry:',
+        '  %t = call ptr @malloc(i64 24)', '  %tn = icmp eq ptr %t, null',
+        '  br i1 %tn, label %oom, label %ok', 'oom:',
+        '  call void @__rt_oom_fail()', '  unreachable', 'ok:',
+        '  %pf = getelementptr %__rt_tarea1, ptr %t, i32 0, i32 1',
+        '  store ptr %fnp, ptr %pf',
+        '  %pr = getelementptr %__rt_tarea1, ptr %t, i32 0, i32 2',
+        '  store i32 0, ptr %pr',
+        '  %pa = getelementptr %__rt_tarea1, ptr %t, i32 0, i32 3',
+        '  store i32 %arg, ptr %pa', '  %tidp = call ptr @malloc(i64 8)',
+        '  %tidn = icmp eq ptr %tidp, null',
+        '  br i1 %tidn, label %oom2, label %ok2', 'oom2:',
+        '  call void @__rt_oom_fail()', '  unreachable', 'ok2:',
+        '  %rc = call i32 @pthread_create(ptr %tidp, ptr null, ptr @__gen_rt_tarea_proc1, ptr %t)',
+        '  %rcn = icmp ne i32 %rc, 0',
+        '  br i1 %rcn, label %fail, label %ok3', 'fail:',
+        '  call void @__rt_oom_fail()', '  unreachable', 'ok3:',
+        '  %ph = getelementptr %__rt_tarea1, ptr %t, i32 0, i32 0',
+        '  store ptr %tidp, ptr %ph',
+        '  call void @__gen_tareas_apunta(ptr %tidp)', '  ret ptr %t', '}',
+    ],
+}
+
+
+def _reemplaza_bloques_llvm(texto, reemplazos):
+    salida = []
+    lineas = texto.splitlines()
+    i = 0
+    while i < len(lineas):
+        l = lineas[i]
+        if l.startswith('define '):
+            bloque = [l]
+            i += 1
+            while i < len(lineas):
+                bloque.append(lineas[i])
+                if lineas[i] == '}':
+                    i += 1
+                    break
+                i += 1
+            hdr = bloque[0]
+            nuevo = None
+            for clave, bloque_nuevo in reemplazos.items():
+                if hdr.startswith(clave):
+                    nuevo = bloque_nuevo
+                    break
+            salida.extend(nuevo if nuevo is not None else bloque)
+            continue
+        salida.append(l)
+        i += 1
+    return '\n'.join(salida) + '\n'
+
+
+def rt_llvm_code(ir_texto=None, posix=None):
     """Declaraciones, tipos y definiciones LLVM IR de los helpers __rt_*."""
+    if posix is None:
+        posix = os.name != 'nt'
+    if ir_texto is None:
+        usa_tareas = usa_canal = usa_mutex = True
+    else:
+        usa_tareas = '__rt_tarea_' in ir_texto
+        usa_canal = '__rt_canal_' in ir_texto
+        usa_mutex = '__rt_mutex_' in ir_texto
     lineas = [
         '%__rt_buf = type { ptr, i32, i32 }',
         '%__rt_vec = type { ptr, i32, i32 }',
@@ -1804,15 +2140,6 @@ def rt_llvm_code():
         'declare i64 @strtol(ptr, ptr, i32)',
         'declare i32 @llvm.fshr.i32(i32, i32, i32)',
         'declare double @strtod(ptr, ptr)',
-        'declare ptr @CreateThread(ptr, i64, ptr, ptr, i32, ptr)',
-        'declare i32 @WaitForSingleObject(ptr, i32)',
-        'declare i32 @CloseHandle(ptr)',
-        'declare void @InitializeSRWLock(ptr)',
-        'declare void @InitializeConditionVariable(ptr)',
-        'declare void @AcquireSRWLockExclusive(ptr)',
-        'declare void @ReleaseSRWLockExclusive(ptr)',
-        'declare void @WakeConditionVariable(ptr)',
-        'declare i32 @SleepConditionVariableSRW(ptr, ptr, i32, i32)',
         'declare ptr @strstr(ptr, ptr)',
         'declare ptr @memcpy(ptr, ptr, i64)',
         'declare i32 @snprintf(ptr, i64, ptr, ...)',
@@ -4254,7 +4581,25 @@ def rt_llvm_code():
         '  ret ptr %v',
         '}',
     ]
-    return '\n'.join(lineas) + '\n'
+    if usa_tareas:
+        if posix:
+            lineas.extend([
+                'declare i32 @pthread_create(ptr, ptr, ptr, ptr)',
+                'declare i32 @pthread_join(i64, ptr)',
+            ])
+        else:
+            lineas.extend([
+                'declare ptr @CreateThread(ptr, i64, ptr, ptr, i32, ptr)',
+                'declare i32 @WaitForSingleObject(ptr, i32)',
+                'declare i32 @CloseHandle(ptr)',
+            ])
+    texto = _filtra_llvm_runtime('\n'.join(lineas) + '\n',
+                                 usa_tareas, usa_canal, usa_mutex)
+    if usa_canal or usa_mutex:
+        texto = _reemplaza_bloques_llvm(texto, _LLVM_BLOQUES_CANAL_MUTEX)
+    if usa_tareas and posix:
+        texto = _reemplaza_bloques_llvm(texto, _LLVM_BLOQUES_TAREAS_POSIX)
+    return texto
 
 
 def mem_c_code():
@@ -4344,9 +4689,9 @@ static void __rt_memoria_liberar(void) {
 '''
 
 
-def mem_llvm_code():
+def mem_llvm_code(con_tareas=False):
     """Gestor LLVM de entornos de closure y celdas (registro + liberacion)."""
-    return r'''
+    texto = r'''
 @__gen_mem_ptrs = internal global ptr null
 @__gen_mem_n = internal global i64 0
 @__gen_mem_cap = internal global i64 0
@@ -4566,6 +4911,40 @@ lock:
   ret void
 }
 '''
+    if not con_tareas:
+        viejo = '''define internal void @__rt_memoria_liberar_body() {
+entry:
+  %tv = load i32, ptr @__gen_tareas_n
+  %hay = icmp ne i32 %tv, 0
+  br i1 %hay, label %skip, label %go
+go:
+  call void @__gen_mem_liberar_todo_body()
+  br label %skip
+skip:
+  ret void
+}
+
+define internal void @__gen_mem_liberar_todo() {
+entry:
+  %wf = load ptr, ptr @__gen_tareas_wait_fn
+  %wfn = icmp ne ptr %wf, null
+  br i1 %wfn, label %waiti, label %spin
+waiti:
+  call void @__gen_tareas_esperar()
+  br label %spin
+spin:'''
+        nuevo = '''define internal void @__rt_memoria_liberar_body() {
+entry:
+  call void @__gen_mem_liberar_todo_body()
+  ret void
+}
+
+define internal void @__gen_mem_liberar_todo() {
+entry:
+  br label %spin
+spin:'''
+        texto = texto.replace(viejo, nuevo)
+    return texto
 
 
 

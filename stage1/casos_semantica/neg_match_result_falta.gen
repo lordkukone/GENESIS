@@ -1,0 +1,9 @@
+module t;
+fn f(r: Result<i32, str>) -> i32 {
+    match r {
+        Ok(x) => return x,
+    }
+}
+fn main() -> i32 {
+    return 0;
+}

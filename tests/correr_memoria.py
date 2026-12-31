@@ -32,10 +32,9 @@ from gen_llvm import llvm_de_ir  # noqa: E402
 from correr_diferencial import compara_vias, compara_vias_opt  # noqa: E402
 from arnes import panico_correcto  # noqa: E402
 
-ENV = dict(os.environ)
-ENV['PATH'] = (r'C:\msys64\mingw64\bin;C:\Program Files\LLVM\bin;'
-               + ENV.get('PATH', ''))
-PRUEBAS_ESPERADAS = 79
+from gen_entorno import entorno_toolchain  # noqa: E402
+ENV = entorno_toolchain()
+PRUEBAS_ESPERADAS = 86
 
 
 def prepara(fuente):
@@ -838,6 +837,47 @@ fn main() -> i32 {
     return f(3) + g(4);
 }
 ''', 14, 'fncopy', None),
+        ('fn sin entorno devuelta por lambda corta', '''module t;
+fn elegir() -> fn(i32) -> i32 = |x: i32| x * 2
+fn main() -> i32 { let f = elegir(); return f(5); }
+''', 10, 'fnlam1', None),
+        ('fn sin entorno devuelta por lambda en bloque', '''module t;
+fn elegir() -> fn(i32) -> i32 { return |x: i32| x * 2; }
+fn main() -> i32 { let f = elegir(); return f(5); }
+''', 10, 'fnlam2', None),
+        ('fn sin entorno devuelta por ifexpresion', '''module t;
+fn doble(x: i32) -> i32 = x * 2
+fn triple(x: i32) -> i32 = x * 3
+fn elegir(c: bool) -> fn(i32) -> i32 = if c { doble } else { triple }
+fn main() -> i32 { let f = elegir(true); return f(5); }
+''', 10, 'fnifex', None),
+        ('fn sin entorno devuelta por metodo', '''module t;
+struct Caja { v: i32 }
+fn doble(x: i32) -> i32 = x * 2
+impl Caja { fn elegir(self) -> fn(i32) -> i32 = doble }
+fn main() -> i32 { let c = Caja { v: 1 }; let f = c.elegir(); return f(5); }
+''', 10, 'fnmet', None),
+        ('fn sin entorno devuelta desde alias local', '''module t;
+fn doble(x: i32) -> i32 = x * 2
+fn elegir() -> fn(i32) -> i32 { let f = doble; return f; }
+fn main() -> i32 { let f = elegir(); return f(5); }
+''', 10, 'fnalias', None),
+        ('closure en ifexpresion rama verdadera', '''module t;
+fn main() -> i32 {
+    let a = 10;
+    let b = 20;
+    let f = if true { |x: i32| x + a } else { |x: i32| x + b };
+    return f(5);
+}
+''', 15, 'cifex1', None),
+        ('closure en ifexpresion rama falsa', '''module t;
+fn main() -> i32 {
+    let a = 10;
+    let b = 20;
+    let f = if false { |x: i32| x + a } else { |x: i32| x + b };
+    return f(5);
+}
+''', 25, 'cifex2', None),
         ('move closure con captura en let', '''module t;
 fn main() -> i32 {
     let x = 5;

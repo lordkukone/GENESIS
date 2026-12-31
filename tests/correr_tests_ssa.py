@@ -26,8 +26,9 @@ from gen_c import c_de_ir  # noqa: E402
 from gen_llvm import llvm_de_ir  # noqa: E402
 from arnes import argumentos, esperado, panico_correcto, ubicacion_correcta  # noqa: E402
 
-CLANG = r'C:\Program Files\LLVM\bin\clang.exe'
-GCC = r'C:\msys64\mingw64\bin\gcc.exe'
+from gen_entorno import gcc_path, clang_path, path_de, path_con, entorno_toolchain, flags_libm  # noqa: E402
+CLANG = clang_path()
+GCC = gcc_path()
 CARPETA = os.path.join(RAIZ, 'programas')
 
 REGRESIONES = [
@@ -401,9 +402,9 @@ def corre_fuente(caso):
             if texto in ssa:
                 return 'FALLO', 'no deberia estar en SSA: ' + texto
         vias = [
-            ('C', GCC, c_de_ir(ir), '.c', r'C:\msys64\mingw64\bin;'),
-            ('LLVM', CLANG, llvm_de_ir(ir), '.ll', r'C:\Program Files\LLVM\bin;'),
-            ('SSA+LLVM', CLANG, llvm_de_ir(ssa), '.ll', r'C:\Program Files\LLVM\bin;'),
+            ('C', GCC, c_de_ir(ir), '.c', path_de(GCC) + os.pathsep),
+            ('LLVM', CLANG, llvm_de_ir(ir), '.ll', path_de(CLANG) + os.pathsep),
+            ('SSA+LLVM', CLANG, llvm_de_ir(ssa), '.ll', path_de(CLANG) + os.pathsep),
         ]
         d = tempfile.mkdtemp(prefix='genesis_ssa_val_')
         try:
@@ -413,7 +414,7 @@ def corre_fuente(caso):
                 open(src, 'w', encoding='utf-8').write(codigo)
                 env = dict(os.environ)
                 env['PATH'] = ruta_path + env.get('PATH', '')
-                r = subprocess.run([compilador, src, '-o', exe], capture_output=True, text=True, env=env)
+                r = subprocess.run([compilador, src, '-o', exe] + flags_libm(), capture_output=True, text=True, env=env)
                 if r.returncode != 0:
                     motivo = [l for l in (r.stderr or '').splitlines() if 'error' in l]
                     return 'FALLO', nombre + ': ' + (motivo[0] if motivo else (r.stderr or 'fallo')[:100])
@@ -459,8 +460,8 @@ def corre_uno(ruta):
     exe = os.path.join(d, 'p.exe')
     open(src, 'w', encoding='utf-8').write(ll)
     env = dict(os.environ)
-    env['PATH'] = r'C:\Program Files\LLVM\bin;' + env.get('PATH', '')
-    r = subprocess.run([CLANG, src, '-o', exe], capture_output=True, text=True, env=env)
+    env['PATH'] = path_con(CLANG, base=env.get('PATH', ''))
+    r = subprocess.run([CLANG, src, '-o', exe] + flags_libm(), capture_output=True, text=True, env=env)
     if r.returncode != 0:
         motivo = [l for l in (r.stderr or '').splitlines() if 'error' in l]
         return 'FALLO', 'clang: ' + (motivo[0] if motivo else (r.stderr or 'fallo')[:100]), nphis
@@ -494,8 +495,8 @@ def corre_regresion(caso):
             exe = os.path.join(d, 'p.exe')
             open(src, 'w', encoding='utf-8').write(ll)
             env = dict(os.environ)
-            env['PATH'] = r'C:\Program Files\LLVM\bin;' + env.get('PATH', '')
-            r = subprocess.run([CLANG, src, '-o', exe], capture_output=True, text=True, env=env)
+            env['PATH'] = path_de(CLANG) + os.pathsep + env.get('PATH', '')
+            r = subprocess.run([CLANG, src, '-o', exe] + flags_libm(), capture_output=True, text=True, env=env)
             if r.returncode != 0:
                 motivo = [l for l in (r.stderr or '').splitlines() if 'error' in l]
                 return 'FALLO', 'clang: ' + (motivo[0] if motivo else (r.stderr or 'fallo')[:100])

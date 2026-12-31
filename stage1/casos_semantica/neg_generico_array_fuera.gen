@@ -1,0 +1,5 @@
+module t;
+fn malo<T>(x: T) -> i32 = x[5]
+fn main() -> i32 {
+    return malo([1, 2, 3]);
+}

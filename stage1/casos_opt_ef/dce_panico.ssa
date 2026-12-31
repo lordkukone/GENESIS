@@ -1,0 +1,10 @@
+fn divi(a: i32, b: i32) -> i32 {
+    %t1 = / %a, %b
+    ret %t1
+}
+fn main() -> i32 {
+    %t1 = call divi(8, 2)
+    %t2 = / 8, 2
+    %t3 = const 0
+    ret %t3
+}

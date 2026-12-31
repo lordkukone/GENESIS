@@ -1,0 +1,8 @@
+module t;
+fn f<T>(x: T) {
+    let y: T = x;
+}
+fn main() -> i32 {
+    let a = f(1);
+    return 0;
+}

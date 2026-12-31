@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar toolchain C
+        run: sudo apt-get update && sudo apt-get install -y gcc clang
+      - name: Runner oficial de tests
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python tests/correr_suites.py
+      - name: Matmul GPU (omitida explícitamente sin GPU)
+        run: echo "OMITIDA: sin GPU en runner CI"
+
+  tests-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Runner oficial de tests
+        shell: pwsh
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python tests/correr_suites.py
+      - name: Matmul GPU (omitida explícitamente sin GPU)
+        shell: pwsh
+        run: Write-Output "OMITIDA: sin GPU en runner CI"

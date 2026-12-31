@@ -7,18 +7,21 @@
   SSA, optimizador, backend C o LLVM y llama a `gcc`/`clang`/`nvcc`.
 - Compila los ports Stage1 (`stage1/*.gen`) y los ejecuta con `--via c` o
   LLVM/SSA; también permite `check`.
-- Estado del árbol: 32/32 suites en verde (0 fallos), incluido `fn_retorno_fn.gen`
-  y el golden de tipos IR (84/84). La paridad Stage1 medida se mantiene.
+- Estado histórico (medición Stage0 del 28/12/2026; estado actual 30/12/2026 en `README.md`): 32/32 suites en verde (0 fallos), incluido `fn_retorno_fn.gen`
+  y el golden de tipos IR (84/84). La paridad Stage1 medida se mantiene en ese histórico; Stage1 sigue en marcador 21/108 (`MARCADOR_STAGE1.md`).
 
 ## Stage1 (port GENESIS compilado por Stage0)
 
 - Fuente: `stage1/*.gen`; `stage1/gen_pipeline.gen` es el pipeline unificado
-  generado por `stage1/genera_pipeline.py` (aún script Python).
+  generado por `stage1/genera_pipeline.gen` con el GLUE de
+  `stage1/pipeline_glue.txt`. `stage1/genera_pipeline.py` queda solo como
+  oraculo Python opcional de paridad.
 - Estado: ports verificados de lexer/parser parcial, arena/firmas, tipos
   compartidos, efectos parcial, CFG, SSA, verificador, pases SSA, optimizador
-  SSA y flujo encadenado. Paridades: 108/108, 3/3, 6/6, 14/14, 117/117,
-  3/3, 8/8 (optimizador; 3 corpus + 5 extra), 7/7 (pipeline; negativas 7/7;
-  `optimizador=8`), 63/63.
+  SSA y flujo encadenado. Paridades: lexer 108/108, efectos 10/10, CFG 6/6,
+  SSA 17/17, verificador 128/128, pases 3/3, optimizador 20/20 + 5 negativas,
+  semantica 321/321, tests/paridad_buffy 7/7 (pipeline 17 entradas), generador 6/6,
+  paridad_pipeline 21/21 con negativas 12/12, cadena de 33 entradas (base=17 ef=16, incluidos `pruebas_ef/viva.ssa`, `pruebas_ef/memoria_viva.ssa` y `pruebas_ef/liberar.ssa` con `pruebas_internas=true`) y tipos 63/63.
 - Lo que **no** es Stage1 todavía: no compila `.gen` a IR ni a C/LLVM; no
   ejecuta un backend nativo; no tiene CLI propio ni resuelve módulos/rutas;
   no puede compilarse a sí mismo.
@@ -27,6 +30,9 @@
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python src/tools/gen_cli.py check stage1/gen_tipos_ir.gen
 PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_tipos_ir.py
+PYTHONDONTWRITEBYTECODE=1 python src/tools/gen_cli.py check stage1/genera_pipeline.gen
+PYTHONDONTWRITEBYTECODE=1 python src/tools/gen_cli.py run stage1/genera_pipeline.gen --via c
+PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_genera_pipeline.py
 PYTHONDONTWRITEBYTECODE=1 python src/tools/gen_cli.py check stage1/gen_pipeline.gen
 PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_pipeline.py
 PYTHONDONTWRITEBYTECODE=1 python tests/paridad_buffy.py
@@ -60,9 +66,10 @@ fases necesarias. Criterios:
 ## Bloqueos para pasar de Stage1 a Stage2
 
 1. No hay `gen_tipos.gen` completo (semántica/tipos/ownership).
-2. No hay `gen_ir.gen`.
-3. No hay backend C/LLVM ni runtime `gen_stdlib_rt.gen`.
+2. `gen_ir.gen` es parcial (15/15, subconjunto mínimo con `for` y 3 casos `enlace_*`); faltan structs, arrays, tuplas, enums/`match`, métodos, referencias, casts, floats, strings, closures y genéricos.
+3. Hay backend C mínimo (`stage1/gen_c.gen` + `stage1/compilador.gen`, objetivo por índice de `tests/programas/_indice.txt`) y 21/108 programas del corpus ejecutados (`bucle_for.gen` rc=45, `bool_fn.gen` rc=1, `bucle_while.gen` rc=10); no hay backend LLVM ni runtime `gen_stdlib_rt.gen`.
 4. No hay CLI/runtime de proceso para invocar `gcc`/`clang` desde GENESIS.
-5. Los ports actuales hardcodean rutas `G:/GENESIS/...` en lectura de corpus.
+5. Los corpus se leen con rutas relativas a la raíz vía `_indice.txt`; faltan
+   parámetros de ruta/CLI para ejecutar en máquinas limpias fuera de la raíz.
 6. Faltan comparadores completos y casos negativos de las suites Python para
    cada fase antes de retirar Python.

@@ -1,0 +1,9 @@
+module efver;
+
+fn doble(x: i32) -> i32 = x * 2
+fn imprime(x: i32) -> void { println("{}", x); }
+fn main() -> i32 {
+    let a = doble(3);
+    imprime(a);
+    return a;
+}
