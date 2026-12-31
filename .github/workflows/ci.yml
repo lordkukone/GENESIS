@@ -19,7 +19,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE: '1'
         run: python tests/correr_suites.py
       - name: Matmul GPU (omitida explícitamente sin GPU)
-        run: echo "OMITIDA: sin GPU en runner CI"
+        run: 'echo "OMITIDA: sin GPU en runner CI"'
 
   tests-windows:
     runs-on: windows-latest
@@ -35,4 +35,4 @@ jobs:
         run: python tests/correr_suites.py
       - name: Matmul GPU (omitida explícitamente sin GPU)
         shell: pwsh
-        run: Write-Output "OMITIDA: sin GPU en runner CI"
+        run: 'Write-Output "OMITIDA: sin GPU en runner CI"'
