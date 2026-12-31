@@ -2,8 +2,9 @@ module gen_c;
 
 // Backend C minimo de Stage1 para el subconjunto de IR de gen_ir.gen:
 // funciones i32/bool/void, const/boolconst, slots, load/store, aritmetica y
-// comparaciones, llamadas, if/else, while/for, break/continue y ret.
-// No cubre structs, arrays, strings, floats, closures ni runtime __rt_*.
+// comparaciones, llamadas, if/else, while/for, break/continue, ret y structs
+// no genericos (struct, slot, load/store, getfield y setfield).
+// No cubre arrays, strings, closures ni runtime __rt_*.
 
 fn gc_recorta(s: str) -> str {
     let mut out: String = String::nuevo();
@@ -53,11 +54,26 @@ fn gc_bs() -> str {
     return s.to_str();
 }
 
-fn gc_tipo(t: str) -> str {
+fn gc_tiene(lista: &Vec<str>, valor: str) -> bool {
+    let mut i = 0;
+    while i < lista.len() {
+        if lista[i] == valor { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn gc_tipo(t: str, st_n: &Vec<str>) -> str {
     if t == "bool" { return "bool"; }
     if t == "void" { return "void"; }
     if t == "f32" { return "float"; }
     if t == "f64" { return "double"; }
+    if t == "i32" { return "int32_t"; }
+    if t.starts_with("ref__") {
+        let base = gc_trozo(t, 5, t.len());
+        return gc_tipo(base, st_n) + "*";
+    }
+    if gc_tiene(st_n, t) { return t; }
     return "int32_t";
 }
 
@@ -76,6 +92,87 @@ fn gc_busca_tipo(noms: &Vec<str>, tipos: &Vec<str>, nom: str) -> str {
     return "int32_t";
 }
 
+fn gc_tipo_campo(st_n: &Vec<str>, st_c: &Vec<str>, tipo_base: str, campo: str) -> str {
+    let mut i = 0;
+    while i < st_n.len() {
+        if st_n[i] == tipo_base {
+            let partes = st_c[i].split(", ");
+            let mut j = 0;
+            while j < partes.len() {
+                let kv = partes[j].split(": ");
+                if kv.len() >= 2 && gc_recorta(kv[0]) == campo {
+                    return gc_recorta(kv[1]);
+                }
+                j = j + 1;
+            }
+        }
+        i = i + 1;
+    }
+    return "i32";
+}
+
+fn gc_emite_estructura(nombre: str, campos: str, st_n: &Vec<str>) -> str {
+    let mut out = "typedef struct {\n";
+    let partes = campos.split(", ");
+    let mut k = 0;
+    while k < partes.len() {
+        let kv = partes[k].split(": ");
+        if kv.len() >= 2 {
+            let cn = gc_recorta(kv[0]);
+            let ct = gc_tipo(gc_recorta(kv[1]), st_n);
+            out = out + "    " + ct + " " + cn + ";\n";
+        }
+        k = k + 1;
+    }
+    out = out + "} " + nombre + ";\n\n";
+    return out;
+}
+
+fn gc_emite_estructuras(st_n: &Vec<str>, st_c: &Vec<str>) -> str {
+    let mut out = "";
+    let mut hechos: Vec<str> = Vec<str>::nuevo();
+    let mut pend = st_n.len();
+    while pend > 0 {
+        let mut avanzo = false;
+        let mut j = 0;
+        while j < st_n.len() {
+            if !gc_tiene(&hechos, st_n[j]) {
+                let campos = st_c[j];
+                let partes = campos.split(", ");
+                let mut listo = true;
+                let mut k = 0;
+                while k < partes.len() {
+                    let kv = partes[k].split(": ");
+                    if kv.len() >= 2 {
+                        let ft = gc_recorta(kv[1]);
+                        if gc_tiene(st_n, ft) && !gc_tiene(&hechos, ft) { listo = false; }
+                    }
+                    k = k + 1;
+                }
+                if listo {
+                    out = out + gc_emite_estructura(st_n[j], campos, st_n);
+                    hechos.push(st_n[j]);
+                    pend = pend - 1;
+                    avanzo = true;
+                }
+            }
+            j = j + 1;
+        }
+        if !avanzo {
+            let mut k2 = 0;
+            while k2 < st_n.len() {
+                if !gc_tiene(&hechos, st_n[k2]) {
+                    out = out + gc_emite_estructura(st_n[k2], st_c[k2], st_n);
+                    hechos.push(st_n[k2]);
+                }
+                k2 = k2 + 1;
+            }
+            pend = 0;
+        }
+    }
+    return out;
+}
+
 fn gc_une_args(s: str) -> str {
     if gc_recorta(s) == "" { return ""; }
     let partes = s.split(", ");
@@ -90,15 +187,49 @@ fn gc_une_args(s: str) -> str {
 }
 
 fn gc_c_de_ir(ir: str) -> str {
+    let lineas = ir.split("\n");
+    let mut st_n: Vec<str> = Vec<str>::nuevo();
+    let mut st_c: Vec<str> = Vec<str>::nuevo();
+    let mut fn_n: Vec<str> = Vec<str>::nuevo();
+    let mut fn_r: Vec<str> = Vec<str>::nuevo();
+    let mut scan = 0;
+    while scan < lineas.len() {
+        let l = gc_recorta(lineas[scan]);
+        if l.starts_with("struct ") {
+            let p1 = l.index_of("{");
+            let p2 = l.index_of("}");
+            if p1 >= 0 && p2 > p1 {
+                let nombre = gc_recorta(gc_trozo(l, 7, p1));
+                let campos = gc_recorta(gc_trozo(l, p1 + 1, p2));
+                if nombre != "" && !gc_tiene(&st_n, nombre) {
+                    st_n.push(nombre);
+                    st_c.push(campos);
+                }
+            }
+        } else if l.starts_with("fn ") {
+            let p_par = l.index_of("(");
+            let p_fle = l.index_of("->");
+            let p_ll = l.index_of("{");
+            if p_par >= 0 && p_fle >= 0 && p_ll >= 0 {
+                let nombre = gc_recorta(gc_trozo(l, 3, p_par));
+                let ret = gc_recorta(gc_trozo(l, p_fle + 2, p_ll));
+                fn_n.push(nombre);
+                fn_r.push(ret);
+            }
+        }
+        scan = scan + 1;
+    }
     let mut out = "#include <stdint.h>\n#include <stdbool.h>\n#include <stdio.h>\n#include <stdlib.h>\n\n";
+    out = out + gc_emite_estructuras(&st_n, &st_c);
     let mut noms: Vec<str> = Vec<str>::nuevo();
     let mut tipos: Vec<str> = Vec<str>::nuevo();
-    let lineas = ir.split("\n");
     let mut idx = 0;
     while idx < lineas.len() {
         let l = gc_recorta(lineas[idx]);
         if l != "" {
-            if l.starts_with("fn ") {
+            if l.starts_with("struct ") {
+                // las declaraciones de struct ya se emitieron en la cabecera
+            } else if l.starts_with("fn ") {
                 noms = Vec<str>::nuevo();
                 tipos = Vec<str>::nuevo();
                 let p_par = l.index_of("(");
@@ -118,7 +249,7 @@ fn gc_c_de_ir(ir: str) -> str {
                         let pn = gc_recorta(gc_trozo(par, 0, dosp));
                         let pt = gc_recorta(gc_trozo(par, dosp + 1, par.len()));
                         if q > 0 { plist = plist + ", "; }
-                        plist = plist + gc_tipo(pt) + " " + pn;
+                        plist = plist + gc_tipo(pt, &st_n) + " " + pn;
                         q = q + 1;
                     }
                 }
@@ -127,7 +258,7 @@ fn gc_c_de_ir(ir: str) -> str {
                     else { out = out + "int main(" + plist + ") {\n"; }
                 } else {
                     if plist == "" { plist = "void"; }
-                    out = out + gc_tipo(ret) + " " + nombre + "(" + plist + ") {\n";
+                    out = out + gc_tipo(ret, &st_n) + " " + nombre + "(" + plist + ") {\n";
                 }
             } else if l == "}" {
                 out = out + "}\n\n";
@@ -138,17 +269,28 @@ fn gc_c_de_ir(ir: str) -> str {
                 out = out + lab + ":\n";
             } else if l.starts_with("slot ") {
                 let ps = l.split(" ");
-                let tipo = gc_tipo(gc_recorta(ps[1]));
+                let tipo_ir = gc_recorta(ps[1]);
+                let tipo = gc_tipo(tipo_ir, &st_n);
                 let nom = gc_sin_pct(gc_recorta(ps[2]));
                 noms.push(nom);
                 tipos.push(tipo);
-                out = out + "    " + tipo + " " + nom + " = 0;\n";
+                let mut init = "0";
+                if gc_tiene(&st_n, tipo_ir) { init = "{0}"; }
+                out = out + "    " + tipo + " " + nom + " = " + init + ";\n";
             } else if l.starts_with("store ") {
                 let ps = l.split(", ");
                 if ps.len() >= 2 {
                     let slot = gc_sin_pct(gc_recorta(gc_trozo(ps[0], 6, ps[0].len())));
                     let val = gc_sin_pct(gc_recorta(ps[1]));
                     out = out + "    " + slot + " = " + val + ";\n";
+                }
+            } else if l.starts_with("setfield ") {
+                let ps = l.split(", ");
+                if ps.len() >= 3 {
+                    let base = gc_sin_pct(gc_recorta(gc_trozo(ps[0], 9, ps[0].len())));
+                    let campo = gc_recorta(ps[1]);
+                    let val = gc_sin_pct(gc_recorta(ps[2]));
+                    out = out + "    " + base + "." + campo + " = " + val + ";\n";
                 }
             } else if l.starts_with("brfalse ") {
                 let ps = l.split(", ");
@@ -198,12 +340,31 @@ fn gc_c_de_ir(ir: str) -> str {
                         let slot = gc_sin_pct(gc_recorta(gc_trozo(resto, 5, resto.len())));
                         let tipo = gc_busca_tipo(&noms, &tipos, slot);
                         out = out + "    " + tipo + " " + dest + " = " + slot + ";\n";
+                    } else if resto.starts_with("getfield ") {
+                        let ps = resto.split(", ");
+                        if ps.len() >= 2 {
+                            let p0 = gc_recorta(ps[0]).split(" ");
+                            if p0.len() >= 2 {
+                                let base = gc_sin_pct(gc_recorta(p0[1]));
+                                let campo = gc_recorta(ps[1]);
+                                let tipo_base = gc_busca_tipo(&noms, &tipos, base);
+                                let ft_ir = gc_tipo_campo(&st_n, &st_c, tipo_base, campo);
+                                let ft = gc_tipo(ft_ir, &st_n);
+                                out = out + "    " + ft + " " + dest + " = " + base + "." + campo + ";\n";
+                            }
+                        }
                     } else if resto.starts_with("call ") {
                         let p_par = resto.index_of("(");
                         let p_fin = resto.index_of(")");
                         let fn = gc_recorta(gc_trozo(resto, 5, p_par));
                         let args = gc_recorta(gc_trozo(resto, p_par + 1, p_fin));
-                        out = out + "    int32_t " + dest + " = " + fn + "(" + gc_une_args(args) + ");\n";
+                        let mut ret_c = "int32_t";
+                        let mut fi = 0;
+                        while fi < fn_n.len() {
+                            if fn_n[fi] == fn { ret_c = gc_tipo(fn_r[fi], &st_n); }
+                            fi = fi + 1;
+                        }
+                        out = out + "    " + ret_c + " " + dest + " = " + fn + "(" + gc_une_args(args) + ");\n";
                     } else if resto.starts_with("!") && (resto.len() < 2 || resto.char_at(1) != "=") {
                         let v = gc_sin_pct(gc_recorta(gc_trozo(resto, 1, resto.len())));
                         out = out + "    bool " + dest + " = !(" + v + ");\n";

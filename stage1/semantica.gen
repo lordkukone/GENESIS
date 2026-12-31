@@ -7514,12 +7514,9 @@ fn sem_ast_stmt_s(c: &mut SemCtx, s: i32) -> str {
         let hfin = sem_hijo(c, s, 3);
         let hcuerpo = sem_hijo(c, s, 4);
         let mut out = "AST|FOR|" + var + "|i32\n";
-        let si = sem_ast_expr_s(c, hini);
-        out = out + si;
-        let sf = sem_ast_expr_s(c, hfin);
-        out = out + sf;
-        let sc = sem_ast_bloque_s(c, hcuerpo);
-        out = out + sc;
+        out = out + sem_ast_expr_s(c, hini);
+        out = out + sem_ast_expr_s(c, hfin);
+        out = out + sem_ast_bloque_s(c, hcuerpo);
         return out;
     }
     if k == "break" { return "AST|BREAK\n"; }
@@ -7636,6 +7633,12 @@ fn sem_ast_texto(nombre: str, fuente: str) -> str {
     if c.fallo { return ""; }
     let cuerpo = sem_ast_prog_s(&mut c);
     return "AST|CASE|" + nombre + "\nAST|PROG\n" + cuerpo;
+}
+
+fn sem_diag_texto(nombre: str, fuente: str) -> str {
+    let mut c = sem_analiza_fuente(fuente);
+    if !c.fallo { return ""; }
+    return "tests/programas/" + nombre + ":" + entero_a_texto(c.err_lin) + ":" + entero_a_texto(c.err_col) + ": semantica[" + c.codigo + "] " + c.mensaje;
 }
 
 fn main() -> i32 {

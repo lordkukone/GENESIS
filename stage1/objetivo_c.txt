@@ -19,3 +19,4 @@ break_gen.gen
 continue_gen.gen
 assert_ok.gen
 tipos_anotados.gen
+dos_structs.gen
