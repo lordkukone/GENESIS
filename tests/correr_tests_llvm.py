@@ -134,6 +134,22 @@ fn main() -> i32 {
 }''',
      'rc': 1, 'salida': 'ASSERT FALLIDO',
      'no_contiene': ['@abort']},
+    {'nombre': 'loadargstr_sin_uso',
+     'ir': '''fn main() -> i32 {
+    %t1 = const 0
+    ret %t1
+}''',
+     'rc': 0,
+     'no_contiene': ['@__gen_readargstr', '@__gen_empty_str']},
+    {'nombre': 'loadargstr_con_uso',
+     'ir': '''fn main() -> i32 {
+    %t1 = const 0
+    argv %t1
+    %t2 = loadargstr
+    %t3 = const 0
+    ret %t3
+}''',
+     'rc': 0, 'contiene': ['@__gen_readargstr']},
 ]
 
 
