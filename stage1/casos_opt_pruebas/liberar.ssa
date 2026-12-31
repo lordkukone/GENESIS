@@ -1,0 +1,9 @@
+fn libera() -> void {
+    call __rt_memoria_liberar()
+    ret void
+}
+fn main() -> i32 {
+    call libera()
+    %t1 = const 0
+    ret %t1
+}

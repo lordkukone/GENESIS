@@ -1,0 +1,11 @@
+// esperado: 8
+module t;
+struct Caja {
+    v: i32
+}
+fn id<T>(x: T) -> T = x
+fn main() -> i32 {
+    let c = Caja { v: 8 };
+    let d = id(c);
+    return d.v;
+}

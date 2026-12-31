@@ -1,0 +1,9 @@
+fn main() -> i32 {
+    jump .L1
+.L1:
+    %t1 = const 0
+    ret %t1
+.L1:
+    %t2 = const 1
+    ret %t2
+}

@@ -1,0 +1,7 @@
+module t;
+fn main() -> i32 {
+    let mut v = [1, 2];
+    v[1] = 5;
+    v[0] += 2;
+    return v[0];
+}

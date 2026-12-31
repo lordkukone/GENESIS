@@ -1,0 +1,7 @@
+// esperado: 7
+module t;
+fn restar(a: i32, b: i32) -> i32 = a - b
+fn aplicar2(f: fn, x: i32, y: i32) -> i32 = f(x, y)
+fn main() -> i32 {
+    return aplicar2(restar, 10, 3);
+}

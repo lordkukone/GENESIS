@@ -1,0 +1,62 @@
+{
+  "pass_cse.ssa": {
+    "cse": {
+      "cambios": 0,
+      "texto": "fn f(x: i32) -> i32 {\n    %t1 = + x, x\n    %t2 = + x, x\n    %t3 = + %t1, %t2\n    ret %t3\n}"
+    },
+    "resumen": {
+      "alias": 0,
+      "bloques": 0,
+      "funciones": 1,
+      "lineas": 4,
+      "llamadas": 0,
+      "phis": 0,
+      "ramas": 0,
+      "saltos": 0
+    },
+    "sccp": {
+      "cambios": 0,
+      "texto": "fn f(x: i32) -> i32 {\n    %t1 = + x, x\n    %t2 = + x, x\n    %t3 = + %t1, %t2\n    ret %t3\n}"
+    }
+  },
+  "pass_phi.ssa": {
+    "cse": {
+      "cambios": 0,
+      "texto": "fn f(x: i32, c: i32) -> i32 {\n    brfalse c, .L0\n.B1:\n    jump .L1\n.L0:\n    jump .L2\n.L1:\n    jump .L2\n.L2:\n    %t1 = phi i32 .L0: x, .L1: x\n    ret %t1\n}"
+    },
+    "resumen": {
+      "alias": 0,
+      "bloques": 3,
+      "funciones": 1,
+      "lineas": 6,
+      "llamadas": 0,
+      "phis": 1,
+      "ramas": 1,
+      "saltos": 3
+    },
+    "sccp": {
+      "cambios": 0,
+      "texto": "fn f(x: i32, c: i32) -> i32 {\n    brfalse c, .L0\n.B1:\n    jump .L1\n.L0:\n    jump .L2\n.L1:\n    jump .L2\n.L2:\n    %t1 = phi i32 .L0: x, .L1: x\n    ret %t1\n}"
+    }
+  },
+  "pass_sccp.ssa": {
+    "cse": {
+      "cambios": 0,
+      "texto": "fn f(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = const 1\n    %t3 = > %t1, %t2\n    brfalse %t3, .L2\n.L1:\n    %t4 = const 10\n    %t5 = + %t4, x\n    ret %t5\n.L2:\n    %t6 = const 20\n    %t7 = + %t6, x\n    ret %t7\n}"
+    },
+    "resumen": {
+      "alias": 0,
+      "bloques": 2,
+      "funciones": 1,
+      "lineas": 10,
+      "llamadas": 0,
+      "phis": 0,
+      "ramas": 1,
+      "saltos": 0
+    },
+    "sccp": {
+      "cambios": 5,
+      "texto": "fn f(x: i32) -> i32 {\n    %t1 = const 2\n    %t2 = const 1\n    %t3 = boolconst 1\n    jump .L1\n.L1:\n    %t4 = const 10\n    %t5 = + %t4, x\n    ret %t5\n}"
+    }
+  }
+}

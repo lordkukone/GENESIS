@@ -1,0 +1,8 @@
+// carencia: anotacion de tipo array en un let
+// esperado: 7
+module t;
+
+fn main() -> i32 {
+    let v: [i32] = [3, 4];
+    return v[0] + v[1];
+}

@@ -1,0 +1,6 @@
+// esperado: 0
+// fisica: physx CPU 20 hilos por defecto (escribe gpu en el fuente para CUDA)
+module demo;
+fn main() -> i32 {
+    return 0;
+}

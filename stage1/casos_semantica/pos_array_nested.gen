@@ -1,0 +1,5 @@
+module t;
+fn main() -> i32 {
+    let v = [[1, 2], [3, 4]];
+    return v[1][0];
+}

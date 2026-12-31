@@ -1,0 +1,5 @@
+module t;
+fn main() -> i32 {
+    panic(1);
+    return 0;
+}

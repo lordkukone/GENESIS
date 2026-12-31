@@ -1,0 +1,58 @@
+# Auto-hospedaje de GENESIS (SELF_HOSTING)
+
+## Objetivo
+
+GENESIS debe poder compilar programas `.gen` y reconstruir su propio
+compilador sin Python. El compilador final será un ejecutable nativo; podrá
+usar herramientas nativas explícitas (`gcc`, `clang`/`ld`, `nvcc`, SDK Vulkan)
+pero no interpretará ni llamará a módulos Python.
+
+## Estado real actual (28/12/2026)
+
+- **Stage0** es el compilador Python actual: `src/parser/gen_parser.py`,
+  `src/semantica/gen_tipos.py`, `src/ir/gen_ir.py`, `src/compiler/gen_c.py`,
+  `src/compiler/gen_llvm.py` y `src/tools/gen_cli.py`.
+- **Stage1** es el conjunto de ports en `stage1/*.gen`. Se compila y ejecuta
+  hoy **con Stage0 Python** (`gen_cli.py run --via c` o `check`).
+- Stage1 cubre: lexer/parser parcial, arena/firmas, tipos compartidos
+  (`gen_tipos_ir.gen`, 63/63), efectos parcial, CFG, SSA, verificador parcial,
+  pases SSA, optimizador SSA parcial y pipeline unificado de módulos.
+- **No existe todavía**: semántica completa, IR lowering, backend C/LLVM,
+  runtime/stdlib, CLI nativo ni proceso para compilar `.gen` de extremo a
+  extremo. Por tanto **no se ha alcanzado el auto-hospedaje**.
+
+## Cómo se mide hoy
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python src/tools/gen_cli.py check stage1/gen_tipos_ir.gen
+PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_tipos_ir.py
+PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_pipeline.py
+PYTHONDONTWRITEBYTECODE=1 python tests/paridad_buffy.py
+```
+
+## Requisitos para declarar auto-hospedaje
+
+1. Un programa GENESIS (`stage1/compilador.gen` o el pipeline ampliado) que
+   acepte un `.gen`, ejecute lexer/parser/semántica/efectos/IR/SSA/opt y
+   genere C o LLVM.
+2. Un backend nativo funcional (`gen_c` + runtime mínimo al menos) que enlace
+   con `gcc`/`clang` sin intervención Python.
+3. Un CLI Stage1 que resuelva rutas y argumentos sin depender de Python.
+4. Capacidad de proceso/herramienta nativa en el runtime de GENESIS para
+   invocar el compilador nativo (hoy solo existe en Python).
+5. Paridad completa con las suites de regresión y casos negativos antes de
+   retirar Python del camino crítico.
+
+## No auto-hospedaje (cosas que no cuentan)
+
+- Un `.gen` que envuelva `subprocess`/intérprete Python o que ejecute scripts
+  Python ocultos.
+- Un port que solo reformatee la salida de Python.
+- Un módulo vacío o una simulación de fase.
+- Usar `gen_cli.py` Python para construir el ejecutable final.
+
+## Hitos siguientes
+
+Ver `PYTHON_MIGRATION.md` (orden topológico) y `BOOTSTRAP.md` (Stage0/1/2/3).
+El siguiente bloque crítico es `gen_tipos.py` -> `gen_ir.gen` -> `gen_c.gen` +
+runtime; sin esa cadena no hay Stage1 independiente.

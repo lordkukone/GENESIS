@@ -1,0 +1,98 @@
+fn ia_sub_self(x: i32) -> i32 {
+    %t1 = - %x, %x
+    ret %t1
+}
+fn ia_add_zero_d(x: i32) -> i32 {
+    %t1 = + %x, 0
+    ret %t1
+}
+fn ia_add_zero_i(x: i32) -> i32 {
+    %t1 = + 0, %x
+    ret %t1
+}
+fn ia_mul_one_d(x: i32) -> i32 {
+    %t1 = * %x, 1
+    ret %t1
+}
+fn ia_mul_one_i(x: i32) -> i32 {
+    %t1 = * 1, %x
+    ret %t1
+}
+fn ia_mul_zero_d(x: i32) -> i32 {
+    %t1 = * %x, 0
+    ret %t1
+}
+fn ia_mul_zero_i(x: i32) -> i32 {
+    %t1 = * 0, %x
+    ret %t1
+}
+fn ia_sub_zero(x: i32) -> i32 {
+    %t1 = - %x, 0
+    ret %t1
+}
+fn ia_div_one(x: i32) -> i32 {
+    %t1 = / %x, 1
+    ret %t1
+}
+fn ia_mod_one(x: i32) -> i32 {
+    %t1 = % %x, 1
+    ret %t1
+}
+fn ia_sum_comm(x: i32, y: i32) -> i32 {
+    %t1 = + %x, %y
+    ret %t1
+}
+fn ia_mul_comm(x: i32, y: i32) -> i32 {
+    %t1 = * %x, %y
+    ret %t1
+}
+fn ia_add_const_zero(x: i32) -> i32 {
+    %t1 = const 0
+    %t2 = + %x, %t1
+    ret %t2
+}
+fn ia_mul_const_one(x: i32) -> i32 {
+    %t1 = const 1
+    %t2 = * %x, %t1
+    ret %t2
+}
+fn ia_mul_const_zero(x: i32) -> i32 {
+    %t1 = const 0
+    %t2 = * %x, %t1
+    ret %t2
+}
+fn ia_div_const_one(x: i32) -> i32 {
+    %t1 = const 1
+    %t2 = / %x, %t1
+    ret %t2
+}
+fn ia_mod_const_one(x: i32) -> i32 {
+    %t1 = const 1
+    %t2 = % %x, %t1
+    ret %t2
+}
+fn ia_const_izq_temp(x: i32) -> i32 {
+    %t1 = const 1
+    %t2 = + %t1, %x
+    ret %t2
+}
+fn ia_no_sub(x: i32) -> i32 {
+    %t1 = - %x, 2
+    ret %t1
+}
+fn ia_no_div(x: i32) -> i32 {
+    %t1 = / %x, 2
+    ret %t1
+}
+fn ia_no_mod(x: i32) -> i32 {
+    %t1 = % %x, 2
+    ret %t1
+}
+fn ia_no_mul(x: i32) -> i32 {
+    %t1 = * %x, 2
+    ret %t1
+}
+fn ia_mod_zero(x: i32) -> i32 {
+    %t1 = % %x, 0
+    ret %t1
+}

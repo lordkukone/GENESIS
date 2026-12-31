@@ -1,0 +1,11 @@
+fn doble(x: i32) -> i32 {
+    ret %x
+}
+fn main() -> i32 {
+    slot fn %f
+    firma_fn f: i32(i32, i32)
+    %t1 = global %doble
+    store %f, %t1
+    %t2 = const 0
+    ret %t2
+}

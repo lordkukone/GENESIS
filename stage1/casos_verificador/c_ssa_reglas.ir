@@ -1,0 +1,23 @@
+struct P { x: i32 }
+fn main() -> i32 {
+    slot i32 %s
+    slot P %p
+    slot array i32[2] %a
+    %t1 = const 1
+    store %s, %t1
+    %t2 = load %s
+    %t3 = boolconst 1
+    brfalse %t3, .L1
+.L2:
+    %t4 = const 2
+    jump .L3
+.L1:
+    %t5 = const 3
+    jump .L3
+.L3:
+    %t6 = const 0
+    %t7 = phi i32 .L2: %t4, .L1: %t5, .L2: %t4
+    setindex %a, 0, %t1
+    setfield %p, x, %t1
+    ret %t7
+}

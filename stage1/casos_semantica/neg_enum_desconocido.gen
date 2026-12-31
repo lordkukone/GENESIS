@@ -1,0 +1,5 @@
+module t;
+fn main() -> i32 {
+    let e = F::A;
+    return 0;
+}

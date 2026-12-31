@@ -1,0 +1,12 @@
+// esperado: 3
+module t;
+fn main() -> i32 {
+    let s = "a,b,c";
+    let v = s.split(",");
+    mut ok = 0;
+    if v.len() == 3 { ok = ok + 1; }
+    if v[0] == "a" && v[2] == "c" { ok = ok + 1; }
+    let e = "x".split(";");
+    if e.len() == 1 && e[0] == "x" { ok = ok + 1; }
+    return ok;
+}

@@ -1,0 +1,6 @@
+module t;
+struct A { v: i32 }
+fn main() -> i32 {
+    let a = A { v: 2 };
+    return a.nope();
+}

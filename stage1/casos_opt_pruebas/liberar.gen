@@ -1,0 +1,7 @@
+module optpruebas;
+
+fn libera() -> void { __rt_memoria_liberar(); }
+fn main() -> i32 {
+    libera();
+    return 0;
+}

@@ -1,0 +1,6 @@
+fn main() -> i32 {
+    slot array i32[2] %a
+    %t1 = const 1
+    setindex %a, 0, %t1
+    ret %t1
+}

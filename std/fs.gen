@@ -1,0 +1,47 @@
+// Biblioteca estandar GENESIS: ficheros
+// Devuelve Result<T, Error> con los errores comunes de std::error.
+module fs;
+
+use std::error;
+
+fn leer(ruta: str) -> Result<str, Error> {
+    let datos = __rt_fs_leer(ruta);
+    let cod = __rt_fs_error();
+    if cod == 0 {
+        return Ok(datos);
+    }
+    return Err(error_de_codigo(cod));
+}
+
+fn leer_texto(ruta: str) -> Result<str, Error> = leer(ruta)
+
+fn escribir(ruta: str, datos: str) -> Result<i32, Error> {
+    let n = __rt_fs_escribir(ruta, datos);
+    let cod = __rt_fs_error();
+    if cod == 0 {
+        return Ok(n);
+    }
+    return Err(error_de_codigo(cod));
+}
+
+fn anexar(ruta: str, datos: str) -> Result<i32, Error> {
+    let n = __rt_fs_anexar(ruta, datos);
+    let cod = __rt_fs_error();
+    if cod == 0 {
+        return Ok(n);
+    }
+    return Err(error_de_codigo(cod));
+}
+
+fn existe(ruta: str) -> bool = __rt_fs_existe(ruta)
+
+fn borrar(ruta: str) -> Result<i32, Error> {
+    let n = __rt_fs_borrar(ruta);
+    let cod = __rt_fs_error();
+    if cod == 0 {
+        return Ok(n);
+    }
+    return Err(error_de_codigo(cod));
+}
+
+fn error_actual() -> Error = error_de_codigo(__rt_fs_error())

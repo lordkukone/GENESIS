@@ -1,0 +1,6 @@
+module t;
+struct S { v: [i32; 2] }
+fn main() -> i32 {
+    let s = S { v: [1, 2] };
+    return s.v[1];
+}

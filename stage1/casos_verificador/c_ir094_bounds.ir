@@ -1,0 +1,11 @@
+fn main() -> i32 {
+    slot array i32[3] %a
+    %t1 = const 1
+    setindex %a, 3, %t1
+    %i = const 5
+    setindex %a, %i, %t1
+    %r = alloc array__i32__3
+    %q = ref_index %r, 3
+    %t2 = const 0
+    ret %t2
+}

@@ -1,0 +1,7 @@
+module t;
+fn f() -> i32 {
+    panic("fin");
+}
+fn main() -> i32 {
+    return f();
+}

@@ -1,0 +1,8 @@
+module t;
+fn main() -> i32 {
+    assert true;
+    if false {
+        panic("no");
+    }
+    return 0;
+}

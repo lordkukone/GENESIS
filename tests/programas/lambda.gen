@@ -1,0 +1,6 @@
+// esperado: 6
+module t;
+fn main() -> i32 {
+    let doble = |x: i32| x * 2;
+    return doble(3);
+}

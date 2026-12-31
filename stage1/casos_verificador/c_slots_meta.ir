@@ -1,0 +1,16 @@
+fn foo(t17: i32) -> i32 {
+    slot i32 %t17
+    %t17 = const 1
+    %x1 = const 2
+    ret %t17
+}
+fn main() -> i32 {
+    slot array i32[2] %a
+    %t1 = const 1
+    store %a, 0
+    %t2 = load %a
+    store %b, %t1
+    %t3 = load %b
+    %t4 = const 0
+    ret %t4
+}

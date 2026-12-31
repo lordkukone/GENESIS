@@ -1,0 +1,15 @@
+module t;
+fn f(a: i32, b: bool) -> i32 {
+    let mut x: i32 = a;
+    let y = b;
+    x = 2 + a;
+    let z = x + 1;
+    if b {
+        let w = z + 1;
+        return w;
+    }
+    return z;
+}
+fn main() -> i32 {
+    return f(1, true);
+}

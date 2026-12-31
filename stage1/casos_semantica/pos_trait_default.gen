@@ -1,0 +1,13 @@
+module t;
+struct P { x: i32 }
+trait Saludable {
+    fn saluda(self) -> i32 {
+        return self.x;
+    }
+}
+impl Saludable for P {
+}
+fn main() -> i32 {
+    let p = P { x: 3 };
+    return p.saluda();
+}

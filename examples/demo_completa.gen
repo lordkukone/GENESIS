@@ -1,0 +1,51 @@
+module demo;
+
+struct Punto {
+    x: i32,
+    y: i32
+}
+
+trait Figura {
+    fn area(self) -> i32;
+}
+
+impl Figura for Punto {
+    fn area(self) -> i32 {
+        return self.x * self.y;
+    }
+}
+
+fn maximo<T>(a: T, b: T) -> T {
+    if a > b {
+        return a;
+    }
+    return b;
+}
+
+fn main() -> i32 {
+    let p = Punto { x: 3, y: 4 };
+    let a = p.area();
+    let m = maximo(7, 12);
+    let v = [a, m];
+    mut total = 0;
+    for i in 0..2 {
+        total += v[i];
+    }
+    match total {
+        24 => println("total exacto: {}", total),
+        _ => println("total: {}", total),
+    }
+    if total > 20 && total < 100 {
+        println("grande y en rango");
+    }
+    mut n = 0;
+    while n < 5 {
+        n += 1;
+        if n == 3 {
+            continue;
+        }
+    }
+    assert n == 5;
+    println("area {} max {} n {}", a, m, n);
+    return 0;
+}

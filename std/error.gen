@@ -1,0 +1,47 @@
+// Biblioteca estandar GENESIS: errores comunes
+// Codigos: 0 ok, 1 no encontrado, 2 permiso denegado, 3 ya existe,
+// 4 error de E/S, 5 argumento invalido, 6 sin memoria.
+module error;
+
+struct Error {
+    codigo: i32,
+    mensaje: str
+}
+
+fn error_mensaje(codigo: i32) -> str {
+    if codigo == 0 {
+        return "ok";
+    }
+    if codigo == 1 {
+        return "archivo no encontrado";
+    }
+    if codigo == 2 {
+        return "permiso denegado";
+    }
+    if codigo == 3 {
+        return "ya existe";
+    }
+    if codigo == 5 {
+        return "argumento invalido";
+    }
+    if codigo == 6 {
+        return "sin memoria";
+    }
+    return "error de E/S";
+}
+
+fn error_de_codigo(codigo: i32) -> Error {
+    return Error { codigo: codigo, mensaje: error_mensaje(codigo) };
+}
+
+fn error_desde_codigo(codigo: i32) -> Error = error_de_codigo(codigo)
+fn error_ok() -> Error = Error { codigo: 0, mensaje: "ok" }
+fn error_es_ok(e: Error) -> bool = e.codigo == 0
+
+fn error_codigo_ok() -> i32 = 0
+fn error_codigo_no_encontrado() -> i32 = 1
+fn error_codigo_permiso() -> i32 = 2
+fn error_codigo_existe() -> i32 = 3
+fn error_codigo_e_s() -> i32 = 4
+fn error_codigo_invalido() -> i32 = 5
+fn error_codigo_memoria() -> i32 = 6

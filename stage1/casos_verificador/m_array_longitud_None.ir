@@ -1,0 +1,5 @@
+fn f(a: array__i32__None) -> i32 {
+entry:
+    %t1 = const 0
+    ret %t1
+}

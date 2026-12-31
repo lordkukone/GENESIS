@@ -1,0 +1,4 @@
+etiqueta,gpu,mode,slots,pinned,elements,op,frames,warmup,cpu_iters,fps_mean,fps_vs_single,frametime_mean_ms,frametime_p95_ms,latency_mean_ms,latency_p95_ms,gpu_mean_ms,h2d_mean_ms,kernel_mean_ms,d2h_mean_ms,checksum_errors,reuse_waits,host_bytes,device_bytes,device_free_delta
+gpu_vec/single,NVIDIA GeForce RTX 5070 (SM 12.0),single,1,True,16777216,+,40,8,0,10.096,1.0,99.0497,99.9115,82.8753,83.5712,29.8975,20.0415,0.3527,9.5034,0,46,603979776,603979776,0
+gpu_vec/double,NVIDIA GeForce RTX 5070 (SM 12.0),double,2,True,16777216,+,40,8,0,14.504,1.436608557844691,68.9464,71.9658,122.0282,126.4862,30.0908,20.17,0.3668,9.5541,0,44,603979776,603979776,0
+gpu_vec/triple,NVIDIA GeForce RTX 5070 (SM 12.0),triple,3,True,16777216,+,40,8,0,14.961,1.4818740095087164,66.839,71.1824,187.1527,194.8782,30.027,20.119,0.3596,9.5484,0,42,603979776,603979776,0

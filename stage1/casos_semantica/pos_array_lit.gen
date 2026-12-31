@@ -1,0 +1,6 @@
+module t;
+fn main() -> i32 {
+    let v = [1, 2, 3];
+    let x = v[1];
+    return x;
+}

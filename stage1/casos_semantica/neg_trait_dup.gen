@@ -1,0 +1,10 @@
+module t;
+trait S {
+    fn a(self) -> i32;
+}
+trait S {
+    fn b(self) -> i32;
+}
+fn main() -> i32 {
+    return 0;
+}

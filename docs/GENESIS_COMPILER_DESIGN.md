@@ -2,6 +2,13 @@
 
 Compilador de GENESIS. Autor: Xoxete · 20/12/2026.
 
+> **Aviso de estado real:** documento de diseno objetivo. La implementacion
+actual no usa MLIR ni hace vectorizacion ni JIT; ya dispone de verificador de
+prestamos minimo (referencias `&T`/`&mut T`, NLL, retorno verificado y
+COPY/MOVE), optimizador SSA con plegado/DCE/SCCP/CSE-GVN e inlining encadenado
+de un bloque, y pipeline LLVM con flags LTO/PGO dentro de sus limites. Ver
+`docs/ESTADO_REAL.md`.
+
 ## Frontend
 ```
 lexer .... tokens con posiciones exactas (span) para errores utiles
@@ -47,4 +54,5 @@ jit ....... para el autopilot: compila y ejecuta en vivo
 - Ninguna optimización se acepta si cambia el resultado (comparación exhaustiva).
 
 ## Estado
-Documento inicial. Pendiente: implementar el parser minimo y el primer pase (FASE 3-4 del roadmap).
+Documento de diseno inicial (20/12/2026). El estado real medido y lo que falta
+estan en `docs/ESTADO_REAL.md`.

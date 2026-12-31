@@ -2,6 +2,10 @@
 
 Runtime de GENESIS. Autor: Xoxete · 20/12/2026.
 
+> **Aviso de estado real:** diseno objetivo. No existe un runtime de GENESIS:
+ni gestion de memoria con prestamos, ni scheduler heterogeneo, ni tareas,
+ni multi-nodo. Ver `docs/ESTADO_REAL.md`.
+
 ## Responsabilidades
 ```
 - Memoria: arena, heap, prestamos ya verificados en compilacion

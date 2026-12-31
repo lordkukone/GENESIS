@@ -1,0 +1,5 @@
+module t;
+fn main() -> i32 {
+    let a = true as i32;
+    return 0;
+}

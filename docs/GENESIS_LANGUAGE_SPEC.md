@@ -3,6 +3,14 @@
 Lenguaje universal, de tipado estático con inferencia, seguro por defecto y de doble interfaz (texto + AST).
 Autor: Xoxete · 20/12/2026 · Estado: propuesta, pendiente de aprobación de Kuki.
 
+> **Aviso de estado real:** este documento es una propuesta de diseño, no una lista
+de características implementadas. Hoy no existen referencias, préstamos ni lifetimes completos
+(solo reglas mínimas de ownership y asignación indexada mutable), `async`/`await`,
+tensores ni inferencia global. `Option<T>`, `Result<T, E>` y `?`
+ya existen; los enums generales definidos por el usuario (unitarios, de tupla y
+de struct), las tuplas y el `match` exhaustivo con patrones anidados de structs,
+tuplas y variantes con `..` también están implementados en el subconjunto actual. Lo implementado y lo que falta está en `docs/ESTADO_REAL.md`.
+
 ## Principios
 1. Menos código para lo mismo, sin perder control.
 2. Seguro por defecto, crudo cuando se pide (con `unsafe`).
@@ -61,7 +69,7 @@ fn cargar(n: i32) -> async Result<Data, Error> {
 
 ## Sistema de tipos
 - Primitivos: `bool`, `i8..i128`, `u8..u128`, `f16`, `bf16`, `f32`, `f64`, `char`, `str`.
-- Compuestos: `struct`, `enum` (con datos), `tuple`, `array [T; N]`, `slice &[T]`, `tensor<T>[dim...]`.
+- Compuestos: `struct`, `enum` (con datos), `tuple`, arrays `[T; N]` de longitud fija y `[T]` de longitud abierta en firmas, `slice &[T]`, `tensor<T>[dim...]`.
 - Genéricos con restricciones: `fn max<T: Ord>(a: T, b: T) -> T`.
 - Traits/interfaces con implementaciones explícitas (`impl Trait for Tipo`).
 - Inferencia LOCAL (dentro de una función); las firmas siempre se escriben.

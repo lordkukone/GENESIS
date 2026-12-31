@@ -1,0 +1,10 @@
+// carencia: Vec<T> basico (nuevo, push, len, indexar)
+// esperado: 12
+module t;
+
+fn main() -> i32 {
+    mut v: Vec<i32> = Vec<i32>::nuevo();
+    v.push(3);
+    v.push(7);
+    return v.len() + v[0] + v[1];
+}

@@ -1,0 +1,4 @@
+module t;
+fn main() -> bool {
+    return 1;
+}

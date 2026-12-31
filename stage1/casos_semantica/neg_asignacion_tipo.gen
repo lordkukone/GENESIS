@@ -1,0 +1,6 @@
+module t;
+fn main() -> i32 {
+    let mut x = 1;
+    x = true;
+    return x;
+}

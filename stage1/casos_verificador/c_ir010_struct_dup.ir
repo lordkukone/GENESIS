@@ -1,0 +1,6 @@
+struct P { x: i32 }
+struct P { y: i32 }
+fn main() -> i32 {
+    %t1 = const 0
+    ret %t1
+}

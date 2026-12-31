@@ -1,0 +1,15 @@
+// error: tipos linea 7 columna 5
+module t;
+struct C {
+    v: i32
+}
+impl C {
+    fn f(self) -> i32 {
+        if self.v > 0 {
+            return 1;
+        }
+    }
+}
+fn main() -> i32 {
+    return 0;
+}

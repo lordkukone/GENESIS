@@ -1,0 +1,1150 @@
+module gen_tipos_ir;
+
+// Port Stage1 de src/ir/gen_tipos_ir.py.
+// Adaptacion al modelo de GENESIS: los tipos canonicos se representan como texto
+// normalizado equivalente a nombre_tipo() ("Option<i32>", "[i32; 3]", "fn(i32) -> i32"...).
+// Incluye normalizacion, predicados, nombres legibles/IR, mangle, arrays,
+// mapas C/LLVM, formato y helpers i32 seguros.
+
+fn es_letra_c(c: str) -> bool {
+    if c.len() != 1 { return false; }
+    mut s: String = String::nuevo();
+    s.push_str("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_");
+    return s.contains(c);
+}
+
+fn es_digito_c(c: str) -> bool {
+    if c.len() != 1 { return false; }
+    mut s: String = String::nuevo();
+    s.push_str("0123456789");
+    return s.contains(c);
+}
+
+fn es_word_c(c: str) -> bool {
+    return es_letra_c(c) || es_digito_c(c);
+}
+
+fn es_esp_c(c: str) -> bool {
+    if c == " " || c == "\t" || c == "\n" || c == "\r" { return true; }
+    return false;
+}
+
+fn salta_esp(s: str, p: i32) -> i32 {
+    if p < 0 { return p; }
+    mut q = p;
+    while q >= 0 && q < s.len() && es_esp_c(s.char_at(q)) { q = q + 1; }
+    return q;
+}
+
+fn empieza_en(s: str, p: i32, pref: str) -> bool {
+    if p < 0 || p + pref.len() > s.len() { return false; }
+    let mut i = 0;
+    while i < pref.len() {
+        if s.char_at(p + i) != pref.char_at(i) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn trozo(s: str, ini: i32, largo: i32) -> str {
+    mut out: String = String::nuevo();
+    if ini < 0 || largo <= 0 { return out.to_str(); }
+    let mut i = ini;
+    let fin = ini + largo;
+    while i < fin && i < s.len() {
+        out.push_str(s.char_at(i));
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn recorta(s: str) -> str {
+    if s.len() == 0 { return s; }
+    let mut ini = 0;
+    while ini < s.len() && es_esp_c(s.char_at(ini)) { ini = ini + 1; }
+    let mut fin = s.len() - 1;
+    while fin >= ini && es_esp_c(s.char_at(fin)) { fin = fin - 1; }
+    if fin < ini { return ""; }
+    return trozo(s, ini, fin - ini + 1);
+}
+
+fn digito_a_i32(c: str) -> i32 {
+    if c == "0" { return 0; }
+    if c == "1" { return 1; }
+    if c == "2" { return 2; }
+    if c == "3" { return 3; }
+    if c == "4" { return 4; }
+    if c == "5" { return 5; }
+    if c == "6" { return 6; }
+    if c == "7" { return 7; }
+    if c == "8" { return 8; }
+    if c == "9" { return 9; }
+    return -1;
+}
+
+fn digito_texto(d: i32) -> str {
+    mut s: String = String::nuevo();
+    s.push_str("0123456789");
+    if d < 0 || d > 9 { return "0"; }
+    return s.char_at(d);
+}
+
+fn i32_min_ti() -> i32 { return -2147483647 - 1; }
+fn i32_max_ti() -> i32 { return 2147483647; }
+
+fn entero_a_texto(v: i32) -> str {
+    if v == i32_min_ti() { return "-2147483648"; }
+    mut out: String = String::nuevo();
+    mut neg = false;
+    mut x = v;
+    if x < 0 { neg = true; x = -x; }
+    mut digs: Vec<str> = Vec<str>::nuevo();
+    if x == 0 { digs.push("0"); }
+    while x > 0 {
+        digs.push(digito_texto(x % 10));
+        x = x / 10;
+    }
+    if neg { out.push_str("-"); }
+    mut i = digs.len() - 1;
+    while i >= 0 { out.push_str(digs[i]); i = i - 1; }
+    return out.to_str();
+}
+
+struct IP { ok: bool, v: i32, p: i32 }
+
+fn lee_entero(s: str, pos: i32) -> IP {
+    let p = salta_esp(s, pos);
+    if p >= s.len() || !es_digito_c(s.char_at(p)) {
+        return IP { ok: false, v: 0, p: p };
+    }
+    let mut q = p;
+    let mut v = 0;
+    while q < s.len() && es_digito_c(s.char_at(q)) {
+        v = v * 10 + digito_a_i32(s.char_at(q));
+        q = q + 1;
+    }
+    return IP { ok: true, v: v, p: q };
+}
+
+struct TP { ok: bool, texto: str, p: i32, error: str }
+struct TipoRes { ok: bool, texto: str, error: str }
+struct APart { ok: bool, elem: str, n: str, fijo: bool }
+struct GP { ok: bool, base: str, args: Vec<str> }
+struct InfoArr { ok: bool, elem: str, n: i32 }
+struct ResStr { ok: bool, texto: str }
+struct ResI { ok: bool, v: i32 }
+struct ArrReg { nombres: Vec<str>, elems: Vec<str>, ns: Vec<i32> }
+
+fn error_tp(msg: str, p: i32) -> TP {
+    return TP { ok: false, texto: "", p: p, error: msg };
+}
+
+fn une_vec(v: &Vec<str>, sep: str) -> str {
+    mut out: String = String::nuevo();
+    let mut i = 0;
+    while i < v.len() {
+        if i > 0 { out.push_str(sep); }
+        out.push_str(v[i]);
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn split_coma_nivel(s: str) -> Vec<str> {
+    let mut res: Vec<str> = Vec<str>::nuevo();
+    let t = recorta(s);
+    if t == "" { return res; }
+    let mut depth = 0;
+    let mut ini = 0;
+    let mut i = 0;
+    while i < t.len() {
+        let c = t.char_at(i);
+        if c == "<" || c == "[" || c == "(" { depth = depth + 1; }
+        else if c == ">" || c == "]" || c == ")" { depth = depth - 1; }
+        else if c == "," && depth == 0 {
+            res.push(recorta(trozo(t, ini, i - ini)));
+            ini = i + 1;
+        }
+        i = i + 1;
+    }
+    res.push(recorta(trozo(t, ini, t.len() - ini)));
+    return res;
+}
+
+fn arma_generico(base: str, args: &Vec<str>, p: i32) -> TP {
+    if base == "Option" {
+        if args.len() != 1 { return error_tp("Option necesita 1 argumento de tipo", p); }
+        if args[0] == "void" { return error_tp("Option no admite void como tipo interno", p); }
+        mut z: String = String::nuevo();
+        z.push_str("Option<"); z.push_str(args[0]); z.push_str(">");
+        return TP { ok: true, texto: z.to_str(), p: p, error: "" };
+    }
+    if base == "Result" {
+        if args.len() != 2 { return error_tp("Result necesita 2 argumentos de tipo (Ok, Err)", p); }
+        if args[0] == "void" || args[1] == "void" {
+            return error_tp("Result no admite void como tipo interno", p);
+        }
+        mut z: String = String::nuevo();
+        z.push_str("Result<"); z.push_str(args[0]); z.push_str(", ");
+        z.push_str(args[1]); z.push_str(">");
+        return TP { ok: true, texto: z.to_str(), p: p, error: "" };
+    }
+    if base == "Mapa" && args.len() == 1 {
+        mut z: String = String::nuevo();
+        z.push_str("Mapa<"); z.push_str(args[0]); z.push_str(", ");
+        z.push_str(args[0]); z.push_str(">");
+        return TP { ok: true, texto: z.to_str(), p: p, error: "" };
+    }
+    mut z: String = String::nuevo();
+    z.push_str(base); z.push_str("<"); z.push_str(une_vec(args, ", ")); z.push_str(">");
+    return TP { ok: true, texto: z.to_str(), p: p, error: "" };
+}
+
+fn lee_tipo(s: str, pos: i32) -> TP {
+    let p = salta_esp(s, pos);
+    if p >= s.len() { return error_tp("tipo vacio", p); }
+    let c = s.char_at(p);
+    if c == "&" {
+        let mut q = salta_esp(s, p + 1);
+        let mut muta = false;
+        if empieza_en(s, q, "mut") && (q + 3 >= s.len() || !es_word_c(s.char_at(q + 3))) {
+            muta = true;
+            q = salta_esp(s, q + 3);
+        }
+        let r = lee_tipo(s, q);
+        if !r.ok { return r; }
+        if r.texto.len() > 0 && r.texto.char_at(0) == "&" {
+            return error_tp("referencia a referencia no soportada", p);
+        }
+        if r.texto == "void" { return error_tp("referencia a void no permitida", p); }
+        mut z: String = String::nuevo();
+        if muta { z.push_str("&mut "); } else { z.push_str("&"); }
+        z.push_str(r.texto);
+        return TP { ok: true, texto: z.to_str(), p: r.p, error: "" };
+    }
+    if c == "[" {
+        let r = lee_tipo(s, p + 1);
+        if !r.ok { return r; }
+        let q = salta_esp(s, r.p);
+        if q < s.len() && s.char_at(q) == ";" {
+            let ri = lee_entero(s, q + 1);
+            if !ri.ok { return error_tp("longitud de array invalida", p); }
+            if ri.v <= 0 {
+                mut m: String = String::nuevo();
+                m.push_str("longitud de array invalida: ");
+                m.push_str(entero_a_texto(ri.v));
+                return error_tp(m.to_str(), p);
+            }
+            let q2 = salta_esp(s, ri.p);
+            if q2 >= s.len() || s.char_at(q2) != "]" { return error_tp("falta ]", p); }
+            mut z: String = String::nuevo();
+            z.push_str("["); z.push_str(r.texto); z.push_str("; ");
+            z.push_str(entero_a_texto(ri.v)); z.push_str("]");
+            return TP { ok: true, texto: z.to_str(), p: q2 + 1, error: "" };
+        }
+        if q >= s.len() || s.char_at(q) != "]" { return error_tp("falta ]", p); }
+        mut z2: String = String::nuevo();
+        z2.push_str("["); z2.push_str(r.texto); z2.push_str("]");
+        return TP { ok: true, texto: z2.to_str(), p: q + 1, error: "" };
+    }
+    if c == "(" {
+        let r1 = lee_tipo(s, p + 1);
+        if !r1.ok { return r1; }
+        let q = salta_esp(s, r1.p);
+        if q < s.len() && s.char_at(q) == ")" {
+            return TP { ok: true, texto: r1.texto, p: q + 1, error: "" };
+        }
+        if q >= s.len() || s.char_at(q) != "," { return error_tp("falta )", p); }
+        let mut elems: Vec<str> = Vec<str>::nuevo();
+        elems.push(r1.texto);
+        let mut qq = q;
+        let mut cerrado = false;
+        while qq < s.len() && s.char_at(qq) == "," {
+            qq = salta_esp(s, qq + 1);
+            if qq < s.len() && s.char_at(qq) == ")" {
+                cerrado = true;
+                qq = qq + 1;
+                break;
+            }
+            let rn = lee_tipo(s, qq);
+            if !rn.ok { return rn; }
+            elems.push(rn.texto);
+            qq = salta_esp(s, rn.p);
+        }
+        if !cerrado {
+            if qq >= s.len() || s.char_at(qq) != ")" { return error_tp("falta )", p); }
+            qq = qq + 1;
+        }
+        mut z: String = String::nuevo();
+        z.push_str("("); z.push_str(une_vec(&elems, ", "));
+        if elems.len() == 1 { z.push_str(","); }
+        z.push_str(")");
+        return TP { ok: true, texto: z.to_str(), p: qq, error: "" };
+    }
+    let mut q = p;
+    while q < s.len() && es_word_c(s.char_at(q)) { q = q + 1; }
+    if q == p { return error_tp("tipo invalido", p); }
+    let w = trozo(s, p, q - p);
+    let ps = salta_esp(s, q);
+    if w == "fn" && ps < s.len() && s.char_at(ps) == "(" {
+        let mut qq = salta_esp(s, ps + 1);
+        let mut args: Vec<str> = Vec<str>::nuevo();
+        let mut cerrado = false;
+        while qq < s.len() {
+            if s.char_at(qq) == ")" {
+                cerrado = true;
+                qq = qq + 1;
+                break;
+            }
+            let ra = lee_tipo(s, qq);
+            if !ra.ok { return ra; }
+            args.push(ra.texto);
+            qq = salta_esp(s, ra.p);
+            if qq < s.len() && s.char_at(qq) == "," { qq = salta_esp(s, qq + 1); }
+        }
+        if !cerrado { return error_tp("falta ) en fn", p); }
+        let mut ret = "void";
+        qq = salta_esp(s, qq);
+        if empieza_en(s, qq, "->") {
+            let rr = lee_tipo(s, qq + 2);
+            if !rr.ok { return rr; }
+            ret = rr.texto;
+            qq = rr.p;
+        }
+        mut z: String = String::nuevo();
+        z.push_str("fn("); z.push_str(une_vec(&args, ", "));
+        z.push_str(") -> "); z.push_str(ret);
+        return TP { ok: true, texto: z.to_str(), p: qq, error: "" };
+    }
+    if ps < s.len() && s.char_at(ps) == "<" {
+        let mut qq = salta_esp(s, ps + 1);
+        let mut args2: Vec<str> = Vec<str>::nuevo();
+        let mut fin = -1;
+        while qq < s.len() {
+            if s.char_at(qq) == ">" {
+                fin = qq;
+                qq = qq + 1;
+                break;
+            }
+            let ra = lee_tipo(s, qq);
+            if !ra.ok { return ra; }
+            args2.push(ra.texto);
+            qq = salta_esp(s, ra.p);
+            if qq < s.len() && s.char_at(qq) == "," { qq = salta_esp(s, qq + 1); }
+        }
+        if fin < 0 { return error_tp("falta >", p); }
+        return arma_generico(w, &args2, qq);
+    }
+    return TP { ok: true, texto: w, p: q, error: "" };
+}
+
+fn tipo_res(t: str) -> TipoRes {
+    let r = lee_tipo(t, 0);
+    if !r.ok { return TipoRes { ok: false, texto: "", error: r.error }; }
+    let p = salta_esp(t, r.p);
+    if p != t.len() { return TipoRes { ok: false, texto: "", error: "resto invalido" }; }
+    return TipoRes { ok: true, texto: r.texto, error: "" };
+}
+
+fn canon_valido(t: str) -> str {
+    let r = tipo_res(t);
+    if !r.ok { return ""; }
+    return r.texto;
+}
+
+fn nombre_tipo(t: str) -> str {
+    let r = tipo_res(t);
+    if !r.ok { return ""; }
+    return r.texto;
+}
+
+fn error_tipo(t: str) -> str {
+    let r = tipo_res(t);
+    if r.ok { return ""; }
+    return r.error;
+}
+
+fn descompone_array_canon(c: str) -> APart {
+    if c.len() < 2 || c.char_at(0) != "[" || c.char_at(c.len() - 1) != "]" {
+        return APart { ok: false, elem: "", n: "", fijo: false };
+    }
+    let dentro = trozo(c, 1, c.len() - 2);
+    let mut depth = 0;
+    let mut sep = -1;
+    let mut i = 0;
+    while i < dentro.len() {
+        let ch = dentro.char_at(i);
+        if ch == "[" || ch == "<" || ch == "(" { depth = depth + 1; }
+        else if ch == "]" || ch == ">" || ch == ")" { depth = depth - 1; }
+        else if ch == ";" && depth == 0 { sep = i; }
+        i = i + 1;
+    }
+    if sep >= 0 {
+        return APart { ok: true,
+            elem: recorta(trozo(dentro, 0, sep)),
+            n: recorta(trozo(dentro, sep + 1, dentro.len() - sep - 1)),
+            fijo: true };
+    }
+    return APart { ok: true, elem: recorta(dentro), n: "", fijo: false };
+}
+
+fn descompone_array(t: str) -> APart {
+    let c = canon_valido(t);
+    if c == "" { return APart { ok: false, elem: "", n: "", fijo: false }; }
+    return descompone_array_canon(c);
+}
+
+fn parte_generica(c: str) -> GP {
+    let lt = c.index_of("<");
+    if lt <= 0 { return GP { ok: false, base: "", args: Vec<str>::nuevo() }; }
+    let gt = c.len() - 1;
+    if gt <= lt || c.char_at(gt) != ">" {
+        return GP { ok: false, base: "", args: Vec<str>::nuevo() };
+    }
+    let base = recorta(trozo(c, 0, lt));
+    let dentro = recorta(trozo(c, lt + 1, gt - lt - 1));
+    let mut args: Vec<str> = Vec<str>::nuevo();
+    if dentro != "" { args = split_coma_nivel(dentro); }
+    return GP { ok: true, base: base, args: args };
+}
+
+fn parte_tupla(c: str) -> Vec<str> {
+    let mut res: Vec<str> = Vec<str>::nuevo();
+    if c.len() < 2 || c.char_at(0) != "(" || c.char_at(c.len() - 1) != ")" {
+        return res;
+    }
+    let mut dentro = recorta(trozo(c, 1, c.len() - 2));
+    if dentro.len() > 0 && dentro.char_at(dentro.len() - 1) == "," {
+        dentro = recorta(trozo(dentro, 0, dentro.len() - 1));
+    }
+    if dentro == "" { return res; }
+    return split_coma_nivel(dentro);
+}
+
+fn es_compuesto_canon(c: str) -> bool {
+    if c == "" { return false; }
+    if c == "fn" { return false; }
+    if c.starts_with("fn(") { return true; }
+    if c.starts_with("Option<") { return true; }
+    if c.starts_with("Result<") { return true; }
+    if c.char_at(0) == "&" || c.char_at(0) == "[" || c.char_at(0) == "(" { return true; }
+    if c.index_of("<") > 0 { return true; }
+    return false;
+}
+
+fn es_option(t: str) -> bool {
+    let c = canon_valido(t);
+    return c.starts_with("Option<");
+}
+
+fn es_result(t: str) -> bool {
+    let c = canon_valido(t);
+    return c.starts_with("Result<");
+}
+
+fn es_struct_generico(t: str) -> bool {
+    let c = canon_valido(t);
+    if c == "" { return false; }
+    if c.char_at(0) == "(" { return true; }
+    if c == "fn" || c.starts_with("fn(") { return false; }
+    if c.char_at(0) == "[" || c.char_at(0) == "&" { return false; }
+    if c.index_of("<") > 0 && !c.starts_with("Option<") && !c.starts_with("Result<") {
+        return true;
+    }
+    return false;
+}
+
+fn es_tipo_fn(t: str) -> bool {
+    let c = canon_valido(t);
+    return c == "fn" || c.starts_with("fn(");
+}
+
+fn es_array(t: str) -> bool {
+    let c = canon_valido(t);
+    if c.len() < 2 { return false; }
+    return c.char_at(0) == "[" && c.char_at(c.len() - 1) == "]";
+}
+
+fn es_tupla(t: str) -> bool {
+    let c = canon_valido(t);
+    if c.len() < 2 { return false; }
+    return c.char_at(0) == "(" && c.char_at(c.len() - 1) == ")";
+}
+
+fn es_ref(t: str) -> bool {
+    let c = canon_valido(t);
+    return c.len() > 0 && c.char_at(0) == "&";
+}
+
+fn es_primitivo(t: str, incluir_fn: bool) -> bool {
+    if t == "i32" || t == "f32" || t == "f64" || t == "bool" || t == "str" || t == "void" {
+        return true;
+    }
+    if incluir_fn && t == "fn" { return true; }
+    return false;
+}
+
+fn es_escalar(t: str) -> bool {
+    return t == "i32" || t == "f32" || t == "f64" || t == "bool" || t == "str";
+}
+
+fn recorta_guiones_bajos(s: str) -> str {
+    if s.len() == 0 { return ""; }
+    let mut ini = 0;
+    while ini < s.len() && s.char_at(ini) == "_" { ini = ini + 1; }
+    let mut fin = s.len() - 1;
+    while fin >= ini && s.char_at(fin) == "_" { fin = fin - 1; }
+    if fin < ini { return ""; }
+    return trozo(s, ini, fin - ini + 1);
+}
+
+fn sanit_componente(s: str) -> str {
+    mut out: String = String::nuevo();
+    let mut i = 0;
+    while i < s.len() {
+        let c = s.char_at(i);
+        if es_word_c(c) || c == "_" {
+            out.push_str(c);
+        } else {
+            out.push_str("_");
+        }
+        i = i + 1;
+    }
+    let r = recorta_guiones_bajos(out.to_str());
+    if r == "" { return "t"; }
+    return r;
+}
+
+fn sanit_mangle(s: str) -> str {
+    mut out: String = String::nuevo();
+    let mut prev_bad = false;
+    let mut i = 0;
+    while i < s.len() {
+        let c = s.char_at(i);
+        let bueno = es_letra_c(c) || es_digito_c(c);
+        if bueno {
+            out.push_str(c);
+            prev_bad = false;
+        } else if !prev_bad {
+            out.push_str("_");
+            prev_bad = true;
+        }
+        i = i + 1;
+    }
+    let r = recorta_guiones_bajos(out.to_str());
+    if r == "" { return "t"; }
+    return r;
+}
+
+fn nombre_ir_canon(c: str) -> ResStr {
+    if c.starts_with("Option<") {
+        let g = parte_generica(c);
+        if !g.ok || g.args.len() != 1 {
+            return ResStr { ok: false, texto: "" };
+        }
+        let mut z: String = String::nuevo();
+        z.push_str("Option__"); z.push_str(componente_ir(g.args[0]));
+        return ResStr { ok: true, texto: z.to_str() };
+    }
+    if c.starts_with("Result<") {
+        let g2 = parte_generica(c);
+        if !g2.ok || g2.args.len() != 2 {
+            return ResStr { ok: false, texto: "" };
+        }
+        let mut z2: String = String::nuevo();
+        z2.push_str("Result__"); z2.push_str(componente_ir(g2.args[0]));
+        z2.push_str("__"); z2.push_str(componente_ir(g2.args[1]));
+        return ResStr { ok: true, texto: z2.to_str() };
+    }
+    if c.len() > 0 && c.char_at(0) == "(" {
+        let elems = parte_tupla(c);
+        if elems.len() == 0 { return ResStr { ok: false, texto: "" }; }
+        mut z3: String = String::nuevo();
+        z3.push_str("__tupla"); z3.push_str(entero_a_texto(elems.len()));
+        let mut k = 0;
+        while k < elems.len() {
+            z3.push_str("__"); z3.push_str(componente_ir(elems[k]));
+            k = k + 1;
+        }
+        return ResStr { ok: true, texto: z3.to_str() };
+    }
+    if c.len() > 0 && c.char_at(0) == "&" {
+        mut muta = false;
+        let mut ini = 1;
+        if empieza_en(c, 0, "&mut ") { muta = true; ini = 5; }
+        let inner = trozo(c, ini, c.len() - ini);
+        mut z4: String = String::nuevo();
+        if muta { z4.push_str("refmut__"); } else { z4.push_str("ref__"); }
+        z4.push_str(componente_ir(inner));
+        return ResStr { ok: true, texto: z4.to_str() };
+    }
+    if c.len() > 0 && c.char_at(0) == "[" {
+        let ap = descompone_array_canon(c);
+        if !ap.ok { return ResStr { ok: false, texto: "" }; }
+        if !ap.fijo {
+            return ResStr { ok: false, texto: "" };
+        }
+        mut z5: String = String::nuevo();
+        z5.push_str("array__"); z5.push_str(componente_ir(ap.elem));
+        z5.push_str("__"); z5.push_str(ap.n);
+        return ResStr { ok: true, texto: z5.to_str() };
+    }
+    if c == "fn" || c.starts_with("fn(") {
+        return ResStr { ok: true, texto: "fn" };
+    }
+    if c.index_of("<") > 0 {
+        let g3 = parte_generica(c);
+        if !g3.ok { return ResStr { ok: false, texto: "" }; }
+        mut z6: String = String::nuevo();
+        z6.push_str(g3.base);
+        let mut j = 0;
+        while j < g3.args.len() {
+            z6.push_str("__"); z6.push_str(componente_ir(g3.args[j]));
+            j = j + 1;
+        }
+        return ResStr { ok: true, texto: z6.to_str() };
+    }
+    return ResStr { ok: true, texto: c };
+}
+
+fn nombre_ir_tipo(t: str) -> str {
+    let c = canon_valido(t);
+    if c == "" { return ""; }
+    let r = nombre_ir_canon(c);
+    if !r.ok { return ""; }
+    return r.texto;
+}
+
+fn nombre_ir_error(t: str) -> str {
+    let r0 = tipo_res(t);
+    if !r0.ok { return r0.error; }
+    let r = nombre_ir_canon(r0.texto);
+    if r.ok { return ""; }
+    if r0.texto.len() > 0 && r0.texto.char_at(0) == "[" {
+        mut z: String = String::nuevo();
+        z.push_str("array sin longitud fija no tiene nombre IR: ");
+        z.push_str(r0.texto);
+        return z.to_str();
+    }
+    return "tipo invalido para nombre IR";
+}
+
+fn componente_ir(t: str) -> str {
+    let c = canon_valido(t);
+    if c != "" && es_compuesto_canon(c) {
+        let r = nombre_ir_canon(c);
+        if r.ok { return r.texto; }
+        return "";
+    }
+    return sanit_componente(t);
+}
+
+fn mangle_canon(c: str) -> str {
+    if c.len() > 0 && c.char_at(0) == "[" {
+        let ap = descompone_array_canon(c);
+        if ap.ok {
+            let mut z: String = String::nuevo();
+            z.push_str("array_"); z.push_str(mangle_tipo(ap.elem));
+            if ap.fijo { z.push_str("_"); z.push_str(ap.n); }
+            else { z.push_str("_open"); }
+            return z.to_str();
+        }
+    }
+    if c.len() > 0 && c.char_at(0) == "&" {
+        mut muta = false;
+        let mut ini = 1;
+        if empieza_en(c, 0, "&mut ") { muta = true; ini = 5; }
+        let inner = trozo(c, ini, c.len() - ini);
+        mut z2: String = String::nuevo();
+        if muta { z2.push_str("refmut_"); } else { z2.push_str("ref_"); }
+        z2.push_str(mangle_tipo(inner));
+        return z2.to_str();
+    }
+    return sanit_mangle(c);
+}
+
+fn mangle_tipo(t: str) -> str {
+    let c = canon_valido(t);
+    if c == "" { return sanit_mangle(t); }
+    return mangle_canon(c);
+}
+
+fn clave_repr_canon(c: str) -> str {
+    if c.starts_with("Option<") {
+        let g = parte_generica(c);
+        if g.ok && g.args.len() == 1 {
+            mut z: String = String::nuevo();
+            z.push_str("('option', "); z.push_str(clave_repr_canon(g.args[0])); z.push_str(")");
+            return z.to_str();
+        }
+    }
+    if c.starts_with("Result<") {
+        let g2 = parte_generica(c);
+        if g2.ok && g2.args.len() == 2 {
+            mut z2: String = String::nuevo();
+            z2.push_str("('result', "); z2.push_str(clave_repr_canon(g2.args[0]));
+            z2.push_str(", "); z2.push_str(clave_repr_canon(g2.args[1])); z2.push_str(")");
+            return z2.to_str();
+        }
+    }
+    if c.len() > 0 && c.char_at(0) == "(" {
+        let elems = parte_tupla(c);
+        mut z3: String = String::nuevo();
+        z3.push_str("('struct', '__tupla"); z3.push_str(entero_a_texto(elems.len()));
+        z3.push_str("', (");
+        let mut k = 0;
+        while k < elems.len() {
+            if k > 0 { z3.push_str(", "); }
+            z3.push_str(clave_repr_canon(elems[k]));
+            k = k + 1;
+        }
+        if elems.len() == 1 { z3.push_str(","); }
+        z3.push_str("))");
+        return z3.to_str();
+    }
+    if c.len() > 0 && c.char_at(0) == "&" {
+        mut muta = false;
+        let mut ini = 1;
+        if empieza_en(c, 0, "&mut ") { muta = true; ini = 5; }
+        let inner = trozo(c, ini, c.len() - ini);
+        mut z4: String = String::nuevo();
+        z4.push_str("('ref', ");
+        if muta { z4.push_str("True"); } else { z4.push_str("False"); }
+        z4.push_str(", "); z4.push_str(clave_repr_canon(inner)); z4.push_str(")");
+        return z4.to_str();
+    }
+    if c.len() > 0 && c.char_at(0) == "[" {
+        let ap = descompone_array_canon(c);
+        if ap.ok {
+            mut z5: String = String::nuevo();
+            z5.push_str("('array', "); z5.push_str(clave_repr_canon(ap.elem));
+            z5.push_str(", ");
+            if ap.fijo { z5.push_str(ap.n); } else { z5.push_str("None"); }
+            z5.push_str(")");
+            return z5.to_str();
+        }
+    }
+    if c.starts_with("fn(") {
+        let pc = c.index_of("(");
+        let pd = c.index_of(")");
+        let flecha = c.index_of(" -> ");
+        if pc >= 0 && pd > pc && flecha > pd {
+            let dentro = recorta(trozo(c, pc + 1, pd - pc - 1));
+            let mut params: Vec<str> = Vec<str>::nuevo();
+            if dentro != "" { params = split_coma_nivel(dentro); }
+            let ret = recorta(trozo(c, flecha + 4, c.len() - flecha - 4));
+            mut z6: String = String::nuevo();
+            z6.push_str("('fn', "); z6.push_str(clave_repr_canon(ret));
+            z6.push_str(", (");
+            let mut j = 0;
+            while j < params.len() {
+                if j > 0 { z6.push_str(", "); }
+                z6.push_str(clave_repr_canon(params[j]));
+                j = j + 1;
+            }
+            if params.len() == 1 { z6.push_str(","); }
+            z6.push_str("))");
+            return z6.to_str();
+        }
+    }
+    if c.index_of("<") > 0 {
+        let g3 = parte_generica(c);
+        if g3.ok {
+            mut z7: String = String::nuevo();
+            z7.push_str("('struct', '"); z7.push_str(g3.base); z7.push_str("', (");
+            let mut m = 0;
+            while m < g3.args.len() {
+                if m > 0 { z7.push_str(", "); }
+                z7.push_str(clave_repr_canon(g3.args[m]));
+                m = m + 1;
+            }
+            if g3.args.len() == 1 { z7.push_str(","); }
+            z7.push_str("))");
+            return z7.to_str();
+        }
+    }
+    mut z8: String = String::nuevo();
+    z8.push_str("'"); z8.push_str(c); z8.push_str("'");
+    return z8.to_str();
+}
+
+fn clave_tipo(t: str) -> str {
+    let c = canon_valido(t);
+    if c == "" { return ""; }
+    if !es_compuesto_canon(c) { return c; }
+    return clave_repr_canon(c);
+}
+
+fn nombre_array_ir(elem_ir: str, n: i32) -> str {
+    mut z: String = String::nuevo();
+    z.push_str("array__"); z.push_str(elem_ir); z.push_str("__");
+    z.push_str(entero_a_texto(n));
+    return z.to_str();
+}
+
+fn solo_digitos(s: str) -> bool {
+    if s.len() == 0 { return false; }
+    let mut i = 0;
+    while i < s.len() {
+        if !es_digito_c(s.char_at(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn ultimo_indice_de(s: str, sub: str) -> i32 {
+    if sub.len() == 0 || sub.len() > s.len() { return -1; }
+    let mut res = -1;
+    let mut i = 0;
+    while i + sub.len() <= s.len() {
+        if empieza_en(s, i, sub) { res = i; }
+        i = i + 1;
+    }
+    return res;
+}
+
+fn info_array_ir(nombre: str) -> InfoArr {
+    if !nombre.starts_with("array__") {
+        return InfoArr { ok: false, elem: "", n: 0 };
+    }
+    let resto = trozo(nombre, 7, nombre.len() - 7);
+    let sep = ultimo_indice_de(resto, "__");
+    if sep <= 0 { return InfoArr { ok: false, elem: "", n: 0 }; }
+    let elem = trozo(resto, 0, sep);
+    let ns = trozo(resto, sep + 2, resto.len() - sep - 2);
+    if elem == "" || !solo_digitos(ns) {
+        return InfoArr { ok: false, elem: "", n: 0 };
+    }
+    let ri = lee_entero(ns, 0);
+    if !ri.ok { return InfoArr { ok: false, elem: "", n: 0 }; }
+    return InfoArr { ok: true, elem: elem, n: ri.v };
+}
+
+fn info_array_tipo(nombre: str, permitir_legado: bool) -> InfoArr {
+    if permitir_legado && nombre.starts_with("array:") {
+        let partes = nombre.split(":");
+        if partes.len() >= 3 && solo_digitos(partes[2]) {
+            let ri = lee_entero(partes[2], 0);
+            if ri.ok {
+                return InfoArr { ok: true, elem: partes[1], n: ri.v };
+            }
+        }
+        return InfoArr { ok: false, elem: "", n: 0 };
+    }
+    return info_array_ir(nombre);
+}
+
+fn longitud_array(tipo: str, permitir_legado: bool) -> ResI {
+    let info = info_array_tipo(tipo, permitir_legado);
+    if !info.ok { return ResI { ok: false, v: 0 }; }
+    return ResI { ok: true, v: info.n };
+}
+
+fn elem_array(tipo: str, permitir_legado: bool) -> ResStr {
+    let info = info_array_tipo(tipo, permitir_legado);
+    if !info.ok { return ResStr { ok: false, texto: "" }; }
+    return ResStr { ok: true, texto: info.elem };
+}
+
+fn reg_idx(reg: &ArrReg, nombre: str) -> i32 {
+    let mut i = 0;
+    while i < reg.nombres.len() {
+        if reg.nombres[i] == nombre { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn registra_array_ir(nombre: str, reg: &mut ArrReg, orden: &mut Vec<str>) -> ResStr {
+    if reg_idx(reg, nombre) >= 0 { return ResStr { ok: true, texto: nombre }; }
+    let info = info_array_ir(nombre);
+    if !info.ok { return ResStr { ok: false, texto: "" }; }
+    if info.elem.starts_with("array__") {
+        let r = registra_array_ir(info.elem, reg, orden);
+        if !r.ok { return ResStr { ok: false, texto: "" }; }
+    }
+    reg.nombres.push(nombre);
+    reg.elems.push(info.elem);
+    reg.ns.push(info.n);
+    orden.push(nombre);
+    return ResStr { ok: true, texto: nombre };
+}
+
+fn splitlines_py(txt: str) -> Vec<str> {
+    let mut res: Vec<str> = Vec<str>::nuevo();
+    let crudas = txt.split("\n");
+    let mut i = 0;
+    while i < crudas.len() {
+        let mut l = crudas[i];
+        if l.ends_with("\r") { l = trozo(l, 0, l.len() - 1); }
+        if !(i == crudas.len() - 1 && l == "") { res.push(l); }
+        i = i + 1;
+    }
+    return res;
+}
+
+fn registra_arrays_ir(ir_texto: str, reg: &mut ArrReg, orden: &mut Vec<str>) {
+    let ls = splitlines_py(ir_texto);
+    let mut i = 0;
+    while i < ls.len() {
+        let s = recorta(ls[i]);
+        if s.starts_with("slot array ") {
+            let p = 11;
+            let mut q = p;
+            while q < s.len() && es_word_c(s.char_at(q)) { q = q + 1; }
+            if q > p && q < s.len() && s.char_at(q) == "[" {
+                let elem = trozo(s, p, q - p);
+                let ri = lee_entero(s, q + 1);
+                if ri.ok && ri.p < s.len() && s.char_at(ri.p) == "]" &&
+                   ri.p + 2 < s.len() && empieza_en(s, ri.p + 1, " %") {
+                    let nombre = nombre_array_ir(elem, ri.v);
+                    let r = registra_array_ir(nombre, reg, orden);
+                }
+            }
+        }
+        i = i + 1;
+    }
+    let mut j = 0;
+    while j < ir_texto.len() {
+        if es_word_c(ir_texto.char_at(j)) {
+            let ini = j;
+            while j < ir_texto.len() && es_word_c(ir_texto.char_at(j)) { j = j + 1; }
+            let tok = trozo(ir_texto, ini, j - ini);
+            let mut cand = "";
+            if tok.starts_with("ref__array__") && tok.len() > 12 {
+                cand = trozo(tok, 5, tok.len() - 5);
+            } else if tok.starts_with("array__") && tok.len() > 7 {
+                cand = tok;
+            }
+            if cand != "" {
+                let r2 = registra_array_ir(cand, reg, orden);
+            }
+        } else {
+            j = j + 1;
+        }
+    }
+}
+
+fn contiene(v: &Vec<str>, x: str) -> bool {
+    let mut i = 0;
+    while i < v.len() {
+        if v[i] == x { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn tipo_a_c(tipo: str, structs: &Vec<str>, arrays: &Vec<str>) -> str {
+    if tipo == "i32" { return "int32_t"; }
+    if tipo == "void" { return "void"; }
+    if tipo == "str" { return "const char*"; }
+    if tipo == "bool" { return "bool"; }
+    if tipo == "f32" { return "float"; }
+    if tipo == "f64" { return "double"; }
+    if contiene(structs, tipo) || contiene(arrays, tipo) || tipo.starts_with("array__") {
+        return tipo;
+    }
+    return "int32_t";
+}
+
+fn tipo_a_llvm(t: str, structs: &Vec<str>, arrays: &Vec<str>) -> str {
+    if t == "i32" { return "i32"; }
+    if t == "void" { return "void"; }
+    if t == "bool" { return "i1"; }
+    if t == "str" { return "ptr"; }
+    if t == "f32" { return "float"; }
+    if t == "f64" { return "double"; }
+    if t == "fn" { return "ptr"; }
+    if t == "f16" { return "half"; }
+    if t == "bf16" { return "bfloat"; }
+    if t == "int8" || t == "u8" || t == "int4" || t == "fp8" ||
+       t == "nvfp4" || t == "b1" || t == "i3" { return "i8"; }
+    if contiene(structs, t) { return "%" + t; }
+    if contiene(arrays, t) || t.starts_with("array__") { return "%" + t; }
+    return "i32";
+}
+
+fn formato_conv(t: str) -> str {
+    if t == "str" { return "%s"; }
+    if t == "f32" || t == "f64" { return "%f"; }
+    if t == "bool" { return "%d"; }
+    return "";
+}
+
+fn cabe_i32(v: i32) -> bool {
+    return v >= i32_min_ti() && v <= i32_max_ti();
+}
+
+fn div_entera(a: i32, b: i32) -> i32 {
+    if b == 0 { return 0; }
+    if a == i32_min_ti() && b == -1 { return i32_min_ti(); }
+    let q = a / b;
+    return q;
+}
+
+fn desplazamiento_valido(b: i32) -> bool {
+    return b >= 0 && b <= 31;
+}
+
+fn valor_desplazamiento(op: str, a: i32, b: i32) -> ResI {
+    if b < 0 { return ResI { ok: false, v: 0 }; }
+    if op == ">>" {
+        if b >= 32 { if a < 0 { return ResI { ok: true, v: -1 }; } return ResI { ok: true, v: 0 }; }
+        return ResI { ok: true, v: a >> b };
+    }
+    if op == "<<" {
+        if a == 0 { return ResI { ok: true, v: 0 }; }
+        if b >= 32 { return ResI { ok: false, v: 0 }; }
+        let r = a << b;
+        if (r >> b) != a { return ResI { ok: false, v: 0 }; }
+        return ResI { ok: true, v: r };
+    }
+    return ResI { ok: false, v: 0 };
+}
+
+fn emitir_tipo(fuente: str) {
+    let c = nombre_tipo(fuente);
+    mut z: String = String::nuevo();
+    z.push_str("T|"); z.push_str(fuente); z.push_str("|");
+    z.push_str(c); z.push_str("|");
+    z.push_str(if es_option(fuente) { "1" } else { "0" }); z.push_str("|");
+    z.push_str(if es_result(fuente) { "1" } else { "0" }); z.push_str("|");
+    z.push_str(if es_struct_generico(fuente) { "1" } else { "0" }); z.push_str("|");
+    z.push_str(if es_tipo_fn(fuente) { "1" } else { "0" }); z.push_str("|");
+    z.push_str(if es_array(fuente) { "1" } else { "0" }); z.push_str("|");
+    z.push_str(if es_tupla(fuente) { "1" } else { "0" }); z.push_str("|");
+    z.push_str(if es_ref(fuente) { "1" } else { "0" }); z.push_str("|");
+    z.push_str(if es_primitivo(fuente, false) { "1" } else { "0" }); z.push_str("|");
+    z.push_str(if es_primitivo(fuente, true) { "1" } else { "0" }); z.push_str("|");
+    z.push_str(if es_escalar(fuente) { "1" } else { "0" }); z.push_str("|");
+    z.push_str(mangle_tipo(fuente)); z.push_str("|");
+    z.push_str(componente_ir(fuente)); z.push_str("|");
+    z.push_str(nombre_ir_tipo(fuente)); z.push_str("|");
+    z.push_str(clave_tipo(fuente));
+    println("{}", z.to_str());
+}
+
+fn main() -> i32 {
+    emitir_tipo("i32");
+    emitir_tipo("f64");
+    emitir_tipo("bool");
+    emitir_tipo("str");
+    emitir_tipo("void");
+    emitir_tipo("fn");
+    emitir_tipo("Option<i32>");
+    emitir_tipo("Result<i32, str>");
+    emitir_tipo("Caja<Option<i32>, i32>");
+    emitir_tipo("fn(i32, bool) -> i32");
+    emitir_tipo("(i32, str)");
+    emitir_tipo("(i32,)");
+    emitir_tipo("[Option<i32>; 3]");
+    emitir_tipo("[[Option<i32>; 3]; 4]");
+    emitir_tipo("[i32]");
+    emitir_tipo("&i32");
+    emitir_tipo("&mut Caja<i32>");
+    emitir_tipo("Mapa<i32>");
+    emitir_tipo("Result<Option<i32>, [str; 2]>");
+    emitir_tipo("fn([i32; 2], &str) -> Option<f64>");
+
+    println("E|Option<void>|{}", error_tipo("Option<void>"));
+    println("E|Result<i32>|{}", error_tipo("Result<i32>"));
+    println("E|Result<void, i32>|{}", error_tipo("Result<void, i32>"));
+    println("E|&void|{}", error_tipo("&void"));
+    println("E|& &i32|{}", error_tipo("& &i32"));
+    println("E|[i32; 0]|{}", error_tipo("[i32; 0]"));
+    println("E|Option<void>|ir={}", nombre_ir_error("Option<void>"));
+    println("E|[i32]|ir={}", nombre_ir_error("[i32]"));
+
+    let malos: Vec<str> = Vec<str>::nuevo();
+    let mut malos_v = malos;
+    malos_v.push("array__i32");
+    malos_v.push("array__i32__x");
+    malos_v.push("array____2");
+    malos_v.push("array:i32:3");
+    malos_v.push("array__i32__0");
+    malos_v.push("array__array__i32__2__4");
+    malos_v.push("array:i32:3:extra");
+    let mut mi = 0;
+    while mi < malos_v.len() {
+        let nm = malos_v[mi];
+        let a1 = info_array_ir(nm);
+        mut z: String = String::nuevo();
+        z.push_str("A|"); z.push_str(nm); z.push_str("|");
+        z.push_str(if a1.ok { "1" } else { "0" }); z.push_str("|");
+        z.push_str(a1.elem); z.push_str("|"); z.push_str(entero_a_texto(a1.n));
+        println("{}", z.to_str());
+        let a2 = info_array_tipo(nm, true);
+        let a3 = info_array_tipo(nm, false);
+        mut w: String = String::nuevo();
+        w.push_str("AL|"); w.push_str(nm); w.push_str("|");
+        w.push_str(if a2.ok { "1" } else { "0" }); w.push_str("|");
+        w.push_str(a2.elem); w.push_str("|"); w.push_str(entero_a_texto(a2.n)); w.push_str("|");
+        w.push_str(if a3.ok { "1" } else { "0" });
+        println("{}", w.to_str());
+        mi = mi + 1;
+    }
+
+    let mut reg = ArrReg { nombres: Vec<str>::nuevo(), elems: Vec<str>::nuevo(), ns: Vec<i32>::nuevo() };
+    let mut orden: Vec<str> = Vec<str>::nuevo();
+    let r1 = registra_array_ir("array__array__i32__2__4", &mut reg, &mut orden);
+    println("R|{}|{}", if r1.ok { "1" } else { "0" }, r1.texto);
+    let r2 = registra_array_ir("array__i32__2", &mut reg, &mut orden);
+    println("R2|{}|{}|{}", if r2.ok { "1" } else { "0" }, r2.texto, entero_a_texto(orden.len()));
+    let r3 = registra_array_ir("array__malo", &mut reg, &mut orden);
+    println("R3|{}|{}", if r3.ok { "1" } else { "0" }, entero_a_texto(orden.len()));
+    let mut on: String = String::nuevo();
+    let mut oi = 0;
+    while oi < orden.len() {
+        if oi > 0 { on.push_str(","); }
+        on.push_str(orden[oi]);
+        oi = oi + 1;
+    }
+    println("ORD|{}", on.to_str());
+    let mut rir = ArrReg { nombres: Vec<str>::nuevo(), elems: Vec<str>::nuevo(), ns: Vec<i32>::nuevo() };
+    let mut oir: Vec<str> = Vec<str>::nuevo();
+    registra_arrays_ir("slot array i32[2] %a\n%t1 = getfield %p, x ; array__array__i32__2__4\n; ref__array__i32__9__1", &mut rir, &mut oir);
+    let mut ons: String = String::nuevo();
+    let mut oi2 = 0;
+    while oi2 < oir.len() {
+        if oi2 > 0 { ons.push_str(","); }
+        ons.push_str(oir[oi2]);
+        oi2 = oi2 + 1;
+    }
+    println("ORDIR|{}", ons.to_str());
+
+    let structs: Vec<str> = Vec<str>::nuevo();
+    let mut st = structs;
+    st.push("Caja");
+    let arrays: Vec<str> = Vec<str>::nuevo();
+    let mut ar = arrays;
+    ar.push("array__i32__2");
+    let tipos: Vec<str> = Vec<str>::nuevo();
+    let mut tp = tipos;
+    tp.push("i32"); tp.push("str"); tp.push("Caja"); tp.push("array__i32__2");
+    tp.push("Desconocido"); tp.push("bool"); tp.push("f16"); tp.push("u8");
+    tp.push("fn"); tp.push("array__f64__7"); tp.push("f64"); tp.push("void");
+    let mut ti = 0;
+    while ti < tp.len() {
+        println("TC|{}|{}|{}", tp[ti], tipo_a_c(tp[ti], &st, &ar), tipo_a_llvm(tp[ti], &st, &ar));
+        ti = ti + 1;
+    }
+    println("FMT|{}|{}|{}|{}|{}", formato_conv("str"), formato_conv("f32"),
+            formato_conv("f64"), formato_conv("bool"), formato_conv("i32"));
+    println("I32|{}|{}|{}|{}", if cabe_i32(-2147483647 - 1) { "1" } else { "0" },
+            if cabe_i32(2147483647) { "1" } else { "0" },
+            entero_a_texto(div_entera(7, 3)),
+            entero_a_texto(div_entera(-7, 3)));
+    println("I32B|{}|{}|{}|{}", entero_a_texto(div_entera(7, -3)),
+            entero_a_texto(div_entera(-7, -3)),
+            if desplazamiento_valido(0) { "1" } else { "0" },
+            if desplazamiento_valido(32) { "1" } else { "0" });
+    let vd1 = valor_desplazamiento("<<", 1, 30);
+    let vd2 = valor_desplazamiento("<<", 1, 31);
+    let vd3 = valor_desplazamiento(">>", -8, 1);
+    let vd4 = valor_desplazamiento("<<", -1, 31);
+    println("VD|{}|{}|{}|{}|{}|{}|{}|{}", if vd1.ok { "1" } else { "0" }, entero_a_texto(vd1.v),
+            if vd2.ok { "1" } else { "0" }, entero_a_texto(vd2.v),
+            if vd3.ok { "1" } else { "0" }, entero_a_texto(vd3.v),
+            if vd4.ok { "1" } else { "0" }, entero_a_texto(vd4.v));
+    return 0;
+}

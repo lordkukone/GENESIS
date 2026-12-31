@@ -1,0 +1,14 @@
+fn f(x: i32) -> i32 {
+entry:
+    %t1 = + %x, 1
+    panic "fin"
+}
+fn main() -> i32 {
+    %s = const "hola"
+    println %s
+    printf %s, 1, true
+    %t1 = const 0
+    argv %t1
+    assert false
+    ret %t1
+}

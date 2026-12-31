@@ -1,0 +1,16 @@
+fn main() -> i32 {
+    %a = fconst 1.5
+    %b = dconst 2.5
+    %c = fadd %a, %a
+    %d = fneg %c
+    %e = fcmp_lt %c, %a
+    %f = fcmp_malo %a, %a
+    %g = sitofp_f64 %t1
+    %h = fptosi_f64 %b
+    %t1 = const 3
+    %i = fpext %a
+    %j = fptrunc %b
+    %k = bitcast %t1
+    %t2 = const 0
+    ret %t2
+}

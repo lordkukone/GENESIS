@@ -1,0 +1,9 @@
+fn viva() -> i32 {
+    %t1 = call __rt_memoria_viva(1)
+    ret %t1
+}
+fn main() -> i32 {
+    %t1 = call viva()
+    %t2 = const 0
+    ret %t2
+}

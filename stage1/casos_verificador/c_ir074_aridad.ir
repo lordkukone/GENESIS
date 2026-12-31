@@ -1,0 +1,10 @@
+fn f(x: i32) -> i32 {
+    ret %x
+}
+fn main() -> i32 {
+    %t1 = const 1
+    %t2 = call f()
+    %t3 = call f(%t1, %t1)
+    %t4 = const 0
+    ret %t4
+}

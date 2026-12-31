@@ -1,0 +1,6 @@
+fn main() -> i32 {
+    %t1 = alloc inventado
+    %t2 = zero inventado
+    %t3 = const 0
+    ret %t3
+}

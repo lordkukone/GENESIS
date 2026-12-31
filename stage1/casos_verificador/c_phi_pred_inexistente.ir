@@ -1,0 +1,5 @@
+fn main() -> i32 {
+    %t1 = const 0
+    %t2 = phi i32 .L9: %t1
+    ret %t2
+}

@@ -1,0 +1,19 @@
+module paridad;
+
+fn doble(x: i32) -> i32 = x * 2
+fn imprime(x: i32) -> void { println("{}", x); }
+fn llama(x: i32) -> void { imprime(x); }
+fn divisor(a: i32, b: i32) -> i32 = a / b
+fn con_panico() -> i32 { panic("mal"); return 0; }
+fn puro_bucle(n: i32) -> i32 {
+    mut s = 0;
+    for i in 0..n {
+        s += i;
+    }
+    return s;
+}
+fn main() -> i32 {
+    let a = doble(3);
+    llama(a);
+    return puro_bucle(a) + divisor(8, 2);
+}

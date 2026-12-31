@@ -1,0 +1,11 @@
+module t;
+fn par(p: (i32, bool)) -> (i32, bool) {
+    let (a, _) = p;
+    return (a + 1, true);
+}
+fn f() -> i32 {
+    let (x, y) = par((1, false));
+    if y { return x; }
+    return 0;
+}
+fn main() -> i32 { return f(); }

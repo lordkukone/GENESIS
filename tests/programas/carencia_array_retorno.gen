@@ -1,0 +1,13 @@
+// carencia: array como retorno de funcion
+// esperado: 5
+module t;
+
+fn par() -> [i32] {
+    let v = [2, 3];
+    return v;
+}
+
+fn main() -> i32 {
+    let p = par();
+    return p[0] + p[1];
+}

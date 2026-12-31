@@ -1,0 +1,12 @@
+// carencia: substr como metodo de String (s.substr(ini, largo) -> str)
+// esperado: 1
+module t;
+
+fn main() -> i32 {
+    mut s: String = String::nuevo();
+    s.push_str("xoxetelandia");
+    if s.substr(0, 6) == "xoxete" {
+        return 1;
+    }
+    return 0;
+}

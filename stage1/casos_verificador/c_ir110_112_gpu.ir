@@ -1,0 +1,10 @@
+fn main() -> i32 {
+    gpu_nop cuda
+    gpu_map cuda, c, a, b, 0, +
+    gpu_matmul tensor, c, a, b, 0
+    gpu_map cuda, c, a, b, 4, ^
+    gpu_matmul cuda, c, a, b
+    gpu_nop basura
+    %t1 = const 0
+    ret %t1
+}

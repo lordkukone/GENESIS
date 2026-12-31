@@ -1,0 +1,14 @@
+fn f(x: i32) -> i32 {
+    %t1 = const 2
+    %t2 = const 1
+    %t3 = > %t1, %t2
+    brfalse %t3, .L2
+.L1:
+    %t4 = const 10
+    %t5 = + %t4, x
+    ret %t5
+.L2:
+    %t6 = const 20
+    %t7 = + %t6, x
+    ret %t7
+}

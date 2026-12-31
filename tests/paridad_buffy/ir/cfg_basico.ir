@@ -1,0 +1,18 @@
+fn main() -> i32 {
+    slot i32 %x
+    %t1 = const 2
+    store %x, %t1
+    %t2 = load %x
+    %t3 = const 3
+    %t4 = < %t2, %t3
+    brfalse %t4, .L2
+.L1:
+    %t5 = load %x
+    %t6 = const 1
+    %t7 = + %t5, %t6
+    store %x, %t7
+    jump .L2
+.L2:
+    %t8 = load %x
+    ret %t8
+}

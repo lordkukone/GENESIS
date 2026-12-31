@@ -1,0 +1,13 @@
+// carencia: concatenacion de str (hoy: SEM001, operacion + entre str y str)
+// esperado: 1
+module t;
+
+fn main() -> i32 {
+    let a = "xo";
+    let b = "xete";
+    let c = a + b;
+    if c == "xoxete" {
+        return 1;
+    }
+    return 0;
+}

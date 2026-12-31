@@ -1,0 +1,11 @@
+module t;
+const DIEZ: i32 = 10;
+const DOBLE: i32 = DIEZ * 2 + 1;
+fn suma(a: i32) -> i32 {
+    return a + DIEZ;
+}
+fn main() -> i32 {
+    let v = [4, 5, 6];
+    let i = DIEZ - 8;
+    return suma(DOBLE) + v[i] - 26;
+}

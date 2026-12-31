@@ -1,0 +1,5 @@
+// esperado: 0
+module t;
+fn main() -> i32 {
+    return argv(9);
+}

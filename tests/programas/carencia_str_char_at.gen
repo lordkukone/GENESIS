@@ -1,0 +1,12 @@
+// carencia: char_at (metodo de String) - con la API real de String
+// esperado: 1
+module t;
+
+fn main() -> i32 {
+    mut s: String = String::nuevo();
+    s.push_str("xoxete");
+    if s.char_at(1) == "o" {
+        return 1;
+    }
+    return 0;
+}

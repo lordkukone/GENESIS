@@ -1,0 +1,9 @@
+module t;
+fn f() -> i32 {
+    for i in 0..3 {
+        return i;
+    }
+}
+fn main() -> i32 {
+    return f();
+}

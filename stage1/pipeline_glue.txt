@@ -1,0 +1,264 @@
+
+// ===== pipeline unificado (generado por stage1/genera_pipeline.gen) =====
+struct PipeSsa { ok: bool, texto: str, error: str }
+
+fn pipe_emitir(s: str) {
+    let mut z: String = String::nuevo();
+    z.push_str(s);
+    println("{}", z.to_str());
+}
+
+fn pipe_emitir1(pref: str, a: str) {
+    let mut z: String = String::nuevo();
+    z.push_str(pref);
+    z.push_str(a);
+    pipe_emitir(z.to_str());
+}
+
+fn pipe_texto(pref: str, texto: str) {
+    let ls = ssa_ssa_lineas_texto(texto);
+    let mut i = 0;
+    while i < ls.len() {
+        pipe_emitir1(pref, ls[i]);
+        i = i + 1;
+    }
+}
+
+fn pipe_ssa_texto(texto: str) -> PipeSsa {
+    let ls = ssa_ssa_lineas_texto(texto);
+    let mut prog = ssa_Prog {
+        st_nom: Vec<str>::nuevo(), st_campos: Vec<str>::nuevo(),
+        funciones: Vec<str>::nuevo(), out: Vec<str>::nuevo()
+    };
+    let mut i = 0;
+    while i < ls.len() {
+        let s = ssa_recorta(ls[i]);
+        if s.starts_with("struct ") {
+            let a = s.index_of(" ");
+            let b = s.index_of(" {");
+            if a >= 0 && b > a {
+                let nom = ssa_recorta(ssa_trozo(s, a + 1, b - a - 1));
+                let cfin = s.index_of(" }");
+                if cfin > b {
+                    let cuerpo_st = ssa_recorta(ssa_trozo(s, b + 2, cfin - b - 2));
+                    let mut campos: String = String::nuevo();
+                    if cuerpo_st != "" {
+                        let pares = cuerpo_st.split(",");
+                        let mut k = 0;
+                        while k < pares.len() {
+                            let par = ssa_recorta(pares[k]);
+                            let cp = par.index_of(":");
+                            if cp >= 0 {
+                                let cn = ssa_recorta(ssa_trozo(par, 0, cp));
+                                let ct = ssa_recorta(ssa_trozo(par, cp + 1, par.len() - cp - 1));
+                                campos.push_str(cn); campos.push_str(":"); campos.push_str(ct); campos.push_str(";");
+                            }
+                            k = k + 1;
+                        }
+                    }
+                    prog.st_nom.push(nom);
+                    prog.st_campos.push(campos.to_str());
+                }
+            }
+        }
+        if s.starts_with("fn ") {
+            let par = s.index_of("(");
+            if par > 3 {
+                let nom = ssa_recorta(ssa_trozo(s, 3, par - 3));
+                if nom != "" { prog.funciones.push(nom); }
+            }
+        }
+        i = i + 1;
+    }
+    let mut error = "";
+    i = 0;
+    while i < ls.len() && error == "" {
+        let raw = ls[i];
+        let s = ssa_recorta(raw);
+        if s.starts_with("fn ") {
+            let mut cuerpo: Vec<str> = Vec<str>::nuevo();
+            let mut j = i + 1;
+            while j < ls.len() && ssa_recorta(ls[j]) != "}" {
+                cuerpo.push(ls[j]);
+                j = j + 1;
+            }
+            let mut sal: Vec<str> = Vec<str>::nuevo();
+            let err = ssa_ssa_func(raw, &cuerpo, &prog.st_nom, &prog.st_campos, &prog.funciones, &mut sal);
+            if err != "" {
+                error = err;
+            } else {
+                let mut k = 0;
+                while k < sal.len() { prog.out.push(sal[k]); k = k + 1; }
+                i = j + 1;
+            }
+        } else {
+            prog.out.push(raw);
+            i = i + 1;
+        }
+    }
+    if error != "" { return PipeSsa { ok: false, texto: "", error: error }; }
+    let mut out: String = String::nuevo();
+    i = 0;
+    while i < prog.out.len() {
+        if i > 0 { out.push_str("\n"); }
+        out.push_str(prog.out[i]);
+        i = i + 1;
+    }
+    return PipeSsa { ok: true, texto: out.to_str(), error: "" };
+}
+
+fn pipe_ruta_ext(base: str, nom: str, ext: str) -> str {
+    let mut r: String = String::nuevo();
+    r.push_str(base);
+    r.push_str(nom);
+    r.push_str(ext);
+    return r.to_str();
+}
+
+fn pipe_stage_ssa(rel: str, texto: str) -> PipeSsa {
+    if rel.starts_with("ir/") { return pipe_ssa_texto(texto); }
+    return PipeSsa { ok: true, texto: texto, error: "" };
+}
+
+fn pipe_stage_optimizar(texto: str, efectos_txt: str, pruebas_internas: bool, tiene_ef: bool) -> str {
+    return opt_optimiza_ssa(texto, efectos_txt, true, 6, true, pruebas_internas, tiene_ef);
+}
+
+fn pipe_emitir_diag(cabecera: str, pref: str, ds: &Vec<str>) {
+    pipe_emitir1(cabecera, ef_entero_a_texto(ds.len()));
+    let mut i = 0;
+    while i < ds.len() {
+        pipe_emitir1(pref, ds[i]);
+        i = i + 1;
+    }
+}
+
+fn pipe_emitir_res(cabecera: str, pref: str, r: pas_Res) {
+    let mut h: String = String::nuevo();
+    h.push_str(cabecera);
+    h.push_str(ef_entero_a_texto(r.cambios));
+    h.push_str("|");
+    h.push_str(ef_entero_a_texto(opt_flag_nl(r.texto)));
+    pipe_emitir(h.to_str());
+    pipe_texto(pref, r.texto);
+}
+
+fn pipe_emitir_opcion(cabecera: str, pref: str, texto: str) {
+    pipe_emitir1(cabecera, ef_entero_a_texto(opt_flag_nl(texto)));
+    pipe_texto(pref, texto);
+}
+
+fn pipe_flujo_ef(ruta_fuente: str, ruta_ssa: str, clave: str, optimiza: bool, pruebas_internas: bool) {
+    let fuente = leer_fichero(ruta_fuente);
+    let efe = ef_ef_efectos_fuente_opt(fuente, pruebas_internas);
+    let ssa = leer_fichero(ruta_ssa);
+    pipe_emitir1("FLUJOEF|", clave);
+    let ds = ver_verifica_con_efectos_pruebas(ssa, true, efe, pruebas_internas);
+    pipe_emitir_diag("FVSSAEF|", "V|", &ds);
+    if optimiza {
+        let op = pipe_stage_optimizar(ssa, efe, pruebas_internas, true);
+        pipe_emitir_opcion("FOEF|", "LOPTEF|", op);
+        let d2 = ver_verifica_con_efectos_pruebas(op, true, efe, pruebas_internas);
+        pipe_emitir_diag("FVOPTEF|", "V2E|", &d2);
+    }
+}
+
+fn pipe_cadena() {
+    let txt_ind = leer_fichero("tests/paridad_buffy/_indice_ssa.txt");
+    let lin_ind = ssa_ssa_lineas_texto(txt_ind);
+    let mut ri = 0;
+    while ri < lin_ind.len() {
+        let rel = ssa_recorta(lin_ind[ri]);
+        if rel == "" || rel.starts_with(";") {
+            ri = ri + 1;
+            continue;
+        }
+        let texto_in = leer_fichero(pipe_ruta_ext("tests/paridad_buffy/", rel, ""));
+        pipe_emitir1("FLUJO|", rel);
+        if rel.starts_with("ir/") {
+            let dn_ir = ver_verifica_con_efectos(texto_in, false, "");
+            pipe_emitir_diag("FVIR|", "VIR|", &dn_ir);
+        }
+        let ss = pipe_stage_ssa(rel, texto_in);
+        if !ss.ok {
+            pipe_emitir1("FSSAERR|", ss.error);
+        } else {
+            let ssa_txt = ss.texto;
+            pipe_emitir1("FSSAOK|", ef_entero_a_texto(opt_flag_nl(ssa_txt)));
+            pipe_texto("LSSA|", ssa_txt);
+            let ds = ver_verifica_con_efectos(ssa_txt, true, "");
+            pipe_emitir_diag("FVSSA|", "V|", &ds);
+            let rs = pas_procesa_sccp(ssa_txt);
+            let rc = pas_procesa_cse(ssa_txt);
+            let rr = pas_resumen_ssa(ssa_txt);
+            pipe_emitir_res("FSCCP|", "LSCCP|", rs);
+            pipe_emitir_res("FCSE|", "LCSE|", rc);
+            let mut hr: String = String::nuevo();
+            hr.push_str("FRES|");
+            hr.push_str(ef_entero_a_texto(rr.lineas)); hr.push_str("|");
+            hr.push_str(ef_entero_a_texto(rr.bloques)); hr.push_str("|");
+            hr.push_str(ef_entero_a_texto(rr.phis)); hr.push_str("|");
+            hr.push_str(ef_entero_a_texto(rr.alias)); hr.push_str("|");
+            hr.push_str(ef_entero_a_texto(rr.ramas)); hr.push_str("|");
+            hr.push_str(ef_entero_a_texto(rr.saltos)); hr.push_str("|");
+            hr.push_str(ef_entero_a_texto(rr.funciones)); hr.push_str("|");
+            hr.push_str(ef_entero_a_texto(rr.llamadas));
+            pipe_emitir(hr.to_str());
+            let op = pipe_stage_optimizar(ssa_txt, "", false, false);
+            pipe_emitir_opcion("FOPT|", "LOPT|", op);
+            let d2 = ver_verifica_con_efectos(op, true, "");
+            pipe_emitir_diag("FVEROPT|", "V2|", &d2);
+        }
+        ri = ri + 1;
+    }
+    let txt_ef = leer_fichero("stage1/casos_opt_ef/_indice.txt");
+    let lin_ef = ssa_ssa_lineas_texto(txt_ef);
+    let mut i = 0;
+    while i < lin_ef.len() {
+        let nom = ssa_recorta(lin_ef[i]);
+        if nom != "" && !nom.starts_with(";") {
+            pipe_flujo_ef(
+                pipe_ruta_ext("stage1/casos_opt_ef/", nom, ".gen"),
+                pipe_ruta_ext("stage1/casos_opt_ef/", nom, ".ssa"),
+                pipe_ruta_ext("opt_ef/", nom, ".ssa"), true, false);
+        }
+        i = i + 1;
+    }
+    let txt_v = leer_fichero("stage1/casos_verificador_ef/_indice.txt");
+    let lin_v = ssa_ssa_lineas_texto(txt_v);
+    i = 0;
+    while i < lin_v.len() {
+        let s = ssa_recorta(lin_v[i]);
+        if s != "" && !s.starts_with(";") {
+            let p = s.split("|");
+            if p.len() >= 2 {
+                let caso = ssa_recorta(p[0]);
+                let base = ssa_recorta(p[1]);
+                pipe_flujo_ef(
+                    pipe_ruta_ext("stage1/casos_verificador_ef/", base, ".gen"),
+                    pipe_ruta_ext("stage1/casos_verificador_ef/", caso, ""),
+                    pipe_ruta_ext("verificador_ef/", caso, ""), false, false);
+            }
+        }
+        i = i + 1;
+    }
+    let txt_p = leer_fichero("stage1/casos_opt_pruebas/_indice.txt");
+    let lin_p = ssa_ssa_lineas_texto(txt_p);
+    i = 0;
+    while i < lin_p.len() {
+        let nom = ssa_recorta(lin_p[i]);
+        if nom != "" && !nom.starts_with(";") {
+            pipe_flujo_ef(
+                pipe_ruta_ext("stage1/casos_opt_pruebas/", nom, ".gen"),
+                pipe_ruta_ext("stage1/casos_opt_pruebas/", nom, ".ssa"),
+                pipe_ruta_ext("pruebas_ef/", nom, ".ssa"), true, true);
+        }
+        i = i + 1;
+    }
+}
+
+fn main() -> i32 {
+    pipe_emitir("MODULO|cadena");
+    pipe_cadena();
+    return 0;
+}

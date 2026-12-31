@@ -1,0 +1,5 @@
+module t;
+fn libera() -> void { __rt_memoria_liberar(); }
+fn contador() -> i32 = __rt_memoria_viva()
+fn llama() -> i32 { contador(); return 0; }
+fn main() -> i32 { libera(); return llama(); }

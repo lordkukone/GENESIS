@@ -1,0 +1,7 @@
+// esperado: 0
+module t;
+fn main() -> i32 {
+    let x = 2.5;
+    println("el valor es {} y entero {}", x, 7);
+    return 0;
+}

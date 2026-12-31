@@ -1,0 +1,13 @@
+// esperado: 5
+module t;
+fn main() -> i32 {
+    let a = 7 as f32;
+    let b = a / 2.0;
+    let c = b as i32;
+    let d = a as f64 + 1.0f64;
+    let e = d as i32;
+    if c == 3 && e == 8 {
+        return 5;
+    }
+    return 0;
+}

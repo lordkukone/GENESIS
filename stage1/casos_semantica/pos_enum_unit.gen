@@ -1,0 +1,6 @@
+module t;
+enum Color { Rojo, Verde }
+fn main() -> i32 {
+    let c = Color::Rojo;
+    return 0;
+}

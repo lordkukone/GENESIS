@@ -1,0 +1,1921 @@
+module gen_ssa_piloto;
+
+// Piloto de migracion: gen_cfg.py -> GENESIS.
+// Porta es_etiqueta, es_terminador, construir_cfg, alcanzables,
+// dominadores, idom, fronteras y arbol_dominador sobre el corpus de paridad.
+
+fn es_letra_c(c: str) -> bool {
+    if c.len() != 1 { return false; }
+    mut s: String = String::nuevo();
+    s.push_str("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_");
+    return s.contains(c);
+}
+
+fn es_digito_c(c: str) -> bool {
+    if c.len() != 1 { return false; }
+    mut s: String = String::nuevo();
+    s.push_str("0123456789");
+    return s.contains(c);
+}
+
+fn es_word_c(c: str) -> bool {
+    return es_letra_c(c) || es_digito_c(c);
+}
+
+fn es_espacio_c(c: str) -> bool {
+    mut w: String = String::nuevo();
+    w.push(32);
+    w.push(9);
+    w.push(10);
+    w.push(13);
+    return w.contains(c);
+}
+
+fn recorta(s: str) -> str {
+    mut out: String = String::nuevo();
+    if s.len() == 0 { return out.to_str(); }
+    mut ini = 0;
+    while ini < s.len() && es_espacio_c(s.char_at(ini)) { ini = ini + 1; }
+    mut fin = s.len() - 1;
+    while fin >= ini && es_espacio_c(s.char_at(fin)) { fin = fin - 1; }
+    mut i = ini;
+    while i <= fin {
+        out.push_str(s.char_at(i));
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn trozo(s: str, ini: i32, largo: i32) -> str {
+    mut out: String = String::nuevo();
+    if ini < 0 || largo <= 0 { return out.to_str(); }
+    mut i = ini;
+    let fin = ini + largo;
+    while i < fin && i < s.len() {
+        out.push_str(s.char_at(i));
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn es_nombre_label(s: str) -> bool {
+    if s.len() == 0 { return false; }
+    if s.starts_with(".") {
+        if s.len() < 2 { return false; }
+        mut i = 1;
+        while i < s.len() {
+            if !es_word_c(s.char_at(i)) { return false; }
+            i = i + 1;
+        }
+        return true;
+    }
+    if !es_letra_c(s.char_at(0)) { return false; }
+    mut j = 1;
+    while j < s.len() {
+        if !es_word_c(s.char_at(j)) { return false; }
+        j = j + 1;
+    }
+    return true;
+}
+
+fn es_etiqueta(s: str) -> bool {
+    if s.len() < 2 || !s.ends_with(":") { return false; }
+    return es_nombre_label(trozo(s, 0, s.len() - 1));
+}
+
+fn es_terminador(s: str) -> bool {
+    if s.starts_with("jump ") {
+        let dest = trozo(s, 5, s.len() - 5);
+        return dest.starts_with(".") && es_nombre_label(dest);
+    }
+    if s.starts_with("brfalse ") {
+        let p = s.index_of(",");
+        if p <= 8 { return false; }
+        let dest = recorta(trozo(s, p + 1, s.len() - p - 1));
+        return dest.starts_with(".") && es_nombre_label(dest);
+    }
+    if s == "ret" || s.starts_with("ret ") { return true; }
+    if s == "panic" || s.starts_with("panic ") { return true; }
+    return false;
+}
+
+fn digito_texto(d: i32) -> str {
+    mut s: String = String::nuevo();
+    s.push_str("0123456789");
+    return s.char_at(d);
+}
+
+fn entero_a_texto(v: i32) -> str {
+    mut out: String = String::nuevo();
+    mut neg = false;
+    mut x = v;
+    if x < 0 { neg = true; x = -x; }
+    mut digs: Vec<str> = Vec<str>::nuevo();
+    if x == 0 { digs.push("0"); }
+    while x > 0 { digs.push(digito_texto(x % 10)); x = x / 10; }
+    if neg { out.push_str("-"); }
+    mut i = digs.len() - 1;
+    while i >= 0 { out.push_str(digs[i]); i = i - 1; }
+    return out.to_str();
+}
+
+fn csv_patron(tok: str) -> str {
+    mut s: String = String::nuevo();
+    s.push_str(",");
+    s.push_str(tok);
+    s.push_str(",");
+    return s.to_str();
+}
+
+fn csv_anade(csv: str, tok: str) -> str {
+    if csv == "" { return csv_patron(tok); }
+    if csv.index_of(csv_patron(tok)) >= 0 { return csv; }
+    mut s: String = String::nuevo();
+    s.push_str(csv);
+    s.push_str(tok);
+    s.push_str(",");
+    return s.to_str();
+}
+
+fn csv_sin_bordes(csv: str) -> str {
+    if csv.len() < 2 { return ""; }
+    return trozo(csv, 1, csv.len() - 2);
+}
+
+fn tokens_csv(csv: str) -> Vec<str> {
+    mut res: Vec<str> = Vec<str>::nuevo();
+    let s = csv_sin_bordes(csv);
+    if s == "" { return res; }
+    let partes = s.split(",");
+    mut i = 0;
+    while i < partes.len() {
+        if partes[i] != "" { res.push(partes[i]); }
+        i = i + 1;
+    }
+    return res;
+}
+
+fn busca_bloque(nombres: &Vec<str>, nombre: str) -> i32 {
+    mut i = 0;
+    while i < nombres.len() {
+        if nombres[i] == nombre { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn lista_contiene(lista: &Vec<str>, tok: str) -> bool {
+    mut i = 0;
+    while i < lista.len() {
+        if lista[i] == tok { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn nombre_archivo(ruta: str) -> str {
+    let partes = ruta.split("/");
+    return partes[partes.len() - 1];
+}
+
+fn emitir(s: str) {
+    mut z: String = String::nuevo();
+    z.push_str(s);
+    println("{}", z.to_str());
+}
+
+fn emitir1(pref: str, a: str) {
+    mut z: String = String::nuevo();
+    z.push_str(pref);
+    z.push_str(a);
+    emitir(z.to_str());
+}
+
+fn emitir2(pref: str, a: str, b: str) {
+    mut z: String = String::nuevo();
+    z.push_str(pref);
+    z.push_str(a);
+    z.push_str("|");
+    z.push_str(b);
+    emitir(z.to_str());
+}
+
+// ======== GEN_SSA EN GENESIS ========
+
+fn ssa_comilla() -> str {
+    let mut s: String = String::nuevo();
+    s.push(34);
+    return s.to_str();
+}
+
+struct Prog {
+    st_nom: Vec<str>, st_campos: Vec<str>,
+    funciones: Vec<str>,
+    out: Vec<str>
+}
+
+struct F {
+    header: str,
+    params_nom: Vec<str>, params_tipo: Vec<str>,
+    lineas: Vec<str>,
+    bnom: Vec<str>, bini: Vec<i32>, bfin: Vec<i32>,
+    bpred: Vec<str>, bsucc: Vec<str>,
+    reach: Vec<i32>, idom: Vec<i32>, df: Vec<str>, hijos: Vec<str>,
+    eidx: i32,
+    slot_nom: Vec<str>, slot_tipo: Vec<str>, slot_defs: Vec<str>,
+    phis_blk: Vec<i32>, phis_dest: Vec<str>, phis_tipo: Vec<str>,
+    phis_slot: Vec<str>, phis_ent: Vec<str>,
+    firma_nom: Vec<str>, firma_sig: Vec<str>,
+    max_t: i32,
+    tipos_nom: Vec<str>, tipos_tipo: Vec<str>,
+    ceros_slot: Vec<str>, ceros_val: Vec<str>,
+    zeros_lineas: Vec<str>,
+    firmas_gen_nom: Vec<str>, firmas_gen_sig: Vec<str>,
+    stack_slot: Vec<str>, stack_val: Vec<str>,
+    sub_key: Vec<str>, sub_val: Vec<str>,
+    undo_key: Vec<str>, undo_val: Vec<str>,
+    emit_blk: Vec<i32>, emit_txt: Vec<str>,
+    st_nom: Vec<str>, st_campos: Vec<str>,
+    funciones: Vec<str>
+}
+
+fn ssa_bloque_idx(c: &mut F, nombre: str) -> i32 {
+    let mut i = 0;
+    while i < c.bnom.len() {
+        if c.bnom[i] == nombre { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+fn ssa_en_structs(c: &mut F, tok: str) -> bool {
+    let mut i = 0;
+    while i < c.st_nom.len() {
+        if c.st_nom[i] == tok { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+fn ssa_en_params(c: &mut F, tok: str) -> bool {
+    let mut i = 0;
+    while i < c.params_nom.len() {
+        if c.params_nom[i] == tok { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+fn ssa_en_funciones(c: &mut F, tok: str) -> bool {
+    let mut i = 0;
+    while i < c.funciones.len() {
+        if c.funciones[i] == tok { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ssa_nuevo_f() -> F {
+    return F {
+        header: "",
+        params_nom: Vec<str>::nuevo(), params_tipo: Vec<str>::nuevo(),
+        lineas: Vec<str>::nuevo(),
+        bnom: Vec<str>::nuevo(), bini: Vec<i32>::nuevo(), bfin: Vec<i32>::nuevo(),
+        bpred: Vec<str>::nuevo(), bsucc: Vec<str>::nuevo(),
+        reach: Vec<i32>::nuevo(), idom: Vec<i32>::nuevo(),
+        df: Vec<str>::nuevo(), hijos: Vec<str>::nuevo(),
+        eidx: -1,
+        slot_nom: Vec<str>::nuevo(), slot_tipo: Vec<str>::nuevo(), slot_defs: Vec<str>::nuevo(),
+        phis_blk: Vec<i32>::nuevo(), phis_dest: Vec<str>::nuevo(),
+        phis_tipo: Vec<str>::nuevo(), phis_slot: Vec<str>::nuevo(), phis_ent: Vec<str>::nuevo(),
+        firma_nom: Vec<str>::nuevo(), firma_sig: Vec<str>::nuevo(),
+        max_t: 0,
+        tipos_nom: Vec<str>::nuevo(), tipos_tipo: Vec<str>::nuevo(),
+        ceros_slot: Vec<str>::nuevo(), ceros_val: Vec<str>::nuevo(),
+        zeros_lineas: Vec<str>::nuevo(),
+        firmas_gen_nom: Vec<str>::nuevo(), firmas_gen_sig: Vec<str>::nuevo(),
+        stack_slot: Vec<str>::nuevo(), stack_val: Vec<str>::nuevo(),
+        sub_key: Vec<str>::nuevo(), sub_val: Vec<str>::nuevo(),
+        undo_key: Vec<str>::nuevo(), undo_val: Vec<str>::nuevo(),
+        emit_blk: Vec<i32>::nuevo(), emit_txt: Vec<str>::nuevo(),
+        st_nom: Vec<str>::nuevo(), st_campos: Vec<str>::nuevo(),
+        funciones: Vec<str>::nuevo()
+    };
+}
+
+fn ssa_es_word(s: str) -> bool {
+    if s.len() == 0 { return false; }
+    let mut i = 0;
+    while i < s.len() {
+        if !es_word_c(s.char_at(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn ssa_es_digitos(s: str) -> bool {
+    if s.len() == 0 { return false; }
+    let mut i = 0;
+    while i < s.len() {
+        if !es_digito_c(s.char_at(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn ssa_es_tvar(s: str) -> bool {
+    if s.len() < 3 || !s.starts_with("%t") { return false; }
+    return ssa_es_digitos(trozo(s, 2, s.len() - 2));
+}
+
+fn ssa_es_t_digitos(s: str) -> bool {
+    if s.len() < 2 { return false; }
+    if s.char_at(0) != "t" { return false; }
+    return ssa_es_digitos(trozo(s, 1, s.len() - 1));
+}
+
+fn ssa_digito_val(ch: str) -> i32 {
+    let mut digs: String = String::nuevo();
+    digs.push_str("0123456789");
+    return digs.index_of(ch);
+}
+
+fn ssa_entero_txt(s: str) -> i32 {
+    let mut v = 0;
+    let mut i = 0;
+    while i < s.len() {
+        let d = ssa_digito_val(s.char_at(i));
+        if d >= 0 { v = v * 10 + d; }
+        i = i + 1;
+    }
+    return v;
+}
+
+fn ssa_max_t_linea(s: str, actual: i32) -> i32 {
+    let mut maxv = actual;
+    let mut i = 0;
+    let n = s.len();
+    while i < n {
+        let ch = s.char_at(i);
+        if ch == ssa_comilla() {
+            i = i + 1;
+            while i < n {
+                if s.char_at(i) == ssa_comilla() { i = i + 1; break; }
+                i = i + 1;
+            }
+        } else if ch == "%" && i + 1 < n && s.char_at(i + 1) == "t" {
+            let mut j = i + 2;
+            let mut num = 0;
+            let mut hay = false;
+            while j < n && es_digito_c(s.char_at(j)) {
+                num = num * 10 + ssa_digito_val(s.char_at(j));
+                j = j + 1;
+                hay = true;
+            }
+            if hay {
+                if num > maxv { maxv = num; }
+                i = j;
+            } else {
+                i = i + 1;
+            }
+        } else {
+            i = i + 1;
+        }
+    }
+    return maxv;
+}
+
+fn ssa_parse_slot(s: str) -> str {
+    if s.starts_with("slot array ") {
+        let rest = trozo(s, 11, s.len() - 11);
+        let ab = rest.index_of("[");
+        let cb = rest.index_of("]");
+        if ab <= 0 || cb <= ab + 1 { return ""; }
+        let elem = recorta(trozo(rest, 0, ab));
+        let ntxt = recorta(trozo(rest, ab + 1, cb - ab - 1));
+        let despues = rest;
+        let pc = despues.index_of(" %");
+        if pc < 0 { return ""; }
+        let nom = recorta(trozo(despues, pc + 2, despues.len() - pc - 2));
+        if !ssa_es_word(elem) || !ssa_es_digitos(ntxt) || !ssa_es_word(nom) { return ""; }
+        let mut out: String = String::nuevo();
+        out.push_str("A|"); out.push_str(nom); out.push_str("|");
+        out.push_str(elem); out.push_str("|"); out.push_str(ntxt);
+        return out.to_str();
+    }
+    if s.starts_with("slot ") {
+        let rest = trozo(s, 5, s.len() - 5);
+        let pc = rest.index_of(" %");
+        if pc <= 0 { return ""; }
+        let tipo = recorta(trozo(rest, 0, pc));
+        let nom = recorta(trozo(rest, pc + 2, rest.len() - pc - 2));
+        if !ssa_es_word(tipo) || !ssa_es_word(nom) { return ""; }
+        let mut out: String = String::nuevo();
+        out.push_str("S|"); out.push_str(nom); out.push_str("|"); out.push_str(tipo);
+        return out.to_str();
+    }
+    return "";
+}
+
+fn ssa_parse_store(s: str) -> str {
+    if !s.starts_with("store %") { return ""; }
+    let rest = trozo(s, 7, s.len() - 7);
+    let cp = rest.index_of(",");
+    if cp <= 0 { return ""; }
+    let slot = recorta(trozo(rest, 0, cp));
+    let val = recorta(trozo(rest, cp + 1, rest.len() - cp - 1));
+    if !ssa_es_word(slot) || val == "" { return ""; }
+    return slot + "|" + val;
+}
+
+fn ssa_parse_load(s: str) -> str {
+    if !s.starts_with("%t") { return ""; }
+    let p = s.index_of(" = load %");
+    if p <= 2 { return ""; }
+    let dest = recorta(trozo(s, 0, p));
+    let base = recorta(trozo(s, p + 9, s.len() - p - 9));
+    if !ssa_es_tvar(dest) || !ssa_es_word(base) { return ""; }
+    return dest + "|" + base;
+}
+
+fn ssa_parse_setfield(s: str) -> str {
+    let mut t = s;
+    let mut dest = "";
+    if t.starts_with("%t") {
+        let p = t.index_of(" = ");
+        if p < 0 { return ""; }
+        dest = trozo(t, 0, p);
+        t = trozo(t, p + 3, t.len() - p - 3);
+        if !ssa_es_tvar(dest) { return ""; }
+    }
+    if !t.starts_with("setfield ") { return ""; }
+    let rest = trozo(t, 9, t.len() - 9);
+    let c1 = rest.index_of(",");
+    if c1 <= 0 { return ""; }
+    let mut c2b = -1;
+    let mut scan = c1 + 1;
+    while scan < rest.len() {
+        if rest.char_at(scan) == "," { c2b = scan; break; }
+        scan = scan + 1;
+    }
+    if c2b < 0 { return ""; }
+    let mut base = recorta(trozo(rest, 0, c1));
+    let campo = recorta(trozo(rest, c1 + 1, c2b - c1 - 1));
+    let val = recorta(trozo(rest, c2b + 1, rest.len() - c2b - 1));
+    if base.starts_with("%") { base = trozo(base, 1, base.len() - 1); } else { return ""; }
+    if !ssa_es_word(base) || !ssa_es_word(campo) || val == "" { return ""; }
+    return dest + "|" + base + "|" + campo + "|" + val;
+}
+
+fn ssa_parse_setindex(s: str) -> str {
+    let mut t = s;
+    let mut dest = "";
+    if t.starts_with("%t") {
+        let p = t.index_of(" = ");
+        if p < 0 { return ""; }
+        dest = trozo(t, 0, p);
+        t = trozo(t, p + 3, t.len() - p - 3);
+        if !ssa_es_tvar(dest) { return ""; }
+    }
+    if !t.starts_with("setindex ") { return ""; }
+    let rest = trozo(t, 9, t.len() - 9);
+    let c1 = rest.index_of(",");
+    if c1 <= 0 { return ""; }
+    let mut c2b = -1;
+    let mut scan = c1 + 1;
+    while scan < rest.len() {
+        if rest.char_at(scan) == "," { c2b = scan; break; }
+        scan = scan + 1;
+    }
+    if c2b < 0 { return ""; }
+    let mut base = recorta(trozo(rest, 0, c1));
+    let idx = recorta(trozo(rest, c1 + 1, c2b - c1 - 1));
+    let val = recorta(trozo(rest, c2b + 1, rest.len() - c2b - 1));
+    if base.starts_with("%") { base = trozo(base, 1, base.len() - 1); } else { return ""; }
+    if !ssa_es_word(base) || idx == "" || val == "" { return ""; }
+    return dest + "|" + base + "|" + idx + "|" + val;
+}
+
+fn ssa_parse_getfield(s: str) -> str {
+    if !s.starts_with("%t") { return ""; }
+    let p = s.index_of(" = getfield %");
+    if p <= 2 { return ""; }
+    let dest = recorta(trozo(s, 0, p));
+    let rest = recorta(trozo(s, p + 13, s.len() - p - 13));
+    let cp = rest.index_of(",");
+    if cp <= 0 { return ""; }
+    let base = recorta(trozo(rest, 0, cp));
+    let campo = recorta(trozo(rest, cp + 1, rest.len() - cp - 1));
+    if !ssa_es_tvar(dest) || !ssa_es_word(base) || !ssa_es_word(campo) { return ""; }
+    return dest + "|" + base + "|" + campo;
+}
+
+fn ssa_parse_getindex(s: str) -> str {
+    if !s.starts_with("%t") { return ""; }
+    let p = s.index_of(" = getindex %");
+    if p <= 2 { return ""; }
+    let dest = recorta(trozo(s, 0, p));
+    let rest = recorta(trozo(s, p + 13, s.len() - p - 13));
+    let cp = rest.index_of(",");
+    if cp <= 0 { return ""; }
+    let base = recorta(trozo(rest, 0, cp));
+    let idx = recorta(trozo(rest, cp + 1, rest.len() - cp - 1));
+    if !ssa_es_tvar(dest) || !ssa_es_word(base) || idx == "" { return ""; }
+    return dest + "|" + base + "|" + idx;
+}
+
+fn ssa_parse_call(s: str) -> str {
+    let mut t = s;
+    let mut dest = "";
+    if t.starts_with("%t") {
+        let p = t.index_of(" = ");
+        if p < 0 { return ""; }
+        dest = trozo(t, 0, p);
+        t = trozo(t, p + 3, t.len() - p - 3);
+        if !ssa_es_tvar(dest) { return ""; }
+    }
+    if !t.starts_with("call ") || !t.ends_with(")") { return ""; }
+    let ab = t.index_of("(");
+    if ab <= 5 { return ""; }
+    let target = recorta(trozo(t, 5, ab - 5));
+    let args = trozo(t, ab + 1, t.len() - ab - 2);
+    if !ssa_es_word(target) { return ""; }
+    return dest + "|" + target + "|" + args;
+}
+
+fn ssa_parse_header(c: &mut F) {
+    let h = recorta(c.header);
+    if !h.starts_with("fn ") { return; }
+    let ab = h.index_of("(");
+    let cb = h.index_of(")");
+    if ab < 0 || cb <= ab { return; }
+    let ptxt = recorta(trozo(h, ab + 1, cb - ab - 1));
+    if ptxt == "" { return; }
+    let partes = ptxt.split(",");
+    let mut i = 0;
+    while i < partes.len() {
+        let p = recorta(partes[i]);
+        let cp = p.index_of(":");
+        if cp >= 0 {
+            let pn = recorta(trozo(p, 0, cp));
+            let pt = recorta(trozo(p, cp + 1, p.len() - cp - 1));
+            c.params_nom.push(pn);
+            c.params_tipo.push(pt);
+        }
+        i = i + 1;
+    }
+}
+
+fn ssa_cfg(c: &mut F) -> str {
+    let n = c.lineas.len();
+    if n == 0 { c.eidx = -1; return ""; }
+    let mut lid: Vec<i32> = Vec<i32>::nuevo();
+    let mut z = 0;
+    while z < n { lid.push(0); z = z + 1; }
+    lid.set(0, 1);
+    let mut i = 0;
+    while i < n {
+        if es_etiqueta(c.lineas[i]) { lid.set(i, 1); }
+        if es_terminador(c.lineas[i]) && i + 1 < n { lid.set(i + 1, 1); }
+        i = i + 1;
+    }
+    let mut leaders: Vec<i32> = Vec<i32>::nuevo();
+    i = 0;
+    while i < n {
+        if lid[i] == 1 { leaders.push(i); }
+        i = i + 1;
+    }
+    let nb0 = leaders.len();
+    let mut usados: Vec<str> = Vec<str>::nuevo();
+    let mut bi = 0;
+    while bi < nb0 {
+        let ini = leaders[bi];
+        let fin = if bi + 1 < nb0 { leaders[bi + 1] } else { n };
+        if ini < fin && es_etiqueta(c.lineas[ini]) {
+            let ln = c.lineas[ini];
+            let nm = trozo(ln, 0, ln.len() - 1);
+            if lista_contiene(&usados, nm) {
+                let mut e: String = String::nuevo();
+                e.push_str("etiqueta duplicada: "); e.push_str(nm);
+                return e.to_str();
+            }
+            usados.push(nm);
+            c.bnom.push(nm);
+            c.bini.push(ini + 1);
+            c.bfin.push(fin);
+        } else if ini == 0 {
+            usados.push("entry");
+            c.bnom.push("entry");
+            c.bini.push(ini);
+            c.bfin.push(fin);
+        } else {
+            c.bnom.push("");
+            c.bini.push(ini);
+            c.bfin.push(fin);
+        }
+        bi = bi + 1;
+    }
+    let nb = c.bnom.len();
+    let mut cont = 0;
+    bi = 0;
+    while bi < nb {
+        if c.bnom[bi] == "" {
+            let mut hecha = false;
+            while !hecha {
+                cont = cont + 1;
+                let mut cand: String = String::nuevo();
+                cand.push_str(".B"); cand.push_str(entero_a_texto(cont));
+                let cs = cand.to_str();
+                if !lista_contiene(&usados, cs) {
+                    c.bnom.set(bi, cs);
+                    usados.push(cs);
+                    hecha = true;
+                }
+            }
+        }
+        bi = bi + 1;
+    }
+    // Sucesores.
+    bi = 0;
+    while bi < nb {
+        let ini_l = c.bini[bi];
+        let fin = c.bfin[bi];
+        let mut scsv = "";
+        if ini_l >= fin {
+            if bi + 1 < nb { scsv = csv_anade(scsv, c.bnom[bi + 1]); }
+        } else {
+            let mut j = ini_l;
+            let mut term = "";
+            let mut hay = false;
+            while j < fin && !hay {
+                let lj = c.lineas[j];
+                if es_terminador(lj) { term = lj; hay = true; }
+                j = j + 1;
+            }
+            if hay {
+                if term.starts_with("jump ") {
+                    let dest = recorta(trozo(term, 5, term.len() - 5));
+                    scsv = csv_anade(scsv, dest);
+                } else if term.starts_with("brfalse ") {
+                    let cp = term.index_of(",");
+                    let dest = recorta(trozo(term, cp + 1, term.len() - cp - 1));
+                    scsv = csv_anade(scsv, dest);
+                    if bi + 1 < nb {
+                        if c.bnom[bi + 1] != dest { scsv = csv_anade(scsv, c.bnom[bi + 1]); }
+                    }
+                }
+            } else if bi + 1 < nb {
+                scsv = csv_anade(scsv, c.bnom[bi + 1]);
+            }
+        }
+        c.bsucc.push(scsv);
+        bi = bi + 1;
+    }
+    // Predecesores.
+    bi = 0;
+    while bi < nb { c.bpred.push(""); bi = bi + 1; }
+    bi = 0;
+    while bi < nb {
+        let toks = tokens_csv(c.bsucc[bi]);
+        let mut ti = 0;
+        while ti < toks.len() {
+            let dst = ssa_bloque_idx(c, toks[ti]);
+            if dst >= 0 {
+                let oldp = c.bpred[dst];
+                let bnbi = c.bnom[bi];
+                let pnew = csv_anade(oldp, bnbi);
+                c.bpred.set(dst, pnew);
+            }
+            ti = ti + 1;
+        }
+        bi = bi + 1;
+    }
+    let mut entrada = "";
+    if nb > 0 {
+        entrada = c.bnom[0];
+        if ssa_bloque_idx(c, "entry") >= 0 { entrada = "entry"; }
+    }
+    let eidx = ssa_bloque_idx(c, entrada);
+    c.eidx = eidx;
+    // Alcanzables.
+    bi = 0;
+    while bi < nb { c.reach.push(0); bi = bi + 1; }
+    if eidx >= 0 {
+        c.reach.set(eidx, 1);
+        let mut pila: Vec<i32> = Vec<i32>::nuevo();
+        pila.push(eidx);
+        while pila.len() > 0 {
+            let cur = pila[pila.len() - 1];
+            pila.pop();
+            let toks = tokens_csv(c.bsucc[cur]);
+            let mut ti = 0;
+            while ti < toks.len() {
+                let si = ssa_bloque_idx(c, toks[ti]);
+                if si >= 0 && c.reach[si] == 0 {
+                    c.reach.set(si, 1);
+                    pila.push(si);
+                }
+                ti = ti + 1;
+            }
+        }
+    }
+    // Dominadores.
+    let mut dom: Vec<i32> = Vec<i32>::nuevo();
+    let mut q = 0;
+    let lim = nb * nb;
+    while q < lim { dom.push(0); q = q + 1; }
+    if eidx >= 0 && c.reach[eidx] == 1 {
+        bi = 0;
+        while bi < nb {
+            if c.reach[bi] == 1 {
+                let base = bi * nb;
+                let mut cc = 0;
+                while cc < nb {
+                    if c.reach[cc] == 1 { dom.set(base + cc, 1); }
+                    cc = cc + 1;
+                }
+            }
+            bi = bi + 1;
+        }
+        let ebase = eidx * nb;
+        let mut c0 = 0;
+        while c0 < nb { dom.set(ebase + c0, 0); c0 = c0 + 1; }
+        dom.set(ebase + eidx, 1);
+        let mut cambio = true;
+        while cambio {
+            cambio = false;
+            let mut b1 = 0;
+            while b1 < nb {
+                if c.reach[b1] == 1 && b1 != eidx {
+                    let ptoks = tokens_csv(c.bpred[b1]);
+                    let mut tmp: Vec<i32> = Vec<i32>::nuevo();
+                    let mut c1 = 0;
+                    while c1 < nb { tmp.push(0); c1 = c1 + 1; }
+                    let mut hayp = false;
+                    let mut pi = 0;
+                    while pi < ptoks.len() {
+                        let pidx = ssa_bloque_idx(c, ptoks[pi]);
+                        if pidx >= 0 && c.reach[pidx] == 1 {
+                            if !hayp {
+                                let pbase = pidx * nb;
+                                let mut x = 0;
+                                while x < nb { tmp.set(x, dom[pbase + x]); x = x + 1; }
+                                hayp = true;
+                            } else {
+                                let pbase2 = pidx * nb;
+                                let mut x2 = 0;
+                                while x2 < nb {
+                                    if dom[pbase2 + x2] == 0 { tmp.set(x2, 0); }
+                                    x2 = x2 + 1;
+                                }
+                            }
+                        }
+                        pi = pi + 1;
+                    }
+                    if !hayp {
+                        let mut x3 = 0;
+                        while x3 < nb { tmp.set(x3, 0); x3 = x3 + 1; }
+                    }
+                    tmp.set(b1, 1);
+                    let bbase = b1 * nb;
+                    let mut diff = false;
+                    let mut x4 = 0;
+                    while x4 < nb {
+                        if dom[bbase + x4] != tmp[x4] { diff = true; }
+                        x4 = x4 + 1;
+                    }
+                    if diff {
+                        let mut x5 = 0;
+                        while x5 < nb {
+                            dom.set(bbase + x5, tmp[x5]);
+                            x5 = x5 + 1;
+                        }
+                        cambio = true;
+                    }
+                }
+                b1 = b1 + 1;
+            }
+        }
+    }
+    // idom.
+    bi = 0;
+    while bi < nb { c.idom.push(-2); bi = bi + 1; }
+    if eidx >= 0 && c.reach[eidx] == 1 {
+        bi = 0;
+        while bi < nb {
+            if c.reach[bi] == 1 {
+                if bi == eidx {
+                    c.idom.set(bi, -1);
+                } else {
+                    let mut best = -1;
+                    let mut bestlen = -1;
+                    let bbase = bi * nb;
+                    let mut x = 0;
+                    while x < nb {
+                        if x != bi && dom[bbase + x] == 1 {
+                            let xbase = x * nb;
+                            let mut cnt = 0;
+                            let mut y = 0;
+                            while y < nb {
+                                if dom[xbase + y] == 1 { cnt = cnt + 1; }
+                                y = y + 1;
+                            }
+                            if cnt > bestlen { bestlen = cnt; best = x; }
+                        }
+                        x = x + 1;
+                    }
+                    c.idom.set(bi, best);
+                }
+            }
+            bi = bi + 1;
+        }
+    }
+    // Fronteras de dominancia.
+    bi = 0;
+    while bi < nb { c.df.push(""); bi = bi + 1; }
+    if eidx >= 0 && c.reach[eidx] == 1 {
+        let mut b2 = 0;
+        while b2 < nb {
+            if c.reach[b2] == 1 {
+                let ptoks = tokens_csv(c.bpred[b2]);
+                let mut np = 0;
+                let mut pi = 0;
+                while pi < ptoks.len() {
+                    let pidx = ssa_bloque_idx(c, ptoks[pi]);
+                    if pidx >= 0 && c.reach[pidx] == 1 { np = np + 1; }
+                    pi = pi + 1;
+                }
+                if np >= 2 && c.idom[b2] >= 0 {
+                    pi = 0;
+                    while pi < ptoks.len() {
+                        let pidx = ssa_bloque_idx(c, ptoks[pi]);
+                        if pidx >= 0 && c.reach[pidx] == 1 {
+                            let mut runner = pidx;
+                            while runner >= 0 && runner != c.idom[b2] {
+                                let olddf = c.df[runner];
+                                let bn2 = c.bnom[b2];
+                                let nuevo = csv_anade(olddf, bn2);
+                                c.df.set(runner, nuevo);
+                                runner = c.idom[runner];
+                            }
+                        }
+                        pi = pi + 1;
+                    }
+                }
+            }
+            b2 = b2 + 1;
+        }
+    }
+    // Arbol dominador.
+    bi = 0;
+    while bi < nb { c.hijos.push(""); bi = bi + 1; }
+    if eidx >= 0 && c.reach[eidx] == 1 {
+        let mut b3 = 0;
+        while b3 < nb {
+            if c.reach[b3] == 1 && c.idom[b3] >= 0 {
+                let p = c.idom[b3];
+                let oldh = c.hijos[p];
+                let bn3 = c.bnom[b3];
+                let nuevo = csv_anade(oldh, bn3);
+                c.hijos.set(p, nuevo);
+            }
+            b3 = b3 + 1;
+        }
+    }
+    return "";
+}
+
+fn ssa_slot_idx(c: &mut F, nombre: str) -> i32 {
+    let mut i = 0;
+    while i < c.slot_nom.len() {
+        if c.slot_nom[i] == nombre { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn ssa_parse_slots(c: &mut F) {
+    let mut i = 0;
+    while i < c.lineas.len() {
+        let ps = ssa_parse_slot(c.lineas[i]);
+        if ps != "" {
+            let p = ps.split("|");
+            if p[0] == "A" {
+                let mut tipo: String = String::nuevo();
+                tipo.push_str("array__"); tipo.push_str(p[2]); tipo.push_str("__"); tipo.push_str(p[3]);
+                c.slot_nom.push(p[1]);
+                c.slot_tipo.push(tipo.to_str());
+                c.slot_defs.push("");
+            } else {
+                c.slot_nom.push(p[1]);
+                c.slot_tipo.push(p[2]);
+                c.slot_defs.push("");
+            }
+        }
+        i = i + 1;
+    }
+    let mut j = 0;
+    while j < c.slot_nom.len() { c.slot_defs.set(j, ""); j = j + 1; }
+}
+
+fn ssa_firma_get(c: &mut F, nombre: str) -> str {
+    let mut i = 0;
+    while i < c.firma_nom.len() {
+        if c.firma_nom[i] == nombre { return c.firma_sig[i]; }
+        i = i + 1;
+    }
+    return "";
+}
+
+fn ssa_parse_firmas(c: &mut F) {
+    let mut i = 0;
+    while i < c.lineas.len() {
+        let s = c.lineas[i];
+        if s.starts_with("firma_fn ") {
+            let col = s.index_of(":");
+            if col >= 9 {
+                let nom = recorta(trozo(s, 9, col - 9));
+                let sig = recorta(trozo(s, col + 1, s.len() - col - 1));
+                if nom != "" && sig != "" {
+                    c.firma_nom.push(nom);
+                    c.firma_sig.push(sig);
+                }
+            }
+        }
+        i = i + 1;
+    }
+}
+
+fn ssa_base_mutada(s: str) -> str {
+    let mut t = s;
+    if t.starts_with("%t") {
+        let p = t.index_of(" = ");
+        if p < 0 { return ""; }
+        t = trozo(t, p + 3, t.len() - p - 3);
+    }
+    if t.starts_with("setfield ") {
+        let rest = trozo(t, 9, t.len() - 9);
+        if !rest.starts_with("%") { return ""; }
+        let c1 = rest.index_of(",");
+        if c1 < 0 { return ""; }
+        let base = recorta(trozo(rest, 1, c1 - 1));
+        if ssa_es_word(base) { return base; }
+        return "";
+    }
+    if t.starts_with("setindex ") {
+        let rest = trozo(t, 9, t.len() - 9);
+        if !rest.starts_with("%") { return ""; }
+        let c1 = rest.index_of(",");
+        if c1 < 0 { return ""; }
+        let base = recorta(trozo(rest, 1, c1 - 1));
+        if ssa_es_word(base) { return base; }
+        return "";
+    }
+    return "";
+}
+
+fn ssa_def_blocks(c: &mut F) {
+    let nb = c.bnom.len();
+    let mut bi = 0;
+    while bi < nb {
+        let mut j = c.bini[bi];
+        while j < c.bfin[bi] {
+            let s = c.lineas[j];
+            let mut bn = "";
+            let st = ssa_parse_store(s);
+            if st != "" {
+                let partes = st.split("|");
+                bn = partes[0];
+            } else {
+                bn = ssa_base_mutada(s);
+            }
+            if bn != "" {
+                let si = ssa_slot_idx(c, bn);
+                if si >= 0 {
+                    let olds = c.slot_defs[si];
+                    let bnbi2 = c.bnom[bi];
+                    let nuevo = csv_anade(olds, bnbi2);
+                    c.slot_defs.set(si, nuevo);
+                }
+            }
+            j = j + 1;
+        }
+        bi = bi + 1;
+    }
+}
+
+fn ssa_nuevo_temp(c: &mut F) -> str {
+    c.max_t = c.max_t + 1;
+    let mut s: String = String::nuevo();
+    s.push_str("%t"); s.push_str(entero_a_texto(c.max_t));
+    return s.to_str();
+}
+
+fn ssa_tipo_val_get(c: &mut F, nombre: str) -> str {
+    let mut i = 0;
+    while i < c.tipos_nom.len() {
+        if c.tipos_nom[i] == nombre { return c.tipos_tipo[i]; }
+        i = i + 1;
+    }
+    return "";
+}
+
+fn ssa_tipo_val_set(c: &mut F, nombre: str, tipo: str) {
+    let mut i = 0;
+    while i < c.tipos_nom.len() {
+        if c.tipos_nom[i] == nombre {
+            c.tipos_tipo.set(i, tipo);
+            return;
+        }
+        i = i + 1;
+    }
+    c.tipos_nom.push(nombre);
+    c.tipos_tipo.push(tipo);
+}
+
+fn ssa_info_array(tipo: str) -> bool {
+    if !tipo.starts_with("array__") { return false; }
+    let resto = trozo(tipo, 7, tipo.len() - 7);
+    let p = resto.index_of("__");
+    if p <= 0 { return false; }
+    // buscar el ultimo __
+    let mut ult = -1;
+    let mut i = 0;
+    while i + 1 < resto.len() {
+        if resto.char_at(i) == "_" && resto.char_at(i + 1) == "_" { ult = i; }
+        i = i + 1;
+    }
+    if ult <= 0 || ult + 2 >= resto.len() { return false; }
+    let elem = trozo(resto, 0, ult);
+    let n = trozo(resto, ult + 2, resto.len() - ult - 2);
+    return elem != "" && ssa_es_digitos(n);
+}
+
+fn ssa_tipo_elem(tipo: str) -> str {
+    if !tipo.starts_with("array__") { return "i32"; }
+    let resto = trozo(tipo, 7, tipo.len() - 7);
+    let mut ult = -1;
+    let mut i = 0;
+    while i + 1 < resto.len() {
+        if resto.char_at(i) == "_" && resto.char_at(i + 1) == "_" { ult = i; }
+        i = i + 1;
+    }
+    if ult <= 0 || ult + 2 >= resto.len() { return "i32"; }
+    let n = trozo(resto, ult + 2, resto.len() - ult - 2);
+    if !ssa_es_digitos(n) { return "i32"; }
+    return trozo(resto, 0, ult);
+}
+
+fn ssa_es_agregado(c: &mut F, tipo: str) -> bool {
+    if tipo == "" { return false; }
+    if ssa_en_structs(c, tipo) { return true; }
+    return ssa_info_array(tipo);
+}
+
+fn ssa_tipo_campo(c: &mut F, tbase: str, campo: str) -> str {
+    let mut i = 0;
+    while i < c.st_nom.len() {
+        if c.st_nom[i] == tbase {
+            let partes = c.st_campos[i].split(";");
+            let mut j = 0;
+            while j < partes.len() {
+                let p = partes[j].index_of(":");
+                if p >= 0 {
+                    if trozo(partes[j], 0, p) == campo {
+                        return trozo(partes[j], p + 1, partes[j].len() - p - 1);
+                    }
+                }
+                j = j + 1;
+            }
+            return "i32";
+        }
+        i = i + 1;
+    }
+    return "i32";
+}
+
+fn ssa_valor_cero(tipo: str) -> str {
+    if tipo == "f32" || tipo == "f64" { return "0.0"; }
+    if tipo == "str" { return "null"; }
+    if tipo == "bool" { return "false"; }
+    if tipo.starts_with("ref__") { return "null"; }
+    return "0";
+}
+
+fn ssa_stack_push(c: &mut F, slot: str, val: str) {
+    c.stack_slot.push(slot);
+    c.stack_val.push(val);
+}
+
+fn ssa_stack_top(c: &mut F, slot: str) -> str {
+    let mut i = c.stack_slot.len() - 1;
+    while i >= 0 {
+        if c.stack_slot[i] == slot { return c.stack_val[i]; }
+        i = i - 1;
+    }
+    return "";
+}
+
+fn ssa_cero_get(c: &mut F, slot: str) -> str {
+    let mut i = 0;
+    while i < c.ceros_slot.len() {
+        if c.ceros_slot[i] == slot { return c.ceros_val[i]; }
+        i = i + 1;
+    }
+    return "";
+}
+
+fn ssa_inicial(c: &mut F, slot: str) -> str {
+    let z = ssa_cero_get(c, slot);
+    if z != "" { return z; }
+    let si = ssa_slot_idx(c, slot);
+    if si < 0 { return "0"; }
+    let tipo = c.slot_tipo[si];
+    if ssa_es_agregado(c, tipo) || tipo == "fn" {
+        let t = ssa_nuevo_temp(c);
+        c.ceros_slot.push(slot);
+        c.ceros_val.push(t);
+        let mut ln: String = String::nuevo();
+        ln.push_str(t); ln.push_str("|"); ln.push_str(tipo);
+        c.zeros_lineas.push(ln.to_str());
+        ssa_tipo_val_set(c, t, tipo);
+        return t;
+    }
+    return ssa_valor_cero(tipo);
+}
+
+fn ssa_stack_top_or_init(c: &mut F, slot: str) -> str {
+    let v = ssa_stack_top(c, slot);
+    if v == "" { return ssa_inicial(c, slot); }
+    return v;
+}
+
+fn ssa_sub_idx(c: &mut F, clave: str) -> i32 {
+    let mut i = 0;
+    while i < c.sub_key.len() {
+        if c.sub_key[i] == clave { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn ssa_sub_get(c: &mut F, clave: str) -> str {
+    let i = ssa_sub_idx(c, clave);
+    if i < 0 { return ""; }
+    return c.sub_val[i];
+}
+
+fn ssa_sub_setraw(c: &mut F, clave: str, valor: str) {
+    let i = ssa_sub_idx(c, clave);
+    if i >= 0 {
+        c.sub_val.set(i, valor);
+    } else {
+        c.sub_key.push(clave);
+        c.sub_val.push(valor);
+    }
+}
+
+fn ssa_sub_remove(c: &mut F, clave: str) {
+    let i = ssa_sub_idx(c, clave);
+    if i >= 0 {
+        c.sub_key.set(i, "");
+        c.sub_val.set(i, "");
+    }
+}
+
+fn ssa_undo_reg(c: &mut F, clave: str) {
+    let old = ssa_sub_get(c, clave);
+    c.undo_key.push(clave);
+    c.undo_val.push(old);
+}
+
+fn ssa_restaurar_undo(c: &mut F, undo_len: i32) {
+    while c.undo_key.len() > undo_len {
+        let n = c.undo_key.len();
+        let clave = c.undo_key[n - 1];
+        let old = c.undo_val[n - 1];
+        c.undo_key.pop();
+        c.undo_val.pop();
+        if old == "" { ssa_sub_remove(c, clave); } else { ssa_sub_setraw(c, clave, old); }
+    }
+}
+
+fn ssa_resolver(c: &mut F, v: str) -> str {
+    let mut cur = recorta(v);
+    let mut guard = 0;
+    while guard < 1000 {
+        let i = ssa_sub_idx(c, cur);
+        if i < 0 { return cur; }
+        let nxt = c.sub_val[i];
+        if nxt == cur { return cur; }
+        cur = nxt;
+        guard = guard + 1;
+    }
+    return cur;
+}
+
+fn ssa_sustituir(c: &mut F, linea: str) -> str {
+    let mut out: String = String::nuevo();
+    let mut i = 0;
+    let n = linea.len();
+    while i < n {
+        let ch = linea.char_at(i);
+        if ch == ssa_comilla() {
+            out.push_str(ch);
+            i = i + 1;
+            while i < n {
+                let c2 = linea.char_at(i);
+                out.push_str(c2);
+                i = i + 1;
+                if c2 == ssa_comilla() { break; }
+            }
+        } else if ch == "%" && i + 2 < n && linea.char_at(i + 1) == "t" && es_digito_c(linea.char_at(i + 2)) {
+            let mut j = i + 2;
+            while j < n && es_digito_c(linea.char_at(j)) { j = j + 1; }
+            let tok = trozo(linea, i, j - i);
+            let rep = ssa_resolver(c, tok);
+            out.push_str(rep);
+            i = j;
+        } else {
+            out.push_str(ch);
+            i = i + 1;
+        }
+    }
+    return out.to_str();
+}
+
+fn ssa_valor_actual(c: &mut F, base: str) -> str {
+    let si = ssa_slot_idx(c, base);
+    if si >= 0 {
+        let v = ssa_stack_top(c, base);
+        if v == "" { return ssa_inicial(c, base); }
+        return v;
+    }
+    if ssa_en_params(c, base) {
+        let mut s: String = String::nuevo();
+        s.push_str("%"); s.push_str(base);
+        return s.to_str();
+    }
+    let mut s2: String = String::nuevo();
+    s2.push_str("%"); s2.push_str(base);
+    return ssa_resolver(c, s2.to_str());
+}
+
+fn ssa_tipo_de_base(c: &mut F, base: str) -> str {
+    let si = ssa_slot_idx(c, base);
+    if si >= 0 { return c.slot_tipo[si]; }
+    let mut i = 0;
+    while i < c.params_nom.len() {
+        if c.params_nom[i] == base { return c.params_tipo[i]; }
+        i = i + 1;
+    }
+    let mut v: String = String::nuevo();
+    v.push_str("%"); v.push_str(base);
+    let t = ssa_tipo_val_get(c, v.to_str());
+    if t != "" { return t; }
+    let vs = v.to_str();
+    if ssa_sub_idx(c, vs) >= 0 {
+        let r = ssa_resolver(c, vs);
+        return ssa_tipo_val_get(c, r);
+    }
+    return "";
+}
+
+fn ssa_resuelve_idx(c: &mut F, txt: str) -> str {
+    let t = recorta(txt);
+    if t.starts_with("%") { return ssa_resolver(c, t); }
+    return t;
+}
+
+fn ssa_firma_gen_set(c: &mut F, nombre: str, sig: str) {
+    let mut i = 0;
+    while i < c.firmas_gen_nom.len() {
+        if c.firmas_gen_nom[i] == nombre {
+            c.firmas_gen_sig.set(i, sig);
+            return;
+        }
+        i = i + 1;
+    }
+    c.firmas_gen_nom.push(nombre);
+    c.firmas_gen_sig.push(sig);
+}
+
+fn ssa_emitir(c: &mut F, bi: i32, linea: str) {
+    c.emit_blk.push(bi);
+    c.emit_txt.push(linea);
+}
+
+fn ssa_inserta_phis(c: &mut F) {
+    let nslots = c.slot_nom.len();
+    let mut si = 0;
+    while si < nslots {
+        let slot = c.slot_nom[si];
+        let defs_all = tokens_csv(c.slot_defs[si]);
+        let mut defs: Vec<str> = Vec<str>::nuevo();
+        let mut di = 0;
+        while di < defs_all.len() {
+            let bi = ssa_bloque_idx(c, defs_all[di]);
+            if bi >= 0 && c.reach[bi] == 1 {
+                if !lista_contiene(&defs, defs_all[di]) { defs.push(defs_all[di]); }
+            }
+            di = di + 1;
+        }
+        if defs.len() > 0 {
+            let mut has_phi = "";
+            let mut work: Vec<str> = Vec<str>::nuevo();
+            let mut wi = 0;
+            while wi < defs.len() { work.push(defs[wi]); wi = wi + 1; }
+            while work.len() > 0 {
+                let bni = work[work.len() - 1];
+                work.pop();
+                let bidx = ssa_bloque_idx(c, bni);
+                if bidx >= 0 {
+                    let dft = tokens_csv(c.df[bidx]);
+                    let mut dk = 0;
+                    while dk < dft.len() {
+                        let dname = dft[dk];
+                        let didx = ssa_bloque_idx(c, dname);
+                        if didx >= 0 && c.reach[didx] == 1 && !csv_contiene_tok(has_phi, dname) {
+                            let ptoks = tokens_csv(c.bpred[didx]);
+                            let mut cnt = 0;
+                            let mut pi = 0;
+                            while pi < ptoks.len() {
+                                let pidx = ssa_bloque_idx(c, ptoks[pi]);
+                                if pidx >= 0 && c.reach[pidx] == 1 { cnt = cnt + 1; }
+                                pi = pi + 1;
+                            }
+                            if cnt >= 2 {
+                                has_phi = csv_anade(has_phi, dname);
+                                let dest = ssa_nuevo_temp(c);
+                                c.phis_blk.push(didx);
+                                c.phis_dest.push(dest);
+                                c.phis_tipo.push(c.slot_tipo[si]);
+                                c.phis_slot.push(slot);
+                                c.phis_ent.push("");
+                                if !lista_contiene(&defs, dname) { work.push(dname); }
+                            }
+                        }
+                        dk = dk + 1;
+                    }
+                }
+            }
+        }
+        si = si + 1;
+    }
+}
+
+fn csv_contiene_tok(csv: str, tok: str) -> bool {
+    return csv.index_of(csv_patron(tok)) >= 0;
+}
+
+fn ssa_phi_append(c: &mut F, pidx: i32, pred: str, val: str) {
+    let mut s: String = String::nuevo();
+    s.push_str(c.phis_ent[pidx]);
+    s.push_str(pred); s.push_str(": "); s.push_str(val); s.push_str(";");
+    c.phis_ent.set(pidx, s.to_str());
+}
+
+fn ssa_renombra(c: &mut F, bi: i32) {
+    let stack_len = c.stack_slot.len();
+    let undo_len = c.undo_key.len();
+    let mut pi = 0;
+    while pi < c.phis_blk.len() {
+        if c.phis_blk[pi] == bi {
+            let sl = c.phis_slot[pi];
+            let ds = c.phis_dest[pi];
+            ssa_stack_push(c, sl, ds);
+        }
+        pi = pi + 1;
+    }
+    let mut j = c.bini[bi];
+    while j < c.bfin[bi] {
+        let s = c.lineas[j];
+        let ps = ssa_parse_slot(s);
+        if ps != "" { j = j + 1; continue; }
+        if s.starts_with("firma_fn ") {
+            let col = s.index_of(":");
+            if col >= 9 {
+                let nm = recorta(trozo(s, 9, col - 9));
+                if ssa_slot_idx(c, nm) >= 0 { j = j + 1; continue; }
+                let st = ssa_sustituir(c, s);
+                ssa_emitir(c, bi, st);
+                j = j + 1;
+                continue;
+            }
+        }
+        let pstore = ssa_parse_store(s);
+        if pstore != "" {
+            let partes = pstore.split("|");
+            let slot = partes[0];
+            if ssa_slot_idx(c, slot) >= 0 {
+                let val = ssa_resolver(c, partes[1]);
+                ssa_stack_push(c, slot, val);
+                j = j + 1;
+                continue;
+            }
+            let st = ssa_sustituir(c, s);
+            ssa_emitir(c, bi, st);
+            j = j + 1;
+            continue;
+        }
+        let pload = ssa_parse_load(s);
+        if pload != "" {
+            let partes = pload.split("|");
+            let dest = partes[0];
+            let base = partes[1];
+            if ssa_slot_idx(c, base) >= 0 {
+                ssa_undo_reg(c, dest);
+                let va = ssa_valor_actual(c, base);
+                let rv = ssa_resolver(c, va);
+                ssa_sub_setraw(c, dest, rv);
+                j = j + 1;
+                continue;
+            }
+            if ssa_en_params(c, base) {
+                ssa_undo_reg(c, dest);
+                let mut vp: String = String::nuevo();
+                vp.push_str("%"); vp.push_str(base);
+                ssa_sub_setraw(c, dest, vp.to_str());
+                j = j + 1;
+                continue;
+            }
+            let st = ssa_sustituir(c, s);
+            ssa_emitir(c, bi, st);
+            j = j + 1;
+            continue;
+        }
+        let psetf = ssa_parse_setfield(s);
+        if psetf != "" {
+            let partes = psetf.split("|");
+            let dest = partes[0];
+            let base = partes[1];
+            let campo = partes[2];
+            let val = ssa_resolver(c, partes[3]);
+            if ssa_slot_idx(c, base) >= 0 {
+                let bv = ssa_valor_actual(c, base);
+                let nw = ssa_nuevo_temp(c);
+                let mut ln: String = String::nuevo();
+                ln.push_str(nw); ln.push_str(" = setfield "); ln.push_str(bv);
+                ln.push_str(", "); ln.push_str(campo); ln.push_str(", "); ln.push_str(val);
+                ssa_emitir(c, bi, ln.to_str());
+                let si = ssa_slot_idx(c, base);
+                let tp = c.slot_tipo[si];
+                ssa_tipo_val_set(c, nw, tp);
+                ssa_stack_push(c, base, nw);
+                j = j + 1;
+                continue;
+            }
+            let bv = ssa_valor_actual(c, base);
+            let bt = ssa_tipo_de_base(c, base);
+            if dest != "" {
+                let mut ln: String = String::nuevo();
+                ln.push_str(dest); ln.push_str(" = setfield "); ln.push_str(bv);
+                ln.push_str(", "); ln.push_str(campo); ln.push_str(", "); ln.push_str(val);
+                ssa_emitir(c, bi, ln.to_str());
+                if bt != "" { ssa_tipo_val_set(c, dest, bt); }
+            } else {
+                let nw = ssa_nuevo_temp(c);
+                let mut ln: String = String::nuevo();
+                ln.push_str(nw); ln.push_str(" = setfield "); ln.push_str(bv);
+                ln.push_str(", "); ln.push_str(campo); ln.push_str(", "); ln.push_str(val);
+                ssa_emitir(c, bi, ln.to_str());
+                if bt != "" { ssa_tipo_val_set(c, nw, bt); }
+            }
+            j = j + 1;
+            continue;
+        }
+        let pseti = ssa_parse_setindex(s);
+        if pseti != "" {
+            let partes = pseti.split("|");
+            let dest = partes[0];
+            let base = partes[1];
+            let idx = ssa_resuelve_idx(c, partes[2]);
+            let val = ssa_resolver(c, partes[3]);
+            if ssa_slot_idx(c, base) >= 0 {
+                let bv = ssa_valor_actual(c, base);
+                let nw = ssa_nuevo_temp(c);
+                let mut ln: String = String::nuevo();
+                ln.push_str(nw); ln.push_str(" = setindex "); ln.push_str(bv);
+                ln.push_str(", "); ln.push_str(idx); ln.push_str(", "); ln.push_str(val);
+                ssa_emitir(c, bi, ln.to_str());
+                let si = ssa_slot_idx(c, base);
+                let tp = c.slot_tipo[si];
+                ssa_tipo_val_set(c, nw, tp);
+                ssa_stack_push(c, base, nw);
+                j = j + 1;
+                continue;
+            }
+            let bv = ssa_valor_actual(c, base);
+            let bt = ssa_tipo_de_base(c, base);
+            if dest != "" {
+                let mut ln: String = String::nuevo();
+                ln.push_str(dest); ln.push_str(" = setindex "); ln.push_str(bv);
+                ln.push_str(", "); ln.push_str(idx); ln.push_str(", "); ln.push_str(val);
+                ssa_emitir(c, bi, ln.to_str());
+                if bt != "" { ssa_tipo_val_set(c, dest, bt); }
+            } else {
+                let nw = ssa_nuevo_temp(c);
+                let mut ln: String = String::nuevo();
+                ln.push_str(nw); ln.push_str(" = setindex "); ln.push_str(bv);
+                ln.push_str(", "); ln.push_str(idx); ln.push_str(", "); ln.push_str(val);
+                ssa_emitir(c, bi, ln.to_str());
+                if bt != "" { ssa_tipo_val_set(c, nw, bt); }
+            }
+            j = j + 1;
+            continue;
+        }
+        let pgf = ssa_parse_getfield(s);
+        if pgf != "" {
+            let partes = pgf.split("|");
+            let dest = partes[0];
+            let base = partes[1];
+            let campo = partes[2];
+            let bv = ssa_valor_actual(c, base);
+            let mut ln: String = String::nuevo();
+            ln.push_str(dest); ln.push_str(" = getfield "); ln.push_str(bv);
+            ln.push_str(", "); ln.push_str(campo);
+            ssa_emitir(c, bi, ln.to_str());
+            let bt = ssa_tipo_de_base(c, base);
+            if bt != "" {
+                let ct = ssa_tipo_campo(c, bt, campo);
+                ssa_tipo_val_set(c, dest, ct);
+            }
+            j = j + 1;
+            continue;
+        }
+        let pgi = ssa_parse_getindex(s);
+        if pgi != "" {
+            let partes = pgi.split("|");
+            let dest = partes[0];
+            let base = partes[1];
+            let idx = ssa_resuelve_idx(c, partes[2]);
+            let bv = ssa_valor_actual(c, base);
+            let mut ln: String = String::nuevo();
+            ln.push_str(dest); ln.push_str(" = getindex "); ln.push_str(bv);
+            ln.push_str(", "); ln.push_str(idx);
+            ssa_emitir(c, bi, ln.to_str());
+            let bt = ssa_tipo_de_base(c, base);
+            if bt != "" {
+                let et = ssa_tipo_elem(bt);
+                ssa_tipo_val_set(c, dest, et);
+            }
+            j = j + 1;
+            continue;
+        }
+        let pcall = ssa_parse_call(s);
+        if pcall != "" {
+            let partes = pcall.split("|");
+            let dest = partes[0];
+            let target = partes[1];
+            let args_txt = partes[2];
+            let mut args_out: String = String::nuevo();
+            let mut primero = true;
+            if recorta(args_txt) != "" {
+                let ap = args_txt.split(",");
+                let mut ai = 0;
+                while ai < ap.len() {
+                    let targ = recorta(ap[ai]);
+                    if targ != "" {
+                        let rv = ssa_resolver(c, targ);
+                        if !primero { args_out.push_str(", "); }
+                        args_out.push_str(rv);
+                        primero = false;
+                    }
+                    ai = ai + 1;
+                }
+            }
+            let mut target_emit = target;
+            let en_funcs = ssa_en_funciones(c, target);
+            if !en_funcs && ssa_slot_idx(c, target) >= 0 {
+                target_emit = ssa_valor_actual(c, target);
+                let sig = ssa_firma_get(c, target);
+                let mut nombre_val = target_emit;
+                if nombre_val.starts_with("%") { nombre_val = trozo(nombre_val, 1, nombre_val.len() - 1); }
+                if sig != "" && ssa_es_t_digitos(nombre_val) {
+                    ssa_firma_gen_set(c, nombre_val, sig);
+                }
+            } else if !en_funcs && ssa_en_params(c, target) {
+                let mut tt: String = String::nuevo();
+                tt.push_str("%"); tt.push_str(target);
+                target_emit = tt.to_str();
+            }
+            let mut ln: String = String::nuevo();
+            if dest != "" {
+                ln.push_str(dest); ln.push_str(" = ");
+            }
+            ln.push_str("call "); ln.push_str(target_emit);
+            ln.push_str("("); ln.push_str(args_out.to_str()); ln.push_str(")");
+            ssa_emitir(c, bi, ln.to_str());
+            j = j + 1;
+            continue;
+        }
+        let st = ssa_sustituir(c, s);
+        ssa_emitir(c, bi, st);
+        j = j + 1;
+    }
+    // operandos de phi en los sucesores
+    let succs = tokens_csv(c.bsucc[bi]);
+    let mut sk = 0;
+    while sk < succs.len() {
+        let sidx = ssa_bloque_idx(c, succs[sk]);
+        if sidx >= 0 && c.reach[sidx] == 1 {
+            let mut pidx = 0;
+            while pidx < c.phis_blk.len() {
+                if c.phis_blk[pidx] == sidx {
+                    let sl = c.phis_slot[pidx];
+                    let mut val = ssa_stack_top(c, sl);
+                    if val == "" { val = ssa_inicial(c, sl); }
+                    let rv = ssa_resolver(c, val);
+                    let pn = c.bnom[bi];
+                    ssa_phi_append(c, pidx, pn, rv);
+                }
+                pidx = pidx + 1;
+            }
+        }
+        sk = sk + 1;
+    }
+    // hijos en el arbol dominador
+    let kids = tokens_csv(c.hijos[bi]);
+    let mut ki = 0;
+    while ki < kids.len() {
+        let kidx = ssa_bloque_idx(c, kids[ki]);
+        if kidx >= 0 { ssa_renombra(c, kidx); }
+        ki = ki + 1;
+    }
+    while c.stack_slot.len() > stack_len {
+        c.stack_slot.pop();
+        c.stack_val.pop();
+    }
+    ssa_restaurar_undo(c, undo_len);
+}
+
+fn ssa_phi_entradas(txt: str) -> str {
+    if txt == "" { return ""; }
+    let partes = txt.split(";");
+    let mut out: String = String::nuevo();
+    let mut primero = true;
+    let mut i = 0;
+    while i < partes.len() {
+        if partes[i] != "" {
+            if !primero { out.push_str(", "); }
+            out.push_str(partes[i]);
+            primero = false;
+        }
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn ssa_ensambla(c: &mut F, out: &mut Vec<str>) {
+    out.push(c.header);
+    let mut entrada_nom = "";
+    if c.eidx >= 0 { entrada_nom = c.bnom[c.eidx]; }
+    let nb = c.bnom.len();
+    let mut bi = 0;
+    while bi < nb {
+        if c.reach[bi] == 1 {
+            let bn = c.bnom[bi];
+            if bn != "entry" {
+                let mut lab: String = String::nuevo();
+                lab.push_str(bn); lab.push_str(":");
+                out.push(lab.to_str());
+            }
+            let mut pidx = 0;
+            while pidx < c.phis_blk.len() {
+                if c.phis_blk[pidx] == bi {
+                    let ent = ssa_phi_entradas(c.phis_ent[pidx]);
+                    let mut ln: String = String::nuevo();
+                    ln.push_str("    "); ln.push_str(c.phis_dest[pidx]);
+                    ln.push_str(" = phi "); ln.push_str(c.phis_tipo[pidx]); ln.push_str(" ");
+                    ln.push_str(ent);
+                    out.push(ln.to_str());
+                }
+                pidx = pidx + 1;
+            }
+            if bn == entrada_nom {
+                let mut zi = 0;
+                while zi < c.zeros_lineas.len() {
+                    let zp = c.zeros_lineas[zi].split("|");
+                    let mut ln: String = String::nuevo();
+                    ln.push_str("    "); ln.push_str(zp[0]); ln.push_str(" = zero "); ln.push_str(zp[1]);
+                    out.push(ln.to_str());
+                    zi = zi + 1;
+                }
+                let mut fi = 0;
+                while fi < c.firmas_gen_nom.len() {
+                    let mut ln: String = String::nuevo();
+                    ln.push_str("    firma_fn "); ln.push_str(c.firmas_gen_nom[fi]);
+                    ln.push_str(": "); ln.push_str(c.firmas_gen_sig[fi]);
+                    out.push(ln.to_str());
+                    fi = fi + 1;
+                }
+            }
+            let mut ei = 0;
+            while ei < c.emit_blk.len() {
+                if c.emit_blk[ei] == bi {
+                    let mut ln: String = String::nuevo();
+                    ln.push_str("    "); ln.push_str(c.emit_txt[ei]);
+                    out.push(ln.to_str());
+                }
+                ei = ei + 1;
+            }
+        }
+        bi = bi + 1;
+    }
+    out.push("}");
+    out.push("");
+}
+
+fn ssa_func(header: str, cuerpo: &Vec<str>, st_nom: &Vec<str>, st_campos: &Vec<str>, funciones: &Vec<str>, out: &mut Vec<str>) -> str {
+    let mut c = ssa_nuevo_f();
+    c.header = header;
+    let mut gi = 0;
+    while gi < st_nom.len() {
+        c.st_nom.push(st_nom[gi]);
+        c.st_campos.push(st_campos[gi]);
+        gi = gi + 1;
+    }
+    gi = 0;
+    while gi < funciones.len() {
+        c.funciones.push(funciones[gi]);
+        gi = gi + 1;
+    }
+    ssa_parse_header(&mut c);
+    let mut i = 0;
+    while i < cuerpo.len() {
+        let t = recorta(cuerpo[i]);
+        if t != "" && !t.starts_with(";") && !t.starts_with("#") {
+            c.lineas.push(t);
+        }
+        i = i + 1;
+    }
+    if c.lineas.len() > 0 {
+        if c.lineas[0].starts_with(".") && es_etiqueta(c.lineas[0]) {
+            let l0 = c.lineas[0];
+            let lbl = trozo(l0, 0, l0.len() - 1);
+            let mut nl: Vec<str> = Vec<str>::nuevo();
+            let mut jl: String = String::nuevo();
+            jl.push_str("jump "); jl.push_str(lbl);
+            nl.push(jl.to_str());
+            i = 0;
+            while i < c.lineas.len() { nl.push(c.lineas[i]); i = i + 1; }
+            c.lineas = nl;
+        }
+    }
+    let err = ssa_cfg(&mut c);
+    if err != "" { return err; }
+    let nb = c.bnom.len();
+    if nb == 0 {
+        out.push(header);
+        out.push("}");
+        out.push("");
+        return "";
+    }
+    ssa_parse_slots(&mut c);
+    ssa_parse_firmas(&mut c);
+    i = 0;
+    while i < c.lineas.len() {
+        let lini = c.lineas[i];
+        let act = c.max_t;
+        let mt = ssa_max_t_linea(lini, act);
+        c.max_t = mt;
+        i = i + 1;
+    }
+    ssa_def_blocks(&mut c);
+    ssa_inserta_phis(&mut c);
+    if c.eidx >= 0 && c.reach[c.eidx] == 1 {
+        let ei = c.eidx;
+        ssa_renombra(&mut c, ei);
+    }
+    ssa_ensambla(&mut c, out);
+    return "";
+}
+
+fn ssa_lineas_texto(texto: str) -> Vec<str> {
+    let crudas = texto.split("\n");
+    let mut res: Vec<str> = Vec<str>::nuevo();
+    let mut i = 0;
+    while i < crudas.len() {
+        let mut l = crudas[i];
+        if l.ends_with("\r") { l = trozo(l, 0, l.len() - 1); }
+        if i == crudas.len() - 1 && l == "" {
+            // splitlines() no devuelve el ultimo vacio tras el salto final
+        } else {
+            res.push(l);
+        }
+        i = i + 1;
+    }
+    return res;
+}
+
+fn ssa_procesa_archivo(ruta: str) {
+    emitir1("FICHERO|", nombre_archivo(ruta));
+    let texto = leer_fichero(ruta);
+    let ls = ssa_lineas_texto(texto);
+    let mut prog = Prog {
+        st_nom: Vec<str>::nuevo(), st_campos: Vec<str>::nuevo(),
+        funciones: Vec<str>::nuevo(), out: Vec<str>::nuevo()
+    };
+    // structs y nombres de funciones globales
+    let mut i = 0;
+    while i < ls.len() {
+        let s = recorta(ls[i]);
+        if s.starts_with("struct ") {
+            let a = s.index_of(" ");
+            let b = s.index_of(" {");
+            if a >= 0 && b > a {
+                let nom = recorta(trozo(s, a + 1, b - a - 1));
+                let cfin = s.index_of(" }");
+                if cfin > b {
+                    let cuerpo_st = recorta(trozo(s, b + 2, cfin - b - 2));
+                    let mut campos: String = String::nuevo();
+                    if cuerpo_st != "" {
+                        let pares = cuerpo_st.split(",");
+                        let mut k = 0;
+                        while k < pares.len() {
+                            let par = recorta(pares[k]);
+                            let cp = par.index_of(":");
+                            if cp >= 0 {
+                                let cn = recorta(trozo(par, 0, cp));
+                                let ct = recorta(trozo(par, cp + 1, par.len() - cp - 1));
+                                campos.push_str(cn); campos.push_str(":"); campos.push_str(ct); campos.push_str(";");
+                            }
+                            k = k + 1;
+                        }
+                    }
+                    prog.st_nom.push(nom);
+                    prog.st_campos.push(campos.to_str());
+                }
+            }
+        }
+        if s.starts_with("fn ") {
+            let par = s.index_of("(");
+            if par > 3 {
+                let nom = recorta(trozo(s, 3, par - 3));
+                if nom != "" { prog.funciones.push(nom); }
+            }
+        }
+        i = i + 1;
+    }
+    let mut error = "";
+    i = 0;
+    while i < ls.len() {
+        let raw = ls[i];
+        let s = recorta(raw);
+        if s.starts_with("fn ") {
+            let mut cuerpo: Vec<str> = Vec<str>::nuevo();
+            let mut j = i + 1;
+            while j < ls.len() && recorta(ls[j]) != "}" {
+                cuerpo.push(ls[j]);
+                j = j + 1;
+            }
+            let mut sal: Vec<str> = Vec<str>::nuevo();
+            let err = ssa_func(raw, &cuerpo, &prog.st_nom, &prog.st_campos, &prog.funciones, &mut sal);
+            if err != "" {
+                error = err;
+                break;
+            }
+            let mut k = 0;
+            while k < sal.len() {
+                prog.out.push(sal[k]);
+                k = k + 1;
+            }
+            i = j + 1;
+            continue;
+        }
+        prog.out.push(raw);
+        i = i + 1;
+    }
+    if error != "" {
+        let mut el: String = String::nuevo();
+        el.push_str("ERROR|"); el.push_str(error);
+        emitir(el.to_str());
+        return;
+    }
+    i = 0;
+    while i < prog.out.len() {
+        emitir1("L|", prog.out[i]);
+        i = i + 1;
+    }
+}
+
+fn main() -> i32 {
+    let mut rutas: Vec<str> = Vec<str>::nuevo();
+    rutas.push("G:/GENESIS/tests/paridad_buffy/ir/cfg_basico.ir");
+    rutas.push("G:/GENESIS/tests/paridad_buffy/ir/cfg_bloque_vacio.ir");
+    rutas.push("G:/GENESIS/tests/paridad_buffy/ir/cfg_bucle.ir");
+    rutas.push("G:/GENESIS/tests/paridad_buffy/ir/cfg_etiqueta_duplicada.ir");
+    rutas.push("G:/GENESIS/tests/paridad_buffy/ir/cfg_inalcanzable.ir");
+    rutas.push("G:/GENESIS/tests/paridad_buffy/ir/cfg_salto_inexistente.ir");
+    rutas.push("G:/GENESIS/tests/paridad_buffy/ssa/malo_phi.ssa");
+    rutas.push("G:/GENESIS/tests/paridad_buffy/ssa/malo_slot_ssa.ssa");
+    rutas.push("G:/GENESIS/tests/paridad_buffy/ssa/opt_basico.ssa");
+    rutas.push("G:/GENESIS/tests/paridad_buffy/ssa/opt_flotantes.ssa");
+    rutas.push("G:/GENESIS/tests/paridad_buffy/ssa/opt_ia.ssa");
+    rutas.push("G:/GENESIS/tests/paridad_buffy/ssa/pass_cse.ssa");
+    rutas.push("G:/GENESIS/tests/paridad_buffy/ssa/pass_phi.ssa");
+    rutas.push("G:/GENESIS/tests/paridad_buffy/ssa/pass_sccp.ssa");
+    let mut ri = 0;
+    while ri < rutas.len() {
+        ssa_procesa_archivo(rutas[ri]);
+        ri = ri + 1;
+    }
+    return 0;
+}

@@ -1,0 +1,9 @@
+// carencia cerrada: constante global y un array pequeno en el global
+// esperado: 10
+module t;
+
+const DIEZ: i32 = 10;
+
+fn main() -> i32 {
+    return DIEZ;
+}

@@ -1,0 +1,5 @@
+struct P { x: desconocido }
+fn main() -> i32 {
+    %t1 = const 0
+    ret %t1
+}

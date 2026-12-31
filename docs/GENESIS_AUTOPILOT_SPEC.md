@@ -37,4 +37,11 @@ Cada proyecto guarda: especificacion, decisiones, modulos, dependencias, tests, 
 El autopilot NO afirma que algo funciona: lo demuestra ejecutandolo y ensenando el resultado. Si no puede, lo dice con el error exacto.
 
 ## Estado
-Documento inicial. Requiere antes: compilador minimo y runtime (FASE 5-9 del roadmap).
+Documento inicial de la vision completa. Ciclo basico integrado en
+`src/tools/gen_agente.py` (y en CLI `agent` / MCP `genesis_agent`): escribe o
+parte de un borrador GENESIS, compila con C/LLVM/SSA, ejecuta pruebas reales,
+lee diagnosticos y fallos, y se corrige con un modelo OpenAI-compatible o con
+reparacion local verificada hasta que todas las pruebas pasan; 96/96 en
+`tests/correr_agentes.py`. Faltan los pasos de planificacion multiarchivo,
+recursos, empaquetado, documentacion automatica y autooptimizacion de la
+especificacion.

@@ -1,6 +1,12 @@
 # GENESIS_IR_SPEC v0.1
 
-IR de GENESIS sobre MLIR. Autor: Xoxete · 20/12/2026.
+IR de GENESIS sobre MLIR (propuesta). Autor: Xoxete · 20/12/2026.
+
+> **Aviso de estado real:** esta especificacion MLIR NO esta implementada.
+La IR real es textual de tres direcciones: tipada en `src/ir/gen_ir.py`, con
+CFG y dominancia (`gen_cfg.py`), SSA con nodos `phi` (`gen_ssa.py`) y
+verificador de invariantes (`gen_verificador.py`). El detalle y los limites
+estan en `docs/ESTADO_REAL.md` y `docs/P1_IR_TIPADA_SSA.md`.
 
 ## Dialectos propios
 ```

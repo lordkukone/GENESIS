@@ -1,0 +1,9 @@
+fn salto() -> void {
+    jump .NoExiste
+}
+fn rama() -> i32 {
+    %t1 = const 0
+    brfalse %t1, .Tampoco
+    %t2 = const 1
+    ret %t2
+}

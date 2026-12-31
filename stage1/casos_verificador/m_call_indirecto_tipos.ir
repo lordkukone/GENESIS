@@ -1,0 +1,7 @@
+fn main() -> i32 {
+    slot fn %f
+    firma_fn f: i32(i32)
+    %t1 = boolconst 1
+    %t2 = call f(%t1)
+    ret %t2
+}

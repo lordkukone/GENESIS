@@ -1,0 +1,22 @@
+fn doble(x: i32) -> i32 {
+    %t1 = const 2
+    %t2 = * x, %t1
+    ret %t2
+}
+fn f(x: i32) -> i32 {
+    %t1 = const 7
+    %t2 = const 2
+    %t3 = / %t1, %t2
+    %t4 = - %t1, 7
+    %t5 = * x, %t1
+    %t6 = * %t5, 1
+    %t7 = + %t6, 0
+    %t8 = call doble(x)
+    %t9 = + %t8, %t7
+    ret %t9
+}
+fn main() -> i32 {
+    %t1 = const 3
+    %t2 = call f(%t1)
+    ret %t2
+}

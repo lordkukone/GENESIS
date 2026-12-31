@@ -2,6 +2,15 @@
 
 Seguridad, fiabilidad y verificacion de GENESIS. Autor: Xoxete · 20/12/2026.
 
+> **Aviso de estado real:** consulta `docs/ESTADO_REAL.md` para las cifras y
+limites medidos. Ya existen tipos, limites de arrays, aritmetica segura,
+verificador de IR, ownership/COPY-MOVE de closures y agregados, y prestamos
+`&T`/`&mut T` con NLL y retorno de referencia con origen verificado (incluidas
+funciones genericas monomorfizadas). NO hay lifetimes nominales, borrow checker
+basado en CFG completo, RAII/destructores generales ni `unsafe` general; las
+garantias de ownership son reglas especificas con pruebas, no equivalencia
+completa con Rust. `Option<T>`, `Result<T, E>` y `?` existen.
+
 ## En el lenguaje
 ```
 - Tipado estatico con inferencia local (nada de dynamic por defecto)

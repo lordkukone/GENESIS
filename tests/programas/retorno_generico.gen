@@ -1,0 +1,42 @@
+// esperado: 11
+module t;
+
+fn identidad<T>(x: T) -> T {
+    return x;
+}
+
+fn escoge<T>(a: T, b: T, c: i32) -> T {
+    if c > 0 {
+        return a;
+    } else {
+        return b;
+    }
+}
+
+struct Par {
+    a: i32,
+    b: i32
+}
+
+impl Par {
+    fn mayor(self) -> i32 {
+        if self.a > self.b {
+            return self.a;
+        } else {
+            return self.b;
+        }
+    }
+
+    fn escoge<T>(self, x: T, y: T, c: i32) -> T {
+        if c > 0 {
+            return x;
+        } else {
+            return y;
+        }
+    }
+}
+
+fn main() -> i32 {
+    let p = Par { a: 4, b: 9 };
+    return identidad(5) + escoge(1, 2, 1) + p.mayor() + p.escoge(2, 3, 0) - 7;
+}

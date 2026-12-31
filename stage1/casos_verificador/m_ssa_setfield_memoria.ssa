@@ -1,0 +1,7 @@
+struct P { x: i32 }
+fn main() -> i32 {
+    slot P %p
+    %t1 = const 1
+    setfield %p, x, %t1
+    ret %t1
+}

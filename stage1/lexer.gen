@@ -1,0 +1,165 @@
+module lex3;
+
+// ENSAYO 0 - lexer en GENESIS v3 (FLOAT/CHAR/STRING/tab/CR/EOF/error)
+// Salida: TIPO|valor|linea|columna por token, como lex() de Python.
+
+fn en_set(c: str, set: str) -> bool {
+    mut s: String = String::nuevo();
+    s.push_str(set);
+    return s.contains(c);
+}
+fn es_digito(c: str) -> bool { return en_set(c, "0123456789"); }
+fn es_letra(c: str) -> bool { return en_set(c, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"); }
+fn es_alnum(c: str) -> bool { return es_letra(c) || es_digito(c); }
+fn es_op1(c: str) -> bool { return en_set(c, "+-*/=<>(){}[],.:;!?@&|^~%"); }
+
+fn es_op_doble(c1: str, c2: str) -> bool {
+    if c1 == "=" { if c2 == "=" || c2 == ">" { return true; } }
+    if c1 == "!" { if c2 == "=" { return true; } }
+    if c1 == "<" { if c2 == "=" || c2 == "<" { return true; } }
+    if c1 == ">" { if c2 == "=" || c2 == ">" { return true; } }
+    if c1 == "-" { if c2 == ">" || c2 == "=" { return true; } }
+    if c1 == "." { if c2 == "." { return true; } }
+    if c1 == "+" { if c2 == "=" { return true; } }
+    if c1 == "*" { if c2 == "=" { return true; } }
+    if c1 == "/" { if c2 == "=" { return true; } }
+    if c1 == "%" { if c2 == "=" { return true; } }
+    if c1 == "&" { if c2 == "&" { return true; } }
+    if c1 == "|" { if c2 == "|" { return true; } }
+    if c1 == ":" { if c2 == ":" { return true; } }
+    return false;
+}
+
+fn main() -> i32 {
+    mut src: String = String::nuevo();
+    src.push_str("// esperado: 9"); src.push(10);
+    src.push_str("module t;"); src.push(10);
+    src.push_str("fn main() -> i32 {"); src.push(10);
+    src.push_str("    let v = [2, 3, 4];"); src.push(10);
+    src.push_str("    let f = 1.5f32;"); src.push(10);
+    src.push_str("    let c = 'x';"); src.push(10);
+    src.push_str("    let s = "); src.push(34); src.push_str("hola"); src.push(34);
+    src.push_str(";"); src.push(10);
+    src.push_str("    return v[0] + v[1] + v[2];"); src.push(10);
+    src.push_str("}"); src.push(10);
+    let n = src.len();
+
+    mut nlS: String = String::nuevo(); nlS.push(10);
+    let NL: str = nlS.to_str();
+    mut tabS: String = String::nuevo(); tabS.push(9);
+    let TAB: str = tabS.to_str();
+    mut crS: String = String::nuevo(); crS.push(13);
+    let CR: str = crS.to_str();
+    mut comS: String = String::nuevo(); comS.push(34);
+    let COM: str = comS.to_str();
+    mut apoS: String = String::nuevo(); apoS.push(39);
+    let APO: str = apoS.to_str();
+
+    mut i = 0;
+    mut L = 1;
+    mut C = 1;
+    mut total = 0;
+    mut prev_dot = false;
+    while i < n {
+        let c = src.char_at(i);
+        if c == NL {
+            L = L + 1; C = 1; i = i + 1;
+        } else if c == " " || c == TAB || c == CR {
+            C = C + 1; i = i + 1;
+        } else if c == "/" && i + 1 < n && src.char_at(i + 1) == "/" {
+            mut kc = i;
+            while kc < n && src.char_at(kc) != NL { kc = kc + 1; }
+            C = C + (kc - i); i = kc;
+        } else if es_letra(c) {
+            mut vali: String = String::nuevo();
+            mut ki = i;
+            while ki < n && es_alnum(src.char_at(ki)) { vali.push_str(src.char_at(ki)); ki = ki + 1; }
+            total = total + 1;
+            println("ID|{}|{}|{}", vali.to_str(), L, C);
+            C = C + (ki - i); i = ki;
+        } else if es_digito(c) {
+            // NUM o FLOAT (digit+ '.' digit+ [f32|f64])
+            mut kf = i;
+            while kf < n && es_digito(src.char_at(kf)) { kf = kf + 1; }
+            if kf + 1 < n && src.char_at(kf) == "." && es_digito(src.char_at(kf + 1)) {
+                mut valf: String = String::nuevo();
+                mut jf = i;
+                while jf < kf { valf.push_str(src.char_at(jf)); jf = jf + 1; }
+                valf.push_str(".");
+                jf = kf + 1;
+                while jf < n && es_digito(src.char_at(jf)) { valf.push_str(src.char_at(jf)); jf = jf + 1; }
+                // sufijo f32/f64
+                mut haysfx = false;
+                if jf + 2 < n && src.char_at(jf) == "f" {
+                    mut sfx: String = String::nuevo();
+                    sfx.push_str(src.char_at(jf)); sfx.push_str(src.char_at(jf + 1)); sfx.push_str(src.char_at(jf + 2));
+                    if sfx.to_str() == "f32" || sfx.to_str() == "f64" {
+                        valf.push_str("f"); valf.push_str(src.char_at(jf + 1)); valf.push_str(src.char_at(jf + 2));
+                        jf = jf + 3;
+                        haysfx = true;
+                    }
+                }
+                if prev_dot && !haysfx {
+                    // FLOAT tras un punto sin sufijo: se parte en NUM '.' NUM
+                    mut n1: String = String::nuevo();
+                    mut k1 = i;
+                    while k1 < kf { n1.push_str(src.char_at(k1)); k1 = k1 + 1; }
+                    mut n2: String = String::nuevo();
+                    mut k2 = kf + 1;
+                    while k2 < jf { n2.push_str(src.char_at(k2)); k2 = k2 + 1; }
+                    total = total + 3;
+                    println("NUM|{}|{}|{}", n1.to_str(), L, C);
+                    println("OP|.|{}|{}", L, C + (kf - i));
+                    println("NUM|{}|{}|{}", n2.to_str(), L, C + (kf - i) + 1);
+                } else {
+                    total = total + 1;
+                    println("FLOAT|{}|{}|{}", valf.to_str(), L, C);
+                }
+                prev_dot = false;
+                C = C + (jf - i); i = jf;
+            } else {
+                mut valn: String = String::nuevo();
+                mut kn = i;
+                while kn < n && es_digito(src.char_at(kn)) { valn.push_str(src.char_at(kn)); kn = kn + 1; }
+                total = total + 1;
+                println("NUM|{}|{}|{}", valn.to_str(), L, C);
+                C = C + (kn - i); i = kn;
+            }
+        } else if c == APO && i + 2 < n && src.char_at(i + 2) == APO {
+            mut valc: String = String::nuevo();
+            valc.push_str(c); valc.push_str(src.char_at(i + 1)); valc.push_str(APO);
+            total = total + 1;
+            println("CHAR|{}|{}|{}", valc.to_str(), L, C);
+            C = C + 3; i = i + 3;
+        } else if c == COM {
+            mut vals: String = String::nuevo();
+            vals.push_str(COM);
+            mut ks2 = i + 1;
+            while ks2 < n && src.char_at(ks2) != COM { vals.push_str(src.char_at(ks2)); ks2 = ks2 + 1; }
+            vals.push_str(COM);
+            mut ks = ks2 + 1;
+            total = total + 1;
+            println("STRING|{}|{}|{}", vals.to_str(), L, C);
+            C = C + (ks - i); i = ks;
+        } else if es_op1(c) {
+            if i + 1 < n && es_op_doble(c, src.char_at(i + 1)) {
+                mut valo: String = String::nuevo();
+                valo.push_str(c); valo.push_str(src.char_at(i + 1));
+                total = total + 1;
+                println("OP|{}|{}|{}", valo.to_str(), L, C);
+                prev_dot = false;
+                C = C + 2; i = i + 2;
+            } else {
+                total = total + 1;
+                println("OP|{}|{}|{}", c, L, C);
+                if c == "." { prev_dot = true; } else { prev_dot = false; }
+                C = C + 1; i = i + 1;
+            }
+        } else {
+            println("ERROR|caracter|{}|{}", L, C);
+            return 2;
+        }
+    }
+    println("EOF||{}|{}", L, C);
+    return 0;
+}

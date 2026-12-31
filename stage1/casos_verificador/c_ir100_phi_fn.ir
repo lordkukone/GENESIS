@@ -1,0 +1,20 @@
+fn f1() -> i32 {
+    %t1 = const 1
+    ret %t1
+}
+fn f2(x: i32) -> i64 {
+    ret %x
+}
+fn main() -> i32 {
+    %t1 = boolconst 1
+    brfalse %t1, .L1
+.L2:
+    %t2 = global %f1
+    jump .L3
+.L1:
+    %t3 = global %f2
+    jump .L3
+.L3:
+    %t4 = phi fn .L2: %t2, .L1: %t3
+    ret %t1
+}

@@ -1,0 +1,5 @@
+module t;
+fn main() -> i32 {
+    let v = [1, true];
+    return 0;
+}

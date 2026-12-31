@@ -1,0 +1,12 @@
+// esperado: 76
+// argv: 10 20 3
+module t;
+fn leer(i: i32) -> i32 = argv(i)
+fn suma(a: i32, b: i32) -> i32 = leer(a) + leer(b)
+fn main() -> i32 {
+    let x = argv(1);
+    let y = argv(2);
+    let z = argv(3);
+    let w = argv(1);
+    return (x + y + z + w) + suma(1, 3) + argv(2);
+}

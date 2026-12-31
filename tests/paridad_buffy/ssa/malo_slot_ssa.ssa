@@ -1,0 +1,6 @@
+fn main() -> i32 {
+    slot i32 %x
+    %t1 = const 1
+    store %x, %t1
+    ret %t1
+}

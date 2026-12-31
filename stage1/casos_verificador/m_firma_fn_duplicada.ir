@@ -1,0 +1,7 @@
+fn main() -> i32 {
+    slot fn %f
+    firma_fn f: i32(i32)
+    firma_fn f: i32(i32, i32)
+    %t1 = const 0
+    ret %t1
+}

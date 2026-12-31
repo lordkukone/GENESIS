@@ -1,0 +1,18 @@
+fn libera() -> void {
+    call __rt_memoria_liberar()
+    ret void
+}
+fn contador() -> i32 {
+    %t1 = call __rt_memoria_viva()
+    ret %t1
+}
+fn llama() -> i32 {
+    %t2 = call contador()
+    %t3 = const 0
+    ret %t3
+}
+fn main() -> i32 {
+    call libera()
+    %t4 = call llama()
+    ret %t4
+}

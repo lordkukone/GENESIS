@@ -1,0 +1,5 @@
+module t;
+fn main() -> i32 {
+    let a = (0.0 / 0.0) as i32;
+    return a;
+}

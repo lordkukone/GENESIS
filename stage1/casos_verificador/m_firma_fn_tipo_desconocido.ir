@@ -1,0 +1,6 @@
+fn main() -> i32 {
+    slot fn %f
+    firma_fn f: inventado(i32)
+    %t1 = const 0
+    ret %t1
+}

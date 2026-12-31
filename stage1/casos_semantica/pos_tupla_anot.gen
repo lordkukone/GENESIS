@@ -1,0 +1,7 @@
+module t;
+fn f() -> i32 {
+    let (a, b): (i32, bool) = (1, true);
+    let (c,): (i32,) = (a,);
+    return c;
+}
+fn main() -> i32 { return f(); }
