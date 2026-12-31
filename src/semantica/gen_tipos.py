@@ -3390,21 +3390,54 @@ def _comprueba_metodo_vec(n, amb, tb, nombre_m):
     if len(args) != len(params):
         raise ErrorTipos('Vec<%s>.%s espera %d argumentos, le das %d' % (
             _nombre_tipo(elem), nombre_m, len(params), len(args)), nodo=n)
+    elem_out = None
     for i, (a, esp_kind) in enumerate(zip(args, params), 1):
-        if esp_kind == 'CMP':
-            esperado = ('fn', 'i32', (elem, elem))
+        if esp_kind in ('CMP', 'MAPFN', 'PREDFN'):
+            t = comprueba_expr(a, amb, None)
+            if not _es_tipo_fn(t) or t == 'fn':
+                raise ErrorTipos('Vec<%s>.%s arg %d: esperaba una funcion, das %s' % (
+                    _nombre_tipo(elem), nombre_m, i, _nombre_tipo(t)), nodo=a)
+            ret_f, ps_f = t[1], t[2]
+            if esp_kind == 'CMP':
+                esperado = ('fn', 'i32', (elem, elem))
+                if not _compatible(esperado, t):
+                    raise ErrorTipos('Vec<%s>.%s arg %d: esperaba %s, das %s' % (
+                        _nombre_tipo(elem), nombre_m, i,
+                        _nombre_tipo(esperado), _nombre_tipo(t)), nodo=a)
+            elif esp_kind == 'MAPFN':
+                if len(ps_f) != 1 or not _compatible(elem, ps_f[0]):
+                    raise ErrorTipos('Vec<%s>.%s arg %d: esperaba fn(%s) -> T, das %s' % (
+                        _nombre_tipo(elem), nombre_m, i,
+                        _nombre_tipo(elem), _nombre_tipo(t)), nodo=a)
+                elem_out = ret_f
+            else:
+                if len(ps_f) != 1 or not _compatible(elem, ps_f[0]) or not _compatible('bool', ret_f):
+                    raise ErrorTipos('Vec<%s>.%s arg %d: esperaba fn(%s) -> bool, das %s' % (
+                        _nombre_tipo(elem), nombre_m, i,
+                        _nombre_tipo(elem), _nombre_tipo(t)), nodo=a)
         else:
             esperado = elem if esp_kind == 'T' else (tb if esp_kind == 'V' else esp_kind)
-        t = comprueba_expr(a, amb, esperado)
-        if not _compatible(esperado, t):
-            raise ErrorTipos('Vec<%s>.%s arg %d: esperaba %s, das %s' % (
-                _nombre_tipo(elem), nombre_m, i,
-                _nombre_tipo(esperado), _nombre_tipo(t)), nodo=a)
-    ret = elem if ret_kind == 'T' else (tb if ret_kind == 'V' else ret_kind)
+            t = comprueba_expr(a, amb, esperado)
+            if not _compatible(esperado, t):
+                raise ErrorTipos('Vec<%s>.%s arg %d: esperaba %s, das %s' % (
+                    _nombre_tipo(elem), nombre_m, i,
+                    _nombre_tipo(esperado), _nombre_tipo(t)), nodo=a)
+    if canon == 'sum' and elem not in ('i32', 'f64', 'f32'):
+        raise ErrorTipos('Vec<%s>.sum: suma solo para Vec<i32>, Vec<f64> o Vec<f32>' % (
+            _nombre_tipo(elem),), nodo=n)
+    if canon == 'map' and elem_out not in ELEM_SFX:
+        raise ErrorTipos('Vec<%s>.map: tipo de resultado no soportado %s (usa i32, str, f64 o f32)' % (
+            _nombre_tipo(elem), _nombre_tipo(elem_out)), nodo=n)
+    if ret_kind == 'VO':
+        ret = ('struct', 'Vec', (elem_out,))
+        _instancia_struct(ret, n)
+    else:
+        ret = elem if ret_kind == 'T' else (tb if ret_kind == 'V' else ret_kind)
     if canon == 'free':
         _marca_consumido_expr(n.attrs['fn'].attrs['base'], amb, n)
     n.attrs['builtin_metodo'] = {'kind': 'vec', 'tipo': tb,
-                                 'metodo': canon, 'elem': elem}
+                                 'metodo': canon, 'elem': elem,
+                                 'elem_out': elem_out}
     fn = n.attrs['fn']
     fn.attrs['nombre'] = 'Vec_' + canon
     n.attrs['tipo_ret'] = ret

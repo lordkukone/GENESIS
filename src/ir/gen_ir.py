@@ -2329,6 +2329,9 @@ class Baja:
             return ''
         if canon == 'sort_by':
             return self._baja_vec_sort_by(p, args[0], elem)
+        if canon in ('map', 'filter', 'sum', 'any', 'all'):
+            return self._baja_vec_iter(p, args[0] if args else None, elem, canon,
+                                       info.get('elem_out'))
         if canon == 'insert':
             self._llama_rt('__rt_vec_insert_' + sfx, [p, args[0], args[1]], 'void')
             return ''
@@ -2423,6 +2426,132 @@ class Baja:
         self.emite('jump ' + l_outer)
         self.lineas.append(l_outer_fin + ':')
         return ''
+
+    def _baja_vec_iter(self, p, comp, elem, canon, elem_out):
+        """Iteradores de Vec bajados a IR comun: map/filter/sum/any/all."""
+        if comp is not None:
+            self.tipos[comp] = 'fn'
+            ret_sig = elem_out if canon == 'map' else 'bool'
+            self._declara_firma_fn(comp.lstrip('%'), (ret_sig, (elem,)))
+        sfx = ELEM_SFX.get(elem, 'i32')
+
+        def k(n):
+            t = self.temp()
+            self.emite('%s = const %d' % (t, n))
+            self.tipos[t] = 'i32'
+            return t
+
+        def boolk(n):
+            t = self.temp()
+            self.emite('%s = boolconst %d' % (t, n))
+            self.tipos[t] = 'bool'
+            return t
+
+        def bip(op, a, b, tipo='i32'):
+            t = self.temp()
+            self.emite('%s = %s %s, %s' % (t, op, a, b))
+            self.tipos[t] = 'bool' if op.startswith(('==', '!=', '<', '>', '<=', '>=')) or op.endswith('cmp_gt') else tipo
+            return t
+
+        def ld(slot, tipo):
+            t = self.temp()
+            self.emite('%s = load %%%s' % (t, slot))
+            self.tipos[t] = tipo
+            return t
+
+        len_slot = self._crea_slot_oculto('i32', 'itlen')
+        i_slot = self._crea_slot_oculto('i32', 'iti')
+
+        out_slot = None
+        p_out = None
+        out_sfx = None
+        if canon in ('map', 'filter'):
+            out_elem = elem_out if canon == 'map' else elem
+            out_sfx = ELEM_SFX.get(out_elem, 'i32')
+            out_tipo = self._tipo_ast(('struct', 'Vec', (out_elem,)))
+            out_slot = self._crea_slot_oculto(out_tipo, 'itout')
+            pv = self._llama_rt('__rt_vec_nuevo', [], 'str')
+            self.emite('setfield %%%s, _ptr, %s' % (out_slot, pv))
+            slot_sp = self._crea_slot_oculto(out_tipo, 'itsp')
+            self.emite('store %%%s, %s' % (slot_sp, ld(out_slot, out_tipo)))
+            p_out = self.temp()
+            self.emite('%s = getfield %%%s, _ptr' % (p_out, slot_sp))
+            self.tipos[p_out] = 'str'
+
+        acc_slot = None
+        if canon == 'sum':
+            acc_slot = self._crea_slot_oculto(elem, 'itacc')
+            self.emite('store %%%s, %s' % (acc_slot, self._cero(elem)))
+
+        res_slot = None
+        if canon in ('any', 'all'):
+            res_slot = self._crea_slot_oculto('bool', 'itres')
+            self.emite('store %%%s, %s' % (res_slot, boolk(1 if canon == 'all' else 0)))
+
+        v_len = self._llama_rt('__rt_vec_len', [p], 'i32')
+        self.emite('store %%%s, %s' % (len_slot, v_len))
+        self.emite('store %%%s, %s' % (i_slot, k(0)))
+
+        l_loop = self.etiqueta()
+        l_end = self.etiqueta()
+        l_next = self.etiqueta()
+
+        self.lineas.append(l_loop + ':')
+        cond_i = bip('<', ld(i_slot, 'i32'), ld(len_slot, 'i32'))
+        self.emite('brfalse %s, %s' % (cond_i, l_end))
+
+        t_i = ld(i_slot, 'i32')
+        v = self._llama_rt('__rt_vec_get_' + sfx, [p, t_i], elem)
+
+        if canon == 'map':
+            r = self.temp()
+            self.emite('%s = call %s(%s)' % (r, comp, v))
+            self.tipos[r] = elem_out
+            self._llama_rt('__rt_vec_push_' + out_sfx, [p_out, r], 'void')
+        elif canon == 'filter':
+            ok = self.temp()
+            self.emite('%s = call %s(%s)' % (ok, comp, v))
+            self.tipos[ok] = 'bool'
+            self.emite('brfalse %s, %s' % (ok, l_next))
+            self._llama_rt('__rt_vec_push_' + out_sfx, [p_out, v], 'void')
+        elif canon == 'sum':
+            acc = ld(acc_slot, elem)
+            if elem == 'f64':
+                add_op, add_tipo = 'dadd', 'f64'
+            elif elem == 'f32':
+                add_op, add_tipo = 'fadd', 'f32'
+            else:
+                add_op, add_tipo = '+', 'i32'
+            nuevo = bip(add_op, acc, v, add_tipo)
+            self.emite('store %%%s, %s' % (acc_slot, nuevo))
+        elif canon == 'any':
+            ok = self.temp()
+            self.emite('%s = call %s(%s)' % (ok, comp, v))
+            self.tipos[ok] = 'bool'
+            self.emite('brfalse %s, %s' % (ok, l_next))
+            self.emite('store %%%s, %s' % (res_slot, boolk(1)))
+            self.emite('jump ' + l_end)
+        elif canon == 'all':
+            ok = self.temp()
+            self.emite('%s = call %s(%s)' % (ok, comp, v))
+            self.tipos[ok] = 'bool'
+            l_fail = self.etiqueta()
+            self.emite('brfalse %s, %s' % (ok, l_fail))
+            self.emite('jump ' + l_next)
+            self.lineas.append(l_fail + ':')
+            self.emite('store %%%s, %s' % (res_slot, boolk(0)))
+            self.emite('jump ' + l_end)
+        self.lineas.append(l_next + ':')
+        self.emite('store %%%s, %s' % (i_slot, bip('+', ld(i_slot, 'i32'), k(1))))
+        self.emite('jump ' + l_loop)
+        self.lineas.append(l_end + ':')
+
+        if canon in ('map', 'filter'):
+            return ld(out_slot, self._tipo_ast(('struct', 'Vec', (
+                elem_out if canon == 'map' else elem,))))
+        if canon == 'sum':
+            return ld(acc_slot, elem)
+        return ld(res_slot, 'bool')
 
     def _baja_metodo_canal(self, n, fn, info):
         p = self._extrae_ptr_struct(fn.attrs['base'])
