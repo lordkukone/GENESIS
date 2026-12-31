@@ -1,10 +1,10 @@
 # Marcador Stage1
 
-**39/108** programas válidos del corpus con paridad Stage1 frente a Stage0.
+**63/108** programas válidos del corpus con paridad Stage1 frente a Stage0.
 **23/23** rechazos `error_*.gen` con diagnóstico esencial exacto (código, línea, columna y mensaje); 0 aceptados y 0 distintos.
-Total: **62/108** (39 válidos + 23 rechazos).
+Total: **86/108** (63 válidos + 23 rechazos).
 
-Fecha: 2026-12-31. Rama `buffy/p0-ssa-completa` (base `e9a77f6`).
+Fecha: 2026-12-31. Rama `master` (base `9b2d947`).
 
 ## Definición congelada de Stage1 terminado
 
@@ -20,18 +20,19 @@ Stage1 está terminado solo cuando se cumplen todas las casillas:
 ## Estado medido (31/12/2026)
 
 - Corpus de referencia Stage0: 108 programas en `tests/programas` (85 válidos y 23 rechazos por nombre `error_*`).
-- Compuerta de fusión: presentes y versionados `MARCADOR_STAGE1.md`, `LICENSE` (Apache-2.0), `.github/workflows/ci.yml`, `stage1/gen_c.gen`, `stage1/compilador.gen`, `stage1/paridad_c.py`, `stage1/paridad_rechazos.py`, `stage1/rechazos_driver.gen` y `stage1/objetivo_c.txt` con los 39 programas.
+- Compuerta de fusión: presentes y versionados `MARCADOR_STAGE1.md`, `LICENSE` (Apache-2.0), `.github/workflows/ci.yml`, `stage1/gen_c.gen`, `stage1/compilador.gen`, `stage1/paridad_c.py`, `stage1/paridad_rechazos.py`, `stage1/rechazos_driver.gen` y `stage1/objetivo_c.txt` con los 63 programas.
 - `stage1/paridad_c.py` lee `stage1/objetivo_c.txt` en solo lectura, acepta `--objetivo RUTA|NOMBRE` (repetible) y `--jobs N`, compila `stage1/compilador.gen` una sola vez a un ejecutable temporal reutilizado para todos los objetivos y nunca modifica el `objetivo_c.txt` versionado. El caso extra de control `pos_struct_nested_return.gen` se valida pero no se cuenta en el marcador.
-- Evidencia válidos (sello 31/12/2026, tirada limpia): `PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_c.py --jobs 8` -> `TOTAL=39 OK=39 FALLOS=0 MARCADOR=39/108` (Windows, 8 hilos; hash de `objetivo_c.txt` `87c5d48a67c6dcd7a5bd3e063b41f99e43012bf189ba0c93bd67b05d34f89abe`; los 39 programas de la lista nominal están en verde, sin fallos, sueltos ni cuarentena).
-- Lista nominal (39): bucle_for.gen, bool_fn.gen, bucle_while.gen, bitops.gen, condicional.gen, funcion.gen, logicos.gen, char_literal.gen, cortocircuito.gen, else_if.gen, llamada_simple.gen, negativos.gen, resta_asig.gen, suma_directa.gen, unario_not.gen, while_if.gen, anidado.gen, break_gen.gen, continue_gen.gen, assert_ok.gen, tipos_anotados.gen, dos_structs.gen, metodo_struct.gen, match_simple.gen, arrays.gen, array_bucle.gen, while_array.gen, cadena.gen, imprime.gen, panico_en_funcion.gen, argv_test.gen, argv_usos.gen, argv_bordes.gen, formato.gen, formato_float.gen, carencia_i32_a_str.gen, carencia_str_concat.gen, panico_array_indice_dinamico.gen, panico_array_indice_negativo.gen.
+- Evidencia válidos (sello 31/12/2026, tirada limpia): `PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_c.py --jobs 8` -> `TOTAL=63 OK=63 FALLOS=0 MARCADOR=63/108` (Windows, 8 hilos; hash de `objetivo_c.txt` `d7a87ab71763cb1c5dcc6af5acfad2cffe7d05d0939de7f96596ef8a37af3791`; los 63 programas de la lista nominal están en verde, sin fallos, sueltos ni cuarentena).
+- Lista nominal (63): bucle_for.gen, bool_fn.gen, bucle_while.gen, bitops.gen, condicional.gen, funcion.gen, logicos.gen, char_literal.gen, cortocircuito.gen, else_if.gen, llamada_simple.gen, negativos.gen, resta_asig.gen, suma_directa.gen, unario_not.gen, while_if.gen, anidado.gen, break_gen.gen, continue_gen.gen, assert_ok.gen, tipos_anotados.gen, dos_structs.gen, metodo_struct.gen, match_simple.gen, arrays.gen, array_bucle.gen, while_array.gen, cadena.gen, imprime.gen, panico_en_funcion.gen, argv_test.gen, argv_usos.gen, argv_bordes.gen, formato.gen, formato_float.gen, carencia_i32_a_str.gen, carencia_str_concat.gen, panico_array_indice_dinamico.gen, panico_array_indice_negativo.gen, carencia_array_anotacion.gen, carencia_async_await.gen, generico_struct.gen, genericos.gen, metodos_mismo_nombre.gen, retorno_garantizado.gen, retorno_generico.gen, structs.gen, traits.gen, use_modulo.gen, casts.gen, floats.gen, floats64.gen, floats_ops.gen, carencia_global.gen, gpu_tensor.gen, gpu_vec.gen, rt_bloque.gen, carencia_array_param.gen, carencia_array_retorno.gen, fn_como_valor_local.gen, fn_como_valor_local_tipos.gen, fn_firma_explicita.gen, fn_retorno_fn.gen.
+- Ampliación Stage1 (31/12/2026): casts y floats (`f32`/`f64`, comparaciones y asignación compuesta), constantes globales `const` en AST/IR/C, bloques `gpu`/`rt` como no-op en C (paridad con Stage0), arrays abiertos con especialización registrada en AST/C y funciones como valor mediante typedef de puntero a función; entran 24 programas nuevos (18 preparados y 6 candidatos de arrays abiertos y funciones como valor validados individualmente) y los 63 pasan la tirada limpia.
 - Evidencia rechazos (sello 31/12/2026, tirada limpia): `PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_rechazos.py` -> `TOTAL=23 EXACTOS=23 DISTINTOS=0 ACEPTA=0 SIN_SALIDA=0 RECHAZOS=23/23` (Windows).
 - Suites de regresión en verde en la tirada limpia: `paridad_semantica.py` `TOTAL=355 FALLOS=0 POSITIVOS=126 NEGATIVAS=229`; `paridad_firmas.py` `FRS=175 esperadas=176`; `paridad_ir.py` `TOTAL=67 FALLOS=0 LINEAS_IR=3005`; `paridad_pipeline.py` `TOTAL=21 FALLOS=0`; `paridad_genera_pipeline.py` `TOTAL=6 FALLOS=0`; `paridad_stdlib_rt.py` `TOTAL=23 FALLOS=0`; `paridad_verificador.py` `TOTAL=137 FALLOS=0` (incluye 7 comprobaciones `.ef exacto`).
-- Evidencia batería completa Windows (sello 31/12/2026, tirada limpia): `PYTHONDONTWRITEBYTECODE=1 python tests/correr_suites.py` -> `Resumen: 32/32 suites en verde · 0 opcionales omitidas · 0 con fallos` (incluye `correr_agentes.py` 115/115, `correr_tipos_ir.py` 10/10 con golden IR/C/LLVM 84/84 y `correr_matmul.py` 13/13 en la RTX 5070). Reparación asociada: `src/compiler/gen_llvm.py` emite `@__gen_readargstr` y `@__gen_empty_str` solo si el IR usa `loadargstr`; el golden no cambia.
+- Evidencia batería completa Windows (sello 31/12/2026, tirada limpia): `PYTHONDONTWRITEBYTECODE=1 python tests/correr_suites.py` -> `Resumen: 32/32 suites en verde · 0 opcionales omitidas · 0 con fallos` (incluye `correr_agentes.py` 115/115, `correr_tipos_ir.py` 10/10 con golden IR/C/LLVM 84/84 y `correr_matmul.py` 13/13 en la RTX 5070). Reparación asociada: `src/compiler/gen_llvm.py` emite `@__gen_readargstr` y `@__gen_empty_str` solo si el IR usa `loadargstr`; el golden LLVM de `correr_tipos_ir.py` cubre las variantes Windows y POSIX y se verifica exacto en 84/84 programas sin cambios de comportamiento.
 - Arreglo de compuerta en `stage1/gen_c.gen`: las 3 líneas `panic` añadidas en el merge usaban comillas escapadas que el parser de Stage0 rechaza; ahora se generan con `gc_comilla()` y `gc_bs()` sin cambiar el C emitido. `gen_cli.py check stage1/gen_c.gen` y `gen_cli.py check stage1/compilador.gen`: `OK`.
 
 ## Pendiente rojo nominal (31/12/2026)
 
-- Válidos: faltan 46/108 (85 válidos - 39); total actual 62/108 con los 23 rechazos exactos.
+- Válidos: faltan 22/108 (85 válidos - 63); total actual 86/108 con los 23 rechazos exactos.
 - Rechazos distintos: ninguno (23/23 exactos).
 - Stage2/Stage3, Python fuera del PATH y CI verde Windows/Linux: no verificados.
 - PC1 (i7-12700K) sin conexión SSH configurada/medida; no se usó en esta ola.

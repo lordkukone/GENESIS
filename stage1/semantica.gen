@@ -5072,6 +5072,9 @@ fn sem_especializa_abierta(c: &mut SemCtx, calln: i32, fi: i32, esp: str, self_t
     let ret_raw = c.fn_ret[fi];
     let ret_conc = sem_array_retorno_concreto(c, nombre, fi, ret_raw, &params_conc, esp, calln);
     if c.fallo { return ""; }
+    let esp_n = sem_esp_asegura(c, fi, &eg, &ev, &params_conc, ret_conc);
+    let nom_n = c.esp_nombre[esp_n];
+    sem_call_esp_set(c, calln, nom_n);
     let mut clave: String = String::nuevo();
     clave.push_str("@arr|"); clave.push_str(entero_a_texto(fi)); clave.push_str("|");
     clave.push_str(sem_une_lista(&params_conc)); clave.push_str("|"); clave.push_str(ret_conc);
@@ -5080,8 +5083,12 @@ fn sem_especializa_abierta(c: &mut SemCtx, calln: i32, fi: i32, esp: str, self_t
     c.sp_clave.push(clave.to_str());
     c.sp_ret.push(ret_conc);
     let spi2 = c.sp_clave.len() - 1;
+    let prev_esp = c.cur_esp;
+    c.cur_esp = esp_n;
     let ret_final = sem_ejecuta_instancia(c, fi, &params_conc, ret_conc, &eg, &ev);
+    c.cur_esp = prev_esp;
     if c.fallo { return ""; }
+    c.esp_ret.set(esp_n, ret_final);
     c.sp_ret.set(spi2, ret_final);
     return ret_final;
 }
@@ -6411,6 +6418,7 @@ fn sem_stmt(c: &mut SemCtx, s: i32) -> i32 {
     if !sem_es_nodo(c, s) { return 0; }
     let k = sem_kind(c, s);
     if k == "bloque" { return sem_bloque(c, s); }
+    if k == "gpu" { return 0; }
     if k == "let" || k == "mut" {
         let mut mutab = false;
         if k == "mut" { mutab = true; }
@@ -7714,6 +7722,18 @@ fn sem_tipo_ir_ast(t: str) -> str {
         }
         return r.to_str();
     }
+    if sem_es_tipo_fn(t) {
+        let ret = sem_tipo_ir_ast(sem_fn_ret(t));
+        let ps = sem_fn_params(t);
+        let mut r: String = String::nuevo();
+        r.push_str("fn__"); r.push_str(ret);
+        let mut i = 0;
+        while i < ps.len() {
+            r.push_str("__"); r.push_str(sem_tipo_ir_ast(ps[i]));
+            i = i + 1;
+        }
+        return r.to_str();
+    }
     if sem_es_generica(t) {
         let base = sem_base_generica(t);
         let args = sem_tipo_args_de(t);
@@ -8024,6 +8044,21 @@ fn sem_ast_expr_s(c: &mut SemCtx, n: i32) -> str {
             }
             return "AST|NUM|" + t + "|" + nt + "\n";
         }
+        let vi = sem_var_busca(c, t);
+        if vi < 0 {
+            let ci = sem_co_busca(c, t);
+            if ci >= 0 {
+                if c.co_tip[ci] == "i32" {
+                    return "AST|NUM|" + entero_a_texto(c.co_ival[ci]) + "|i32\n";
+                }
+                if c.co_tip[ci] == "bool" {
+                    return "AST|BOOL|" + entero_a_texto(c.co_bval[ci]) + "|bool\n";
+                }
+                if c.co_tip[ci] == "str" {
+                    return "AST|STR|" + c.co_sval[ci] + "|str\n";
+                }
+            }
+        }
         let tp = sem_tipo_ir_ast(sem_tipo_nodo(c, n));
         return "AST|ID|" + t + "|" + tp + "\n";
     }
@@ -8091,6 +8126,11 @@ fn sem_ast_expr_s(c: &mut SemCtx, n: i32) -> str {
             i = i + 1;
         }
         return "AST|ENUMCTOR|" + tipo + "|" + entero_a_texto(tag) + "|" + entero_a_texto(nargs) + fields + "\n" + vals;
+    }
+    if k == "as" {
+        let h = sem_hijo(c, n, 1);
+        let dst = sem_atom_h(c, n, 2);
+        return "AST|CAST|" + sem_ast_tipo_actual(c, dst) + "\n" + sem_ast_expr_s(c, h);
     }
     if k == "call" {
         let callee = sem_hijo(c, n, 1);
@@ -8271,6 +8311,7 @@ fn sem_ast_stmt_s(c: &mut SemCtx, s: i32) -> str {
     if s < 0 || !sem_es_nodo(c, s) { return ""; }
     let k = sem_kind(c, s);
     if k == "bloque" { return sem_ast_bloque_s(c, s); }
+    if k == "gpu" { return "AST|BLOCK|0\n"; }
     if k == "let" || k == "mut" {
         let mut mutab = 0;
         if k == "mut" { mutab = 1; }
@@ -8486,7 +8527,7 @@ fn sem_ast_fn_parte_s(c: &mut SemCtx, nombre: str, ret: str, parnode: i32, self_
 
 fn sem_ast_fn_por_nodo_s(c: &mut SemCtx, x: i32) -> str {
     let fi = sem_fn_por_nodo(c, x);
-    if fi < 0 || c.fn_gen[fi] != "" { return ""; }
+    if fi < 0 || c.fn_gen[fi] != "" || c.fn_arr[fi] != 0 { return ""; }
     let self_t = c.fn_self[fi];
     let r0 = c.fn_ret[fi];
     let ret = sem_ast_tipo_actual(c, r0);

@@ -219,6 +219,11 @@ fn ir_ast_expr(lines: &Vec<str>, p: &mut IrP, ast: &mut IrAst) -> i32 {
     if k == "NUM" {
         return ir_nodo(ast, "num", ir_ast_tok(l, 2), ir_ast_tok(l, 3), -1, -1, -1);
     }
+    if k == "CAST" {
+        let tipo = ir_ast_tok(l, 2);
+        let h = ir_ast_expr(lines, p, ast);
+        return ir_nodo(ast, "cast", tipo, "", h, -1, -1);
+    }
     if k == "BOOL" {
         return ir_nodo(ast, "bool", ir_ast_tok(l, 2), ir_ast_tok(l, 3), -1, -1, -1);
     }
@@ -762,11 +767,12 @@ fn ir_baja_expr(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> IrV {
     if k == "num" {
         let texto = ast.s[n];
         let mut ft = ast.t[n];
-        if texto.index_of(".") >= 0 || ft == "f32" || ft == "f64" || texto.ends_with("#f64") {
+        if texto.index_of(".") >= 0 || ft == "f32" || ft == "f64" || texto.ends_with("#f64") || texto.ends_with("f64") {
             let mut val = texto;
-            if val.ends_with("#f64") { val = ir_trozo(val, 0, val.len() - 4); }
             let mut es_d = false;
-            if ft == "f64" || texto.ends_with("#f64") { es_d = true; }
+            if val.ends_with("#f64") { val = ir_trozo(val, 0, val.len() - 4); es_d = true; }
+            else if val.ends_with("f64") { val = ir_trozo(val, 0, val.len() - 3); es_d = true; }
+            if ft == "f64" { es_d = true; }
             let t = ir_temp(c);
             if es_d {
                 ir_emite(c, t + " = dconst " + val);
@@ -778,6 +784,14 @@ fn ir_baja_expr(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> IrV {
         let t = ir_temp(c);
         ir_emite(c, t + " = const " + texto);
         return IrV { tmp: t, tipo: "i32" };
+    }
+    if k == "cast" {
+        let h = ast.a[n];
+        let v = ir_baja_expr(c, ast, h);
+        let dst = ast.s[n];
+        let t = ir_temp(c);
+        ir_emite(c, t + " = cast " + dst + " " + v.tmp);
+        return IrV { tmp: t, tipo: dst };
     }
     if k == "bool" {
         let t = ir_temp(c);
@@ -791,6 +805,11 @@ fn ir_baja_expr(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> IrV {
     }
     if k == "id" {
         let slot = ir_busca_slot(c, ast.s[n]);
+        if !ir_tiene_slot(c, slot) && ast.t[n].starts_with("fn__") {
+            let t = ir_temp(c);
+            ir_emite(c, t + " = fnref " + ast.t[n] + " " + slot);
+            return IrV { tmp: t, tipo: ast.t[n] };
+        }
         let t = ir_temp(c);
         ir_emite(c, t + " = load %" + slot);
         return IrV { tmp: t, tipo: ir_tipo_slot(c, slot) };
@@ -926,6 +945,14 @@ fn ir_baja_expr(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> IrV {
             ir_emite(c, t + " = !" + v.tmp);
             return IrV { tmp: t, tipo: "bool" };
         }
+        if op == "-" && v.tipo == "f32" {
+            ir_emite(c, t + " = fneg " + v.tmp);
+            return IrV { tmp: t, tipo: "f32" };
+        }
+        if op == "-" && v.tipo == "f64" {
+            ir_emite(c, t + " = dneg " + v.tmp);
+            return IrV { tmp: t, tipo: "f64" };
+        }
         ir_emite(c, t + " = " + op + v.tmp);
         return IrV { tmp: t, tipo: "i32" };
     }
@@ -981,6 +1008,31 @@ fn ir_baja_expr(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> IrV {
                 ir_emite(c, u + " = !" + t);
                 return IrV { tmp: u, tipo: "bool" };
             }
+            return IrV { tmp: t, tipo: "bool" };
+        }
+        let mut es_f = false;
+        if a.tipo == "f32" || a.tipo == "f64" || b.tipo == "f32" || b.tipo == "f64" { es_f = true; }
+        if es_f && (op == "+" || op == "-" || op == "*" || op == "/") {
+            let mut tipo = "f32";
+            let mut pref = "f";
+            if a.tipo == "f64" || b.tipo == "f64" { tipo = "f64"; pref = "d"; }
+            let mut nombre = "add";
+            if op == "-" { nombre = "sub"; }
+            if op == "*" { nombre = "mul"; }
+            if op == "/" { nombre = "div"; }
+            let t = ir_temp(c);
+            ir_emite(c, t + " = " + pref + nombre + " " + a.tmp + ", " + b.tmp);
+            return IrV { tmp: t, tipo: tipo };
+        }
+        if es_f && (op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">=") {
+            let mut opf = "fcmp_eq";
+            if op == "!=" { opf = "fcmp_ne"; }
+            if op == "<" { opf = "fcmp_lt"; }
+            if op == ">" { opf = "fcmp_gt"; }
+            if op == "<=" { opf = "fcmp_le"; }
+            if op == ">=" { opf = "fcmp_ge"; }
+            let t = ir_temp(c);
+            ir_emite(c, t + " = " + opf + " " + a.tmp + ", " + b.tmp);
             return IrV { tmp: t, tipo: "bool" };
         }
         let t = ir_temp(c);
@@ -1588,7 +1640,16 @@ fn ir_baja_sentencia(c: &mut IrCtx, ast: &mut IrAst, n: i32) {
         } else {
             let actual = ir_temp(c);
             ir_emite(c, actual + " = load %" + slot);
-            let sym = ir_simbolo_comp(opc);
+            let mut sym = ir_simbolo_comp(opc);
+            let ts = ir_tipo_slot(c, slot);
+            if ts == "f32" || ts == "f64" {
+                let mut pref = "f";
+                if ts == "f64" { pref = "d"; }
+                if opc == 2 { sym = pref + "sub"; }
+                else if opc == 3 { sym = pref + "mul"; }
+                else if opc == 4 { sym = pref + "div"; }
+                else { sym = pref + "add"; }
+            }
             let nuevo = ir_temp(c);
             ir_emite(c, nuevo + " = " + sym + " " + actual + ", " + v.tmp);
             ir_emite(c, "store %" + slot + ", " + nuevo);

@@ -39,6 +39,10 @@ def _leer(ruta):
         return f.read()
 
 
+def _normaliza(datos):
+    return datos.replace(b'\r\n', b'\n')
+
+
 def _corre(args):
     return subprocess.run(
         [sys.executable] + args, cwd=RAIZ, capture_output=True, text=True,
@@ -60,9 +64,12 @@ def _resultado(etiqueta, ok, detalle, falla=None):
 
 
 def main():
-    original = _leer(SALIDA)
-    opt_original = _leer(OPT)
-    base_original = _leer(OPT_BASE)
+    original_bruto = _leer(SALIDA)
+    opt_original_bruto = _leer(OPT)
+    base_original_bruto = _leer(OPT_BASE)
+    original = _normaliza(original_bruto)
+    opt_original = _normaliza(opt_original_bruto)
+    base_original = _normaliza(base_original_bruto)
     fallos = 0
     total = 0
     try:
@@ -71,9 +78,9 @@ def main():
             print('FALLA generador GENESIS rc=%d' % r1.returncode)
             print(r1.stderr.strip())
             return 1
-        salida1 = _leer(SALIDA)
-        opt1 = _leer(OPT)
-        base1 = _leer(OPT_BASE)
+        salida1 = _normaliza(_leer(SALIDA))
+        opt1 = _normaliza(_leer(OPT))
+        base1 = _normaliza(_leer(OPT_BASE))
         total += 1
         fallos += _resultado(
             'deriva', salida1 == original and base1 == base_original,
@@ -92,8 +99,8 @@ def main():
             fallos += 1
             salida2 = opt2 = b''
         else:
-            salida2 = _leer(SALIDA)
-            opt2 = _leer(OPT)
+            salida2 = _normaliza(_leer(SALIDA))
+            opt2 = _normaliza(_leer(OPT))
         total += 1
         fallos += _resultado(
             'determinismo', salida1 == salida2,
@@ -110,8 +117,8 @@ def main():
             fallos += 1
             esperado = opt_esperado = b''
         else:
-            esperado = _leer(SALIDA)
-            opt_esperado = _leer(OPT)
+            esperado = _normaliza(_leer(SALIDA))
+            opt_esperado = _normaliza(_leer(OPT))
         total += 1
         fallos += _resultado(
             'paridad', salida1 == esperado,
@@ -125,8 +132,9 @@ def main():
         print('TOTAL=%d FALLOS=%d' % (total, fallos))
         return 1 if fallos else 0
     finally:
-        for ruta, datos in ((SALIDA, original), (OPT, opt_original),
-                            (OPT_BASE, base_original)):
+        for ruta, datos in ((SALIDA, original_bruto),
+                            (OPT, opt_original_bruto),
+                            (OPT_BASE, base_original_bruto)):
             with open(ruta, 'wb') as f:
                 f.write(datos)
 

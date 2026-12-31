@@ -354,7 +354,7 @@ fn main() -> i32 {
     mods.push(gp_procesa_modulo("pas", leer_fichero("stage1/gen_pases_ssa.gen")));
     let opt_ruta = "stage1/gen_opt_ssa_base.gen";
     rutas.push(opt_ruta);
-    let opt_txt = leer_fichero(opt_ruta);
+    let opt_txt = gp_normaliza(leer_fichero(opt_ruta));
     mods.push(gp_procesa_modulo("opt", opt_txt));
     let mut vn: Vec<str> = Vec<str>::nuevo();
     let mut vt: Vec<str> = Vec<str>::nuevo();
@@ -369,7 +369,7 @@ fn main() -> i32 {
     opt_out.push_str("// FIN verificador embebido\n");
     let rcopt = escribir_fichero("stage1/gen_opt_ssa.gen", opt_out.to_str());
     if rcopt < 0 { return 1; }
-    let glue = leer_fichero("stage1/pipeline_glue.txt");
+    let glue = gp_normaliza(leer_fichero("stage1/pipeline_glue.txt"));
     let mut fns_nom: Vec<str> = Vec<str>::nuevo();
     let mut fns_txt: Vec<str> = Vec<str>::nuevo();
     let mut mi = 0;
