@@ -1,0 +1,6 @@
+module t;
+fn f() -> i32 {
+ let (a, ..) = (1, true, 2);
+ let (_, b) = (3, 4);
+ return a + b;
+}

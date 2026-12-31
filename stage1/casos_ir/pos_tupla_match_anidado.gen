@@ -1,0 +1,7 @@
+module t;
+fn f(t: ((i32, bool), i32)) -> i32 {
+    match t {
+        ((a, c), b) => { if c { return a + b; } return 0; }
+    }
+}
+fn main() -> i32 { return f(((1, true), 2)); }

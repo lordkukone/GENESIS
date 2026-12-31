@@ -1,0 +1,17 @@
+module caso;
+
+struct Punto { x: i32, y: i32 }
+enum E { V(Punto), U }
+
+fn valor(e: E) -> i32 {
+    match e {
+        E::V(p) => return p.x + p.y,
+        E::U => return 0,
+    }
+}
+
+fn main() -> i32 {
+    let a = E::V(Punto { x: 2, y: 5 });
+    let b = E::U;
+    return valor(a) + valor(b);
+}

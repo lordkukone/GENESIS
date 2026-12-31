@@ -1,10 +1,13 @@
 module gen_c;
+use gen_stdlib_rt;
 
 // Backend C minimo de Stage1 para el subconjunto de IR de gen_ir.gen:
 // funciones i32/bool/void, const/boolconst, slots, load/store, aritmetica y
 // comparaciones, llamadas, if/else, while/for, break/continue, ret y structs
-// no genericos (struct, slot, load/store, getfield y setfield).
-// No cubre arrays, strings, closures ni runtime __rt_*.
+// no genericos (struct, slot, load/store, getfield y setfield), arrays fijos
+// (slot array, getindex y setindex), strings, impresion con formato, argv y
+// panic con el runtime minimo de gen_stdlib_rt.gen.
+// No cubre referencias, closures ni el resto de __rt_*.
 
 fn gc_recorta(s: str) -> str {
     let mut out: String = String::nuevo();
@@ -68,11 +71,8 @@ fn gc_tipo(t: str, st_n: &Vec<str>) -> str {
     if t == "void" { return "void"; }
     if t == "f32" { return "float"; }
     if t == "f64" { return "double"; }
-    if t == "i32" { return "int32_t"; }
-    if t.starts_with("ref__") {
-        let base = gc_trozo(t, 5, t.len());
-        return gc_tipo(base, st_n) + "*";
-    }
+    if t == "str" { return "const char *"; }
+    if t.starts_with("array__") { return t; }
     if gc_tiene(st_n, t) { return t; }
     return "int32_t";
 }
@@ -131,8 +131,7 @@ fn gc_emite_estructura(nombre: str, campos: str, st_n: &Vec<str>) -> str {
 fn gc_emite_estructuras(st_n: &Vec<str>, st_c: &Vec<str>) -> str {
     let mut out = "";
     let mut hechos: Vec<str> = Vec<str>::nuevo();
-    let mut pend = st_n.len();
-    while pend > 0 {
+    while hechos.len() < st_n.len() {
         let mut avanzo = false;
         let mut j = 0;
         while j < st_n.len() {
@@ -152,7 +151,6 @@ fn gc_emite_estructuras(st_n: &Vec<str>, st_c: &Vec<str>) -> str {
                 if listo {
                     out = out + gc_emite_estructura(st_n[j], campos, st_n);
                     hechos.push(st_n[j]);
-                    pend = pend - 1;
                     avanzo = true;
                 }
             }
@@ -167,10 +165,61 @@ fn gc_emite_estructuras(st_n: &Vec<str>, st_c: &Vec<str>) -> str {
                 }
                 k2 = k2 + 1;
             }
-            pend = 0;
         }
     }
     return out;
+}
+
+fn gc_elem_array(t: str) -> str {
+    if t.starts_with("array__") {
+        let ps = t.split("__");
+        if ps.len() >= 2 { return ps[1]; }
+    }
+    return "i32";
+}
+
+fn gc_registra_array(tipos: &mut Vec<str>, t: str) {
+    if t.starts_with("array__") && !gc_tiene(tipos, t) { tipos.push(t); }
+}
+
+fn gc_emite_arrays(tipos: &Vec<str>, st_n: &Vec<str>) -> str {
+    let mut out = "";
+    let mut i = 0;
+    while i < tipos.len() {
+        let t = tipos[i];
+        let ps = t.split("__");
+        if ps.len() >= 3 {
+            out = out + "typedef struct { " + gc_tipo(ps[1], st_n) + " v[" + ps[2] + "]; } " + t + ";\n\n";
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn gc_largo_array(t: str) -> str {
+    if t.starts_with("array__") {
+        let ps = t.split("__");
+        if ps.len() >= 3 { return ps[2]; }
+    }
+    return "";
+}
+
+fn gc_printf_args(s: str) -> str {
+    let mut out: String = String::nuevo();
+    let mut i = 0;
+    let mut in_q = false;
+    while i < s.len() {
+        let ch = s.char_at(i);
+        if ch == gc_comilla() {
+            in_q = !in_q;
+            out.push_str(ch);
+        } else if ch == "%" && !in_q {
+        } else {
+            out.push_str(ch);
+        }
+        i = i + 1;
+    }
+    return out.to_str();
 }
 
 fn gc_une_args(s: str) -> str {
@@ -186,12 +235,37 @@ fn gc_une_args(s: str) -> str {
     return out;
 }
 
+fn gc_params_c(pars: str, st_n: &Vec<str>) -> str {
+    let mut plist = "";
+    if pars != "" {
+        let pp = pars.split(", ");
+        let mut q = 0;
+        while q < pp.len() {
+            let par = gc_recorta(pp[q]);
+            let dosp = par.index_of(":");
+            let pn = gc_recorta(gc_trozo(par, 0, dosp));
+            let pt = gc_recorta(gc_trozo(par, dosp + 1, par.len()));
+            if q > 0 { plist = plist + ", "; }
+            plist = plist + gc_tipo(pt, st_n) + " " + pn;
+            q = q + 1;
+        }
+    }
+    return plist;
+}
+
+fn gc_argv_str_stmt(dest: str) -> str {
+    let q = gc_comilla();
+    return "    const char *" + dest + " = (k_arg >= 0 && k_arg < k_argc) ? k_argv[k_arg] : " + q + q + ";\n";
+}
+
 fn gc_c_de_ir(ir: str) -> str {
     let lineas = ir.split("\n");
     let mut st_n: Vec<str> = Vec<str>::nuevo();
     let mut st_c: Vec<str> = Vec<str>::nuevo();
     let mut fn_n: Vec<str> = Vec<str>::nuevo();
     let mut fn_r: Vec<str> = Vec<str>::nuevo();
+    let mut fn_p: Vec<str> = Vec<str>::nuevo();
+    let mut arr_t: Vec<str> = Vec<str>::nuevo();
     let mut scan = 0;
     while scan < lineas.len() {
         let l = gc_recorta(lineas[scan]);
@@ -208,6 +282,7 @@ fn gc_c_de_ir(ir: str) -> str {
             }
         } else if l.starts_with("fn ") {
             let p_par = l.index_of("(");
+            let p_fin = l.index_of(")");
             let p_fle = l.index_of("->");
             let p_ll = l.index_of("{");
             if p_par >= 0 && p_fle >= 0 && p_ll >= 0 {
@@ -215,12 +290,67 @@ fn gc_c_de_ir(ir: str) -> str {
                 let ret = gc_recorta(gc_trozo(l, p_fle + 2, p_ll));
                 fn_n.push(nombre);
                 fn_r.push(ret);
+                if p_fin > p_par {
+                    fn_p.push(gc_recorta(gc_trozo(l, p_par + 1, p_fin)));
+                } else {
+                    fn_p.push("");
+                }
+                if ret.starts_with("array__") { gc_registra_array(&mut arr_t, ret); }
+                if p_fin > p_par {
+                    let pars = gc_recorta(gc_trozo(l, p_par + 1, p_fin));
+                    if pars != "" {
+                        let pp = pars.split(", ");
+                        let mut q = 0;
+                        while q < pp.len() {
+                            let par = gc_recorta(pp[q]);
+                            let dosp = par.index_of(":");
+                            if dosp >= 0 {
+                                let pt = gc_recorta(gc_trozo(par, dosp + 1, par.len()));
+                                if pt.starts_with("array__") { gc_registra_array(&mut arr_t, pt); }
+                            }
+                            q = q + 1;
+                        }
+                    }
+                }
+            }
+        } else if l.starts_with("slot array ") {
+            let ps = l.split(" ");
+            if ps.len() >= 4 {
+                let decl = gc_recorta(ps[2]);
+                let p_br = decl.index_of("[");
+                let p_cl = decl.index_of("]");
+                if p_br >= 0 && p_cl > p_br {
+                    let elem = gc_recorta(gc_trozo(decl, 0, p_br));
+                    let largo = gc_recorta(gc_trozo(decl, p_br + 1, p_cl));
+                    gc_registra_array(&mut arr_t, "array__" + elem + "__" + largo);
+                }
+            }
+        } else if l.starts_with("slot ") {
+            let ps = l.split(" ");
+            if ps.len() >= 2 {
+                let tipo = gc_recorta(ps[1]);
+                if tipo.starts_with("array__") { gc_registra_array(&mut arr_t, tipo); }
             }
         }
         scan = scan + 1;
     }
     let mut out = "#include <stdint.h>\n#include <stdbool.h>\n#include <stdio.h>\n#include <stdlib.h>\n\n";
+    let rtc = gr_rt_c_code(ir);
+    if rtc != "" { out = out + rtc; }
+    out = out + gr_argv_decls_c() + "\n";
+    out = out + gr_check_bounds_c() + "\n";
     out = out + gc_emite_estructuras(&st_n, &st_c);
+    out = out + gc_emite_arrays(&arr_t, &st_n);
+    let mut pi = 0;
+    while pi < fn_n.len() {
+        if fn_n[pi] != "main" {
+            let mut pproto = gc_params_c(fn_p[pi], &st_n);
+            if pproto == "" { pproto = "void"; }
+            out = out + gc_tipo(fn_r[pi], &st_n) + " " + fn_n[pi] + "(" + pproto + ");\n";
+        }
+        pi = pi + 1;
+    }
+    out = out + "\n";
     let mut noms: Vec<str> = Vec<str>::nuevo();
     let mut tipos: Vec<str> = Vec<str>::nuevo();
     let mut idx = 0;
@@ -239,23 +369,14 @@ fn gc_c_de_ir(ir: str) -> str {
                 let nombre = gc_recorta(gc_trozo(l, 3, p_par));
                 let ret = gc_recorta(gc_trozo(l, p_fle + 2, p_ll));
                 let pars = gc_recorta(gc_trozo(l, p_par + 1, p_fin));
-                let mut plist = "";
-                if pars != "" {
-                    let pp = pars.split(", ");
-                    let mut q = 0;
-                    while q < pp.len() {
-                        let par = gc_recorta(pp[q]);
-                        let dosp = par.index_of(":");
-                        let pn = gc_recorta(gc_trozo(par, 0, dosp));
-                        let pt = gc_recorta(gc_trozo(par, dosp + 1, par.len()));
-                        if q > 0 { plist = plist + ", "; }
-                        plist = plist + gc_tipo(pt, &st_n) + " " + pn;
-                        q = q + 1;
-                    }
-                }
+                let mut plist = gc_params_c(pars, &st_n);
                 if nombre == "main" {
-                    if plist == "" { out = out + "int main(void) {\n"; }
-                    else { out = out + "int main(" + plist + ") {\n"; }
+                    if plist == "" {
+                        out = out + "int main(int argc, char** argv) {\n";
+                        out = out + gr_argv_captura_c();
+                    } else {
+                        out = out + "int main(" + plist + ") {\n";
+                    }
                 } else {
                     if plist == "" { plist = "void"; }
                     out = out + gc_tipo(ret, &st_n) + " " + nombre + "(" + plist + ") {\n";
@@ -267,6 +388,23 @@ fn gc_c_de_ir(ir: str) -> str {
             } else if l.ends_with(":") {
                 let lab = gc_label(gc_trozo(l, 0, l.len() - 1));
                 out = out + lab + ":\n";
+            } else if l.starts_with("slot array ") {
+                let ps = l.split(" ");
+                if ps.len() >= 4 {
+                    let decl = gc_recorta(ps[2]);
+                    let p_br = decl.index_of("[");
+                    let p_cl = decl.index_of("]");
+                    if p_br >= 0 && p_cl > p_br {
+                        let elem = gc_recorta(gc_trozo(decl, 0, p_br));
+                        let largo = gc_recorta(gc_trozo(decl, p_br + 1, p_cl));
+                        let tipo_ir = "array__" + elem + "__" + largo;
+                        let tipo = gc_tipo(tipo_ir, &st_n);
+                        let nom = gc_sin_pct(gc_recorta(ps[3]));
+                        noms.push(nom);
+                        tipos.push(tipo);
+                        out = out + "    " + tipo + " " + nom + " = {0};\n";
+                    }
+                }
             } else if l.starts_with("slot ") {
                 let ps = l.split(" ");
                 let tipo_ir = gc_recorta(ps[1]);
@@ -275,7 +413,7 @@ fn gc_c_de_ir(ir: str) -> str {
                 noms.push(nom);
                 tipos.push(tipo);
                 let mut init = "0";
-                if gc_tiene(&st_n, tipo_ir) { init = "{0}"; }
+                if gc_tiene(&st_n, tipo_ir) || tipo_ir.starts_with("array__") { init = "{0}"; }
                 out = out + "    " + tipo + " " + nom + " = " + init + ";\n";
             } else if l.starts_with("store ") {
                 let ps = l.split(", ");
@@ -292,6 +430,17 @@ fn gc_c_de_ir(ir: str) -> str {
                     let val = gc_sin_pct(gc_recorta(ps[2]));
                     out = out + "    " + base + "." + campo + " = " + val + ";\n";
                 }
+            } else if l.starts_with("setindex ") {
+                let ps = l.split(", ");
+                if ps.len() >= 3 {
+                    let base = gc_sin_pct(gc_recorta(gc_trozo(ps[0], 9, ps[0].len())));
+                    let idx = gc_sin_pct(gc_recorta(ps[1]));
+                    let val = gc_sin_pct(gc_recorta(ps[2]));
+                    let tipo_base = gc_busca_tipo(&noms, &tipos, base);
+                    let largo = gc_largo_array(tipo_base);
+                    if largo != "" { out = out + gr_check_bounds_stmt_c(idx, largo); }
+                    out = out + "    " + base + ".v[" + idx + "] = " + val + ";\n";
+                }
             } else if l.starts_with("brfalse ") {
                 let ps = l.split(", ");
                 if ps.len() >= 2 {
@@ -307,15 +456,29 @@ fn gc_c_de_ir(ir: str) -> str {
             } else if l.starts_with("ret ") {
                 let val = gc_sin_pct(gc_recorta(gc_trozo(l, 4, l.len())));
                 out = out + "    return " + val + ";\n";
+            } else if l.starts_with("printf ") {
+                let pa = gc_printf_args(gc_recorta(gc_trozo(l, 7, l.len())));
+                out = out + gr_printf_stmt_c(pa);
+            } else if l.starts_with("println ") {
+                let pv = gc_sin_pct(gc_recorta(gc_trozo(l, 8, l.len())));
+                out = out + gr_println_stmt_c(pv);
+            } else if l.starts_with("argv ") {
+                let av = gc_sin_pct(gc_recorta(gc_trozo(l, 5, l.len())));
+                out = out + "    k_arg = " + av + ";\n";
             } else if l.starts_with("panic ") {
                 let val = gc_sin_pct(gc_recorta(gc_trozo(l, 6, l.len())));
-                out = out + "    fprintf(stderr, " + gc_comilla() + "PANIC: %s" + gc_bs() + "n" + gc_comilla() + ", " + val + "); exit(1);" + gc_bs() + "n";
+                out = out + gr_panic_stmt_c(val);
             } else if l.starts_with("call ") {
                 let p_par = l.index_of("(");
                 let p_fin = l.index_of(")");
                 let fn = gc_recorta(gc_trozo(l, 5, p_par));
                 let args = gc_recorta(gc_trozo(l, p_par + 1, p_fin));
-                out = out + "    " + fn + "(" + gc_une_args(args) + ");\n";
+                let args_c = gc_une_args(args);
+                if fn == "println" {
+                    out = out + gr_println_stmt_c(args_c);
+                } else {
+                    out = out + "    " + fn + "(" + args_c + ");\n";
+                }
             } else {
                 let p_eq = l.index_of(" = ");
                 if p_eq >= 0 {
@@ -324,9 +487,14 @@ fn gc_c_de_ir(ir: str) -> str {
                     if resto.starts_with("fconst ") {
                         let val = gc_recorta(gc_trozo(resto, 7, resto.len()));
                         out = out + "    float " + dest + " = " + val + "f;\n";
+                    } else if resto.starts_with("dconst ") {
+                        let val = gc_recorta(gc_trozo(resto, 7, resto.len()));
+                        out = out + "    double " + dest + " = " + val + ";\n";
                     } else if resto.starts_with("const ") {
                         let val = gc_recorta(gc_trozo(resto, 6, resto.len()));
-                        if val.index_of(".") >= 0 {
+                        if val.len() > 0 && val.char_at(0) == gc_comilla() {
+                            out = out + "    const char *" + dest + " = " + val + ";\n";
+                        } else if val.index_of(".") >= 0 {
                             out = out + "    float " + dest + " = " + val + "f;\n";
                         } else {
                             out = out + "    int32_t " + dest + " = " + val + ";\n";
@@ -353,6 +521,31 @@ fn gc_c_de_ir(ir: str) -> str {
                                 out = out + "    " + ft + " " + dest + " = " + base + "." + campo + ";\n";
                             }
                         }
+                    } else if resto.starts_with("getindex ") {
+                        let ps = resto.split(", ");
+                        if ps.len() >= 2 {
+                            let p0 = gc_recorta(ps[0]).split(" ");
+                            if p0.len() >= 2 {
+                                let base = gc_sin_pct(gc_recorta(p0[1]));
+                                let idx = gc_sin_pct(gc_recorta(ps[1]));
+                                let tipo_base = gc_busca_tipo(&noms, &tipos, base);
+                                let largo = gc_largo_array(tipo_base);
+                                if largo != "" { out = out + gr_check_bounds_stmt_c(idx, largo); }
+                                let ft = gc_tipo(gc_elem_array(tipo_base), &st_n);
+                                out = out + "    " + ft + " " + dest + " = " + base + ".v[" + idx + "];\n";
+                            }
+                        }
+                    } else if resto.starts_with("streq ") {
+                        let ps = resto.split(", ");
+                        if ps.len() >= 2 {
+                            let a = gc_sin_pct(gc_recorta(gc_trozo(ps[0], 6, ps[0].len())));
+                            let b = gc_sin_pct(gc_recorta(ps[1]));
+                            out = out + "    bool " + dest + " = strcmp(" + a + ", " + b + ") == 0;\n";
+                        }
+                    } else if resto == "loadarg" {
+                        out = out + gr_argv_loadarg_c(dest);
+                    } else if resto == "loadargstr" {
+                        out = out + gc_argv_str_stmt(dest);
                     } else if resto.starts_with("call ") {
                         let p_par = resto.index_of("(");
                         let p_fin = resto.index_of(")");
@@ -364,6 +557,8 @@ fn gc_c_de_ir(ir: str) -> str {
                             if fn_n[fi] == fn { ret_c = gc_tipo(fn_r[fi], &st_n); }
                             fi = fi + 1;
                         }
+                        let rrt = gr_ret_c(fn);
+                        if rrt != "" { ret_c = rrt; }
                         out = out + "    " + ret_c + " " + dest + " = " + fn + "(" + gc_une_args(args) + ");\n";
                     } else if resto.starts_with("!") && (resto.len() < 2 || resto.char_at(1) != "=") {
                         let v = gc_sin_pct(gc_recorta(gc_trozo(resto, 1, resto.len())));

@@ -128,7 +128,7 @@ def _funciones_descartables(efectos):
             return False
         pila = pila | {nombre}
         for c in info.get('llamadas') or ():
-            if c in ('println', 'lee', 'argv'):
+            if c in ('println', 'lee', 'argv', 'argv_str'):
                 return False
             if not segura(c, pila):
                 return False

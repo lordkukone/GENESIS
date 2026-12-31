@@ -3334,7 +3334,7 @@ fn ef_ef_es_helper_memoria(nombre: str) -> bool {
 }
 
 fn ef_ef_es_builtin(nombre: str, pruebas_internas: bool) -> bool {
-    if nombre == "println" || nombre == "lee" || nombre == "argv" { return true; }
+    if nombre == "println" || nombre == "lee" || nombre == "argv" || nombre == "argv_str" { return true; }
     if nombre == "leer_fichero" || nombre == "escribir_fichero" { return true; }
     if nombre == "to_str" || nombre == "len" || nombre == "__rt_str_len" { return true; }
     if pruebas_internas && ef_ef_es_helper_memoria(nombre) { return true; }
@@ -3637,7 +3637,7 @@ fn ef_ef_analiza_expr(c: &mut ef_Ctx, n: i32) -> ef_Ef {
                 ef.io = 1; ef.lla = ef_ef_csv_anade(ef.lla, nombre);
             } else if nombre == "lee" {
                 ef.io = 1; ef.ent = 1; ef.lla = ef_ef_csv_anade(ef.lla, nombre);
-            } else if nombre == "argv" {
+            } else if nombre == "argv" || nombre == "argv_str" {
                 ef.ent = 1; ef.lla = ef_ef_csv_anade(ef.lla, nombre);
             } else if nombre == "leer_fichero" || nombre == "escribir_fichero" || nombre == "__rt_fs_leer" || nombre == "__rt_fs_escribir" || nombre == "__rt_fs_anexar" || nombre == "__rt_fs_borrar" {
                 ef.io = 1; ef.lla = ef_ef_csv_anade(ef.lla, nombre);

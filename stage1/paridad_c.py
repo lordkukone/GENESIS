@@ -5,6 +5,7 @@ Lee la lista de objetivos de `stage1/objetivo_c.txt` (solo lectura) o de la
 ruta/nombre indicado con `--objetivo`. Compila `stage1/compilador.gen` una
 sola vez a un ejecutable temporal y lo reutiliza para todos los objetivos;
 despues compila el C con gcc y compara salida y codigo de retorno con Stage0.
+Los argumentos de `// argv:` de cada programa se pasan igual a Stage0 y Stage1.
 
 El fichero versionado `stage1/objetivo_c.txt` nunca se modifica.
 
@@ -82,24 +83,33 @@ def _construye_compilador(td, env):
     return exe
 
 
-def _ejecuta(prog, args, env, timeout=600):
+def _argv_de_caso(nombre):
+    ruta = os.path.join(RAIZ, 'tests', 'programas', nombre)
+    try:
+        with open(ruta, encoding='utf-8') as f:
+            for linea in f:
+                s = linea.strip()
+                if s.startswith('// argv:'):
+                    return s[len('// argv:'):].strip().split()
+    except OSError:
+        pass
+    return []
+
+
+def _ejecuta(prog, env, timeout=600, argv=None):
+    cmd = [sys.executable, CLI, 'run', '--via', 'c', prog]
+    if argv:
+        cmd = cmd + ['--'] + list(argv)
     return subprocess.run(
-        [sys.executable, CLI, 'run', '--via', 'c', prog] + args,
-        cwd=RAIZ, capture_output=True, text=True, encoding='utf-8',
+        cmd, cwd=RAIZ, capture_output=True, text=True, encoding='utf-8',
         errors='replace', env=env, timeout=timeout)
 
 
-def _compara(nombre, indice, cc, env, compilador):
-    ruta = os.path.join('tests', 'programas', nombre)
-    if indice is None:
-        if not os.path.isfile(os.path.join(RAIZ, ruta)):
-            return False, 'FALLA %-24s programa inexistente' % nombre
-        return False, 'FALLA %-24s no esta en _indice.txt' % nombre
+CASO_EXTRA = os.path.join('stage1', 'casos_ir', 'pos_struct_nested_return.gen')
+CASO_EXTRA_NOMBRE = 'pos_struct_nested_return.gen'
 
-    stage0 = _ejecuta(ruta, [], env)
-    stage1 = subprocess.run(
-        [compilador, str(indice)], cwd=RAIZ, capture_output=True, text=True,
-        encoding='utf-8', errors='replace', env=env, timeout=600)
+
+def _compara_c(nombre, stage0, stage1, cc, env, argv=None):
     if stage1.returncode != 0:
         msg = ((stage1.stderr or '') + (stage1.stdout or '')).strip()[:400]
         return False, 'FALLA %-24s compilador.gen rc=%d %s' % (
@@ -121,8 +131,8 @@ def _compara(nombre, indice, cc, env, compilador):
             return False, 'FALLA %-24s gcc rc=%d %s' % (
                 nombre, comp.returncode, (comp.stderr or '')[:300])
         run1 = subprocess.run(
-            [exe], capture_output=True, text=True, encoding='utf-8',
-            errors='replace', timeout=120)
+            [exe] + list(argv or []), capture_output=True, text=True,
+            encoding='utf-8', errors='replace', timeout=120)
         if run1.returncode != stage0.returncode or run1.stdout != stage0.stdout:
             return False, ('FALLA %-24s stage1 rc=%d salida=%r; '
                            'stage0 rc=%d salida=%r' % (
@@ -130,6 +140,40 @@ def _compara(nombre, indice, cc, env, compilador):
                                stage0.returncode, stage0.stdout))
         return True, ('OK    %-24s stage1_rc=%d stage0_rc=%d salida=%r' % (
             nombre, run1.returncode, stage0.returncode, run1.stdout))
+
+
+def _compara(nombre, indice, cc, env, compilador):
+    ruta = os.path.join('tests', 'programas', nombre)
+    if indice is None:
+        if not os.path.isfile(os.path.join(RAIZ, ruta)):
+            return False, 'FALLA %-24s programa inexistente' % nombre
+        return False, 'FALLA %-24s no esta en _indice.txt' % nombre
+
+    argv = _argv_de_caso(nombre)
+    stage0 = _ejecuta(ruta, env, argv=argv)
+    stage1 = subprocess.run(
+        [compilador, str(indice)], cwd=RAIZ, capture_output=True, text=True,
+        encoding='utf-8', errors='replace', env=env, timeout=600)
+    return _compara_c(nombre, stage0, stage1, cc, env, argv)
+
+
+def _compara_extra(cc, env, compilador):
+    stage0 = _ejecuta(CASO_EXTRA, env)
+    with tempfile.TemporaryDirectory(prefix='genesis_stage1_extra_') as td:
+        prog_dir = os.path.join(td, 'tests', 'programas')
+        os.makedirs(prog_dir)
+        with open(os.path.join(prog_dir, '_indice.txt'), 'w',
+                  encoding='utf-8', newline='\n') as f:
+            f.write(CASO_EXTRA_NOMBRE + '\n')
+        with open(os.path.join(RAIZ, CASO_EXTRA), encoding='utf-8') as f:
+            fuente = f.read()
+        with open(os.path.join(prog_dir, CASO_EXTRA_NOMBRE), 'w',
+                  encoding='utf-8', newline='\n') as f:
+            f.write(fuente)
+        stage1 = subprocess.run(
+            [compilador, '1'], cwd=td, capture_output=True, text=True,
+            encoding='utf-8', errors='replace', env=env, timeout=600)
+    return _compara_c('extra:' + CASO_EXTRA_NOMBRE, stage0, stage1, cc, env)
 
 
 def main():
@@ -151,6 +195,8 @@ def main():
 
     indices = _indices()
     cc, env = _entorno()
+    extra_bien = False
+    extra_linea = ''
     try:
         with tempfile.TemporaryDirectory(prefix='genesis_stage1_comp_') as td:
             compilador = _construye_compilador(td, env)
@@ -160,29 +206,32 @@ def main():
                     lambda nombre: _compara(
                         nombre, indices.get(nombre), cc, env, compilador),
                     nombres))
+            extra_bien, extra_linea = _compara_extra(cc, env, compilador)
     except RuntimeError as e:
         print('FALLA compilacion compilador.gen: %s' % e)
         return 1
 
-    fallos = 0
-    ok = []
+    ok = 0
     malos = []
     for nombre, (bien, linea) in zip(nombres, resultados):
         print(linea)
         if bien:
-            ok.append(nombre)
+            ok = ok + 1
         else:
-            fallos += 1
-            malos.append((nombre, linea))
+            malos.append(nombre)
 
+    print(extra_linea)
     total = len(nombres)
+    fallos = len(malos)
     print('TOTAL=%d OK=%d FALLOS=%d MARCADOR=%d/108' % (
-        total, len(ok), fallos, len(ok)))
+        total, ok, fallos, ok))
     if malos:
         print('NO_ENTRAN:')
-        for nombre, _linea in malos:
+        for nombre in malos:
             print('  - %s' % nombre)
-    return 1 if fallos else 0
+    if not extra_bien:
+        print('FALLA caso extra: %s' % CASO_EXTRA)
+    return 1 if fallos or not extra_bien else 0
 
 
 if __name__ == '__main__':

@@ -1,0 +1,37 @@
+module caso;
+
+struct Punto { x: i32, y: i32 }
+struct Linea { a: Punto, b: Punto }
+
+impl Punto {
+    fn mismo(self) -> Punto {
+        return self;
+    }
+
+    fn desplaza(self, dx: i32) -> Punto {
+        return Punto { x: self.x + dx, y: self.y };
+    }
+}
+
+fn copia(p: Punto) -> Punto {
+    return p;
+}
+
+fn crea(x: i32, y: i32) -> Punto {
+    return Punto { x: x, y: y };
+}
+
+fn suma(p: Punto) -> i32 {
+    return p.x + p.y;
+}
+
+fn main() -> i32 {
+    let a = Punto { x: 2, y: 3 };
+    let b = copia(a);
+    let c = b.mismo();
+    let d = c.desplaza(4);
+    let mut e = Punto { x: 0, y: 0 };
+    e = d;
+    let l = Linea { a: crea(5, 6), b: copia(crea(7, 8)) };
+    return suma(e) + a.mismo().desplaza(1).x + l.a.y + suma(crea(9, 10));
+}

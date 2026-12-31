@@ -1,0 +1,16 @@
+module caso;
+
+enum Color { Rojo, Verde }
+
+fn color(c: Color) -> i32 {
+    match c {
+        Color::Rojo => return 1,
+        Color::Verde => return 2,
+    }
+}
+
+fn main() -> i32 {
+    let a = Color::Rojo;
+    let b = Color::Verde;
+    return color(a) + color(b);
+}

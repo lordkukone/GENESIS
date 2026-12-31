@@ -1,0 +1,21 @@
+module caso;
+
+enum Inner { A(i32), B }
+enum Outer { Par(Inner, i32), Solo(Inner) }
+
+fn calcula(o: Outer) -> i32 {
+    match o {
+        Outer::Par(Inner::A(x), y) => return x + y,
+        Outer::Par(Inner::B, y) => return y,
+        Outer::Solo(Inner::A(z)) => return z * 2,
+        _ => return 0,
+    }
+}
+
+fn main() -> i32 {
+    let a = Outer::Par(Inner::A(3), 4);
+    let b = Outer::Par(Inner::B, 5);
+    let c = Outer::Solo(Inner::A(6));
+    let d = Outer::Solo(Inner::B);
+    return calcula(a) + calcula(b) + calcula(c) + calcula(d);
+}

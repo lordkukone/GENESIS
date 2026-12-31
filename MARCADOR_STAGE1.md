@@ -1,7 +1,8 @@
 # Marcador Stage1
 
-**22/108** programas válidos del corpus con paridad Stage1 frente a Stage0.
+**39/108** programas válidos del corpus con paridad Stage1 frente a Stage0.
 **23/23** rechazos `error_*.gen` con diagnóstico esencial exacto (código, línea, columna y mensaje); 0 aceptados y 0 distintos.
+Total: **62/108** (39 válidos + 23 rechazos).
 
 Fecha: 2026-12-31. Rama `buffy/p0-ssa-completa` (base `e9a77f6`).
 
@@ -19,21 +20,18 @@ Stage1 está terminado solo cuando se cumplen todas las casillas:
 ## Estado medido (31/12/2026)
 
 - Corpus de referencia Stage0: 108 programas en `tests/programas` (85 válidos y 23 rechazos por nombre `error_*`).
-- Compuerta de fusión: presentes y versionados `MARCADOR_STAGE1.md`, `LICENSE` (Apache-2.0), `.github/workflows/ci.yml`, `stage1/gen_c.gen`, `stage1/compilador.gen`, `stage1/paridad_c.py`, `stage1/paridad_rechazos.py`, `stage1/rechazos_driver.gen` y `stage1/objetivo_c.txt` con los 22 programas.
-- `stage1/paridad_c.py` lee `stage1/objetivo_c.txt` en solo lectura, acepta `--objetivo RUTA|NOMBRE` (repetible) y `--jobs N`, compila `stage1/compilador.gen` una sola vez a un ejecutable temporal reutilizado para todos los objetivos y nunca modifica el `objetivo_c.txt` versionado.
-- Evidencia válidos (sello 31/12/2026, tirada limpia): `PYTHONDONTWRITEBYTECODE=1 python -u stage1/paridad_c.py --jobs 8` -> `TOTAL=22 OK=22 FALLOS=0 MARCADOR=22/108` (43 s; Windows, 8 hilos; hash de `objetivo_c.txt` `37007b610ca2cd6ba943db1b47501e5e855f9192308816bf879738a1602d66f5`; incluye los 21 programas anteriores y `dos_structs.gen`).
-- Lista nominal (22): bucle_for.gen, bool_fn.gen, bucle_while.gen, bitops.gen, condicional.gen, funcion.gen, logicos.gen, char_literal.gen, cortocircuito.gen, else_if.gen, llamada_simple.gen, negativos.gen, resta_asig.gen, suma_directa.gen, unario_not.gen, while_if.gen, anidado.gen, break_gen.gen, continue_gen.gen, assert_ok.gen, tipos_anotados.gen, dos_structs.gen.
-- Evidencia rechazos (sello 31/12/2026, tirada limpia): `PYTHONDONTWRITEBYTECODE=1 python -u stage1/paridad_rechazos.py` -> `TOTAL=23 EXACTOS=23 DISTINTOS=0 ACEPTA=0 SIN_SALIDA=0 RECHAZOS=23/23` (31 s; Windows).
-- Base de rechazos medida en este árbol antes del arreglo: `TOTAL=23 EXACTOS=16 DISTINTOS=6 ACEPTA=1 SIN_SALIDA=0 RECHAZOS=16/23`; el único aceptado era `error_retorno_generico_falta.gen`. El arreglo en `stage1/semantica.gen` (`sem_ejecuta_instancia` exige terminación de bloque en especializaciones genéricas) lo deja en `OK error_retorno_generico_falta.gen SEM001 3:1 id__i32 declara -> i32 pero puede no retornar`.
-- Paridad semántica tras el arreglo: `PYTHONDONTWRITEBYTECODE=1 python -u stage1/paridad_semantica.py` -> `TOTAL=355 FALLOS=0 POSITIVOS=126 NEGATIVAS=229` (30,448 ms).
+- Compuerta de fusión: presentes y versionados `MARCADOR_STAGE1.md`, `LICENSE` (Apache-2.0), `.github/workflows/ci.yml`, `stage1/gen_c.gen`, `stage1/compilador.gen`, `stage1/paridad_c.py`, `stage1/paridad_rechazos.py`, `stage1/rechazos_driver.gen` y `stage1/objetivo_c.txt` con los 39 programas.
+- `stage1/paridad_c.py` lee `stage1/objetivo_c.txt` en solo lectura, acepta `--objetivo RUTA|NOMBRE` (repetible) y `--jobs N`, compila `stage1/compilador.gen` una sola vez a un ejecutable temporal reutilizado para todos los objetivos y nunca modifica el `objetivo_c.txt` versionado. El caso extra de control `pos_struct_nested_return.gen` se valida pero no se cuenta en el marcador.
+- Evidencia válidos (sello 31/12/2026, tirada limpia): `PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_c.py --jobs 8` -> `TOTAL=39 OK=39 FALLOS=0 MARCADOR=39/108` (Windows, 8 hilos; hash de `objetivo_c.txt` `87c5d48a67c6dcd7a5bd3e063b41f99e43012bf189ba0c93bd67b05d34f89abe`; los 39 programas de la lista nominal están en verde, sin fallos, sueltos ni cuarentena).
+- Lista nominal (39): bucle_for.gen, bool_fn.gen, bucle_while.gen, bitops.gen, condicional.gen, funcion.gen, logicos.gen, char_literal.gen, cortocircuito.gen, else_if.gen, llamada_simple.gen, negativos.gen, resta_asig.gen, suma_directa.gen, unario_not.gen, while_if.gen, anidado.gen, break_gen.gen, continue_gen.gen, assert_ok.gen, tipos_anotados.gen, dos_structs.gen, metodo_struct.gen, match_simple.gen, arrays.gen, array_bucle.gen, while_array.gen, cadena.gen, imprime.gen, panico_en_funcion.gen, argv_test.gen, argv_usos.gen, argv_bordes.gen, formato.gen, formato_float.gen, carencia_i32_a_str.gen, carencia_str_concat.gen, panico_array_indice_dinamico.gen, panico_array_indice_negativo.gen.
+- Evidencia rechazos (sello 31/12/2026, tirada limpia): `PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_rechazos.py` -> `TOTAL=23 EXACTOS=23 DISTINTOS=0 ACEPTA=0 SIN_SALIDA=0 RECHAZOS=23/23` (Windows).
+- Suites de regresión en verde en la tirada limpia: `paridad_semantica.py` `TOTAL=355 FALLOS=0 POSITIVOS=126 NEGATIVAS=229`; `paridad_firmas.py` `FRS=175 esperadas=176`; `paridad_ir.py` `TOTAL=67 FALLOS=0 LINEAS_IR=3005`; `paridad_pipeline.py` `TOTAL=21 FALLOS=0`; `paridad_genera_pipeline.py` `TOTAL=6 FALLOS=0`; `paridad_stdlib_rt.py` `TOTAL=23 FALLOS=0`.
 - Arreglo de compuerta en `stage1/gen_c.gen`: las 3 líneas `panic` añadidas en el merge usaban comillas escapadas que el parser de Stage0 rechaza; ahora se generan con `gc_comilla()` y `gc_bs()` sin cambiar el C emitido. `gen_cli.py check stage1/gen_c.gen` y `gen_cli.py check stage1/compilador.gen`: `OK`.
-- Aceleración medida: antes 33,697 ms para un programa con `gen_cli.py run --via c stage1/compilador.gen -- <indice>` (compilador reconstruido en cada programa; 21 en serie ≈ 708 s estimados, no medido completo); después 40,897 s para los 21 con un solo build de `compilador.gen` y 8 hilos. Prueba `--objetivo` con lista de 1 programa y `--jobs 1`: 35,858 s, `TOTAL=1 OK=1 FALLOS=0 MARCADOR=1/108`, hash de `objetivo_c.txt` sin cambios. `ccache`/`sccache` no están instalados en el i9.
 
 ## Pendiente rojo nominal (31/12/2026)
 
-- Válidos: faltan 63/108 (85 válidos - 22).
+- Válidos: faltan 46/108 (85 válidos - 39); total actual 62/108 con los 23 rechazos exactos.
 - Rechazos distintos: ninguno (23/23 exactos).
-- `panico_en_funcion.gen` no entra en los 21 válidos; la rama `panic` de `gen_c.gen` queda compilable, pero su paridad propia no está medida ni cuenta en el marcador.
 - Stage2/Stage3, Python fuera del PATH y CI verde Windows/Linux: no verificados.
 - PC1 (i7-12700K) sin conexión SSH configurada/medida; no se usó en esta ola.
 

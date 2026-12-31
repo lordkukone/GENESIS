@@ -300,6 +300,7 @@ def llvm_de_ir(ir_texto):
                 '@__gen_argc = internal global i32 0',
                 '@__gen_argv = internal global ptr null',
                 '@__gen_argi = internal global i32 0',
+                '@__gen_empty_str = internal constant [1 x i8] zeroinitializer',
                 'define internal i32 @__gen_readarg() {',
                 'entry:',
                 '  %idx = load i32, ptr @__gen_argi',
@@ -316,6 +317,22 @@ def llvm_de_ir(ir_texto):
                 '  ret i32 %v',
                 'nada:',
                 '  ret i32 0',
+                '}',
+                'define internal ptr @__gen_readargstr() {',
+                'entry:',
+                '  %idx = load i32, ptr @__gen_argi',
+                '  %argc = load i32, ptr @__gen_argc',
+                '  %lo = icmp sge i32 %idx, 0',
+                '  %hi = icmp slt i32 %idx, %argc',
+                '  %ok = and i1 %lo, %hi',
+                '  br i1 %ok, label %val, label %nada',
+                'val:',
+                '  %argv = load ptr, ptr @__gen_argv',
+                '  %p = getelementptr ptr, ptr %argv, i32 %idx',
+                '  %s = load ptr, ptr %p',
+                '  ret ptr %s',
+                'nada:',
+                '  ret ptr @__gen_empty_str',
                 '}', '']
     if usa_mem:
         cabecera.insert(5, 'declare ptr @calloc(i64, i64)')
@@ -1195,11 +1212,17 @@ def llvm_de_ir(ir_texto):
         if m:
             out.append('  store i32 %s, ptr @__gen_argi' % val_llvm(m.group(1)))
             continue
-        m = re.match(r'(%t\d+) = loadarg', s)
+        m = re.match(r'(%t\d+) = loadarg\s*$', s)
         if m:
             destino = m.group(1)
             out.append('  %s = call i32 @__gen_readarg()' % destino)
             tipos_temp[destino] = 'i32'
+            continue
+        m = re.match(r'(%t\d+) = loadargstr\s*$', s)
+        if m:
+            destino = m.group(1)
+            out.append('  %s = call ptr @__gen_readargstr()' % destino)
+            tipos_temp[destino] = 'ptr'
             continue
         m = re.match(r'(%t\d+) = lee', s)
         if m:
