@@ -47,10 +47,10 @@ def _sin_python(env, td):
             continue
         limpias.append(p)
     out['PATH'] = os.pathsep.join(limpias)
-    if os.name != 'nt' and (shutil.which('python', path=out['PATH']) or shutil.which('python3', path=out['PATH'])):
+    if os.name != 'nt':
         shim = os.path.join(td, 'sin_python_bin')
         os.makedirs(shim, exist_ok=True)
-        for nombre in ('gcc', 'cc', 'as', 'ld', 'ld.bfd', 'ld.gold', 'ar', 'nm', 'strip', 'objdump'):
+        for nombre in ('gcc', 'cc', 'as', 'ld', 'ld.bfd', 'ld.gold', 'ar', 'ranlib', 'nm', 'strip', 'objdump', 'readelf'):
             origen = shutil.which(nombre, path=env.get('PATH', ''))
             destino = os.path.join(shim, nombre)
             if origen and not os.path.exists(destino):
