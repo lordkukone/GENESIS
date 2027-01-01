@@ -1,8 +1,41 @@
 # GENESIS
 
-Prototipo de lenguaje de programación de KUKIA. Tiene doble interfaz (texto + AST JSON) y un compilador escrito en Python, sin dependencias externas, con backends para C y LLVM IR.
+Lenguaje de programación self-hosting creado por Ramon Manzanera Rodriguez. Su compilador está escrito en GENESIS: Stage2 y Stage3 son idénticos y Python queda fuera del PATH en el bootstrap sellado. Stage0 en Python es solo el arranque histórico.
+
+Estado medido 2027-01-01: paridad 84/84, rechazos exactos 23/23, biblioteca 1/1, suites 32/32 y CI verde Linux/Windows. C de Stage2/Stage3 `sha256=fb713db9318aab1581761754b1c6332737059f31d933b9783473d5c9a81ab18f` (2.562.559 bytes); ejecutables Stage2/Stage3 `sha256=4f6d0880f9c3ea1081989683c9f7a961dfe2ebd546b577d1f72eb8000da729de` (497.068 bytes). Etiqueta `self-hosting-20270101-567a602`.
+
+CI del sello: [run 53183798752](https://github.com/lordkukone/GENESIS/actions/runs/53183798752) verde en `ubuntu-latest` y `windows-latest` (incluye bootstrap Stage1 -> Stage2 -> Stage3 sin Python en PATH).
 
 GENESIS está en desarrollo. Solo se documenta como hecho lo que se ha ejecutado y medido en este estado. La auditoría técnica está en `AUDIT.md`, la arquitectura real en `ARCHITECTURE.md`, el plan priorizado en `ROADMAP.md` y el baseline en `BENCHMARKS_BASELINE.md`.
+
+## Backends y APIs en `.gen` (medido 2027-01-01 en este PC)
+
+Mediciones de esta sesión en Windows con RTX 5070 + RTX 5060 Ti (2 GPUs), ejecutando `python src/tools/gen_cli.py run --via <via> <programa.gen>` salvo donde se indica:
+
+| API / vía | Prueba y resultado medido | Estado |
+|---|---|---|
+| CUDA tensor (`gpu(tensor)`, `--via cuda` o `--via tensor`) | `gpu_tensor.gen`: wmma Tensor Cores 0.03 ms -> 9328 GFLOPS; clásico 0.20 ms -> 1375 GFLOPS; aceleración 6.8x; RC=0 | verde |
+| Tensor Cores / matmul | `tests/correr_matmul.py`: `Matmul GPU: 13 pruebas · 0 fallos`; doblebuffer 4.33 ms -> 31752 GFLOPS (67.7% de cuBLAS), regtile 7.63 ms -> 18021 GFLOPS (38.4%), cuBLAS 2.93 ms -> 46865 GFLOPS | verde |
+| OpenCL | `gpu_vec.gen`: `OpenCL mapa add N=16777216: 0.358 ms, 562.4 GB/s, correcto=1`; RC=0 | verde |
+| Vulkan compute | `gpu_vec.gen`: `Vulkan compute add N=16777216: 24.705 ms, 8.1 GB/s, correcto=1`; RC=0 | verde |
+| Vulkan ventana nativa | `tests/correr_graphics_vulkan.py`: `Vulkan grafico: 25 pruebas · 0 fallos`; RC=0 | verde |
+| DirectX 11 | `gpu_vec.gen`: `DirectX11 compute add N=16777216: 2.651 ms, 75.9 GB/s, correcto=1 (feature level 0xb000)`; RC=0 | verde |
+| DirectX 12 | `gpu_vec.gen`: `D3D12 compute add N=16777216: 11.512 ms, 17.5 GB/s, correcto=1`; RC=0 | verde |
+| WebGL2 | `gpu_vec.gen`: `WEBGL2 transform-feedback add N=16777216: ... correcto=1` en `WebGL 2.0 (OpenGL ES 3.0 Chromium)`; RC=0 | verde |
+| WebGL1 | `gpu_vec.gen`: `WEBGL1 render-add N=16777216: correcto=1` en `WebGL 1.0 (OpenGL ES 2.0 Chromium)`; RC=0 | verde |
+| multi-GPU | `gpu_vec.gen`: `MULTIGPU add N=16777216 en 2 GPUs: correcto=1` (GPU 0: 205 us ok=1; GPU 1: 306 us ok=1); RC=0 | verde |
+| IA y agentes | `tests/correr_ia.py`: `TOTAL=12 OK=12 FALLA=0` (reglas 15 aceptadas/4 rechazadas/12 aplicables, 10 aplicaciones y speedup 18 -> 3 instrucciones con `ret %a`); `tests/correr_agentes.py`: `Agentes e IA verificada: 115 pruebas · 0 fallos`; ambos RC=0 | verde |
+| PhysX CPU | `fisica_demo.gen` con `GENESIS_PHYSX_DIR=G:/descargas/PhysX`: `PhysX CPU (20 hilos): y0=10.00 -> y1=5.01 (cae OK)`; RC=0 | verde |
+| Ejemplos | `gen_cli.py check examples/*.gen`: 6/6 `OK` (`demo_completa`, `fibonacci`, `reparto`, `sangre_sph`, `tetris`, `zelda`); RC=0 | verde |
+| PhysX GPU (CUDA) | `--via physx` con fuente `physx_gpu` y `GENESIS_PHYSX_DIR=G:/descargas/PhysX`: `cudaContextManager=OK valid=1`; `PhysX GPU (CUDA): y0=10.00 -> y1=5.01 (cae OK)`; RC=0 | verde |
+| WebGPU | sin backend ni `--via` en `gen_cli.py`; sonda Chrome headless sin adaptador confirmado | pendiente |
+| OpenGL | sin backend ni `--via`; `glad`/`glfw` existen solo en el build RT no versionado | pendiente |
+| Metal | no disponible en Windows; sin backend | pendiente (no disponible en este PC) |
+| ROCm/HIP | `hipcc` no instalado; sin backend | pendiente (no disponible en este PC) |
+| ray tracing real | `rt { }` baja a host / `gpu_map rt`; no hay `--via` RT ni integración OptiX a `.gen`; el binario OptiX local no es fuente versionada | pendiente |
+| IA completa | bucle IA verificado 12/12 medido; falta prueba de IA completa de extremo a extremo con modelo real | pendiente |
+
+Las APIs no verdes no se presentan como terminadas. Las limitaciones del lenguaje y de la ventana nativa siguen en las secciones de abajo y en `docs/ESTADO_REAL.md`.
 
 ## Qué es hoy
 
@@ -223,8 +256,7 @@ Sigue pendiente:
 GENESIS no sustituye hoy a Rust ni a C, y hay que decirlo claro:
 
 - El borrow checker aún no es completo.
-- El compilador está escrito en Python y no se auto-compila.
-- El ecosistema es cero.
+- El compilador self-hosting existe (Stage2/Stage3 idénticos), pero el arranque histórico y las herramientas de desarrollo siguen en Python; el ecosistema y la biblioteca estándar amplia siguen pendientes.
 - 108 programas de prueba no son los millones de líneas que un lenguaje real aguanta.
 
 La comparación justa es otra: Rust tiene décadas de trabajo y GENESIS tiene ideas que Rust no trae en el core, como efectos, GPU y verificación propia. GENESIS va un día a la vez. Cada suite que suma lo acerca un poco más, y eso hay que darlo a conocer sin vender humo.
@@ -255,10 +287,11 @@ benchmarks        bench_compilador.py (compilación) · bench_ejecucion.py (ejec
 
 ## Requisitos
 
-- Python 3.10+ para el compilador (sin dependencias externas).
+- Stage1+ no necesita Python; para el bootstrap histórico Stage0 y las herramientas de desarrollo se usa Python 3.10+ sin dependencias externas.
 - GCC o Clang para el código nativo.
-- NVIDIA CUDA Toolkit para los prototipos GPU (opcional).
-- OptiX SDK para el prototipo RT (opcional).
+- NVIDIA CUDA Toolkit, Vulkan SDK, DirectX/Visual Studio en Windows y Chrome headless para los backends GPU/WebGL ya medidos (opcionales según la vía).
+- PhysX SDK y MSVC para `--via physx` (opcional; `GENESIS_PHYSX_DIR` y `GENESIS_VCVARS`).
+- OptiX SDK para el prototipo RT (opcional; todavía no está enlazado a `.gen`).
 
 ## Uso
 
