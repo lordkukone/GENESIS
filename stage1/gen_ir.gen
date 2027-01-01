@@ -33,7 +33,8 @@ struct IrCtx {
     fn_n: Vec<str>, fn_r: Vec<str>,
     b_fin: Vec<str>, b_ini: Vec<str>,
     ord_n: Vec<str>, ord_f: Vec<str>, ord_vis: Vec<str>, ord_pila: Vec<str>,
-    en_n: Vec<str>
+    en_n: Vec<str>,
+    nl: i32, lam_ast: Vec<i32>, lam_id: Vec<i32>
 }
 
 fn ir_comilla() -> str {
@@ -259,6 +260,34 @@ fn ir_ast_expr(lines: &Vec<str>, p: &mut IrP, ast: &mut IrAst) -> i32 {
         }
         return ir_nodo(ast, "call", nombre, tipo, cab, -1, -1);
     }
+    if k == "CALLV" {
+        let ftype = ir_ast_tok(l, 2);
+        let ret = ir_ast_tok(l, 3);
+        let nargs = ir_atoi(ir_ast_tok(l, 4));
+        let callee = ir_ast_expr(lines, p, ast);
+        let mut cab = callee;
+        let mut i = 0;
+        while i < nargs {
+            let a = ir_ast_expr(lines, p, ast);
+            cab = ir_enlaza(ast, cab, a);
+            i = i + 1;
+        }
+        return ir_nodo(ast, "callv", ftype, ret, cab, nargs, -1);
+    }
+    if k == "LAMBDA" {
+        let ftype = ir_ast_tok(l, 2);
+        let bk = ir_ast_tok(l, 4);
+        let partes = l.split("|");
+        let mut meta = "";
+        let mut i = 3;
+        while i < partes.len() {
+            if i > 3 { meta = meta + "|"; }
+            meta = meta + partes[i];
+            i = i + 1;
+        }
+        let body = ir_ast_bloque_o_expr(lines, p, ast, bk);
+        return ir_nodo(ast, "lambda", ftype, meta, body, -1, -1);
+    }
     if k == "GETFIELD" {
         let campo = ir_ast_tok(l, 2);
         let tipo = ir_ast_tok(l, 3);
@@ -337,6 +366,11 @@ fn ir_ast_expr(lines: &Vec<str>, p: &mut IrP, ast: &mut IrAst) -> i32 {
         return ir_nodo(ast, "enumctor", tipo, fields, tag, cab, nf);
     }
     return -1;
+}
+
+fn ir_ast_bloque_o_expr(lines: &Vec<str>, p: &mut IrP, ast: &mut IrAst, bk: str) -> i32 {
+    if bk == "blk" { return ir_ast_bloque(lines, p, ast); }
+    return ir_ast_expr(lines, p, ast);
 }
 
 fn ir_ast_pat(lines: &Vec<str>, p: &mut IrP, ast: &mut IrAst) -> i32 {
@@ -637,7 +671,8 @@ fn ir_ctx_nuevo() -> IrCtx {
         fn_n: Vec<str>::nuevo(), fn_r: Vec<str>::nuevo(),
         b_fin: Vec<str>::nuevo(), b_ini: Vec<str>::nuevo(),
         ord_n: Vec<str>::nuevo(), ord_f: Vec<str>::nuevo(), ord_vis: Vec<str>::nuevo(),
-        ord_pila: Vec<str>::nuevo(), en_n: Vec<str>::nuevo()
+        ord_pila: Vec<str>::nuevo(), en_n: Vec<str>::nuevo(),
+        nl: 0, lam_ast: Vec<i32>::nuevo(), lam_id: Vec<i32>::nuevo()
     };
 }
 
@@ -813,6 +848,36 @@ fn ir_baja_expr(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> IrV {
         let t = ir_temp(c);
         ir_emite(c, t + " = load %" + slot);
         return IrV { tmp: t, tipo: ir_tipo_slot(c, slot) };
+    }
+    if k == "lambda" {
+        let ft = ast.s[n];
+        let meta = ast.t[n];
+        let toks = meta.split("|");
+        let np = ir_atoi(toks[2]);
+        let nc = ir_atoi(toks[3]);
+        c.nl = c.nl + 1;
+        let idn = c.nl;
+        c.lam_ast.push(n);
+        c.lam_id.push(idn);
+        let idt = ir_itoa(idn);
+        let mut envval = "0";
+        if nc > 0 {
+            let et = ir_temp(c);
+            ir_emite(c, et + " = envnew env" + idt);
+            let mut di = 0;
+            while di < nc {
+                let d = toks[4 + np + di];
+                let pcol = d.index_of(":");
+                let cn = ir_trozo(d, 0, pcol);
+                let slot = ir_busca_slot(c, cn);
+                ir_emite(c, "envset " + et + ", " + cn + ", %" + slot);
+                di = di + 1;
+            }
+            envval = et;
+        }
+        let t = ir_temp(c);
+        ir_emite(c, t + " = mkclosure " + ft + " __lam" + idt + " " + envval);
+        return IrV { tmp: t, tipo: ft };
     }
     if k == "getfield" {
         let base = ast.a[n];
@@ -1043,6 +1108,26 @@ fn ir_baja_expr(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> IrV {
         }
         return IrV { tmp: t, tipo: tipo };
     }
+    if k == "callv" {
+        let callee_n = ast.a[n];
+        let cal = ir_baja_expr(c, ast, callee_n);
+        let mut temps: Vec<str> = Vec<str>::nuevo();
+        let mut x = ast.d[callee_n];
+        while x >= 0 {
+            let v = ir_baja_expr(c, ast, x);
+            temps.push(v.tmp);
+            x = ast.d[x];
+        }
+        let ft = ast.s[n];
+        let ret = ast.t[n];
+        if ret == "void" {
+            ir_emite(c, "callind " + cal.tmp + " " + ft + " void (" + ir_une(&temps) + ")");
+            return IrV { tmp: "", tipo: "void" };
+        }
+        let t = ir_temp(c);
+        ir_emite(c, t + " = callind " + cal.tmp + " " + ft + " " + ret + " (" + ir_une(&temps) + ")");
+        return IrV { tmp: t, tipo: ret };
+    }
     if k == "call" {
         let nombre = ast.s[n];
         if nombre == "println" {
@@ -1155,12 +1240,15 @@ fn ir_baja_expr(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> IrV {
         }
         let mut ret = ast.t[n];
         if ret == "" { ret = ir_fn_ret(c, ast.s[n]); }
+        let mut calldest = ast.s[n];
+        let slotc = ir_busca_slot(c, calldest);
+        if ir_tiene_slot(c, slotc) { calldest = "%" + slotc; }
         if ret == "void" {
-            ir_emite(c, "call " + ast.s[n] + "(" + ir_une(&temps) + ")");
+            ir_emite(c, "call " + calldest + "(" + ir_une(&temps) + ")");
             return IrV { tmp: "", tipo: "void" };
         }
         let t = ir_temp(c);
-        ir_emite(c, t + " = call " + ast.s[n] + "(" + ir_une(&temps) + ")");
+        ir_emite(c, t + " = call " + calldest + "(" + ir_une(&temps) + ")");
         return IrV { tmp: t, tipo: ret };
     }
     return IrV { tmp: "%undef", tipo: "i32" };
@@ -1928,6 +2016,114 @@ fn ir_recolecta_fns(c: &mut IrCtx, ast: &mut IrAst, prog: i32) {
     }
 }
 
+fn ir_baja_lambda_fn(c: &mut IrCtx, ast: &mut IrAst, n: i32, idn: i32) {
+    ir_limpiar_fn(c);
+    let ft = ast.s[n];
+    let meta = ast.t[n];
+    let toks = meta.split("|");
+    let ret = toks[0];
+    let bodykind = toks[1];
+    let np = ir_atoi(toks[2]);
+    let nc = ir_atoi(toks[3]);
+    let idt = ir_itoa(idn);
+    if nc > 0 {
+        let mut campos = "";
+        let mut i = 0;
+        while i < nc {
+            let d = toks[4 + np + i];
+            let p = d.index_of(":");
+            let cn = ir_trozo(d, 0, p);
+            let ct = ir_trozo(d, p + 1, d.len());
+            if i > 0 { campos = campos + ", "; }
+            campos = campos + cn + ": " + ct;
+            i = i + 1;
+        }
+        c.out.push("struct env" + idt + " { " + campos + " }");
+        c.out.push("");
+    }
+    let mut plist = "__env: ptr__void";
+    if nc > 0 { plist = "__env: ptr__env" + idt; }
+    let mut qp = 0;
+    while qp < np {
+        let d = toks[4 + qp];
+        let p = d.index_of(":");
+        let pn = ir_trozo(d, 0, p);
+        let pt = ir_trozo(d, p + 1, d.len());
+        plist = plist + ", " + pn + ": " + pt;
+        qp = qp + 1;
+    }
+    c.out.push("fn __lam" + idt + "(" + plist + ") -> " + ret + " {");
+    let mut pi = 0;
+    while pi < np {
+        let d = toks[4 + pi];
+        let p = d.index_of(":");
+        let pn = ir_trozo(d, 0, p);
+        let pt = ir_trozo(d, p + 1, d.len());
+        let slot = ir_reserva_slot(c, "p_" + pn);
+        c.slots.push(slot);
+        ir_set_slot_tipo(c, slot, pt);
+        ir_set_ren(c, pn, slot);
+        ir_emite(c, "slot " + pt + " %" + slot);
+        ir_emite(c, "store %" + slot + ", %" + pn);
+        pi = pi + 1;
+    }
+    let mut ci = 0;
+    while ci < nc {
+        let d = toks[4 + np + ci];
+        let p = d.index_of(":");
+        let cn = ir_trozo(d, 0, p);
+        let ct = ir_trozo(d, p + 1, d.len());
+        let slot = ir_declara_slot(c, cn, ct);
+        ir_emite(c, "slot " + ct + " %" + slot);
+        let t = ir_temp(c);
+        ir_emite(c, t + " = envget " + ct + " " + cn);
+        ir_emite(c, "store %" + slot + ", " + t);
+        ci = ci + 1;
+    }
+    let body = ast.a[n];
+    if bodykind == "blk" {
+        ir_baja_bloque(c, ast, body);
+        let mut ini = c.out.len() - 1;
+        while ini >= 0 && c.out[ini] == "" { ini = ini - 1; }
+        let mut termina = false;
+        if ini >= 0 {
+            let ultimo = ir_recorta(c.out[ini]);
+            termina = ultimo == "ret" || ultimo.starts_with("ret ");
+        }
+        if !termina {
+            if ret == "void" {
+                ir_emite(c, "ret void");
+            } else if ret == "i32" || ret == "bool" || ret == "f32" || ret == "f64" || ret == "str" {
+                let t = ir_temp(c);
+                if ret == "f32" {
+                    ir_emite(c, t + " = fconst 0.0");
+                } else if ret == "f64" {
+                    ir_emite(c, t + " = dconst 0.0");
+                } else if ret == "bool" {
+                    ir_emite(c, t + " = boolconst 0");
+                } else if ret == "str" {
+                    let q = ir_comilla();
+                    ir_emite(c, t + " = const " + q + q);
+                } else {
+                    ir_emite(c, t + " = const 0");
+                }
+                ir_emite(c, "ret " + t);
+            } else {
+                let slot = ir_slot_oculto(c, "ret", ret);
+                ir_emite(c, "slot " + ret + " %" + slot);
+                let t = ir_temp(c);
+                ir_emite(c, t + " = load %" + slot);
+                ir_emite(c, "ret " + t);
+            }
+        }
+    } else {
+        let v = ir_baja_expr(c, ast, body);
+        ir_emite(c, "ret " + v.tmp);
+    }
+    c.out.push("}");
+    c.out.push("");
+}
+
 fn ir_baja_prog(c: &mut IrCtx, ast: &mut IrAst, prog: i32) {
     let mut x = ast.a[prog];
     while x >= 0 {
@@ -1951,6 +2147,13 @@ fn ir_baja_prog(c: &mut IrCtx, ast: &mut IrAst, prog: i32) {
     while x >= 0 {
         if ast.k[x] == "fn" { ir_baja_fn(c, ast, x); }
         x = ast.d[x];
+    }
+    let mut li = 0;
+    while li < c.lam_ast.len() {
+        let ln = c.lam_ast[li];
+        let lid = c.lam_id[li];
+        li = li + 1;
+        ir_baja_lambda_fn(c, ast, ln, lid);
     }
 }
 
