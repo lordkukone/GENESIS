@@ -294,19 +294,19 @@ static int32_t __gen_at_load_seq(int32_t* p) { return (int32_t)InterlockedCompar
 static int32_t __gen_at_load_acq(int32_t* p) { return (int32_t)InterlockedCompareExchange((volatile LONG*)p, 0, 0); }
 static int32_t __gen_at_load_rel(int32_t* p) { return *p; }
 static void __gen_at_store_seq(int32_t* p, int32_t v) { InterlockedExchange((volatile LONG*)p, (LONG)v); }
-static void __gen_at_store_rel(int32_t* p, int32_t v) { _ReadWriteBarrier(); *p = v; }
+static void __gen_at_store_rel(volatile int32_t* p, int32_t v) { _ReadWriteBarrier(); *p = v; }
 static int32_t __gen_at_add_seq(int32_t* p, int32_t v) { return (int32_t)InterlockedExchangeAdd((volatile LONG*)p, (LONG)v); }
 static int32_t __gen_at_add_rel(int32_t* p, int32_t v) { return (int32_t)InterlockedExchangeAdd((volatile LONG*)p, (LONG)v); }
-static int32_t __gen_at_xchg_acq(int32_t* p, int32_t v) { return (int32_t)InterlockedExchange((volatile LONG*)p, (LONG)v); }
+static int32_t __gen_at_xchg_acq(volatile int32_t* p, int32_t v) { return (int32_t)InterlockedExchange((volatile LONG*)p, (LONG)v); }
 #else
 static int32_t __gen_at_load_seq(int32_t* p) { return __atomic_load_n(p, __ATOMIC_SEQ_CST); }
 static int32_t __gen_at_load_acq(int32_t* p) { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
 static int32_t __gen_at_load_rel(int32_t* p) { return __atomic_load_n(p, __ATOMIC_RELAXED); }
 static void __gen_at_store_seq(int32_t* p, int32_t v) { __atomic_store_n(p, v, __ATOMIC_SEQ_CST); }
-static void __gen_at_store_rel(int32_t* p, int32_t v) { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
+static void __gen_at_store_rel(volatile int32_t* p, int32_t v) { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
 static int32_t __gen_at_add_seq(int32_t* p, int32_t v) { return __atomic_fetch_add(p, v, __ATOMIC_SEQ_CST); }
 static int32_t __gen_at_add_rel(int32_t* p, int32_t v) { return __atomic_fetch_add(p, v, __ATOMIC_RELAXED); }
-static int32_t __gen_at_xchg_acq(int32_t* p, int32_t v) { return __atomic_exchange_n(p, v, __ATOMIC_ACQUIRE); }
+static int32_t __gen_at_xchg_acq(volatile int32_t* p, int32_t v) { return __atomic_exchange_n(p, v, __ATOMIC_ACQUIRE); }
 #endif
 #endif
 '''
