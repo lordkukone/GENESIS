@@ -23,6 +23,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y gcc clang
       - name: Runner oficial de tests (32 suites)
         run: python -u tests/correr_suites.py
+      - name: 'CLI: regresion run (orden de opciones y argv)'
+        run: python -u tests/correr_cli.py
       - name: 'Stage1: paridad_c (marcador C)'
         run: python -u stage1/paridad_c.py
       - name: 'Stage1: paridad_rechazos'

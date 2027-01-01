@@ -633,10 +633,8 @@ def main(argv=None):
 
     b = sub.add_parser('build'); opciones_build(b)
     r = sub.add_parser('run'); opciones_build(r)
-    r.add_argument('programa_args', nargs=argparse.REMAINDER)
     dbg = sub.add_parser('debug'); dbg.add_argument('archivo')
     dbg.add_argument('--via', choices=['c', 'llvm', 'ssa', 'ssa-opt'], default='llvm')
-    dbg.add_argument('programa_args', nargs=argparse.REMAINDER)
 
     e = sub.add_parser('emit'); e.add_argument('tipo', choices=['ir', 'ssa', 'ssa-opt', 'llvm', 'mlir']); e.add_argument('archivo')
 
@@ -675,20 +673,22 @@ def main(argv=None):
     ca = sub.add_parser('cache'); casub = ca.add_subparsers(dest='cache_cmd', required=True)
     casub.add_parser('clear'); casub.add_parser('dir')
 
-    args = p.parse_args(argv)
+    raw = list(argv if argv is not None else sys.argv[1:])
+    extra = None
+    if raw and raw[0] in ('build', 'run', 'debug') and '--' in raw:
+        k = raw.index('--')
+        extra = raw[k + 1:]
+        raw = raw[:k]
+    args = p.parse_args(raw)
     if args.cmd == 'check':
         return cmd_check(args)
     if args.cmd == 'modulos':
         return cmd_modulos(args)
+    if args.cmd == 'debug':
+        args.programa_args = extra if extra is not None else []
+        return cmd_debug(args)
     if args.cmd in ('build', 'run'):
-        # extrae argumentos del programa tras '--'
-        extra = []
-        argv = list(argv if argv is not None else sys.argv[1:])
-        if '--' in argv:
-            k = argv.index('--')
-            extra = argv[k + 1:]
-            args = p.parse_args(argv[:k])
-        args.programa_args = extra if args.cmd == 'run' else None
+        args.programa_args = (extra if extra is not None else []) if args.cmd == 'run' else None
         if args.cache and args.cmd == 'build' and args.via != 'c':
             os.makedirs(CACHE_DIR, exist_ok=True)
             clave = _clave_cache(args.archivo, args.via, args.opt)
@@ -706,8 +706,6 @@ def main(argv=None):
         return cmd_build(args) if args.cmd == 'build' else cmd_run(args)
     if args.cmd == 'emit':
         return _emit(args)
-    if args.cmd == 'debug':
-        return cmd_debug(args)
     if args.cmd == 'profile':
         return cmd_profile(args)
     if args.cmd == 'fmt':
