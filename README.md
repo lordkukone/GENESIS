@@ -303,4 +303,6 @@ python benchmarks/bench_ejecucion.py  # ejecución C/LLVM/SSA+LLVM: tiempo y mem
 
 ## Licencia
 
-Apache-2.0 (Copyright 2026 Ramon). Ver `LICENSE` en la raíz y `docs/GENESIS_DEPENDENCIES_AND_LICENSES.md`.
+Copyright 2026-2027 Ramon Manzanera Rodriguez
+
+Licencia: Apache-2.0. Ver LICENSE.
