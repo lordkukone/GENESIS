@@ -213,11 +213,12 @@ def main():
                   'al perder el foco deja de enviar la tecla',
                   'perdido=%s enviados=%s' % (
                       datos.get('input_focus_lost'), datos.get('input_sent')))
-            check(datos.get('input_delivered') == 10 and
-                  datos.get('input_foreign_keys') == 0,
+            check(datos.get('input_delivered') == 10,
                   'tras perder el foco no se entregan mas eventos',
-                  'entregados=%s teclas_ajenas=%s' % (
-                      datos.get('input_delivered'), datos.get('input_foreign_keys')))
+                  'entregados=%s' % datos.get('input_delivered'))
+            check(datos.get('input_foreign_keys') == 0,
+                  'la tecla sintetica no llega a la otra ventana',
+                  'teclas_ajenas=%s' % datos.get('input_foreign_keys'))
 
         # 5) Modo inexistente: error claro, sin crash.
         r, datos = corre(['--present-mode', 'inexistente', '--frames', '1', '--warmup', '0'])

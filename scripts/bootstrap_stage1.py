@@ -1,115 +1,165 @@
 #!/usr/bin/env python3
-# Bootstrap GENESIS: Stage0 compila Stage1 -> Stage2; Stage2 compila Stage1 -> Stage3.
-# Compara hashes del C generado por Stage2 y Stage3.
-# Uso: python scripts/bootstrap_stage1.py
-import hashlib, os, subprocess, sys, tempfile, shutil
+"""Bootstrap parcial de GENESIS por indice de tests/programas/_indice.txt.
 
-RAIZ = os.getcwd()
-PY = sys.executable
+Stage0 (Python) construye el compilador nativo Stage1 desde stage1/compilador.gen.
+Stage1 compila el objetivo indicado por su indice 1-based de _indice.txt y emite C.
+gcc compila ese C y se compara la ejecucion con Stage0.
+No modifica stage1/objetivo_c.txt.
+
+Uso:
+    PYTHONDONTWRITEBYTECODE=1 python scripts/bootstrap_stage1.py [objetivo.gen]
+"""
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLI = os.path.join(RAIZ, 'src', 'tools', 'gen_cli.py')
-COMPILADOR = os.path.join('stage1', 'compilador.gen')
-OBJ = os.path.join(RAIZ, 'stage1', 'objetivo_c.txt')
+COMPILADOR = os.path.join(RAIZ, 'stage1', 'compilador.gen')
+INDICE = os.path.join(RAIZ, 'tests', 'programas', '_indice.txt')
 
 
-def run(cmd, cwd=RAIZ, env=None):
-    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding='utf-8', errors='replace', env=env)
-    return r
+def _entorno():
+    env = dict(os.environ)
+    env['PYTHONDONTWRITEBYTECODE'] = '1'
+    env['PYTHONIOENCODING'] = 'utf-8'
+    cc = shutil.which('gcc') or shutil.which('cc')
+    if cc:
+        gcc_dir = os.path.dirname(cc)
+        if gcc_dir:
+            env['PATH'] = gcc_dir + os.pathsep + env.get('PATH', '')
+    return cc, env
 
 
-def sha256(path):
+def _sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest(), len(data)
+
+
+def _sha256_archivo(ruta):
     h = hashlib.sha256()
-    with open(path, 'rb') as f:
-        for chunk in iter(lambda: f.read(1024*1024), b''):
-            h.update(chunk)
-    return h.hexdigest(), os.path.getsize(path)
+    with open(ruta, 'rb') as f:
+        for bloque in iter(lambda: f.read(1024 * 1024), b''):
+            h.update(bloque)
+    return h.hexdigest(), os.path.getsize(ruta)
 
 
-def gcc_path():
-    from shutil import which
-    for n in ('gcc', 'cc'):
-        p = which(n)
-        if p: return p
-    return 'gcc'
+def _lee_indice():
+    with open(INDICE, encoding='utf-8') as f:
+        return [l.strip() for l in f if l.strip() and not l.strip().startswith(';')]
 
 
-def compila_c_a_exe(c_path, exe_path):
-    env = dict(os.environ)
-    env['PYTHONDONTWRITEBYTECODE'] = '1'
-    r = run([gcc_path(), '-std=c11', '-O0', '-o', exe_path, c_path], env=env)
-    return r
+def _indice_de(nombre):
+    for i, item in enumerate(_lee_indice(), 1):
+        if item == nombre:
+            return i
+    return None
 
 
-def stage0_genera_c(objetivo, out_c):
-    # usa Stage0 (python toolchain) para generar C del compilador Stage1
-    env = dict(os.environ)
-    env['PYTHONDONTWRITEBYTECODE'] = '1'
-    # el compilador lee objetivo_c.txt
-    original = open(OBJ, encoding='utf-8').read()
+def _argv_de_caso(nombre):
+    ruta = os.path.join(RAIZ, 'tests', 'programas', nombre)
     try:
-        with open(OBJ, 'w', encoding='utf-8', newline='\n') as f:
-            f.write(objetivo + '\n')
-        r = run([PY, CLI, 'run', '--via', 'c', COMPILADOR], env=env)
-    finally:
-        with open(OBJ, 'w', encoding='utf-8', newline='\n') as f:
-            f.write(original)
+        with open(ruta, encoding='utf-8') as f:
+            for linea in f:
+                s = linea.strip()
+                if s.startswith('// argv:'):
+                    return s[len('// argv:'):].strip().split()
+    except OSError:
+        pass
+    return []
+
+
+def _construye_stage1(td, env):
+    exe = os.path.join(td, 'stage1_compilador.exe' if os.name == 'nt' else 'stage1_compilador')
+    r = subprocess.run(
+        [sys.executable, CLI, 'build', '--via', 'c', '-o', exe, COMPILADOR],
+        cwd=RAIZ, capture_output=True, text=True, encoding='utf-8',
+        errors='replace', env=env, timeout=600)
     if r.returncode != 0:
-        return r, None
-    with open(out_c, 'w', encoding='utf-8', newline='\n') as f:
-        f.write(r.stdout)
-    return r, out_c
+        raise RuntimeError(((r.stderr or '') + (r.stdout or '')).strip()[:1500])
+    return exe
 
 
 def main():
-    objetivo = sys.argv[1] if len(sys.argv) > 1 else 'bucle_for.gen'
-    print('BOOTSTRAP GENESIS')
+    nombre = os.path.basename(sys.argv[1]) if len(sys.argv) > 1 else 'bucle_for.gen'
+    indice = _indice_de(nombre)
+    if indice is None:
+        print('FALLA objetivo fuera de _indice.txt: %s' % nombre)
+        return 1
+    cc, env = _entorno()
+    if not cc:
+        print('FALLA no hay gcc ni cc disponible')
+        return 1
+    print('BOOTSTRAP GENESIS (Stage0 -> Stage1 -> C -> ejecutable)')
     print('raiz=', RAIZ)
-    print('objetivo=', objetivo)
-    tmp = tempfile.mkdtemp(prefix='gen_bootstrap_')
-    try:
-        c2 = os.path.join(tmp, 'stage2_compiler.c')
-        c3 = os.path.join(tmp, 'stage3_compiler.c')
-        exe2 = os.path.join(tmp, 'stage2.exe')
-
-        r, _ = stage0_genera_c(objetivo, c2)
-        if r.returncode != 0:
-            print('FALLO stage0->c rc=', r.returncode)
-            print((r.stderr or r.stdout)[:1000])
-            return 1
-        h2, s2 = sha256(c2)
-        print('stage2_c sha256=', h2, 'bytes=', s2)
-
-        rc = compila_c_a_exe(c2, exe2)
-        if rc.returncode != 0:
-            print('FALLO compilar stage2 exe rc=', rc.returncode)
-            print((rc.stderr or rc.stdout)[:1000])
-            return 1
-
-        # Ejecutar stage2 exe para producir C (stage3)
-        env = dict(os.environ)
-        env['PYTHONDONTWRITEBYTECODE'] = '1'
-        original = open(OBJ, encoding='utf-8').read()
+    print('objetivo=', nombre, 'indice=', indice)
+    with tempfile.TemporaryDirectory(prefix='gen_bootstrap_') as td:
         try:
-            with open(OBJ, 'w', encoding='utf-8', newline='\n') as f:
-                f.write(objetivo + '\n')
-            r2 = subprocess.run([exe2], cwd=RAIZ, capture_output=True, text=True, encoding='utf-8', errors='replace', env=env)
-        finally:
-            with open(OBJ, 'w', encoding='utf-8', newline='\n') as f:
-                f.write(original)
-        if r2.returncode != 0:
-            print('FALLO stage2 exe rc=', r2.returncode)
-            print((r2.stderr or r2.stdout)[:1000])
+            compilador = _construye_stage1(td, env)
+        except RuntimeError as e:
+            print('FALLA construir Stage1:', e)
             return 1
-        with open(c3, 'w', encoding='utf-8', newline='\n') as f:
-            f.write(r2.stdout)
-        h3, s3 = sha256(c3)
-        print('stage3_c sha256=', h3, 'bytes=', s3)
-        print('IGUALES=', h2 == h3)
-        if h2 != h3:
-            print('DIFERENCIA: hashes distintos')
+        h_src, s_src = _sha256_archivo(COMPILADOR)
+        h_exe, s_exe = _sha256_archivo(compilador)
+        print('stage1_fuente sha256=%s bytes=%d' % (h_src, s_src))
+        print('stage1_compilador sha256=%s bytes=%d' % (h_exe, s_exe))
+
+        r = subprocess.run(
+            [compilador, str(indice)], cwd=RAIZ, capture_output=True, text=True,
+            encoding='utf-8', errors='replace', env=env, timeout=600)
+        if r.returncode != 0:
+            print('FALLA Stage1->C rc=%d %s' % (
+                r.returncode, ((r.stderr or '') + (r.stdout or '')).strip()[:1000]))
             return 1
-        return 0
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        c_texto = r.stdout
+        if '#include <stdint.h>' not in c_texto:
+            print('FALLA Stage1->C salida C inesperada')
+            return 1
+        c_path = os.path.join(td, 'stage2.c')
+        with open(c_path, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(c_texto)
+        h_c, s_c = _sha256_bytes(c_texto.encode('utf-8'))
+        print('stage2_c sha256=%s bytes=%d' % (h_c, s_c))
+
+        r2 = subprocess.run(
+            [compilador, str(indice)], cwd=RAIZ, capture_output=True, text=True,
+            encoding='utf-8', errors='replace', env=env, timeout=600)
+        h_c2, _ = _sha256_bytes((r2.stdout or '').encode('utf-8'))
+        determinista = r2.returncode == 0 and h_c2 == h_c
+        print('recompilacion_c sha256=%s IGUALES=%s' % (h_c2, determinista))
+        if not determinista:
+            return 1
+
+        exe = os.path.join(td, 'stage2.exe')
+        rc = subprocess.run(
+            [cc, '-std=c11', '-O0', '-o', exe, c_path],
+            cwd=RAIZ, capture_output=True, text=True, encoding='utf-8',
+            errors='replace', env=env, timeout=120)
+        if rc.returncode != 0:
+            print('FALLA gcc stage2 rc=%d %s' % (
+                rc.returncode, ((rc.stderr or '') + (rc.stdout or '')).strip()[:1000]))
+            return 1
+        h_exe2, s_exe2 = _sha256_archivo(exe)
+        print('stage2_exe sha256=%s bytes=%d' % (h_exe2, s_exe2))
+
+        argv = _argv_de_caso(nombre)
+        r_stage0 = subprocess.run(
+            [sys.executable, CLI, 'run', '--via', 'c',
+             os.path.join('tests', 'programas', nombre)] + (['--'] + argv if argv else []),
+            cwd=RAIZ, capture_output=True, text=True, encoding='utf-8',
+            errors='replace', env=env, timeout=600)
+        r_stage2 = subprocess.run(
+            [exe] + argv, cwd=RAIZ, capture_output=True, text=True,
+            encoding='utf-8', errors='replace', env=env, timeout=120)
+        igual = (r_stage0.returncode == r_stage2.returncode and
+                 r_stage0.stdout == r_stage2.stdout)
+        print('stage0_rc=%d stage2_rc=%d stdout=%r IGUALES=%s' % (
+            r_stage0.returncode, r_stage2.returncode, r_stage2.stdout, igual))
+        print('stage3_compilador=PENDIENTE (Stage1 no auto-compila stage1/compilador.gen: semantica[SEM007] acceso a campo o metodo de String no soportado en linea 44:5)')
+        return 0 if igual else 1
+
 
 if __name__ == '__main__':
     sys.exit(main())

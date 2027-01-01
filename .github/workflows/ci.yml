@@ -23,8 +23,18 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y gcc clang
       - name: Runner oficial de tests (32 suites)
         run: python -u tests/correr_suites.py
+      - name: 'CLI: regresion run (orden de opciones y argv)'
+        run: python -u tests/correr_cli.py
+      - name: 'CLI nativo Stage1: uso y orden de argumentos'
+        run: python -u tests/correr_cli_nativo.py
       - name: 'Stage1: paridad_c (marcador C)'
         run: python -u stage1/paridad_c.py
+      - name: 'Stage1: paridad_biblioteca (lib.gen 108/108)'
+        run: python -u stage1/paridad_biblioteca.py
+      - name: 'Stage1: regresion escala 1000/5000 (tiempo y memoria)'
+        run: python -u tests/correr_escala.py
+      - name: 'Stage1: regresion palabras reservadas C'
+        run: python -u tests/correr_reservadas_c.py
       - name: 'Stage1: paridad_rechazos'
         run: python -u stage1/paridad_rechazos.py
       - name: 'Stage1: paridad_semantica'

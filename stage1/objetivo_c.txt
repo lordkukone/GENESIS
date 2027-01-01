@@ -77,3 +77,8 @@ split_str.gen
 self_ref.gen
 self_mut_ref.gen
 import_real.gen
+closure_anidada.gen
+closure_captura.gen
+closure_captura_compuesta.gen
+closure_valores.gen
+lambda.gen
