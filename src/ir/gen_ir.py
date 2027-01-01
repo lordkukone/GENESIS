@@ -3235,6 +3235,16 @@ class Baja:
                 self.emite('%s = loadarg' % t)
                 self.tipos[t] = 'i32'
                 return t
+            if nombre == 'argv_str':
+                if n.attrs['args']:
+                    idx = self.baja_expr(n.attrs['args'][0])
+                else:
+                    idx = self._cero('i32')
+                self.emite('argv %s' % idx)
+                t = self.temp()
+                self.emite('%s = loadargstr' % t)
+                self.tipos[t] = 'str'
+                return t
             if nombre == 'lee':
                 t = self.temp()
                 self.emite('%s = lee' % t)

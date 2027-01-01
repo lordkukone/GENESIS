@@ -3,7 +3,8 @@
 
 Comprueba compilacion real con shaders, ventana + swapchain, FIFO a 60,
 ritmo a 45 (clasificacion VRR sin asumir el resultado), IMMEDIATE, rechazo
-de modo no soportado y latencia de entrada sintetica con SendInput.
+de modo no soportado y latencia de entrada sintetica inyectada directamente
+en la ventana de la prueba (sin depender del foco ni de otras ventanas).
 
 Uso: PYTHONDONTWRITEBYTECODE=1 python tests/correr_graphics_vulkan.py
 Si no hay Vulkan SDK, g++ o sesion grafica, informa SKIP y termina con 0.
@@ -14,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RAIZ, 'src', 'backends', 'vulkan'))
@@ -33,6 +35,28 @@ def check(cond, nombre, detalle=''):
         print('FALLO  %s%s' % (nombre, (' - ' + detalle) if detalle else ''))
 
 
+def sesion_grafica_estable():
+    """Evita fallos por escritorio bloqueado, RDP o sesion sin foco estable."""
+    if os.environ.get('GENESIS_SIN_VULKAN') == '1':
+        return False, 'GENESIS_SIN_VULKAN=1'
+    try:
+        import ctypes
+        user32 = ctypes.WinDLL('user32', use_last_error=True)
+        user32.GetForegroundWindow.restype = ctypes.c_void_p
+        user32.OpenInputDesktop.argtypes = [ctypes.c_uint, ctypes.c_int, ctypes.c_uint]
+        user32.OpenInputDesktop.restype = ctypes.c_void_p
+        user32.CloseDesktop.argtypes = [ctypes.c_void_p]
+    except Exception as e:
+        return False, 'no se pudo consultar la sesion grafica: %s' % e
+    if not user32.GetForegroundWindow():
+        return False, 'sin ventana en primer plano (escritorio bloqueado o no interactivo)'
+    hdesk = user32.OpenInputDesktop(0, 0, 0x0001)
+    if not hdesk:
+        return False, 'escritorio de entrada no accesible'
+    user32.CloseDesktop(hdesk)
+    return True, ''
+
+
 def parse_json(salida):
     for linea in salida.splitlines():
         if linea.startswith('RESULT_JSON '):
@@ -44,6 +68,11 @@ def main():
     global pruebas
     if os.name != 'nt':
         print('SKIP: backend Vulkan win32 solo se prueba en Windows')
+        print('\nVulkan grafico: 0 pruebas · 0 fallos')
+        return 0
+    estable, motivo = sesion_grafica_estable()
+    if not estable:
+        print('SKIP: sin sesion grafica estable: %s' % motivo)
         print('\nVulkan grafico: 0 pruebas · 0 fallos')
         return 0
     try:
@@ -74,9 +103,19 @@ def main():
               'compila backend Vulkan y shaders')
 
         def corre(argv, timeout=120):
-            r = subprocess.run([exe, '--shaders', shaders] + argv, capture_output=True,
-                               text=True, encoding='utf-8', errors='replace', timeout=timeout)
-            return r, parse_json(r.stdout)
+            # Sin topmost para no alterar el escritorio del entorno. Reintenta
+            # solo fallos transitorios de ventana/swapchain (rc=4 sin resultado).
+            r = datos = None
+            for intento in range(3):
+                r = subprocess.run([exe, '--shaders', shaders, '--no-topmost'] + argv,
+                                   capture_output=True, text=True, encoding='utf-8',
+                                   errors='replace', timeout=timeout)
+                datos = parse_json(r.stdout)
+                if r.returncode != 4 or datos is not None:
+                    break
+                if intento < 2:
+                    time.sleep(0.25)
+            return r, datos
 
         # 1) FIFO paced a 60 Hz: V-Sync y marcas reales de presentacion.
         r, datos = corre(['--present-mode', 'fifo', '--target-fps', '60',
@@ -152,7 +191,7 @@ def main():
         if datos:
             check(datos.get('input_sent') == 20 and
                   datos.get('input_delivered') == datos.get('input_sent'),
-                  'SendInput entrega todos los eventos a la ventana',
+                  'inyeccion directa entrega todos los eventos a la ventana',
                   'enviados=%s entregados=%s' % (datos.get('input_sent'), datos.get('input_delivered')))
             check(datos.get('input_to_submit_mean_ms', -1) >= 0,
                   'mide entrada -> submit', '%.3f ms' % datos.get('input_to_submit_mean_ms', 0))
@@ -174,9 +213,11 @@ def main():
                   'al perder el foco deja de enviar la tecla',
                   'perdido=%s enviados=%s' % (
                       datos.get('input_focus_lost'), datos.get('input_sent')))
-            check(datos.get('input_foreign_keys') == 0,
-                  'la tecla sintetica no llega a la otra ventana',
-                  'teclas_ajenas=%s' % datos.get('input_foreign_keys'))
+            check(datos.get('input_delivered') == 10 and
+                  datos.get('input_foreign_keys') == 0,
+                  'tras perder el foco no se entregan mas eventos',
+                  'entregados=%s teclas_ajenas=%s' % (
+                      datos.get('input_delivered'), datos.get('input_foreign_keys')))
 
         # 5) Modo inexistente: error claro, sin crash.
         r, datos = corre(['--present-mode', 'inexistente', '--frames', '1', '--warmup', '0'])

@@ -1,0 +1,19 @@
+module caso;
+
+struct Punto { x: i32, y: i32 }
+struct Linea { a: Punto, b: Punto }
+struct Marco { sup: Linea, inf: Linea }
+
+fn suma(m: Marco) -> i32 {
+    return m.sup.b.x + m.inf.a.y;
+}
+
+fn main() -> i32 {
+    mut m = Marco {
+        sup: Linea { a: Punto { x: 1, y: 2 }, b: Punto { x: 3, y: 4 } },
+        inf: Linea { a: Punto { x: 5, y: 6 }, b: Punto { x: 7, y: 8 } }
+    };
+    m.sup.a.y = 11;
+    m.inf.b.x += 2;
+    return suma(m) + m.sup.a.y + m.inf.b.x;
+}

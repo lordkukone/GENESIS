@@ -1,0 +1,17 @@
+module caso;
+
+struct Caja<T> { v: T }
+
+fn id<T>(x: T) -> T = x
+
+fn main() -> i32 {
+    let a = Caja<i32> { v: 3 };
+    let b = Caja<bool> { v: true };
+    let c = id(a);
+    let d = id(7);
+    if b.v {
+        return c.v + d;
+    } else {
+        return 0;
+    }
+}

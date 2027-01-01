@@ -1,6 +1,6 @@
 # GENESIS — Auditoría y plan de arquitectura 10/10
 
-> **Nota de estado (30/12/2026):** documento histórico de la medición Stage0 del 28/12/2026; las menciones a "32/32 suites en verde" o "medición actual" son históricas y no el estado de Stage1. Estado actual: Stage1 **21/108** (`MARCADOR_STAGE1.md`), Bloque 0 aplicado y CI Windows/Linux aún no ejecutado en GitHub Actions; ver `README.md`.
+> **Nota de estado (01/01/2027):** documento histórico de la medición Stage0 del 28/12/2026; las menciones a "32/32 suites en verde" o "medición actual" son históricas y no el estado de Stage1. Estado actual: Stage1 **75/108 válidos + 23/23 rechazos = 98/108** (`MARCADOR_STAGE1.md`), Bloque 0 aplicado, tirada limpia Windows 32/32 suites en verde el 31/12/2026 y CI GitHub Actions en verde en Linux y Windows sobre el commit `9b2d947` (31/32 suites en verde y `correr_matmul.py` omitida sin GPU); ver `README.md`.
 
 Fecha: 23/12/2026 · Rama de trabajo: `buffy/p0-ssa-completa` (base `feat/genesis-arquitectura-10`)
 
@@ -38,7 +38,7 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 | Tipos comunes (`correr_tipos_comun.py`) | 32/32 |
 | Tipos IR (`correr_tipos_ir.py`) | 10/10 pruebas · golden IR/C/LLVM 84/84 |
 | Span del AST (`correr_span.py`) | OK |
-| Biblioteca estándar mínima (`correr_stdlib.py`) | 34/34 |
+| Biblioteca estándar mínima (`correr_stdlib.py`) | 52/52 |
 | Mapa<K, V> (`correr_mapa_kv.py`) | 18/18 |
 | Referencias inmutables y mutables (`correr_referencias.py`) | 169/169 |
 | Lifetimes (`correr_lifetimes.py`) | 32/32 |

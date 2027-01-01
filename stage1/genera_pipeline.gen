@@ -296,8 +296,11 @@ fn gp_filtra_modulo(txt: str, vivas: &Vec<str>) -> str {
     return out.to_str();
 }
 
-fn gp_procesa_modulo(pref: str, original: str) -> str {
-    let txt = gp_normaliza(original);
+fn gp_leer(ruta: str) -> str {
+    return gp_normaliza(leer_fichero(ruta));
+}
+
+fn gp_procesa_modulo(pref: str, txt: str) -> str {
     let crudas = txt.split("\n");
     let mut limpias: Vec<str> = Vec<str>::nuevo();
     let mut en_main = false;
@@ -345,16 +348,16 @@ fn main() -> i32 {
     let mut rutas: Vec<str> = Vec<str>::nuevo();
     let mut mods: Vec<str> = Vec<str>::nuevo();
     rutas.push("stage1/gen_ssa.gen");
-    mods.push(gp_procesa_modulo("ssa", leer_fichero("stage1/gen_ssa.gen")));
+    mods.push(gp_procesa_modulo("ssa", gp_leer("stage1/gen_ssa.gen")));
     rutas.push("stage1/gen_efectos.gen");
-    mods.push(gp_procesa_modulo("ef", leer_fichero("stage1/gen_efectos.gen")));
+    mods.push(gp_procesa_modulo("ef", gp_leer("stage1/gen_efectos.gen")));
     rutas.push("stage1/gen_verificador.gen");
-    mods.push(gp_procesa_modulo("ver", leer_fichero("stage1/gen_verificador.gen")));
+    mods.push(gp_procesa_modulo("ver", gp_leer("stage1/gen_verificador.gen")));
     rutas.push("stage1/gen_pases_ssa.gen");
-    mods.push(gp_procesa_modulo("pas", leer_fichero("stage1/gen_pases_ssa.gen")));
+    mods.push(gp_procesa_modulo("pas", gp_leer("stage1/gen_pases_ssa.gen")));
     let opt_ruta = "stage1/gen_opt_ssa_base.gen";
     rutas.push(opt_ruta);
-    let opt_txt = leer_fichero(opt_ruta);
+    let opt_txt = gp_leer(opt_ruta);
     mods.push(gp_procesa_modulo("opt", opt_txt));
     let mut vn: Vec<str> = Vec<str>::nuevo();
     let mut vt: Vec<str> = Vec<str>::nuevo();
@@ -369,7 +372,7 @@ fn main() -> i32 {
     opt_out.push_str("// FIN verificador embebido\n");
     let rcopt = escribir_fichero("stage1/gen_opt_ssa.gen", opt_out.to_str());
     if rcopt < 0 { return 1; }
-    let glue = leer_fichero("stage1/pipeline_glue.txt");
+    let glue = gp_leer("stage1/pipeline_glue.txt");
     let mut fns_nom: Vec<str> = Vec<str>::nuevo();
     let mut fns_txt: Vec<str> = Vec<str>::nuevo();
     let mut mi = 0;

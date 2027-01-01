@@ -60,6 +60,7 @@ error_return_sin_valor.gen
 error_return_void.gen
 error_tipo_let.gen
 error_tipos.gen
+fisica_demo.gen
 floats.gen
 floats64.gen
 floats_ops.gen
@@ -94,6 +95,9 @@ resta_asig.gen
 retorno_garantizado.gen
 retorno_generico.gen
 rt_bloque.gen
+self_mut_ref.gen
+self_ref.gen
+split_str.gen
 structs.gen
 suma_directa.gen
 tipos_anotados.gen

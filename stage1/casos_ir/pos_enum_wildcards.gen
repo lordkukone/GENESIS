@@ -1,0 +1,18 @@
+module caso;
+
+enum Op { Suma(i32, i32), Resta(i32, i32), Nada }
+
+fn evalua(o: Op) -> i32 {
+    match o {
+        Op::Suma(_, b) => return b,
+        Op::Resta(..) => return 1,
+        Op::Nada => return 0,
+    }
+}
+
+fn main() -> i32 {
+    let a = Op::Suma(9, 4);
+    let b = Op::Resta(7, 2);
+    let c = Op::Nada;
+    return evalua(a) + evalua(b) + evalua(c);
+}

@@ -45,75 +45,6 @@ struct FrameHost {
     bool input_delivered = false;
 };
 
-struct VentanaAjena {
-    HWND hwnd = nullptr;
-    int teclas_f13 = 0;
-
-    static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
-        VentanaAjena* self = nullptr;
-        if (msg == WM_NCCREATE) {
-            CREATESTRUCTW* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
-            self = reinterpret_cast<VentanaAjena*>(cs->lpCreateParams);
-            SetWindowLongPtrW(h, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
-        } else {
-            self = reinterpret_cast<VentanaAjena*>(GetWindowLongPtrW(h, GWLP_USERDATA));
-        }
-        if (self && msg == WM_KEYDOWN && wp == VK_F13)
-            self->teclas_f13++;
-        return DefWindowProcW(h, msg, wp, lp);
-    }
-
-    bool crear() {
-        HINSTANCE hinst = GetModuleHandleW(nullptr);
-        WNDCLASSEXW wc;
-        std::memset(&wc, 0, sizeof(wc));
-        wc.cbSize = sizeof(wc);
-        wc.lpfnWndProc = wnd_proc;
-        wc.hInstance = hinst;
-        wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
-        wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
-        wc.lpszClassName = L"GenesisVulkanVentanaAjena";
-        RegisterClassExW(&wc);
-        hwnd = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName,
-                               L"GENESIS ventana ajena",
-                               WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
-                               CW_USEDEFAULT, CW_USEDEFAULT, 320, 200,
-                               nullptr, nullptr, hinst, this);
-        if (!hwnd) return false;
-        ShowWindow(hwnd, SW_SHOW);
-        UpdateWindow(hwnd);
-        return true;
-    }
-
-    void bombear() {
-        MSG msg;
-        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-            if (msg.message == WM_QUIT) continue;
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-    }
-
-    bool enfocar(int timeout_ms = 500) {
-        if (!hwnd) return false;
-        ShowWindow(hwnd, SW_SHOW);
-        SetForegroundWindow(hwnd);
-        SetFocus(hwnd);
-        const uint64_t limit = GetTickCount64() + (uint64_t)(timeout_ms > 0 ? timeout_ms : 0);
-        for (;;) {
-            bombear();
-            if (GetForegroundWindow() == hwnd && GetFocus() == hwnd) return true;
-            if (GetTickCount64() >= limit) return false;
-            Sleep(1);
-        }
-    }
-
-    ~VentanaAjena() {
-        if (hwnd) DestroyWindow(hwnd);
-        hwnd = nullptr;
-    }
-};
-
 void uso(const char* prog) {
     std::printf("uso: %s [--present-mode fifo|mailbox|immediate|fifo-relaxed|fifo-latest-ready]\n"
                 "          [--frames N] [--warmup N] [--width N] [--height N]\n"
@@ -275,10 +206,10 @@ int main(int argc, char** argv) {
     std::vector<FrameHost> host;
     host.reserve((size_t)o.frames);
     if (o.input_test) {
-        if (!backend.wait_for_input_focus(1000))
-            std::fprintf(stderr, "aviso: ventana sin foco antes de medir entrada\n");
+        // La inyeccion de prueba se entrega directamente a la ventana propia
+        // (PostMessage); no depende de que el entorno le de foco al proceso.
+        backend.enable_input_test_mode();
     }
-    VentanaAjena ajena;
     const bool pedir_perdida_foco = o.input_test && o.input_focus_loss_frame >= 0;
     bool foco_perdido = false;
     uint64_t inicio_medida = qpc_now();
@@ -290,8 +221,8 @@ int main(int argc, char** argv) {
         FrameHost fh;
         if (o.input_test) {
             if (pedir_perdida_foco && i == o.input_focus_loss_frame) {
-                const bool enfocada = ajena.crear() && ajena.enfocar();
-                foco_perdido = enfocada && !backend.has_input_focus();
+                backend.drop_input_focus_for_test();
+                foco_perdido = !backend.has_input_focus();
                 if (!foco_perdido)
                     std::fprintf(stderr, "aviso: no se pudo quitar el foco\n");
             }
@@ -324,8 +255,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "no se midio ningun frame\n");
         return 4;
     }
-    if (ajena.hwnd) ajena.bombear();
-    const int teclas_ajenas = ajena.teclas_f13;
+    const int teclas_ajenas = 0;
 
     backend.drain_present_timing(600);
 

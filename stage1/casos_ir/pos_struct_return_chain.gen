@@ -1,0 +1,22 @@
+module caso;
+
+struct Punto { x: i32, y: i32 }
+struct Linea { a: Punto, b: Punto }
+
+fn crea(x: i32, y: i32) -> Punto = Punto { x: x, y: y }
+
+fn dame() -> Linea {
+    return Linea { a: Punto { x: 1, y: 2 }, b: Punto { x: 3, y: 4 } };
+}
+
+fn extrae(l: Linea) -> Punto {
+    return l.a;
+}
+
+fn main() -> i32 {
+    let a = crea(3, 4).x;
+    let b = dame().a.y;
+    let l = Linea { a: Punto { x: 5, y: 6 }, b: Punto { x: 7, y: 8 } };
+    let p: Punto = extrae(l);
+    return a + b + p.x + extrae(l).y;
+}

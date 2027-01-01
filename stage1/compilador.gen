@@ -2,6 +2,7 @@ module compilador;
 use semantica;
 use gen_ir;
 use gen_c;
+use cargador_modulos;
 
 // Compilador minimo de un programa del corpus:
 // tests/programas/<objetivo> -> semantica.gen -> AST -> gen_ir.gen -> IR -> gen_c.gen -> C.
@@ -23,9 +24,23 @@ fn main() -> i32 {
     }
     if nombre == "" { return 1; }
     let ruta = "tests/programas/" + nombre;
-    let fuente = leer_fichero(ruta);
+    let mut extras: Vec<str> = Vec<str>::nuevo();
+    let enl = cm_enlaza_entrada(ruta, extras);
+    if enl.fallo || enl.link_fallo {
+        if enl.link_fallo {
+            println("tests/programas/{}:{}:{}: enlace[SYN001] {}", nombre, enl.link_lin, enl.link_col, enl.link_msg);
+        } else {
+            println("tests/programas/{}: enlace[SYN002] import circular", nombre);
+        }
+        return 1;
+    }
+    let fuente = enl.linked;
     let ast = sem_ast_texto(nombre, fuente);
-    if ast == "" { return 1; }
+    if ast == "" {
+        let diag = sem_diag_texto(nombre, fuente);
+        if diag != "" { println("{}", diag); }
+        return 1;
+    }
     let ir = ir_texto_de_caso(ast);
     let c = gc_c_de_ir(ir);
     println("{}", c);

@@ -435,7 +435,17 @@ public:
         out_ns = rec.queue_end; return true;
     }
 
+    void enable_input_test_mode() {
+        input_test_mode_ = true;
+        input_test_focus_.store(true);
+    }
+
+    void drop_input_focus_for_test() {
+        if (input_test_mode_) input_test_focus_.store(false);
+    }
+
     bool has_input_focus() const {
+        if (input_test_mode_) return input_test_focus_.load();
         return hwnd_ && GetForegroundWindow() == hwnd_ && GetFocus() == hwnd_;
     }
 
@@ -454,6 +464,10 @@ public:
 
     bool wait_for_input_focus(int timeout_ms) {
         if (!hwnd_) return false;
+        if (input_test_mode_) {
+            pump_events();
+            return has_input_focus();
+        }
         const uint64_t limit = GetTickCount64() + (uint64_t)(timeout_ms > 0 ? timeout_ms : 0);
         for (;;) {
             pump_events();
@@ -466,6 +480,12 @@ public:
 
     bool send_synthetic_key(uint64_t& inject_qpc) {
         if (!has_input_focus()) return false;
+        inject_qpc = qpc_now();
+        if (input_test_mode_) {
+            if (!PostMessageW(hwnd_, WM_KEYDOWN, VK_F13, 0)) return false;
+            PostMessageW(hwnd_, WM_KEYUP, VK_F13, 0);
+            return true;
+        }
         INPUT in[2];
         std::memset(in, 0, sizeof(in));
         in[0].type = INPUT_KEYBOARD;
@@ -473,7 +493,6 @@ public:
         in[0].ki.wScan = (WORD)MapVirtualKeyW(VK_F13, MAPVK_VK_TO_VSC);
         in[1] = in[0];
         in[1].ki.dwFlags = KEYEVENTF_KEYUP;
-        inject_qpc = qpc_now();
         UINT sent = SendInput(2, in, sizeof(INPUT));
         return sent == 2;
     }
@@ -1182,6 +1201,8 @@ private:
     uint64_t calib_max_dev_ns_ = 0;
     std::atomic<bool> quit_{false};
     std::atomic<uint64_t> input_count_{0};
+    bool input_test_mode_ = false;
+    std::atomic<bool> input_test_focus_{false};
 };
 
 } // namespace vk

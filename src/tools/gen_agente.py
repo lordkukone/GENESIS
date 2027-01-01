@@ -160,12 +160,22 @@ def normaliza_prueba(prueba, indice=0, timeout=10.0):
     return salida
 
 
-<<<<<<< HEAD
-_ENDPOINTS_CONFIABLES = {'api.openai.com', 'localhost', '127.0.0.1', '::1'}
+_ENDPOINTS_PERMITIDOS_BASE = ('api.openai.com', '127.0.0.1', 'localhost', '::1')
+_ENDPOINTS_CONFIABLES = set(_ENDPOINTS_PERMITIDOS_BASE)
+
+
+def _endpoints_permitidos():
+    """Lista blanca de hosts; se amplia con GENESIS_LLM_ENDPOINTS_PERMITIDOS."""
+    hosts = set(_ENDPOINTS_PERMITIDOS_BASE)
+    extra = os.environ.get('GENESIS_LLM_ENDPOINTS_PERMITIDOS', '')
+    for h in extra.split(','):
+        h = (h or '').strip().lower()
+        if h:
+            hosts.add(h)
+    return hosts
 
 
 def _host_endpoint(url):
-    from urllib.parse import urlparse
     p = urlparse(url)
     return (p.hostname or '').lower()
 
@@ -189,20 +199,6 @@ def _endpoint_permite_clave(endpoint):
     if host in _ENDPOINTS_CONFIABLES or _endpoint_privado(host):
         return True
     return False
-=======
-_ENDPOINTS_PERMITIDOS_BASE = ('api.openai.com', '127.0.0.1', 'localhost', '::1')
-
-
-def _endpoints_permitidos():
-    """Lista blanca de hosts; se amplia con GENESIS_LLM_ENDPOINTS_PERMITIDOS."""
-    hosts = set(_ENDPOINTS_PERMITIDOS_BASE)
-    extra = os.environ.get('GENESIS_LLM_ENDPOINTS_PERMITIDOS', '')
-    for h in extra.split(','):
-        h = (h or '').strip().lower()
-        if h:
-            hosts.add(h)
-    return hosts
->>>>>>> origin/buffy/p0-ssa-completa
 
 
 def _url_chat(url):

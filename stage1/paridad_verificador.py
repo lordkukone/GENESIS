@@ -58,6 +58,91 @@ def _esperados(texto, **opts):
         for clave, ssa in (('normal', False), ('ssa', True))}
 
 
+def _ef_flag(valor):
+    return '1' if valor else '0'
+
+
+def _ef_csv(valores):
+    return ','.join(sorted(valores))
+
+
+def _ef_pad5(valor):
+    return '%05d' % (valor or 0)
+
+
+def _ef_reduccion(red):
+    return '%s:%s:%s:%s:%s' % (
+        red['variable'], red['op'], _ef_flag(red['asociativa']),
+        _ef_pad5(red['linea']), _ef_pad5(red['columna']))
+
+
+_EF_CAMPOS_F_FLAG = (
+    'pura', 'io', 'entorno', 'panico', 'panico_aritmetico', 'panico_indice',
+    'gpu', 'memoria', 'retorno_temprano', 'bucle_while', 'llamada_indirecta',
+)
+_EF_CAMPOS_F_CSV = ('llamadas', 'llamadas_indirectas', 'lecturas', 'escrituras')
+
+
+def serializa_efectos(ef):
+    """Serializa el dict de gen_efectos.py al formato textual de los .ef."""
+    lineas = []
+    for nombre in sorted(ef['funciones']):
+        f = ef['funciones'][nombre]
+        campos = ([nombre]
+                  + [_ef_flag(f[c]) for c in _EF_CAMPOS_F_FLAG]
+                  + [_ef_csv(f[c]) for c in _EF_CAMPOS_F_CSV])
+        lineas.append('F|' + '|'.join(campos))
+    for b in sorted(ef['bucles'], key=lambda x: x['id']):
+        reducciones = sorted(_ef_reduccion(r) for r in b['reducciones'])
+        campos = [
+            str(b['id']), b['tipo'], b['funcion'],
+            str(b['linea'] or 0), str(b['columna'] or 0),
+            b['variable'] or '-', _ef_flag(b['paralelizable']),
+            _ef_csv(b['motivos']), _ef_csv(b['escrituras_compartidas']),
+            ';'.join(reducciones), _ef_csv(b['llamadas']), _ef_csv(b['lecturas']),
+            _ef_flag(b['io']), _ef_flag(b['panico']), _ef_flag(b['gpu']),
+        ]
+        lineas.append('B|' + '|'.join(campos))
+    r = ef['resumen']
+    lineas.append('R|%d|%d|%d|%d' % (
+        r['funciones'], r['funciones_puras'],
+        r['bucles'], r['bucles_paralelizables']))
+    return '\n'.join(lineas) + '\n'
+
+
+def revisa_casos_ef():
+    """Comprueba que cada .ef coincide con la serializacion Python.
+
+    Devuelve (total, fallos) para incluirlo en el TOTAL global.
+    """
+    fallos = 0
+    nombres = sorted(n for n in os.listdir(CASOS_EF) if n.endswith('.ef'))
+    for nombre in nombres:
+        ruta = os.path.join(CASOS_EF, nombre)
+        base = nombre[:-3]
+        fuente = _lee(os.path.join(CASOS_EF, base + '.gen'))
+        esperado = serializa_efectos(
+            paridad_buffy.efectos_de_texto(fuente))
+        with open(ruta, 'rb') as f:
+            obtenido = f.read().decode('utf-8').replace('\r\n', '\n')
+        if obtenido == esperado:
+            print('OK    %-28s .ef exacto' % ('ef-serial/' + nombre))
+            continue
+        le = esperado.splitlines()
+        lo = obtenido.splitlines()
+        detalle = ''
+        for i in range(max(len(le), len(lo))):
+            a = lo[i] if i < len(lo) else '<falta>'
+            b = le[i] if i < len(le) else '<sobra>'
+            if a != b:
+                detalle = 'linea %d: .ef=%r python=%r' % (i + 1, a, b)
+                break
+        print('FALLA %-28s .ef no coincide con la serializacion Python; %s'
+              % ('ef-serial/' + nombre, detalle))
+        fallos += 1
+    return len(nombres), fallos
+
+
 def esperado_casos_ef():
     res = {}
     indice = os.path.join(CASOS_EF, '_indice.txt')
@@ -152,7 +237,9 @@ def main():
         if archivo not in esperado:
             print('FALLA %-28s sobra en la salida del port' % archivo)
             fallos += 1
-    print('TOTAL=%d FALLOS=%d' % (len(esperado), fallos))
+    total_ef, fallos_ef = revisa_casos_ef()
+    fallos += fallos_ef
+    print('TOTAL=%d FALLOS=%d' % (len(esperado) + total_ef, fallos))
     return 1 if fallos else 0
 
 

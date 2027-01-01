@@ -1,0 +1,471 @@
+module gen_stdlib_rt;
+
+// Port minimo a Stage1 de src/ir/gen_stdlib_rt.py y del soporte C de
+// impresion, argv y panic de src/compiler/gen_c.py.
+// Cubre strings (eq, len, indice, contiene, empieza, termina, parse_i32,
+// ord, char_at, concat, i32_a_str), impresion (printf/println), argv y panic.
+// Los bloques C reproducen literalmente los helpers de Python.
+
+fn gr_nl() -> str {
+    let mut s: String = String::nuevo();
+    s.push(10);
+    return s.to_str();
+}
+
+fn gr_q() -> str {
+    let mut s: String = String::nuevo();
+    s.push(34);
+    return s.to_str();
+}
+
+fn gr_bs() -> str {
+    let mut s: String = String::nuevo();
+    s.push(92);
+    return s.to_str();
+}
+
+fn gr_une(lineas: &Vec<str>) -> str {
+    let mut out: String = String::nuevo();
+    let mut i = 0;
+    while i < lineas.len() {
+        out.push_str(lineas[i]);
+        out.push_str(gr_nl());
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn gr_panic_c() -> str {
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("static void __gen_rt_panic(const char* msg) {");
+    l.push("    puts(msg);");
+    l.push("    exit(1);");
+    l.push("}");
+    return gr_une(&l);
+}
+
+fn gr_str_eq_c() -> str {
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("static bool __rt_str_eq(const char* a, const char* b) {");
+    l.push("    if (a == b) return true;");
+    l.push("    if (!a || !b) return false;");
+    l.push("    return strcmp(a, b) == 0;");
+    l.push("}");
+    return gr_une(&l);
+}
+
+fn gr_str_len_c() -> str {
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("static int32_t __rt_str_len(const char* s) {");
+    l.push("    return s ? (int32_t)strlen(s) : 0;");
+    l.push("}");
+    return gr_une(&l);
+}
+
+fn gr_str_indice_c() -> str {
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("static int32_t __rt_str_indice(const char* s, const char* a) {");
+    l.push("    const char* p;");
+    l.push("    if (!s || !a) return -1;");
+    l.push("    p = strstr(s, a);");
+    l.push("    if (!p) return -1;");
+    l.push("    return (int32_t)(p - s);");
+    l.push("}");
+    return gr_une(&l);
+}
+
+fn gr_str_contiene_c() -> str {
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("static bool __rt_str_contiene(const char* s, const char* a) {");
+    l.push("    if (!s || !a) return false;");
+    l.push("    return strstr(s, a) != NULL;");
+    l.push("}");
+    return gr_une(&l);
+}
+
+fn gr_str_empieza_c() -> str {
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("static bool __rt_str_empieza(const char* s, const char* a) {");
+    l.push("    size_t n;");
+    l.push("    if (!s || !a) return false;");
+    l.push("    n = strlen(a);");
+    l.push("    return strncmp(s, a, n) == 0;");
+    l.push("}");
+    return gr_une(&l);
+}
+
+fn gr_str_termina_c() -> str {
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("static bool __rt_str_termina(const char* s, const char* a) {");
+    l.push("    size_t ls, la;");
+    l.push("    if (!s || !a) return false;");
+    l.push("    ls = strlen(s);");
+    l.push("    la = strlen(a);");
+    l.push("    if (la > ls) return false;");
+    l.push("    return strcmp(s + (ls - la), a) == 0;");
+    l.push("}");
+    return gr_une(&l);
+}
+
+fn gr_str_parse_i32_c() -> str {
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("static int32_t __rt_str_parse_i32(const char* s) {");
+    l.push("    if (!s) return 0;");
+    l.push("    return (int32_t)strtol(s, 0, 10);");
+    l.push("}");
+    return gr_une(&l);
+}
+
+fn gr_ord_c() -> str {
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("static int32_t __rt_ord(const char* s) {");
+    l.push("    if (!s) return 0;");
+    l.push("    return (int32_t)(unsigned char)s[0];");
+    l.push("}");
+    return gr_une(&l);
+}
+
+fn gr_str_char_at_c() -> str {
+    let q = gr_q();
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("static const char* __rt_str_char_at(const char* s, int32_t i) {");
+    l.push("    size_t n;");
+    l.push("    char* r;");
+    l.push("    if (!s) __gen_rt_panic(" + q + "PANIC: indice fuera de limites" + q + ");");
+    l.push("    n = strlen(s);");
+    l.push("    if (i < 0 || (size_t)i >= n) __gen_rt_panic(" + q + "PANIC: indice fuera de limites" + q + ");");
+    l.push("    r = (char*)malloc(2);");
+    l.push("    if (!r) __gen_rt_panic(" + q + "PANIC: sin memoria" + q + ");");
+    l.push("    r[0] = s[i];");
+    l.push("    r[1] = 0;");
+    l.push("    return r;");
+    l.push("}");
+    return gr_une(&l);
+}
+
+fn gr_str_concat_c() -> str {
+    let q = gr_q();
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("static const char* __rt_str_concat(const char* a, const char* b) {");
+    l.push("    size_t na, nb;");
+    l.push("    char* r;");
+    l.push("    if (!a) a = " + q + q + ";");
+    l.push("    if (!b) b = " + q + q + ";");
+    l.push("    na = strlen(a);");
+    l.push("    nb = strlen(b);");
+    l.push("    r = (char*)malloc(na + nb + 1);");
+    l.push("    if (!r) __gen_rt_panic(" + q + "PANIC: sin memoria" + q + ");");
+    l.push("    memcpy(r, a, na);");
+    l.push("    memcpy(r + na, b, nb);");
+    l.push("    r[na + nb] = 0;");
+    l.push("    return r;");
+    l.push("}");
+    return gr_une(&l);
+}
+
+fn gr_i32_a_str_c() -> str {
+    let q = gr_q();
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("static const char* __rt_i32_a_str(int32_t x) {");
+    l.push("    char* r = (char*)malloc(16);");
+    l.push("    if (!r) __gen_rt_panic(" + q + "PANIC: sin memoria" + q + ");");
+    l.push("    snprintf(r, 16, " + q + "%d" + q + ", x);");
+    l.push("    return r;");
+    l.push("}");
+    return gr_une(&l);
+}
+
+fn gr_argv_decls_c() -> str {
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("static int k_argc = 0;");
+    l.push("static char** k_argv = NULL;");
+    l.push("static int k_arg = 0;");
+    return gr_une(&l);
+}
+
+fn gr_argv_captura_c() -> str {
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("    k_argc = argc;");
+    l.push("    k_argv = argv;");
+    return gr_une(&l);
+}
+
+fn gr_argv_loadarg_c(dest: str) -> str {
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("    int32_t " + dest + " = (k_arg >= 0 && k_arg < k_argc) ? atoi(k_argv[k_arg]) : 0;");
+    return gr_une(&l);
+}
+
+fn gr_panic_stmt_c(val: str) -> str {
+    let q = gr_q();
+    let bs = gr_bs();
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("    printf(" + q + "PANIC: %s" + bs + "n" + q + ", " + val + "); exit(1);");
+    return gr_une(&l);
+}
+
+fn gr_println_stmt_c(arg: str) -> str {
+    let q = gr_q();
+    let bs = gr_bs();
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("    printf(" + q + "%s" + bs + "n" + q + ", " + arg + ");");
+    return gr_une(&l);
+}
+
+fn gr_printf_stmt_c(args: str) -> str {
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("    printf(" + args + ");");
+    return gr_une(&l);
+}
+
+fn gr_check_bounds_c() -> str {
+    let q = gr_q();
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("static void __genesis_check_bounds(int32_t idx, int32_t len) {");
+    l.push("    if ((uint32_t)idx >= (uint32_t)len) {");
+    l.push("        puts(" + q + "PANIC: indice fuera de limites" + q + ");");
+    l.push("        exit(1);");
+    l.push("    }");
+    l.push("}");
+    return gr_une(&l);
+}
+
+fn gr_check_bounds_stmt_c(idx: str, largo: str) -> str {
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("    __genesis_check_bounds(" + idx + ", " + largo + ");");
+    return gr_une(&l);
+}
+
+fn gr_str_substr_c() -> str {
+    let q = gr_q();
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("static const char* __rt_str_substr(const char* s, int32_t ini, int32_t largo) {");
+    l.push("    size_t n;");
+    l.push("    char* r;");
+    l.push("    if (!s) return " + q + q + ";");
+    l.push("    n = strlen(s);");
+    l.push("    if (ini < 0) ini = 0;");
+    l.push("    if (largo < 0) largo = 0;");
+    l.push("    if ((size_t)ini > n) ini = (int32_t)n;");
+    l.push("    if ((size_t)(ini + largo) > n) largo = (int32_t)n - ini;");
+    l.push("    r = (char*)malloc((size_t)largo + 1);");
+    l.push("    if (!r) __gen_rt_panic(" + q + "PANIC: sin memoria" + q + ");");
+    l.push("    memcpy(r, s + ini, (size_t)largo);");
+    l.push("    r[largo] = 0;");
+    l.push("    return r;");
+    l.push("}");
+    return gr_une(&l);
+}
+
+fn gr_str_trim_c() -> str {
+    let q = gr_q();
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("static const char* __rt_str_trim(const char* s) {");
+    l.push("    size_t n, a, b, k;");
+    l.push("    char* r;");
+    l.push("    if (!s) return " + q + q + ";");
+    l.push("    n = strlen(s);");
+    l.push("    a = 0; b = n;");
+    l.push("    while (a < b && (unsigned char)s[a] <= 32) a++;");
+    l.push("    while (b > a && (unsigned char)s[b - 1] <= 32) b--;");
+    l.push("    k = b - a;");
+    l.push("    r = (char*)malloc(k + 1);");
+    l.push("    if (!r) __gen_rt_panic(" + q + "PANIC: sin memoria" + q + ");");
+    l.push("    memcpy(r, s + a, k);");
+    l.push("    r[k] = 0;");
+    l.push("    return r;");
+    l.push("}");
+    return gr_une(&l);
+}
+
+fn gr_contenedores_c() -> str {
+    let q = gr_q();
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("typedef struct { int is_str; int32_t len; int32_t cap; int32_t* idata; const char** sdata; } __RtVec;");
+    l.push("typedef struct { int32_t v; } __RtAtomico;");
+    l.push("typedef struct { int32_t len; int32_t cap; int32_t* data; } __RtCanal;");
+    l.push("static __RtVec* __rt_vec_new_i32(void) {");
+    l.push("    __RtVec* v = (__RtVec*)malloc(sizeof(__RtVec));");
+    l.push("    if (!v) __gen_rt_panic(" + q + "PANIC: sin memoria" + q + ");");
+    l.push("    v->is_str = 0; v->len = 0; v->cap = 0; v->idata = 0; v->sdata = 0;");
+    l.push("    return v;");
+    l.push("}");
+    l.push("static __RtVec* __rt_vec_new_str(void) {");
+    l.push("    __RtVec* v = (__RtVec*)malloc(sizeof(__RtVec));");
+    l.push("    if (!v) __gen_rt_panic(" + q + "PANIC: sin memoria" + q + ");");
+    l.push("    v->is_str = 1; v->len = 0; v->cap = 0; v->idata = 0; v->sdata = 0;");
+    l.push("    return v;");
+    l.push("}");
+    l.push("static void __rt_vec_push_i32(__RtVec* v, int32_t x) {");
+    l.push("    if (!v) return;");
+    l.push("    if (v->len >= v->cap) { int32_t nc = v->cap ? v->cap * 2 : 4; v->idata = (int32_t*)realloc(v->idata, (size_t)nc * sizeof(int32_t)); v->cap = nc; }");
+    l.push("    v->idata[v->len++] = x;");
+    l.push("}");
+    l.push("static void __rt_vec_push_str(__RtVec* v, const char* x) {");
+    l.push("    if (!v) return;");
+    l.push("    if (v->len >= v->cap) { int32_t nc = v->cap ? v->cap * 2 : 4; v->sdata = (const char**)realloc(v->sdata, (size_t)nc * sizeof(const char*)); v->cap = nc; }");
+    l.push("    v->sdata[v->len++] = x;");
+    l.push("}");
+    l.push("static int32_t __rt_vec_len(__RtVec* v) {");
+    l.push("    return v ? v->len : 0;");
+    l.push("}");
+    l.push("static int32_t __rt_vec_get_i32(__RtVec* v, int32_t i) {");
+    l.push("    if (!v || i < 0 || i >= v->len) return 0;");
+    l.push("    return v->idata[i];");
+    l.push("}");
+    l.push("static const char* __rt_vec_get_str(__RtVec* v, int32_t i) {");
+    l.push("    if (!v || i < 0 || i >= v->len) return " + q + q + ";");
+    l.push("    return v->sdata[i];");
+    l.push("}");
+    l.push("static __RtVec* __rt_str_split(const char* s, const char* sep) {");
+    l.push("    __RtVec* v = __rt_vec_new_str();");
+    l.push("    const char* p;");
+    l.push("    const char* q2;");
+    l.push("    size_t sl, n;");
+    l.push("    char* part;");
+    l.push("    if (!s) return v;");
+    l.push("    if (!sep || sep[0] == 0) { __rt_vec_push_str(v, s); return v; }");
+    l.push("    sl = strlen(sep);");
+    l.push("    p = s;");
+    l.push("    while ((q2 = strstr(p, sep)) != 0) {");
+    l.push("        n = (size_t)(q2 - p);");
+    l.push("        part = (char*)malloc(n + 1);");
+    l.push("        if (!part) __gen_rt_panic(" + q + "PANIC: sin memoria" + q + ");");
+    l.push("        memcpy(part, p, n); part[n] = 0;");
+    l.push("        __rt_vec_push_str(v, part);");
+    l.push("        p = q2 + sl;");
+    l.push("    }");
+    l.push("    __rt_vec_push_str(v, p);");
+    l.push("    return v;");
+    l.push("}");
+    l.push("static __RtAtomico* __rt_atomico_new(int32_t x) {");
+    l.push("    __RtAtomico* a = (__RtAtomico*)malloc(sizeof(__RtAtomico));");
+    l.push("    if (!a) __gen_rt_panic(" + q + "PANIC: sin memoria" + q + ");");
+    l.push("    a->v = x;");
+    l.push("    return a;");
+    l.push("}");
+    l.push("static void __rt_atomico_add(__RtAtomico* a, int32_t x) {");
+    l.push("    if (a) a->v += x;");
+    l.push("}");
+    l.push("static int32_t __rt_atomico_load(__RtAtomico* a) {");
+    l.push("    return a ? a->v : 0;");
+    l.push("}");
+    l.push("static __RtCanal* __rt_canal_new(void) {");
+    l.push("    __RtCanal* c = (__RtCanal*)malloc(sizeof(__RtCanal));");
+    l.push("    if (!c) __gen_rt_panic(" + q + "PANIC: sin memoria" + q + ");");
+    l.push("    c->len = 0; c->cap = 0; c->data = 0;");
+    l.push("    return c;");
+    l.push("}");
+    l.push("static void __rt_canal_send(__RtCanal* c, int32_t x) {");
+    l.push("    if (!c) return;");
+    l.push("    if (c->len >= c->cap) { int32_t nc = c->cap ? c->cap * 2 : 4; c->data = (int32_t*)realloc(c->data, (size_t)nc * sizeof(int32_t)); c->cap = nc; }");
+    l.push("    c->data[c->len++] = x;");
+    l.push("}");
+    l.push("static int32_t __rt_canal_recv(__RtCanal* c) {");
+    l.push("    int32_t r; int32_t i;");
+    l.push("    if (!c || c->len <= 0) return 0;");
+    l.push("    r = c->data[0];");
+    l.push("    for (i = 1; i < c->len; i++) c->data[i - 1] = c->data[i];");
+    l.push("    c->len--;");
+    l.push("    return r;");
+    l.push("}");
+    return gr_une(&l);
+}
+
+fn gr_ret_c(fn: str) -> str {
+    if fn == "__rt_str_eq" { return "bool"; }
+    if fn == "__rt_str_contiene" { return "bool"; }
+    if fn == "__rt_str_empieza" { return "bool"; }
+    if fn == "__rt_str_termina" { return "bool"; }
+    if fn == "__rt_str_len" { return "int32_t"; }
+    if fn == "__rt_str_indice" { return "int32_t"; }
+    if fn == "__rt_str_parse_i32" { return "int32_t"; }
+    if fn == "__rt_ord" { return "int32_t"; }
+    if fn == "__rt_str_char_at" { return "const char *"; }
+    if fn == "__rt_str_concat" { return "const char *"; }
+    if fn == "__rt_str_substr" { return "const char *"; }
+    if fn == "__rt_str_trim" { return "const char *"; }
+    if fn == "__rt_i32_a_str" { return "const char *"; }
+    if fn == "__rt_str_split" { return "void *"; }
+    if fn == "__rt_vec_new_i32" || fn == "__rt_vec_new_str" { return "void *"; }
+    if fn == "__rt_vec_len" || fn == "__rt_vec_get_i32" { return "int32_t"; }
+    if fn == "__rt_vec_get_str" { return "const char *"; }
+    if fn == "__rt_atomico_new" || fn == "__rt_canal_new" { return "void *"; }
+    if fn == "__rt_atomico_load" || fn == "__rt_canal_recv" { return "int32_t"; }
+    if fn == "__rt_vec_push_i32" || fn == "__rt_vec_push_str" || fn == "__rt_atomico_add" || fn == "__rt_canal_send" { return "void"; }
+    return "";
+}
+
+fn gr_rt_c_code(ir: str) -> str {
+    let mut out = "";
+    if ir.index_of("streq") < 0 && ir.index_of("__rt_") < 0 { return out; }
+    out = out + "#include <string.h>" + gr_nl() + gr_nl();
+    let mut hay_panic = false;
+    if ir.index_of("__rt_str_char_at") >= 0 { hay_panic = true; }
+    if ir.index_of("__rt_str_concat") >= 0 { hay_panic = true; }
+    if ir.index_of("__rt_str_substr") >= 0 { hay_panic = true; }
+    if ir.index_of("__rt_str_trim") >= 0 { hay_panic = true; }
+    if ir.index_of("__rt_i32_a_str") >= 0 { hay_panic = true; }
+    let mut hay_cont = false;
+    if ir.index_of("__rt_vec_") >= 0 { hay_cont = true; }
+    if ir.index_of("__rt_str_split") >= 0 { hay_cont = true; }
+    if ir.index_of("__rt_atomico_") >= 0 { hay_cont = true; }
+    if ir.index_of("__rt_canal_") >= 0 { hay_cont = true; }
+    if hay_cont { hay_panic = true; }
+    if hay_panic { out = out + gr_panic_c(); }
+    if ir.index_of("__rt_str_eq") >= 0 { out = out + gr_str_eq_c(); }
+    if ir.index_of("__rt_str_len") >= 0 { out = out + gr_str_len_c(); }
+    if ir.index_of("__rt_str_indice") >= 0 { out = out + gr_str_indice_c(); }
+    if ir.index_of("__rt_str_contiene") >= 0 { out = out + gr_str_contiene_c(); }
+    if ir.index_of("__rt_str_empieza") >= 0 { out = out + gr_str_empieza_c(); }
+    if ir.index_of("__rt_str_termina") >= 0 { out = out + gr_str_termina_c(); }
+    if ir.index_of("__rt_str_parse_i32") >= 0 { out = out + gr_str_parse_i32_c(); }
+    if ir.index_of("__rt_ord") >= 0 { out = out + gr_ord_c(); }
+    if ir.index_of("__rt_str_char_at") >= 0 { out = out + gr_str_char_at_c(); }
+    if ir.index_of("__rt_str_concat") >= 0 { out = out + gr_str_concat_c(); }
+    if ir.index_of("__rt_str_substr") >= 0 { out = out + gr_str_substr_c(); }
+    if ir.index_of("__rt_str_trim") >= 0 { out = out + gr_str_trim_c(); }
+    if hay_cont { out = out + gr_contenedores_c(); }
+    if ir.index_of("__rt_i32_a_str") >= 0 { out = out + gr_i32_a_str_c(); }
+    return out;
+}
+
+fn gr_emite(nombre: str, texto: str) {
+    println("@@@{}", nombre);
+    let ls = texto.split(gr_nl());
+    let mut i = 0;
+    while i < ls.len() {
+        println("|{}", ls[i]);
+        i = i + 1;
+    }
+    println("@@@FIN");
+}
+
+fn main() -> i32 {
+    gr_emite("panic", gr_panic_c());
+    gr_emite("str_eq", gr_str_eq_c());
+    gr_emite("str_len", gr_str_len_c());
+    gr_emite("str_indice", gr_str_indice_c());
+    gr_emite("str_contiene", gr_str_contiene_c());
+    gr_emite("str_empieza", gr_str_empieza_c());
+    gr_emite("str_termina", gr_str_termina_c());
+    gr_emite("str_parse_i32", gr_str_parse_i32_c());
+    gr_emite("ord", gr_ord_c());
+    gr_emite("str_char_at", gr_str_char_at_c());
+    gr_emite("str_concat", gr_str_concat_c());
+    gr_emite("i32_a_str", gr_i32_a_str_c());
+    gr_emite("argv_decls", gr_argv_decls_c());
+    gr_emite("argv_captura", gr_argv_captura_c());
+    gr_emite("argv_loadarg", gr_argv_loadarg_c("t2"));
+    gr_emite("panic_stmt", gr_panic_stmt_c("t4"));
+    gr_emite("println_stmt", gr_println_stmt_c("t1"));
+    gr_emite("printf_stmt", gr_printf_stmt_c("t5, t3, t4"));
+    gr_emite("check_bounds", gr_check_bounds_c());
+    gr_emite("check_bounds_stmt", gr_check_bounds_stmt_c("t5", "3"));
+    gr_emite("rt_code_vacio", gr_rt_c_code(""));
+    gr_emite("rt_code_streq", gr_rt_c_code("t4 = streq %t1, %t2"));
+    let mut ir = "t1 = load %a" + gr_nl() + "t2 = load %b" + gr_nl();
+    ir = ir + "t3 = call __rt_str_concat(%t1, %t2)" + gr_nl() + "t4 = streq %t3, %t2" + gr_nl();
+    gr_emite("rt_code_concat", gr_rt_c_code(ir));
+    return 0;
+}

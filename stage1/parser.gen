@@ -907,6 +907,21 @@ fn fn_decl(tok: &Vec<str>, n: i32, pos: i32, es_async: bool) -> R {
             if es_rec { par.push_str(nombre0); } else { par.push_str("None"); }
             par.push_str(")");
             q = q + 1;
+        } else if tok[q] == "mut" && tok[q + 1] == "self" && (tok[q + 2] == "," || tok[q + 2] == ")") {
+            par.push_str("(self ");
+            if es_rec { par.push_str(nombre0); } else { par.push_str("None"); }
+            par.push_str(" mut)");
+            q = q + 2;
+        } else if tok[q] == "&" && tok[q + 1] == "self" && (tok[q + 2] == "," || tok[q + 2] == ")") {
+            par.push_str("(self ");
+            if es_rec { par.push_str(nombre0); } else { par.push_str("None"); }
+            par.push_str(")");
+            q = q + 2;
+        } else if tok[q] == "&" && tok[q + 1] == "mut" && tok[q + 2] == "self" && (tok[q + 3] == "," || tok[q + 3] == ")") {
+            par.push_str("(self ");
+            if es_rec { par.push_str(nombre0); } else { par.push_str("None"); }
+            par.push_str(" mut)");
+            q = q + 3;
         } else {
             let pn = tok[q];
             let rt = leer_tipo(tok, n, q + 2);

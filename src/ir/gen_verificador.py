@@ -276,6 +276,8 @@ def _clasificar(s):
         return {'op': 'lee', 'dest': dest, 'args': []}
     if resto == 'loadarg':
         return {'op': 'loadarg', 'dest': dest, 'args': []}
+    if resto == 'loadargstr':
+        return {'op': 'loadargstr', 'dest': dest, 'args': []}
     mc = re.match(r'^alias (.+)$', resto)
     if mc:
         return {'op': 'alias', 'dest': dest, 'args': [mc.group(1).strip()]}
@@ -338,7 +340,7 @@ def _tipo_literal(v):
 
 
 _OPS_IO = {'println', 'printf', 'lee'}
-_OPS_ENTORNO = {'argv', 'loadarg', 'lee'}
+_OPS_ENTORNO = {'argv', 'loadarg', 'loadargstr', 'lee'}
 _OPS_PANICO = {'panic', 'assert'}
 _OPS_ARIT_PANICO_BIN = {'+', '-', '*', '/', '%', '<<', '>>'}
 _CAMPOS_TRANSITIVOS = ('io', 'entorno', 'panico', 'panico_aritmetico',
@@ -858,6 +860,8 @@ def verificar_ir(texto, exigir_ssa=False, efectos=None,
                         tipo = 'i32'
                     elif op == 'loadarg':
                         tipo = 'i32'
+                    elif op == 'loadargstr':
+                        tipo = 'str'
                     elif op == 'alias':
                         tipo = tipo_de(c['args'][0])
                     elif op == 'streq':
@@ -1336,7 +1340,7 @@ def verificar_ir(texto, exigir_ssa=False, efectos=None,
                         diagnosticos.append(Diagnostico(nro, 'IR068',
                             'zero con tipo desconocido: %s' % c['tipo']))
                     continue
-                if op in ('const', 'lee', 'loadarg'):
+                if op in ('const', 'lee', 'loadarg', 'loadargstr'):
                     continue
                 if op == 'argv':
                     comprueba_arg(c['args'][0], 'i32', 'argv')

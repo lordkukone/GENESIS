@@ -5,34 +5,43 @@ on:
   pull_request:
 
 jobs:
-  tests-linux:
-    runs-on: ubuntu-latest
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Instalar toolchain C
+      - name: Instalar toolchain C (Linux)
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y gcc clang
-      - name: Runner oficial de tests
-        env:
-          PYTHONDONTWRITEBYTECODE: '1'
-        run: python tests/correr_suites.py
-      - name: Matmul GPU (omitida explícitamente sin GPU)
-        run: echo "OMITIDA: sin GPU en runner CI"
-
-  tests-windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Runner oficial de tests
-        shell: pwsh
-        env:
-          PYTHONDONTWRITEBYTECODE: '1'
-        run: python tests/correr_suites.py
-      - name: Matmul GPU (omitida explícitamente sin GPU)
-        shell: pwsh
-        run: Write-Output "OMITIDA: sin GPU en runner CI"
+      - name: Runner oficial de tests (32 suites)
+        run: python -u tests/correr_suites.py
+      - name: 'Stage1: paridad_c (marcador C)'
+        run: python -u stage1/paridad_c.py
+      - name: 'Stage1: paridad_rechazos'
+        run: python -u stage1/paridad_rechazos.py
+      - name: 'Stage1: paridad_semantica'
+        run: python -u stage1/paridad_semantica.py
+      - name: 'Stage1: paridad_ir'
+        run: python -u stage1/paridad_ir.py
+      - name: 'Stage1: paridad_firmas'
+        run: python -u stage1/paridad_firmas.py
+      - name: 'Stage1: paridad_stdlib_rt'
+        run: python -u stage1/paridad_stdlib_rt.py
+      - name: 'Stage1: paridad_modulos'
+        run: python -u stage1/paridad_modulos.py
+      - name: 'Stage1: paridad_enlazado'
+        run: python -u stage1/paridad_enlazado.py
+      - name: 'Stage1: paridad_pipeline'
+        run: python -u stage1/paridad_pipeline.py
+      - name: 'Stage1: paridad_verificador'
+        run: python -u stage1/paridad_verificador.py
+      - name: 'Stage1: paridad_genera_pipeline'
+        run: python -u stage1/paridad_genera_pipeline.py
