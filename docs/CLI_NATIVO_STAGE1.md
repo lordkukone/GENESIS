@@ -9,7 +9,7 @@ despues se ejecuta de forma autonoma.
 ## Interfaz
 
 ```text
-stage1 --emit c|ir|ast <ruta.gen> [-o <salida>]
+stage1 [--emit c|ir|ast] [--check] [-o <salida>] <ruta.gen>
 stage1 --check <ruta.gen>
 stage1 --help
 ```
@@ -71,5 +71,8 @@ La CLI recorre `argv_str(1)`, `argv_str(2)`, ... hasta recibir `""`.
 
 - `leer_fichero` devuelve `""` tanto si el fichero esta vacio como si no se
   pudo leer; la CLI informa error de lectura en ambos casos.
-- `--emit` usa el formato `--emit <formato> <ruta>` (no `--emit=<formato>`).
+- `--emit` usa `--emit <formato>`; la ruta, `--check`, `--emit` y `-o` se aceptan en cualquier orden (probado por `tests/correr_cli_nativo.py`, 0 fallos).
 - La salida por stdout usa `println` y anade un salto de linea final.
+
+
+Copyright 2026-2027 Ramon Manzanera Rodriguez

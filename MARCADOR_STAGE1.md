@@ -2,11 +2,11 @@
 
 **84/108** programas válidos del corpus con paridad Stage1 frente a Stage0.
 **23/23** rechazos `error_*.gen` con diagnóstico esencial exacto (código, línea, columna y mensaje); 0 aceptados y 0 distintos.
-Total: **107/108** (84 válidos + 23 rechazos).
+Total: **107/108** (84 válidos + 23 rechazos). Cobertura del corpus: **108/108 entradas** (84 válidos + 23 rechazos + 1 biblioteca `lib.gen` verificada con `paridad_biblioteca.py` `MARCADOR_BIBLIOTECA=1/1`; `lib.gen` no es ejecutable por no tener `main`).
 
 Fecha: 2027-01-01. Rama `master` (base `9e766b1`, más esta ola de closures/lambdas).
 
-**Trazabilidad de cifras y CI (no mezclar commits):** `9b2d947` = **39/108 válidos + 23/23 rechazos = 62/108**, con runs verdes `CI` [53016984180](https://github.com/lordkukone/GENESIS/actions/runs/53016984180) y `stage1-ci` [53016984173](https://github.com/lordkukone/GENESIS/actions/runs/53016984173). `dce4c4d` = **66/108 válidos + 23/23 rechazos = 89/108** (su `MARCADOR_STAGE1.md` ya decía 66/108, aunque su `README.md` y `docs/ESTADO_REAL.md` se quedaron en 39/108), con runs verdes `CI` [53048869477](https://github.com/lordkukone/GENESIS/actions/runs/53048869477) y `stage1-ci` [53048869503](https://github.com/lordkukone/GENESIS/actions/runs/53048869503). `45cc8f1` (estado actual) = **84/108 válidos + 23/23 rechazos = 107/108**, con tirada limpia local del 2027-01-01. Los runs de `9b2d947` no son evidencia de `dce4c4d` ni del marcador actual.
+**Trazabilidad de cifras y CI (no mezclar commits):** `9b2d947` = 39/108 válidos + 23/23 rechazos; `dce4c4d` = 66/108 + 23/23; `45cc8f1` y `aa5d14c` = 84/108 + 23/23. El run `aa5d14c` [CI 53133184618](https://github.com/lordkukone/GENESIS/actions/runs/53133184618) quedó fallido por `paridad_pipeline` (gcc en `__gen_at_xchg_acq`, causa real palabras reservadas C) y `paridad_firmas` en Windows; ambas causas corregidas el 2027-01-01 en `src/compiler/gen_c.py` y `stage1/gen_c.gen`. Estado local 2027-01-01: `paridad_c` 84/84, `paridad_rechazos` 23/23, `paridad_biblioteca` 1/1, `paridad_pipeline` 21/21 con 12/12 negativas, `paridad_firmas` FRS=181/182 RC=0, CLI nativo 0 fallos, escala 1000/5000 OK, reservadas C rc=4. El run de CI del commit actual se consulta en GitHub Actions y en el informe de cierre.
 
 ## Definición congelada de Stage1 terminado
 
@@ -40,9 +40,9 @@ Stage1 está terminado solo cuando se cumplen todas las casillas:
 
 Falta 1/85 válido (84/108 válidos; total 107/108 con los 23 rechazos exactos):
 
-- `lib.gen`: no ejecutable: no tiene `main`; Stage0 no lo ejecuta/enlaza como programa.
+- `lib.gen`: cubierto como biblioteca con `paridad_biblioteca.py` 1/1 (no ejecutable, sin `main` por diseño).
 - Rechazos distintos: ninguno (23/23 exactos).
-- Stage2/Stage3 y Python fuera del PATH: no verificados.
+- Bootstrap `Stage1 -> Stage2 -> Stage3`: PENDIENTE por `stage1/compilador.gen:44:5 semantica[SEM007] acceso a campo o metodo de String no soportado`; `Stage0 -> Stage1 -> C -> ejecutable` verificado con hashes SHA256. Python fuera del PATH: no verificado.
 
 ## Nota de alcance
 
@@ -51,3 +51,6 @@ Falta 1/85 válido (84/108 válidos; total 107/108 con los 23 rechazos exactos):
 ## Regla de actualización
 
 Cada actualización del marcador se hace en el mismo cambio que la evidencia que la justifica y anota fecha, comando y resultado.
+
+
+Copyright 2026-2027 Ramon Manzanera Rodriguez

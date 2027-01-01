@@ -2197,15 +2197,15 @@ fn ir_texto_de_caso(texto: str) -> str {
     }
     ir_recolecta_fns(&mut c, &mut ast, prog);
     ir_baja_prog(&mut c, &mut ast, prog);
-    let mut out = "";
+    let mut out: String = String::nuevo();
     let mut j = 0;
     while j < c.out.len() {
-        if j > 0 { out = out + "\n"; }
-        out = out + c.out[j];
+        if j > 0 { out.push_str("\n"); }
+        out.push_str(c.out[j]);
         j = j + 1;
     }
-    if c.out.len() > 0 { out = out + "\n"; }
-    return out;
+    if c.out.len() > 0 { out.push_str("\n"); }
+    return out.to_str();
 }
 
 fn main() -> i32 {

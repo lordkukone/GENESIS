@@ -7,11 +7,75 @@ use cargador_modulos;
 struct R { e: str, p: i32 }
 struct Toks { v: Vec<str>, lin: Vec<i32>, col: Vec<i32> }
 
-fn es_digito(c: str) -> bool {
-    mut s: String = String::nuevo(); s.push_str("0123456789"); return s.contains(c);
+fn val_digito(c: str) -> i32 {
+    if c == "0" { return 0; }
+    if c == "1" { return 1; }
+    if c == "2" { return 2; }
+    if c == "3" { return 3; }
+    if c == "4" { return 4; }
+    if c == "5" { return 5; }
+    if c == "6" { return 6; }
+    if c == "7" { return 7; }
+    if c == "8" { return 8; }
+    if c == "9" { return 9; }
+    return -1;
 }
+fn es_digito(c: str) -> bool { return val_digito(c) >= 0; }
 fn es_letra(c: str) -> bool {
-    mut s: String = String::nuevo(); s.push_str("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"); return s.contains(c);
+    if c == "_" { return true; }
+    if c == "a" { return true; }
+    if c == "b" { return true; }
+    if c == "c" { return true; }
+    if c == "d" { return true; }
+    if c == "e" { return true; }
+    if c == "f" { return true; }
+    if c == "g" { return true; }
+    if c == "h" { return true; }
+    if c == "i" { return true; }
+    if c == "j" { return true; }
+    if c == "k" { return true; }
+    if c == "l" { return true; }
+    if c == "m" { return true; }
+    if c == "n" { return true; }
+    if c == "o" { return true; }
+    if c == "p" { return true; }
+    if c == "q" { return true; }
+    if c == "r" { return true; }
+    if c == "s" { return true; }
+    if c == "t" { return true; }
+    if c == "u" { return true; }
+    if c == "v" { return true; }
+    if c == "w" { return true; }
+    if c == "x" { return true; }
+    if c == "y" { return true; }
+    if c == "z" { return true; }
+    if c == "A" { return true; }
+    if c == "B" { return true; }
+    if c == "C" { return true; }
+    if c == "D" { return true; }
+    if c == "E" { return true; }
+    if c == "F" { return true; }
+    if c == "G" { return true; }
+    if c == "H" { return true; }
+    if c == "I" { return true; }
+    if c == "J" { return true; }
+    if c == "K" { return true; }
+    if c == "L" { return true; }
+    if c == "M" { return true; }
+    if c == "N" { return true; }
+    if c == "O" { return true; }
+    if c == "P" { return true; }
+    if c == "Q" { return true; }
+    if c == "R" { return true; }
+    if c == "S" { return true; }
+    if c == "T" { return true; }
+    if c == "U" { return true; }
+    if c == "V" { return true; }
+    if c == "W" { return true; }
+    if c == "X" { return true; }
+    if c == "Y" { return true; }
+    if c == "Z" { return true; }
+    return false;
 }
 fn es_alnum(c: str) -> bool { return es_letra(c) || es_digito(c); }
 
@@ -156,8 +220,8 @@ fn ord_ascii(c: str) -> i32 {
 }
 
 fn marca(ini: i32, e: str) -> str {
-    if e.len() == 0 { return e; }
-    if e.char_at(0) == "@" { return e; }
+    if e == "" { return e; }
+    if e.starts_with("@") { return e; }
     mut z: String = String::nuevo();
     z.push_str("@"); z.push_str(entero_a_texto(ini)); z.push_str(" ");
     z.push_str(e);
@@ -1111,18 +1175,21 @@ fn nuevo_nodo(txt: &mut Vec<str>, hij: &mut Vec<i32>, her: &mut Vec<i32>, lin: &
     return txt.len() - 1;
 }
 
-fn lee_uno(s: str, n: i32, pos: i32, txt: &mut Vec<str>, hij: &mut Vec<i32>, her: &mut Vec<i32>, lin: &mut Vec<i32>, col: &mut Vec<i32>, tl: &Vec<i32>, tc: &Vec<i32>) -> R2 {
+fn lee_uno(s: &String, n: i32, pos: i32, txt: &mut Vec<str>, hij: &mut Vec<i32>, her: &mut Vec<i32>, lin: &mut Vec<i32>, col: &mut Vec<i32>, tl: &Vec<i32>, tc: &Vec<i32>) -> R2 {
     mut i = pos;
     while i < n && s.char_at(i) == " " { i = i + 1; }
     if i >= n { return R2 { i: -1, p: i }; }
     let c = s.char_at(i);
     if c == ")" { return R2 { i: -2, p: i + 1 }; }
-    let es_marca = c == "@" && i + 1 < n && ord_ascii(s.char_at(i + 1)) >= 48 && ord_ascii(s.char_at(i + 1)) <= 57;
+    let es_marca = c == "@" && i + 1 < n && es_digito(s.char_at(i + 1));
     if es_marca {
         mut j = i + 1;
         mut sv = 0;
-        while j < n && ord_ascii(s.char_at(j)) >= 48 && ord_ascii(s.char_at(j)) <= 57 {
-            sv = sv * 10 + (ord_ascii(s.char_at(j)) - 48); j = j + 1;
+        let mut d = val_digito(s.char_at(j));
+        while d >= 0 {
+            sv = sv * 10 + d;
+            j = j + 1;
+            if j < n { d = val_digito(s.char_at(j)); } else { d = -1; }
         }
         let rr = lee_uno(s, n, j, txt, hij, her, lin, col, tl, tc);
         if rr.i >= 0 {
@@ -1189,7 +1256,7 @@ fn lee_uno(s: str, n: i32, pos: i32, txt: &mut Vec<str>, hij: &mut Vec<i32>, her
     return R2 { i: idx2, p: j2 };
 }
 
-fn lee_todos(s: str, n: i32, txt: &mut Vec<str>, hij: &mut Vec<i32>, her: &mut Vec<i32>, lin: &mut Vec<i32>, col: &mut Vec<i32>, tl: &Vec<i32>, tc: &Vec<i32>) -> i32 {
+fn lee_todos(s: &String, n: i32, txt: &mut Vec<str>, hij: &mut Vec<i32>, her: &mut Vec<i32>, lin: &mut Vec<i32>, col: &mut Vec<i32>, tl: &Vec<i32>, tc: &Vec<i32>) -> i32 {
     let root = nuevo_nodo(txt, hij, her, lin, col, "(root)");
     mut j = 0;
     mut ultimo = -1;
@@ -8068,7 +8135,7 @@ fn sem_analiza_fuente(fuente: str) -> SemCtx {
     let mut c = sem_nuevo_ctx();
     let mut s2: String = String::nuevo();
     s2.push_str(sexpr);
-    let root = lee_todos(s2.to_str(), s2.len(), &mut c.txt, &mut c.hij, &mut c.her, &mut c.lin, &mut c.col, &tok.lin, &tok.col);
+    let root = lee_todos(&s2, s2.len(), &mut c.txt, &mut c.hij, &mut c.her, &mut c.lin, &mut c.col, &tok.lin, &tok.col);
     c.raiz = root;
     let mut nt: Vec<str> = Vec<str>::nuevo();
     let mut z = 0;
@@ -8239,14 +8306,17 @@ fn sem_ast_bloque_s(c: &mut SemCtx, b: i32) -> str {
     let nh = sem_nhijos(c, b);
     let mut n = 0;
     if nh > 0 { n = nh - 1; }
-    let mut out = "AST|BLOCK|" + entero_a_texto(n) + "\n";
+    let mut out: String = String::nuevo();
+    out.push_str("AST|BLOCK|");
+    out.push_str(entero_a_texto(n));
+    out.push_str("\n");
     let mut k = 1;
     while k < nh {
         let h = sem_hijo(c, b, k);
-        out = out + sem_ast_stmt_s(c, h);
+        out.push_str(sem_ast_stmt_s(c, h));
         k = k + 1;
     }
-    return out;
+    return out.to_str();
 }
 
 fn sem_ast_enum_campo_valor(c: &mut SemCtx, n: i32, cn: str) -> i32 {
@@ -9029,7 +9099,14 @@ fn sem_fn_por_nodo(c: &mut SemCtx, x: i32) -> i32 {
 
 fn sem_ast_fn_parte_s(c: &mut SemCtx, nombre: str, ret: str, parnode: i32, self_t: str, params: &Vec<str>, cuer: i32) -> str {
     let npar = sem_nhijos(c, parnode);
-    let mut out = "AST|FN|" + nombre + "|" + ret + "|" + entero_a_texto(npar) + "\n";
+    let mut out: String = String::nuevo();
+    out.push_str("AST|FN|");
+    out.push_str(nombre);
+    out.push_str("|");
+    out.push_str(ret);
+    out.push_str("|");
+    out.push_str(entero_a_texto(npar));
+    out.push_str("\n");
     let mut p = c.hij[parnode];
     let mut pi = 0;
     while p >= 0 {
@@ -9044,17 +9121,24 @@ fn sem_ast_fn_parte_s(c: &mut SemCtx, nombre: str, ret: str, parnode: i32, self_
                 if pn == "self" && (pt == "None" || pt == "") && self_t != "" { pt = self_t; }
                 pt = sem_ast_tipo_actual(c, pt);
             }
-            out = out + "AST|PARAM|" + pn + "|" + pt + "\n";
+            out.push_str("AST|PARAM|");
+            out.push_str(pn);
+            out.push_str("|");
+            out.push_str(pt);
+            out.push_str("\n");
             pi = pi + 1;
         }
         p = c.her[p];
     }
     if cuer >= 0 && sem_es_nodo(c, cuer) && sem_kind(c, cuer) == "bloque" {
-        out = out + sem_ast_bloque_s(c, cuer);
+        out.push_str(sem_ast_bloque_s(c, cuer));
     } else {
-        out = out + "AST|BLOCK|1\nAST|RETURN|" + ret + "\n" + sem_ast_expr_s(c, cuer);
+        out.push_str("AST|BLOCK|1\nAST|RETURN|");
+        out.push_str(ret);
+        out.push_str("\n");
+        out.push_str(sem_ast_expr_s(c, cuer));
     }
-    return out;
+    return out.to_str();
 }
 
 fn sem_ast_fn_por_nodo_s(c: &mut SemCtx, x: i32) -> str {
@@ -9071,24 +9155,24 @@ fn sem_ast_fn_por_nodo_s(c: &mut SemCtx, x: i32) -> str {
 }
 
 fn sem_ast_prog_s(c: &mut SemCtx) -> str {
-    let mut out = "";
+    let mut out: String = String::nuevo();
     let mut x = c.hij[c.raiz];
     while x >= 0 {
         if sem_es_nodo(c, x) && sem_kind(c, x) == "struct" {
             let ns = sem_atom_h(c, x, 1);
             if ns.index_of("<") < 0 {
                 let nhs = sem_nhijos(c, x);
-                out = out + "AST|STRUCT|" + ns + "|" + entero_a_texto(nhs - 2);
+                out.push_str("AST|STRUCT|" + ns + "|" + entero_a_texto(nhs - 2));
                 let mut kf = 2;
                 while kf < nhs {
                     let f = sem_hijo(c, x, kf);
                     let fnom = sem_atom_h(c, f, 0);
                     let ft0 = sem_atom_h(c, f, 1);
                     let ftip = sem_ast_tipo_actual(c, ft0);
-                    out = out + "|" + fnom + "|" + ftip;
+                    out.push_str("|" + fnom + "|" + ftip);
                     kf = kf + 1;
                 }
-                out = out + "\n";
+                out.push_str("\n");
             }
         }
         x = c.her[x];
@@ -9102,26 +9186,26 @@ fn sem_ast_prog_s(c: &mut SemCtx) -> str {
             let gens = sem_genericos_lista(c.st_gen[si]);
             let snodo = c.st_nodo[si];
             let nhs = sem_nhijos(c, snodo);
-            out = out + "AST|STRUCT|" + c.stx_nom[sx] + "|" + entero_a_texto(nhs - 2);
+            out.push_str("AST|STRUCT|" + c.stx_nom[sx] + "|" + entero_a_texto(nhs - 2));
             let mut kf = 2;
             while kf < nhs {
                 let f = sem_hijo(c, snodo, kf);
                 let fnom = sem_atom_h(c, f, 0);
                 let raw = sem_atom_h(c, f, 1);
                 let ct = sem_tipo_sust(raw, &gens, &args);
-                out = out + "|" + fnom + "|" + sem_tipo_ir_ast(ct);
+                out.push_str("|" + fnom + "|" + sem_tipo_ir_ast(ct));
                 kf = kf + 1;
             }
-            out = out + "\n";
+            out.push_str("\n");
         } else if base.starts_with("__tupla") {
             let nf = args.len();
-            out = out + "AST|STRUCT|" + c.stx_nom[sx] + "|" + entero_a_texto(nf);
+            out.push_str("AST|STRUCT|" + c.stx_nom[sx] + "|" + entero_a_texto(nf));
             let mut kf = 0;
             while kf < nf {
-                out = out + "|_" + entero_a_texto(kf) + "|" + sem_tipo_ir_ast(args[kf]);
+                out.push_str("|_" + entero_a_texto(kf) + "|" + sem_tipo_ir_ast(args[kf]));
                 kf = kf + 1;
             }
-            out = out + "\n";
+            out.push_str("\n");
         }
         sx = sx + 1;
     }
@@ -9169,7 +9253,7 @@ fn sem_ast_prog_s(c: &mut SemCtx) -> str {
                     }
                     kv = kv + 1;
                 }
-                out = out + "AST|ENUM|" + ne + "|" + entero_a_texto(nf) + campos + "\n";
+                out.push_str("AST|ENUM|" + ne + "|" + entero_a_texto(nf) + campos + "\n");
             }
         }
         ex = c.her[ex];
@@ -9179,14 +9263,14 @@ fn sem_ast_prog_s(c: &mut SemCtx) -> str {
         if sem_es_nodo(c, y) {
             let yk = sem_kind(c, y);
             if yk == "fn" {
-                out = out + sem_ast_fn_por_nodo_s(c, y);
+                out.push_str(sem_ast_fn_por_nodo_s(c, y));
             } else if yk == "impl" {
                 let nh = sem_nhijos(c, y);
                 let mut mi = 0;
                 while mi < nh {
                     let h = sem_hijo(c, y, mi);
                     if h >= 0 && sem_es_nodo(c, h) && sem_kind(c, h) == "fn" {
-                        out = out + sem_ast_fn_por_nodo_s(c, h);
+                        out.push_str(sem_ast_fn_por_nodo_s(c, h));
                     }
                     mi = mi + 1;
                 }
@@ -9204,17 +9288,17 @@ fn sem_ast_prog_s(c: &mut SemCtx) -> str {
         let prev = c.cur_esp;
         c.cur_esp = ei;
         sem_ejecuta_instancia(c, fi, &params, ret, &gens, &vals);
-        if c.fallo { c.cur_esp = prev; return out; }
+        if c.fallo { c.cur_esp = prev; return out.to_str(); }
         let nom = c.esp_nombre[ei];
         let self_t = c.fn_self[fi];
         let ret_ir = sem_tipo_ir_ast(ret);
         let par = c.fn_par[fi];
         let cuer = c.fn_cuer[fi];
-        out = out + sem_ast_fn_parte_s(c, nom, ret_ir, par, self_t, &params, cuer);
+        out.push_str(sem_ast_fn_parte_s(c, nom, ret_ir, par, self_t, &params, cuer));
         c.cur_esp = prev;
         ei = ei + 1;
     }
-    return out;
+    return out.to_str();
 }
 
 fn sem_ast_texto(nombre: str, fuente: str) -> str {
@@ -9264,7 +9348,7 @@ fn main() -> i32 {
         mut her: Vec<i32> = Vec<i32>::nuevo();
         mut lin: Vec<i32> = Vec<i32>::nuevo();
         mut col: Vec<i32> = Vec<i32>::nuevo();
-        let r0 = lee_todos(outS.to_str(), outS.len(), &mut txt, &mut hij, &mut her, &mut lin, &mut col, &tok.lin, &tok.col);
+        let r0 = lee_todos(&outS, outS.len(), &mut txt, &mut hij, &mut her, &mut lin, &mut col, &tok.lin, &tok.col);
         println("@@@{}", ri);
         resumen(&mut txt, &mut hij, &mut her, r0);
         firmas(&mut txt, &mut hij, &mut her, r0);
