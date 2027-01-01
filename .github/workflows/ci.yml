@@ -45,3 +45,6 @@ jobs:
         run: python -u stage1/paridad_verificador.py
       - name: 'Stage1: paridad_genera_pipeline'
         run: python -u stage1/paridad_genera_pipeline.py
+
+      - name: 'Regresión: índice tests/programas'
+        run: python -c "import os,sys; idx=[l.strip() for l in open('tests/programas/_indice.txt',encoding='utf-8') if l.strip() and not l.startswith('#')]; gens=sorted(f for f in os.listdir('tests/programas') if f.endswith('.gen')); print('indice=',len(idx),'gens=',len(gens)); sys.exit(0 if idx==gens else 1)"
