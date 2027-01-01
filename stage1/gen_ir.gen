@@ -212,6 +212,25 @@ fn ir_ast_tok(linea: str, k: i32) -> str {
     return "";
 }
 
+fn ir_desescapa_pipe(t: str) -> str {
+    if t.index_of("~") < 0 { return t; }
+    let mut z: String = String::nuevo();
+    let mut i = 0;
+    while i < t.len() {
+        if t.char_at(i) == "~" && i + 1 < t.len() && t.char_at(i + 1) == "~" {
+            z.push_str("~");
+            i = i + 2;
+        } else if t.char_at(i) == "~" && i + 2 < t.len() && t.char_at(i + 1) == "P" && t.char_at(i + 2) == "~" {
+            z.push_str("|");
+            i = i + 3;
+        } else {
+            z.push_str(t.char_at(i));
+            i = i + 1;
+        }
+    }
+    return z.to_str();
+}
+
 fn ir_ast_expr(lines: &Vec<str>, p: &mut IrP, ast: &mut IrAst) -> i32 {
     if p.p >= lines.len() { return -1; }
     let l = lines[p.p];
@@ -232,7 +251,7 @@ fn ir_ast_expr(lines: &Vec<str>, p: &mut IrP, ast: &mut IrAst) -> i32 {
         return ir_nodo(ast, "id", ir_ast_tok(l, 2), ir_ast_tok(l, 3), -1, -1, -1);
     }
     if k == "STR" {
-        return ir_nodo(ast, "str", ir_ast_tok(l, 2), ir_ast_tok(l, 3), -1, -1, -1);
+        return ir_nodo(ast, "str", ir_desescapa_pipe(ir_ast_tok(l, 2)), ir_ast_tok(l, 3), -1, -1, -1);
     }
     if k == "UNOP" {
         let h = ir_ast_expr(lines, p, ast);
@@ -293,6 +312,17 @@ fn ir_ast_expr(lines: &Vec<str>, p: &mut IrP, ast: &mut IrAst) -> i32 {
         let tipo = ir_ast_tok(l, 3);
         let base = ir_ast_expr(lines, p, ast);
         return ir_nodo(ast, "getfield", campo, tipo, base, -1, -1);
+    }
+    if k == "GETFIELDPTR" {
+        let campo = ir_ast_tok(l, 2);
+        let tipo = ir_ast_tok(l, 3);
+        let base = ir_ast_expr(lines, p, ast);
+        return ir_nodo(ast, "getfieldptr", campo, tipo, base, -1, -1);
+    }
+    if k == "ADDR" {
+        let tipo = ir_ast_tok(l, 2);
+        let base = ir_ast_expr(lines, p, ast);
+        return ir_nodo(ast, "addr", tipo, "", base, -1, -1);
     }
     if k == "STRUCTLIT" {
         let tipo = ir_ast_tok(l, 2);
@@ -489,6 +519,13 @@ fn ir_ast_stmt(lines: &Vec<str>, p: &mut IrP, ast: &mut IrAst) -> i32 {
         let opc = ir_op_comp(ir_ast_tok(l, 4));
         let v = ir_ast_expr(lines, p, ast);
         return ir_nodo(ast, "setfield", base, campo, v, opc, -1);
+    }
+    if k == "SETFIELDPTR" {
+        let base = ir_ast_tok(l, 2);
+        let campo = ir_ast_tok(l, 3);
+        let opc = ir_op_comp(ir_ast_tok(l, 4));
+        let v = ir_ast_expr(lines, p, ast);
+        return ir_nodo(ast, "setfieldptr", base, campo, v, opc, -1);
     }
     if k == "SETPATH" {
         let root = ir_ast_tok(l, 2);
@@ -718,6 +755,11 @@ fn ir_set_slot_tipo(c: &mut IrCtx, slot: str, tipo: str) {
     c.st_n.push(slot);
     c.st_t.push(tipo);
 }
+fn ir_quita_ptr(t: str) -> str {
+    if t.starts_with("ptr__") { return ir_trozo(t, 5, t.len()); }
+    return t;
+}
+
 fn ir_tipo_slot(c: &mut IrCtx, slot: str) -> str {
     let mut i = 0;
     while i < c.st_n.len() {
@@ -882,17 +924,58 @@ fn ir_baja_expr(c: &mut IrCtx, ast: &mut IrAst, n: i32) -> IrV {
     if k == "getfield" {
         let base = ast.a[n];
         let mut nombre = "";
+        let mut btp = "";
+        if base >= 0 { btp = ast.t[base]; }
         if base >= 0 && ast.k[base] == "id" {
             nombre = ir_busca_slot(c, ast.s[base]);
+            if btp == "" { btp = ir_tipo_slot(c, nombre); }
         } else {
             let bv = ir_baja_expr(c, ast, base);
+            if btp == "" { btp = bv.tipo; }
             nombre = ir_slot_oculto(c, "g", bv.tipo);
             ir_emite(c, "slot " + bv.tipo + " %" + nombre);
             ir_emite(c, "store %" + nombre + ", " + bv.tmp);
         }
         let t = ir_temp(c);
-        ir_emite(c, t + " = getfield %" + nombre + ", " + ast.s[n]);
+        if btp.starts_with("ptr__") {
+            ir_emite(c, t + " = refgetfield %" + nombre + ", " + ast.s[n]);
+        } else {
+            ir_emite(c, t + " = getfield %" + nombre + ", " + ast.s[n]);
+        }
         return IrV { tmp: t, tipo: ast.t[n] };
+    }
+    if k == "getfieldptr" {
+        let base = ast.a[n];
+        let mut nombre = "";
+        if base >= 0 && ast.k[base] == "id" {
+            nombre = ir_busca_slot(c, ast.s[base]);
+        } else {
+            let bv = ir_baja_expr(c, ast, base);
+            let stp = ir_slot_oculto(c, "gp", bv.tipo);
+            ir_emite(c, "slot " + bv.tipo + " %" + stp);
+            ir_emite(c, "store %" + stp + ", " + bv.tmp);
+            nombre = stp;
+        }
+        let t = ir_temp(c);
+        ir_emite(c, t + " = refgetfield %" + nombre + ", " + ast.s[n]);
+        return IrV { tmp: t, tipo: ast.t[n] };
+    }
+    if k == "addr" {
+        let h = ast.a[n];
+        let t = ir_temp(c);
+        let mut ya = false;
+        if h >= 0 && ast.k[h] == "id" {
+            let slot = ir_busca_slot(c, ast.s[h]);
+            let st = ir_tipo_slot(c, slot);
+            if st.starts_with("ptr__") {
+                ir_emite(c, t + " = load %" + slot);
+                return IrV { tmp: t, tipo: st };
+            }
+            ir_emite(c, t + " = addr %" + slot);
+            return IrV { tmp: t, tipo: ast.s[n] };
+        }
+        let v = ir_baja_expr(c, ast, h);
+        return v;
     }
     if k == "tuplelit" {
         let tipo = ast.s[n];
@@ -1425,7 +1508,9 @@ fn ir_baja_match_tupla(c: &mut IrCtx, ast: &mut IrAst, n: i32) {
     c.out.push(l_fin + ":");
 }
 
-fn ir_baja_setpath(c: &mut IrCtx, ast: &mut IrAst, root: str, first: i32, opc: i32, vnode: i32) {
+fn ir_baja_setpath(c: &mut IrCtx, ast: &mut IrAst, root0: str, first: i32, opc: i32, vnode: i32) {
+    let root = ir_busca_slot(c, root0);
+    let es_ptr = ir_tipo_slot(c, root).starts_with("ptr__");
     let mut sk: Vec<str> = Vec<str>::nuevo();
     let mut st: Vec<str> = Vec<str>::nuevo();
     let mut sn: Vec<str> = Vec<str>::nuevo();
@@ -1459,6 +1544,8 @@ fn ir_baja_setpath(c: &mut IrCtx, ast: &mut IrAst, root: str, first: i32, opc: i
             let t = ir_temp(c);
             if sk[i] == "index" {
                 ir_emite(c, t + " = getindex %" + actual + ", " + si[i]);
+            } else if i == 0 && es_ptr {
+                ir_emite(c, t + " = refgetfield %" + actual + ", " + sn[i]);
             } else {
                 ir_emite(c, t + " = getfield %" + actual + ", " + sn[i]);
             }
@@ -1488,6 +1575,9 @@ fn ir_baja_setpath(c: &mut IrCtx, ast: &mut IrAst, root: str, first: i32, opc: i
         if sk[i] == "index" {
             ir_emite(c, t + " = getindex %" + actual + ", " + si[i]);
             iv.push(si[i]);
+        } else if i == 0 && es_ptr {
+            ir_emite(c, t + " = refgetfield %" + actual + ", " + sn[i]);
+            iv.push(sn[i]);
         } else {
             ir_emite(c, t + " = getfield %" + actual + ", " + sn[i]);
             iv.push(sn[i]);
@@ -1504,6 +1594,8 @@ fn ir_baja_setpath(c: &mut IrCtx, ast: &mut IrAst, root: str, first: i32, opc: i
     let u = sk.len() - 1;
     if sk[u] == "index" {
         ir_emite(c, "setindex %" + actual + ", " + si[u] + ", " + val_tmp);
+    } else if es_ptr && sk.len() == 1 {
+        ir_emite(c, "refsetfield %" + actual + ", " + sn[u] + ", " + val_tmp);
     } else {
         ir_emite(c, "setfield %" + actual + ", " + sn[u] + ", " + val_tmp);
     }
@@ -1513,6 +1605,8 @@ fn ir_baja_setpath(c: &mut IrCtx, ast: &mut IrAst, root: str, first: i32, opc: i
         ir_emite(c, t + " = load %" + ih[r]);
         if ik[r] == "index" {
             ir_emite(c, "setindex %" + ib[r] + ", " + iv[r] + ", " + t);
+        } else if ir_tipo_slot(c, ib[r]).starts_with("ptr__") {
+            ir_emite(c, "refsetfield %" + ib[r] + ", " + iv[r] + ", " + t);
         } else {
             ir_emite(c, "setfield %" + ib[r] + ", " + iv[r] + ", " + t);
         }
@@ -1636,7 +1730,7 @@ fn ir_baja_sentencia(c: &mut IrCtx, ast: &mut IrAst, n: i32) {
         ir_emite(c, "setindex %" + slot + ", " + idx.tmp + ", " + nuevo);
         return;
     }
-    if k == "setfield" {
+    if k == "setfield" || k == "setfieldptr" {
         let base_txt = ast.s[n];
         let campo = ast.t[n];
         let vn = ast.a[n];
@@ -1644,6 +1738,7 @@ fn ir_baja_sentencia(c: &mut IrCtx, ast: &mut IrAst, n: i32) {
         let opc = ast.b[n];
         let partes = base_txt.split(".");
         let root = ir_busca_slot(c, partes[0]);
+        let es_ptr = k == "setfieldptr" || ir_tipo_slot(c, root).starts_with("ptr__");
         let mut pasos: Vec<str> = Vec<str>::nuevo();
         let mut i = 1;
         while i < partes.len() {
@@ -1660,8 +1755,9 @@ fn ir_baja_sentencia(c: &mut IrCtx, ast: &mut IrAst, n: i32) {
             while j < pasos.len() {
                 let paso = pasos[j];
                 let t = ir_temp(c);
-                ir_emite(c, t + " = getfield %" + actual + ", " + paso);
-                let tt = ir_tipo_campo(c, tipo_actual, paso);
+                if j == 0 && es_ptr { ir_emite(c, t + " = refgetfield %" + actual + ", " + paso); }
+                else { ir_emite(c, t + " = getfield %" + actual + ", " + paso); }
+                let tt = ir_tipo_campo(c, ir_quita_ptr(tipo_actual), paso);
                 if j < pasos.len() - 1 {
                     let hijo = ir_slot_oculto(c, "lr", tt);
                     ir_emite(c, "slot " + tt + " %" + hijo);
@@ -1687,8 +1783,9 @@ fn ir_baja_sentencia(c: &mut IrCtx, ast: &mut IrAst, n: i32) {
         while j < pasos.len() - 1 {
             let paso = pasos[j];
             let t = ir_temp(c);
-            ir_emite(c, t + " = getfield %" + actual + ", " + paso);
-            let tt = ir_tipo_campo(c, tipo_actual, paso);
+            if j == 0 && es_ptr { ir_emite(c, t + " = refgetfield %" + actual + ", " + paso); }
+            else { ir_emite(c, t + " = getfield %" + actual + ", " + paso); }
+            let tt = ir_tipo_campo(c, ir_quita_ptr(tipo_actual), paso);
             let hijo = ir_slot_oculto(c, "lw", tt);
             ir_emite(c, "slot " + tt + " %" + hijo);
             ir_emite(c, "store %" + hijo + ", " + t);
@@ -1700,12 +1797,20 @@ fn ir_baja_sentencia(c: &mut IrCtx, ast: &mut IrAst, n: i32) {
             j = j + 1;
         }
         let ult = pasos[pasos.len() - 1];
-        ir_emite(c, "setfield %" + actual + ", " + ult + ", " + val_tmp);
+        if es_ptr && pasos.len() == 1 {
+            ir_emite(c, "refsetfield %" + actual + ", " + ult + ", " + val_tmp);
+        } else {
+            ir_emite(c, "setfield %" + actual + ", " + ult + ", " + val_tmp);
+        }
         let mut r = inter_base.len() - 1;
         while r >= 0 {
             let t = ir_temp(c);
             ir_emite(c, t + " = load %" + inter_hijo[r]);
-            ir_emite(c, "setfield %" + inter_base[r] + ", " + inter_paso[r] + ", " + t);
+            if ir_tipo_slot(c, inter_base[r]).starts_with("ptr__") {
+                ir_emite(c, "refsetfield %" + inter_base[r] + ", " + inter_paso[r] + ", " + t);
+            } else {
+                ir_emite(c, "setfield %" + inter_base[r] + ", " + inter_paso[r] + ", " + t);
+            }
             r = r - 1;
         }
         return;

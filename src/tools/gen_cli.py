@@ -138,6 +138,8 @@ def _compila_c(info, salida, opt=2, debug=False, pgo=None, lto=False):
         with open(fuente, 'w', encoding='utf-8') as f:
             f.write(c)
         cmd = [gcc, fuente, '-O%d' % opt, '-o', salida] + flags_libm()
+        if os.name == 'nt':
+            cmd.append('-Wl,--stack,67108864')
         if debug:
             cmd.append('-g')
         if pgo == 'generate':

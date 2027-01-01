@@ -451,14 +451,25 @@ public:
 
     void focus_for_input() {
         if (!hwnd_ || has_input_focus()) return;
+        typedef void (WINAPI *FnSwitch)(HWND, BOOL);
+        HMODULE user32 = GetModuleHandleW(L"user32.dll");
+        FnSwitch switch_to = user32
+            ? reinterpret_cast<FnSwitch>(reinterpret_cast<void*>(GetProcAddress(user32, "SwitchToThisWindow")))
+            : nullptr;
         HWND fg = GetForegroundWindow();
         DWORD fg_tid = fg ? GetWindowThreadProcessId(fg, nullptr) : 0;
         DWORD cur_tid = GetCurrentThreadId();
         bool adjunto = fg_tid && fg_tid != cur_tid &&
                        AttachThreadInput(cur_tid, fg_tid, TRUE);
         if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
+        ShowWindow(hwnd_, SW_SHOW);
+        BringWindowToTop(hwnd_);
         SetForegroundWindow(hwnd_);
         SetFocus(hwnd_);
+        if (!has_input_focus() && switch_to) {
+            switch_to(hwnd_, TRUE);
+            SetFocus(hwnd_);
+        }
         if (adjunto) AttachThreadInput(cur_tid, fg_tid, FALSE);
     }
 

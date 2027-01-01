@@ -34,6 +34,31 @@ def _entorno():
     return cc, env
 
 
+def _sin_python(env, td):
+    out = dict(env)
+    partes = out.get('PATH', '').split(os.pathsep)
+    limpias = []
+    for p in partes:
+        if not p:
+            continue
+        if 'python' in p.lower():
+            continue
+        if any(os.path.isfile(os.path.join(p, n)) for n in ('python.exe', 'python3.exe', 'python', 'python3')):
+            continue
+        limpias.append(p)
+    out['PATH'] = os.pathsep.join(limpias)
+    if os.name != 'nt' and (shutil.which('python', path=out['PATH']) or shutil.which('python3', path=out['PATH'])):
+        shim = os.path.join(td, 'sin_python_bin')
+        os.makedirs(shim, exist_ok=True)
+        for nombre in ('gcc', 'cc', 'as', 'ld', 'ld.bfd', 'ld.gold', 'ar', 'nm', 'strip', 'objdump'):
+            origen = shutil.which(nombre, path=env.get('PATH', ''))
+            destino = os.path.join(shim, nombre)
+            if origen and not os.path.exists(destino):
+                os.symlink(origen, destino)
+        out['PATH'] = shim
+    return out
+
+
 def _sha256_bytes(data):
     return hashlib.sha256(data).hexdigest(), len(data)
 
@@ -80,6 +105,79 @@ def _construye_stage1(td, env):
     if r.returncode != 0:
         raise RuntimeError(((r.stderr or '') + (r.stdout or '')).strip()[:1500])
     return exe
+
+
+def _compila_c_a_exe(cc, env, c_path, exe):
+    bdir = os.path.join(os.path.dirname(exe), 'build_' + os.path.basename(exe).replace('.', '_'))
+    os.makedirs(bdir, exist_ok=True)
+    src_local = os.path.join(bdir, 'construccion.c')
+    exe_local = os.path.join(bdir, 'construccion.exe' if os.name == 'nt' else 'construccion')
+    shutil.copyfile(c_path, src_local)
+    cmd = [cc, '-std=c11', '-O2', '-o', os.path.basename(exe_local), os.path.basename(src_local)]
+    if os.name == 'nt':
+        cmd.append('-Wl,--no-insert-timestamp')
+    r = subprocess.run(
+        cmd, cwd=bdir, capture_output=True, text=True, encoding='utf-8',
+        errors='replace', env=env, timeout=600)
+    if r.returncode != 0:
+        raise RuntimeError(((r.stderr or '') + (r.stdout or '')).strip()[:1500])
+    os.replace(exe_local, exe)
+    return exe
+
+
+def _prepara_auto(td):
+    auto = os.path.join(td, 'auto')
+    os.makedirs(os.path.join(auto, 'tests', 'programas'))
+    shutil.copytree(os.path.join(RAIZ, 'stage1'), os.path.join(auto, 'stage1'))
+    with open(os.path.join(auto, 'tests', 'programas', '_indice.txt'), 'w', encoding='utf-8', newline='\n') as f:
+        f.write('../../stage1/compilador.gen\n')
+    return auto
+
+
+def _auto_compila(compilador, auto, env, etiqueta):
+    r = subprocess.run(
+        [compilador, '1'], cwd=auto, capture_output=True, text=True,
+        encoding='utf-8', errors='replace', env=env, timeout=1800)
+    c_texto = r.stdout or ''
+    print('%s_rc=%d' % (etiqueta, r.returncode))
+    if r.returncode != 0 or '#include <stdint.h>' not in c_texto:
+        raise RuntimeError('%s rc=%d %s' % (
+            etiqueta, r.returncode, ((r.stderr or '') + c_texto).strip()[:1000]))
+    return c_texto
+
+
+def _bootstrap_stage2_stage3(td, compilador, cc, env):
+    env_np = _sin_python(env, td)
+    ruta_np = env_np.get('PATH', '')
+    py = shutil.which('python', path=ruta_np) or shutil.which('python3', path=ruta_np)
+    print('sin_python_path=%s' % ruta_np)
+    print('sin_python_disponible=%s' % bool(py))
+    if py:
+        raise RuntimeError('python sigue en PATH: %s' % py)
+    auto = _prepara_auto(td)
+    c2 = _auto_compila(compilador, auto, env_np, 'stage1_self')
+    p_c2 = os.path.join(td, 'stage2_auto.c')
+    with open(p_c2, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(c2)
+    h2c, s2c = _sha256_bytes(c2.encode('utf-8'))
+    print('stage2_compilador_c sha256=%s bytes=%d' % (h2c, s2c))
+    exe2 = _compila_c_a_exe(cc, env_np, p_c2, os.path.join(td, 'stage2_auto.exe'))
+    print('stage2_gcc_rc=0')
+    h2e, s2e = _sha256_archivo(exe2)
+    print('stage2_compilador_exe sha256=%s bytes=%d' % (h2e, s2e))
+    c3 = _auto_compila(exe2, auto, env_np, 'stage2_self')
+    p_c3 = os.path.join(td, 'stage3_auto.c')
+    with open(p_c3, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(c3)
+    h3c, s3c = _sha256_bytes(c3.encode('utf-8'))
+    print('stage3_compilador_c sha256=%s bytes=%d' % (h3c, s3c))
+    exe3 = _compila_c_a_exe(cc, env_np, p_c3, os.path.join(td, 'stage3_auto.exe'))
+    print('stage3_gcc_rc=0')
+    h3e, s3e = _sha256_archivo(exe3)
+    print('stage3_compilador_exe sha256=%s bytes=%d' % (h3e, s3e))
+    print('stage2_stage3_c_iguales=%s' % (h2c == h3c))
+    print('stage2_stage3_exe_iguales=%s' % (h2e == h3e))
+    return h2c == h3c and h2e == h3e
 
 
 def main():
@@ -157,8 +255,14 @@ def main():
                  r_stage0.stdout == r_stage2.stdout)
         print('stage0_rc=%d stage2_rc=%d stdout=%r IGUALES=%s' % (
             r_stage0.returncode, r_stage2.returncode, r_stage2.stdout, igual))
-        print('stage3_compilador=PENDIENTE (Stage1 no auto-compila stage1/compilador.gen: semantica[SEM007] acceso a campo o metodo de String no soportado en linea 44:5)')
-        return 0 if igual else 1
+        if not igual:
+            return 1
+        try:
+            fijo = _bootstrap_stage2_stage3(td, compilador, cc, env)
+        except RuntimeError as e:
+            print('FALLA bootstrap Stage2/Stage3:', e)
+            return 1
+        return 0 if fijo else 1
 
 
 if __name__ == '__main__':

@@ -163,6 +163,108 @@ fn gr_str_concat_c() -> str {
     return gr_une(&l);
 }
 
+fn gr_fs_leer_c() -> str {
+    let q = gr_q();
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("static const char* __rt_fs_leer(const char* ruta) {");
+    l.push("    FILE* f;");
+    l.push("    long n;");
+    l.push("    char* buf;");
+    l.push("    size_t leido;");
+    l.push("    if (!ruta) return " + q + q + ";");
+    l.push("    f = fopen(ruta, " + q + "rb" + q + ");");
+    l.push("    if (!f) return " + q + q + ";");
+    l.push("    fseek(f, 0, SEEK_END);");
+    l.push("    n = ftell(f);");
+    l.push("    fseek(f, 0, SEEK_SET);");
+    l.push("    if (n < 0) { fclose(f); return " + q + q + "; }");
+    l.push("    buf = (char*)malloc((size_t)n + 1);");
+    l.push("    if (!buf) { fclose(f); return " + q + q + "; }");
+    l.push("    leido = fread(buf, 1, (size_t)n, f);");
+    l.push("    buf[leido] = 0;");
+    l.push("    fclose(f);");
+    l.push("    return buf;");
+    l.push("}");
+    return gr_une(&l);
+}
+
+fn gr_fs_existe_c() -> str {
+    let q = gr_q();
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("static bool __rt_fs_existe(const char* ruta) {");
+    l.push("    FILE* f;");
+    l.push("    if (!ruta) return false;");
+    l.push("    f = fopen(ruta, " + q + "rb" + q + ");");
+    l.push("    if (!f) return false;");
+    l.push("    fclose(f);");
+    l.push("    return true;");
+    l.push("}");
+    return gr_une(&l);
+}
+
+fn gr_str_push_code_c() -> str {
+    let q = gr_q();
+    let mut l: Vec<str> = Vec<str>::nuevo();
+    l.push("typedef struct { char* data; size_t len; size_t cap; } __RtS;");
+    l.push("static __RtS** __rt_stab = 0;");
+    l.push("static size_t __rt_sn = 0, __rt_scap = 0;");
+    l.push("static size_t __rt_shash(const char* p) { size_t h = (size_t)(uintptr_t)p; h ^= h >> 17; h *= 0xed5ad4bbU; h ^= h >> 11; return h; }");
+    l.push("static void __rt_srehash(size_t nc) {");
+    l.push("    __RtS** nt = (__RtS**)calloc(nc, sizeof(__RtS*));");
+    l.push("    if (!nt) __gen_rt_panic(" + q + "PANIC: sin memoria" + q + ");");
+    l.push("    size_t i; for (i = 0; i < __rt_scap; i++) { __RtS* h = __rt_stab[i]; if (h) { size_t j = __rt_shash(h->data) & (nc - 1); while (nt[j]) j = (j + 1) & (nc - 1); nt[j] = h; } }");
+    l.push("    free(__rt_stab); __rt_stab = nt; __rt_scap = nc;");
+    l.push("}");
+    l.push("static void __rt_sreg(__RtS* h) {");
+    l.push("    if (__rt_sn * 2 >= __rt_scap) __rt_srehash(__rt_scap ? __rt_scap * 2 : 1024);");
+    l.push("    size_t j = __rt_shash(h->data) & (__rt_scap - 1);");
+    l.push("    while (__rt_stab[j]) j = (j + 1) & (__rt_scap - 1);");
+    l.push("    __rt_stab[j] = h; __rt_sn++;");
+    l.push("}");
+    l.push("static void __rt_sunreg(const char* data) {");
+    l.push("    if (!__rt_stab || !data) return;");
+    l.push("    size_t j = __rt_shash(data) & (__rt_scap - 1);");
+    l.push("    while (__rt_stab[j]) {");
+    l.push("        if (__rt_stab[j]->data == data) { __rt_stab[j] = 0; __rt_sn--; return; }");
+    l.push("        j = (j + 1) & (__rt_scap - 1);");
+    l.push("    }");
+    l.push("}");
+    l.push("static __RtS* __rt_sfind(const char* data) {");
+    l.push("    if (!__rt_stab || !data) return 0;");
+    l.push("    size_t j = __rt_shash(data) & (__rt_scap - 1);");
+    l.push("    while (__rt_stab[j]) {");
+    l.push("        if (__rt_stab[j]->data == data) return __rt_stab[j];");
+    l.push("        j = (j + 1) & (__rt_scap - 1);");
+    l.push("    }");
+    l.push("    return 0;");
+    l.push("}");
+    l.push("static const char* __rt_sappend(const char* s, const char* x, size_t nx) {");
+    l.push("    if (!s) s = " + q + q + ";");
+    l.push("    if (!x) { x = " + q + q + "; nx = 0; }");
+    l.push("    __RtS* h = __rt_sfind(s);");
+    l.push("    size_t ns = h ? h->len : strlen(s);");
+    l.push("    if (h && ns + nx + 1 <= h->cap) { memcpy(h->data + ns, x, nx); h->len = ns + nx; h->data[ns + nx] = 0; return h->data; }");
+    l.push("    size_t need = ns + nx + 1;");
+    l.push("    size_t cap = h ? h->cap * 2 : 32;");
+    l.push("    if (cap < need) cap = need + need / 2;");
+    l.push("    char* nd = (char*)malloc(cap);");
+    l.push("    if (!nd) __gen_rt_panic(" + q + "PANIC: sin memoria" + q + ");");
+    l.push("    memcpy(nd, s, ns); memcpy(nd + ns, x, nx); nd[ns + nx] = 0;");
+    l.push("    if (h) { __rt_sunreg(h->data); h->data = nd; h->len = ns + nx; h->cap = cap; __rt_sreg(h); }");
+    l.push("    else { h = (__RtS*)malloc(sizeof(__RtS)); if (!h) __gen_rt_panic(" + q + "PANIC: sin memoria" + q + "); h->data = nd; h->len = ns + nx; h->cap = cap; __rt_sreg(h); }");
+    l.push("    return nd;");
+    l.push("}");
+    l.push("static const char* __rt_str_append(const char* s, const char* x) {");
+    l.push("    if (!x) x = " + q + q + ";");
+    l.push("    return __rt_sappend(s, x, strlen(x));");
+    l.push("}");
+    l.push("static const char* __rt_str_push_code(const char* s, int32_t c) {");
+    l.push("    char ch = (char)(c & 0xFF);");
+    l.push("    return __rt_sappend(s, &ch, 1);");
+    l.push("}");
+    return gr_une(&l);
+}
+
 fn gr_i32_a_str_c() -> str {
     let q = gr_q();
     let mut l: Vec<str> = Vec<str>::nuevo();
@@ -281,25 +383,36 @@ fn gr_str_trim_c() -> str {
 fn gr_contenedores_c() -> str {
     let q = gr_q();
     let mut l: Vec<str> = Vec<str>::nuevo();
-    l.push("typedef struct { int is_str; int32_t len; int32_t cap; int32_t* idata; const char** sdata; } __RtVec;");
+    l.push("typedef struct { int is_str; int32_t len; int32_t cap; int32_t* idata; const char** sdata; double* ddata; } __RtVec;");
     l.push("typedef struct { int32_t v; } __RtAtomico;");
     l.push("typedef struct { int32_t len; int32_t cap; int32_t* data; } __RtCanal;");
     l.push("static __RtVec* __rt_vec_new_i32(void) {");
     l.push("    __RtVec* v = (__RtVec*)malloc(sizeof(__RtVec));");
     l.push("    if (!v) __gen_rt_panic(" + q + "PANIC: sin memoria" + q + ");");
-    l.push("    v->is_str = 0; v->len = 0; v->cap = 0; v->idata = 0; v->sdata = 0;");
+    l.push("    v->is_str = 0; v->len = 0; v->cap = 0; v->idata = 0; v->sdata = 0; v->ddata = 0;");
+    l.push("    return v;");
+    l.push("}");
+    l.push("static __RtVec* __rt_vec_new_f64(void) {");
+    l.push("    __RtVec* v = (__RtVec*)malloc(sizeof(__RtVec));");
+    l.push("    if (!v) __gen_rt_panic(" + q + "PANIC: sin memoria" + q + ");");
+    l.push("    v->is_str = 2; v->len = 0; v->cap = 0; v->idata = 0; v->sdata = 0; v->ddata = 0;");
     l.push("    return v;");
     l.push("}");
     l.push("static __RtVec* __rt_vec_new_str(void) {");
     l.push("    __RtVec* v = (__RtVec*)malloc(sizeof(__RtVec));");
     l.push("    if (!v) __gen_rt_panic(" + q + "PANIC: sin memoria" + q + ");");
-    l.push("    v->is_str = 1; v->len = 0; v->cap = 0; v->idata = 0; v->sdata = 0;");
+    l.push("    v->is_str = 1; v->len = 0; v->cap = 0; v->idata = 0; v->sdata = 0; v->ddata = 0;");
     l.push("    return v;");
     l.push("}");
     l.push("static void __rt_vec_push_i32(__RtVec* v, int32_t x) {");
     l.push("    if (!v) return;");
     l.push("    if (v->len >= v->cap) { int32_t nc = v->cap ? v->cap * 2 : 4; v->idata = (int32_t*)realloc(v->idata, (size_t)nc * sizeof(int32_t)); v->cap = nc; }");
     l.push("    v->idata[v->len++] = x;");
+    l.push("}");
+    l.push("static void __rt_vec_push_f64(__RtVec* v, double x) {");
+    l.push("    if (!v) return;");
+    l.push("    if (v->len >= v->cap) { int32_t nc = v->cap ? v->cap * 2 : 4; v->ddata = (double*)realloc(v->ddata, (size_t)nc * sizeof(double)); v->cap = nc; }");
+    l.push("    v->ddata[v->len++] = x;");
     l.push("}");
     l.push("static void __rt_vec_push_str(__RtVec* v, const char* x) {");
     l.push("    if (!v) return;");
@@ -313,9 +426,61 @@ fn gr_contenedores_c() -> str {
     l.push("    if (!v || i < 0 || i >= v->len) return 0;");
     l.push("    return v->idata[i];");
     l.push("}");
+    l.push("static double __rt_vec_get_f64(__RtVec* v, int32_t i) {");
+    l.push("    if (!v || i < 0 || i >= v->len) return 0.0;");
+    l.push("    return v->ddata[i];");
+    l.push("}");
     l.push("static const char* __rt_vec_get_str(__RtVec* v, int32_t i) {");
     l.push("    if (!v || i < 0 || i >= v->len) return " + q + q + ";");
     l.push("    return v->sdata[i];");
+    l.push("}");
+    l.push("static void __rt_vec_set_i32(__RtVec* v, int32_t i, int32_t x) {");
+    l.push("    if (!v || i < 0 || i >= v->len) return;");
+    l.push("    v->idata[i] = x;");
+    l.push("}");
+    l.push("static void __rt_vec_set_f64(__RtVec* v, int32_t i, double x) {");
+    l.push("    if (!v || i < 0 || i >= v->len) return;");
+    l.push("    v->ddata[i] = x;");
+    l.push("}");
+    l.push("static void __rt_vec_set_str(__RtVec* v, int32_t i, const char* x) {");
+    l.push("    if (!v || i < 0 || i >= v->len) return;");
+    l.push("    v->sdata[i] = x;");
+    l.push("}");
+    l.push("static int32_t __rt_vec_pop_i32(__RtVec* v) {");
+    l.push("    if (!v || v->len <= 0) return 0;");
+    l.push("    return v->idata[--v->len];");
+    l.push("}");
+    l.push("static double __rt_vec_pop_f64(__RtVec* v) {");
+    l.push("    if (!v || v->len <= 0) return 0.0;");
+    l.push("    return v->ddata[--v->len];");
+    l.push("}");
+    l.push("static const char* __rt_vec_pop_str(__RtVec* v) {");
+    l.push("    if (!v || v->len <= 0) return " + q + q + ";");
+    l.push("    return v->sdata[--v->len];");
+    l.push("}");
+    l.push("static int32_t __rt_vec_remove_i32(__RtVec* v, int32_t i) {");
+    l.push("    int32_t old; int32_t j;");
+    l.push("    if (!v || i < 0 || i >= v->len) return 0;");
+    l.push("    old = v->idata[i];");
+    l.push("    for (j = i; j + 1 < v->len; j++) v->idata[j] = v->idata[j + 1];");
+    l.push("    v->len--;");
+    l.push("    return old;");
+    l.push("}");
+    l.push("static double __rt_vec_remove_f64(__RtVec* v, int32_t i) {");
+    l.push("    double old; int32_t j;");
+    l.push("    if (!v || i < 0 || i >= v->len) return 0.0;");
+    l.push("    old = v->ddata[i];");
+    l.push("    for (j = i; j + 1 < v->len; j++) v->ddata[j] = v->ddata[j + 1];");
+    l.push("    v->len--;");
+    l.push("    return old;");
+    l.push("}");
+    l.push("static const char* __rt_vec_remove_str(__RtVec* v, int32_t i) {");
+    l.push("    const char* old; int32_t j;");
+    l.push("    if (!v || i < 0 || i >= v->len) return " + q + q + ";");
+    l.push("    old = v->sdata[i];");
+    l.push("    for (j = i; j + 1 < v->len; j++) v->sdata[j] = v->sdata[j + 1];");
+    l.push("    v->len--;");
+    l.push("    return old;");
     l.push("}");
     l.push("static __RtVec* __rt_str_split(const char* s, const char* sep) {");
     l.push("    __RtVec* v = __rt_vec_new_str();");
@@ -383,16 +548,20 @@ fn gr_ret_c(fn: str) -> str {
     if fn == "__rt_ord" { return "int32_t"; }
     if fn == "__rt_str_char_at" { return "const char *"; }
     if fn == "__rt_str_concat" { return "const char *"; }
+    if fn == "__rt_str_push_code" || fn == "__rt_str_append" { return "const char *"; }
+    if fn == "__rt_fs_leer" { return "const char *"; }
+    if fn == "__rt_fs_existe" { return "bool"; }
     if fn == "__rt_str_substr" { return "const char *"; }
     if fn == "__rt_str_trim" { return "const char *"; }
     if fn == "__rt_i32_a_str" { return "const char *"; }
     if fn == "__rt_str_split" { return "void *"; }
-    if fn == "__rt_vec_new_i32" || fn == "__rt_vec_new_str" { return "void *"; }
-    if fn == "__rt_vec_len" || fn == "__rt_vec_get_i32" { return "int32_t"; }
-    if fn == "__rt_vec_get_str" { return "const char *"; }
+    if fn == "__rt_vec_new_i32" || fn == "__rt_vec_new_str" || fn == "__rt_vec_new_f64" { return "void *"; }
+    if fn == "__rt_vec_len" || fn == "__rt_vec_get_i32" || fn == "__rt_vec_get_bool" || fn == "__rt_vec_pop_i32" || fn == "__rt_vec_remove_i32" { return "int32_t"; }
+    if fn == "__rt_vec_get_str" || fn == "__rt_vec_pop_str" || fn == "__rt_vec_remove_str" { return "const char *"; }
+    if fn == "__rt_vec_get_f64" || fn == "__rt_vec_get_f32" || fn == "__rt_vec_pop_f64" || fn == "__rt_vec_remove_f64" || fn == "__rt_vec_pop_f32" || fn == "__rt_vec_remove_f32" { return "double"; }
     if fn == "__rt_atomico_new" || fn == "__rt_canal_new" { return "void *"; }
     if fn == "__rt_atomico_load" || fn == "__rt_canal_recv" { return "int32_t"; }
-    if fn == "__rt_vec_push_i32" || fn == "__rt_vec_push_str" || fn == "__rt_atomico_add" || fn == "__rt_canal_send" { return "void"; }
+    if fn == "__rt_vec_push_i32" || fn == "__rt_vec_push_str" || fn == "__rt_vec_push_f64" || fn == "__rt_vec_set_i32" || fn == "__rt_vec_set_str" || fn == "__rt_vec_set_f64" || fn == "__rt_atomico_add" || fn == "__rt_canal_send" { return "void"; }
     return "";
 }
 
@@ -403,6 +572,7 @@ fn gr_rt_c_code(ir: str) -> str {
     let mut hay_panic = false;
     if ir.index_of("__rt_str_char_at") >= 0 { hay_panic = true; }
     if ir.index_of("__rt_str_concat") >= 0 { hay_panic = true; }
+    if ir.index_of("__rt_str_push_code") >= 0 || ir.index_of("__rt_str_append") >= 0 { hay_panic = true; }
     if ir.index_of("__rt_str_substr") >= 0 { hay_panic = true; }
     if ir.index_of("__rt_str_trim") >= 0 { hay_panic = true; }
     if ir.index_of("__rt_i32_a_str") >= 0 { hay_panic = true; }
@@ -423,6 +593,9 @@ fn gr_rt_c_code(ir: str) -> str {
     if ir.index_of("__rt_ord") >= 0 { out = out + gr_ord_c(); }
     if ir.index_of("__rt_str_char_at") >= 0 { out = out + gr_str_char_at_c(); }
     if ir.index_of("__rt_str_concat") >= 0 { out = out + gr_str_concat_c(); }
+    if ir.index_of("__rt_str_push_code") >= 0 || ir.index_of("__rt_str_append") >= 0 { out = out + gr_str_push_code_c(); }
+    if ir.index_of("__rt_fs_leer") >= 0 { out = out + gr_fs_leer_c(); }
+    if ir.index_of("__rt_fs_existe") >= 0 { out = out + gr_fs_existe_c(); }
     if ir.index_of("__rt_str_substr") >= 0 { out = out + gr_str_substr_c(); }
     if ir.index_of("__rt_str_trim") >= 0 { out = out + gr_str_trim_c(); }
     if hay_cont { out = out + gr_contenedores_c(); }
