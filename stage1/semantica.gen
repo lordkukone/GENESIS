@@ -9324,7 +9324,7 @@ fn main() -> i32 {
     mut rutas: Vec<str> = Vec<str>::nuevo();
     let mut ii = 0;
     while ii < lin_ind.len() {
-        let nom = lin_ind[ii];
+        let nom = sem_recorta(lin_ind[ii]);
         if nom != "" && !nom.starts_with(";") {
             let mut r: String = String::nuevo();
             r.push_str("tests/programas/");
