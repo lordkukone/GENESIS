@@ -18,6 +18,18 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: '1'
         run: python tests/correr_suites.py
+      - name: 'Paridad Stage1: marcador C (Stage1 vs Stage0)'
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python -u stage1/paridad_c.py
+      - name: 'Paridad Stage1: rechazos exactos'
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python -u stage1/paridad_rechazos.py
+      - name: 'Paridad Stage1: generador del pipeline'
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python -u stage1/paridad_genera_pipeline.py
       - name: Matmul GPU (omitida explícitamente sin GPU)
         run: 'echo "OMITIDA: sin GPU en runner CI"'
 
@@ -33,6 +45,21 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: '1'
         run: python tests/correr_suites.py
+      - name: 'Paridad Stage1: marcador C (Stage1 vs Stage0)'
+        shell: pwsh
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python -u stage1/paridad_c.py
+      - name: 'Paridad Stage1: rechazos exactos'
+        shell: pwsh
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python -u stage1/paridad_rechazos.py
+      - name: 'Paridad Stage1: generador del pipeline'
+        shell: pwsh
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python -u stage1/paridad_genera_pipeline.py
       - name: Matmul GPU (omitida explícitamente sin GPU)
         shell: pwsh
         run: 'Write-Output "OMITIDA: sin GPU en runner CI"'

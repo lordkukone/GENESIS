@@ -72,6 +72,7 @@ fn gc_tipo(t: str, st_n: &Vec<str>) -> str {
     if t == "f32" { return "float"; }
     if t == "f64" { return "double"; }
     if t == "str" { return "const char *"; }
+    if t.starts_with("Vec__") || t.starts_with("Atomico__") || t.starts_with("Canal__") { return "void *"; }
     if t.starts_with("array__") { return t; }
     if t.starts_with("fn__") { return t; }
     if gc_tiene(st_n, t) { return t; }

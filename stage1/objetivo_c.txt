@@ -64,3 +64,12 @@ fn_retorno_fn.gen
 fn_como_valor.gen
 fn_como_valor_firma.gen
 fn_como_valor_tipos.gen
+fisica_demo.gen
+carencia_string.gen
+carencia_vec.gen
+carencia_str_len.gen
+carencia_str_char_at.gen
+carencia_str_substr.gen
+carencia_str_trim.gen
+carencia_atomico.gen
+carencia_canal.gen

@@ -16,6 +16,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y gcc clang
       - name: Suites Stage1 (runner oficial)
         run: PYTHONDONTWRITEBYTECODE=1 python tests/correr_suites.py
+      - name: 'Paridad Stage1: marcador C (Stage1 vs Stage0)'
+        run: PYTHONDONTWRITEBYTECODE=1 python -u stage1/paridad_c.py
+      - name: 'Paridad Stage1: rechazos exactos'
+        run: PYTHONDONTWRITEBYTECODE=1 python -u stage1/paridad_rechazos.py
+      - name: 'Paridad Stage1: generador del pipeline'
+        run: PYTHONDONTWRITEBYTECODE=1 python -u stage1/paridad_genera_pipeline.py
       - name: Matmul GPU
         run: 'echo "omitida: sin GPU en CI"'
 
@@ -29,6 +35,15 @@ jobs:
       - name: Suites Stage1 (runner oficial)
         shell: pwsh
         run: $env:PYTHONDONTWRITEBYTECODE='1'; python tests/correr_suites.py
+      - name: 'Paridad Stage1: marcador C (Stage1 vs Stage0)'
+        shell: pwsh
+        run: $env:PYTHONDONTWRITEBYTECODE='1'; python -u stage1/paridad_c.py
+      - name: 'Paridad Stage1: rechazos exactos'
+        shell: pwsh
+        run: $env:PYTHONDONTWRITEBYTECODE='1'; python -u stage1/paridad_rechazos.py
+      - name: 'Paridad Stage1: generador del pipeline'
+        shell: pwsh
+        run: $env:PYTHONDONTWRITEBYTECODE='1'; python -u stage1/paridad_genera_pipeline.py
       - name: Matmul GPU
         shell: pwsh
         run: 'Write-Output "omitida: sin GPU en CI"'

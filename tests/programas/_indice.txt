@@ -60,6 +60,7 @@ error_return_sin_valor.gen
 error_return_void.gen
 error_tipo_let.gen
 error_tipos.gen
+fisica_demo.gen
 floats.gen
 floats64.gen
 floats_ops.gen
