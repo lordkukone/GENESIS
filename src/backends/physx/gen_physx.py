@@ -32,6 +32,7 @@ int main() {
 GPU = r'''#include "PxPhysicsAPI.h"
 #include "cudamanager/PxCudaContextManager.h"
 #include <cstdio>
+#include <thread>
 using namespace physx;
 static PxDefaultAllocator gAlloc; static PxDefaultErrorCallback gErr;
 int main() {

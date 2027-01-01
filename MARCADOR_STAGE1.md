@@ -3,6 +3,7 @@
 **84/108** programas válidos del corpus con paridad Stage1 frente a Stage0.
 **23/23** rechazos `error_*.gen` con diagnóstico esencial exacto (código, línea, columna y mensaje); 0 aceptados y 0 distintos.
 Total: **107/108** (84 válidos + 23 rechazos). Cobertura del corpus: **108/108 entradas** (84 válidos + 23 rechazos + 1 biblioteca `lib.gen` verificada con `paridad_biblioteca.py` `MARCADOR_BIBLIOTECA=1/1`; `lib.gen` no es ejecutable por no tener `main`).
+Ola de candidatos (2027-01-01): no quedan programas válidos ejecutables fuera de `stage1/objetivo_c.txt`; los 84 programas con `main` ya pasan paridad C y `lib.gen` es biblioteca sin `main` cubierta aparte 1/1. No se añade ningún objetivo nuevo y el marcador se mantiene en **107/108** sin inflar.
 Bootstrap: **GENESIS se compila a sí mismo** (`Stage1 -> Stage2 -> Stage3`, C y ejecutables idénticos); copyright Ramon Manzanera Rodriguez, Apache-2.0 (`LICENSE`).
 
 Fecha: 2027-01-01. Rama `master` (base `9e766b1`, más esta ola de closures/lambdas).
@@ -40,9 +41,9 @@ Stage1 está terminado solo cuando se cumplen todas las casillas:
 
 ## Pendiente rojo nominal (2027-01-01)
 
-Falta 1/85 válido (84/108 válidos; total 107/108 con los 23 rechazos exactos):
+Falta 1/85 válido ejecutable que no existe en el corpus; total 107/108 con los 23 rechazos exactos:
 
-- `lib.gen`: cubierto como biblioteca con `paridad_biblioteca.py` 1/1 (no ejecutable, sin `main` por diseño).
+- `lib.gen`: biblioteca sin `main` cubierta con `paridad_biblioteca.py` 1/1; no se añade a `objetivo_c.txt` porque `paridad_c.py --objetivo lib.gen` -> `FALLA lib.gen salida C inesperada` (`TOTAL=1 OK=0 FALLOS=1`, RC=1). Tirada limpia 2027-01-01: `paridad_c.py --jobs 8` -> `TOTAL=84 OK=84 FALLOS=0 MARCADOR=84/108` (78 s, RC=0), `paridad_rechazos.py` -> `RECHAZOS=23/23` (37 s, RC=0), `paridad_biblioteca.py` -> `MARCADOR_BIBLIOTECA=1/1` (49 s, RC=0).
 - Rechazos distintos: ninguno (23/23 exactos).
 - Bootstrap `Stage1 -> Stage2 -> Stage3`: verificado en local Windows con `PYTHONDONTWRITEBYTECODE=1 python -u scripts/bootstrap_stage1.py`: `BOOT_RC=0` en 5m29.9s, `stage1_self_rc=0`, `stage2_gcc_rc=0`, `stage2_self_rc=0`, `stage3_gcc_rc=0`; C de Stage2 y Stage3 idéntico `sha256=fb713db9318aab1581761754b1c6332737059f31d933b9783473d5c9a81ab18f` (2.562.559 bytes); ejecutables Stage2 y Stage3 idénticos `sha256=4f6d0880f9c3ea1081989683c9f7a961dfe2ebd546b577d1f72eb8000da729de` (497.068 bytes); `stage2_stage3_c_iguales=True`, `stage2_stage3_exe_iguales=True`. Python fuera del PATH: `sin_python_disponible=False` con PATH saneado durante `stage1_self`, gcc de Stage2, `stage2_self` y gcc de Stage3. `Stage0 -> Stage1 -> C -> ejecutable` verificado con hashes SHA256 (`bucle_for.gen` `stage0_rc=45 stage2_rc=45 IGUALES=True`). Tirada limpia local Windows 2027-01-01: `paridad_c.py --jobs 8` `TOTAL=84 OK=84 FALLOS=0 MARCADOR=84/108` (82 s, RC=0), `paridad_rechazos.py` `RECHAZOS=23/23` (38 s, RC=0), `paridad_biblioteca.py` `MARCADOR_BIBLIOTECA=1/1` (54 s, RC=0), `tests/correr_suites.py` `Resumen: 32/32 suites en verde · 0 opcionales omitidas · 0 con fallos` (836 s, RC=0), CLI 8/8, CLI nativo 0 fallos, escala 1000/5000 OK y reservadas C rc=4 OK. CI del sello `567a602`: [53180159508](https://github.com/lordkukone/GENESIS/actions/runs/53180159508) verde en Linux y Windows.
 

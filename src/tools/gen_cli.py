@@ -258,7 +258,7 @@ def _ruta_salida(args):
 
 def cmd_build(args):
     via = args.via
-    if via == 'cuda':
+    if via in ('cuda', 'tensor'):
         gb = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compiler', 'genesis_build.py')
         return subprocess.run([sys.executable, gb, args.archivo]).returncode
     info = _prepara(args.archivo)
@@ -303,7 +303,7 @@ def cmd_debug(args):
 
 def cmd_run(args):
     extra = args.programa_args or []
-    if args.via == 'cuda':
+    if args.via in ('cuda', 'tensor'):
         gb = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compiler', 'genesis_build.py')
         return subprocess.run([sys.executable, gb, args.archivo, '--run']).returncode
     if args.via == 'opencl':
@@ -624,7 +624,7 @@ def main(argv=None):
     def opciones_build(sp):
         sp.add_argument('archivo')
         sp.add_argument('-o', '--salida')
-        sp.add_argument('--via', choices=['c', 'llvm', 'ssa', 'ssa-opt', 'cuda', 'opencl', 'vulkan', 'webgl2', 'webgl1', 'directx', 'directx12', 'physx', 'multigpu'], default='llvm')
+        sp.add_argument('--via', choices=['c', 'llvm', 'ssa', 'ssa-opt', 'cuda', 'tensor', 'opencl', 'vulkan', 'webgl2', 'webgl1', 'directx', 'directx12', 'physx', 'multigpu'], default='llvm')
         sp.add_argument('--opt', type=int, choices=[0, 1, 2, 3], default=2)
         sp.add_argument('--debug', action='store_true')
         sp.add_argument('--pgo', choices=['generate', 'use'])
