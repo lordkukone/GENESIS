@@ -303,6 +303,6 @@ python benchmarks/bench_ejecucion.py  # ejecución C/LLVM/SSA+LLVM: tiempo y mem
 
 ## Licencia
 
-Copyright 2026-2027 Ramon Manzanera Rodriguez (lordkukone)
+Copyright 2026-2027 Ramon Manzanera Rodriguez
 
 Licencia: Apache-2.0. Ver LICENSE.
