@@ -4,7 +4,7 @@
 # Uso: python scripts/bootstrap_stage1.py
 import hashlib, os, subprocess, sys, tempfile, shutil
 
-RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RAIZ = os.getcwd()
 PY = sys.executable
 CLI = os.path.join(RAIZ, 'src', 'tools', 'gen_cli.py')
 COMPILADOR = os.path.join('stage1', 'compilador.gen')
