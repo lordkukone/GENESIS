@@ -1,0 +1,3 @@
+﻿*.gen linguist-language=Genesis
+stage0/** linguist-vendored=false
+src/** linguist-language=Python linguist-documentation=false
