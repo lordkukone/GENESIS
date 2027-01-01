@@ -151,7 +151,7 @@ Resultado: en este árbol las 32 suites están en verde (0 fallos), incluidos C/
 | `correr_tipos_comun.py` | 32/32 |
 | `correr_tipos_ir.py` | 10/10 pruebas · golden IR/C/LLVM 84/84 |
 | `correr_verificador_ast.py` | 17/17 |
-| `correr_graphics_vulkan.py` | 24/24 en la corrida del 27/12/2026 (suite de ventana/entrada sintética) |
+| `correr_graphics_vulkan.py` | 24/24 en las corridas del 27/12/2026 y del 01/01/2027 (ventana/entrada sintética y pérdida de foco con ventana ajena) |
 
 Todas las suites de la tabla están en verde y no tuvieron fallos. La suite Vulkan es sensible al foco de la ventana; en la
 corrida del 27/12/2026 pasó completa. No se modificó el backend Vulkan.

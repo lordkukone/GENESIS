@@ -144,7 +144,7 @@ los convierte al diagnostico uniforme.
 | `tests/correr_memoria.py` | 86/86 pruebas de memoria mutable indexada, ownership, préstamos locales, COPY/MOVE (`Copy`/`Move`, `clonar`/`clone`, closures en parámetros, campos y arrays y rechazo de uso tras mover), compuestas tipadas y diferencial C/LLVM/SSA/SSA-opt |
 | `tests/correr_referencias.py` | 169/169 pruebas de referencias `&T`/`&mut T`, NLL, retorno de referencias con origen verificado y COPY/MOVE |
 | `tests/correr_gpu_buffering.py` | 48/48 pruebas de buffering CUDA (single/double/triple/adaptive con reeval, compartido por banco y backend directo) |
-| `tests/correr_graphics_vulkan.py` | 24/24 pruebas en la corrida del 27/12/2026 de ventana/swapchain Vulkan, timings y entrada sintética y modo inválido |
+| `tests/correr_graphics_vulkan.py` | 24/24 pruebas en la corrida del 01/01/2027 de ventana/swapchain Vulkan, timings, entrada sintética, pérdida de foco con ventana ajena y modo inválido |
 | `tests/correr_verificador_ast.py` | 17/17 pruebas del AST, spans, ciclos y JSON |
 | `tests/correr_fuzz.py` | 29/29 pruebas de fuzzing, propiedades, generación de programas con enums/match (todas las variantes positivas) y negativos, fuzzer diferencial SSA crudo vs SSA-opt y no regresión de optimización con efectos |
 | `tests/correr_tipos_comun.py` | 32/32 pruebas de mapas, helpers de tipos y payloads `fn` |

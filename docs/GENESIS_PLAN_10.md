@@ -45,7 +45,7 @@ Las suites se ejecutaron desde `/g/GENESIS` con
 | Memoria mutable y ownership mínimo (`correr_memoria.py`) | 86/86 |
 | Efectos y paralelismo (`correr_efectos.py`) | 69/69 (etapa 1 y regresiones de integración de la etapa 2) |
 | Buffering GPU (`correr_gpu_buffering.py`) | 48/48 (incluye `adaptive` y `--reeval` en biblioteca, banco y `gpu(cuda)`) |
-| Gráficos Vulkan (`correr_graphics_vulkan.py`) | 24/24 en la corrida del 27/12/2026 |
+| Gráficos Vulkan (`correr_graphics_vulkan.py`) | 24/24 en las corridas del 27/12/2026 y del 01/01/2027 (con pérdida de foco y ventana ajena) |
 | GPU/RT a IR (`correr_gpu_ir.py`) | 37/37 |
 | Carencias (`correr_carencias.py`) | 15/15 |
 
