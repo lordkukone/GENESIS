@@ -1,8 +1,15 @@
 # GENESIS
 
-Prototipo de lenguaje de programación de KUKIA. Tiene doble interfaz (texto + AST JSON) y un compilador escrito en Python, sin dependencias externas, con backends para C y LLVM IR.
+Lenguaje de programacion self-hosting creado por Ramon
+Manzanera Rodriguez. Su compilador esta escrito en GENESIS:
+Stage2 y Stage3 son identicos y Python queda fuera del PATH
+en el bootstrap sellado.
 
-GENESIS está en desarrollo. Solo se documenta como hecho lo que se ha ejecutado y medido en este estado. La auditoría técnica está en `AUDIT.md`, la arquitectura real en `ARCHITECTURE.md`, el plan priorizado en `ROADMAP.md` y el baseline en `BENCHMARKS_BASELINE.md`.
+Estado medido 2027-01-01: paridad 84/84, rechazos exactos
+23/23, biblioteca 1/1, suites 32/32, CI verde Linux y Windows.
+C Stage2/Stage3 sha256 fb713db9318aab1581761754b1c6332737059f31d933b9783473d5c9a81ab18f. Etiqueta
+self-hosting-20270101-567a602. Stage0 en Python es solo el
+arranque historico.
 
 ## Qué es hoy
 
