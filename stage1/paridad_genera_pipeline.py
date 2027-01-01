@@ -4,7 +4,7 @@
 El generador oficial es stage1/genera_pipeline.gen (GLUE en
 stage1/pipeline_glue.txt). Este comparador comprueba:
   1. que regenerar con el generador GENESIS no deja deriva de contenido en
-     stage1/gen_pipeline.gen (solo se ignora el fin de linea CRLF/CR del checkout);
+     stage1/gen_pipeline.gen (solo se ignora el fin de linea CRLF del checkout);
   2. que dos ejecuciones del generador GENESIS dan el mismo texto byte a byte;
   3. que la salida coincide byte a byte con el oraculo Python
      stage1/genera_pipeline.py;
@@ -40,8 +40,8 @@ def _leer(ruta):
         return f.read()
 
 
-def _normaliza_fin_linea(datos):
-    return datos.replace(b'\r\n', b'\n').replace(b'\r', b'\n')
+def _normaliza_crlf(datos):
+    return datos.replace(b'\r\n', b'\n')
 
 
 def _corre(args):
@@ -68,8 +68,8 @@ def main():
     original_bruto = _leer(SALIDA)
     opt_original_bruto = _leer(OPT)
     base_original = _leer(OPT_BASE)
-    original = _normaliza_fin_linea(original_bruto)
-    opt_original = _normaliza_fin_linea(opt_original_bruto)
+    original = _normaliza_crlf(original_bruto)
+    opt_original = _normaliza_crlf(opt_original_bruto)
     fallos = 0
     total = 0
     try:
@@ -81,8 +81,8 @@ def main():
         salida1_bruto = _leer(SALIDA)
         opt1_bruto = _leer(OPT)
         base1 = _leer(OPT_BASE)
-        salida1 = _normaliza_fin_linea(salida1_bruto)
-        opt1 = _normaliza_fin_linea(opt1_bruto)
+        salida1 = _normaliza_crlf(salida1_bruto)
+        opt1 = _normaliza_crlf(opt1_bruto)
         total += 1
         fallos += _resultado(
             'deriva', salida1 == original and base1 == base_original,
@@ -99,19 +99,19 @@ def main():
             print('FALLA generador GENESIS (2) rc=%d' % r2.returncode)
             print(r2.stderr.strip())
             fallos += 1
-            salida2 = opt2 = b''
+            salida2_bruto = opt2_bruto = b''
         else:
-            salida2 = _leer(SALIDA)
-            opt2 = _leer(OPT)
+            salida2_bruto = _leer(SALIDA)
+            opt2_bruto = _leer(OPT)
         total += 1
         fallos += _resultado(
-            'determinismo', salida1_bruto == salida2,
-            'sha256=%s' % _sha(salida2),
-            '%s != %s' % (_sha(salida1_bruto), _sha(salida2)))
+            'determinismo', salida1_bruto == salida2_bruto,
+            'sha256=%s' % _sha(salida2_bruto),
+            '%s != %s' % (_sha(salida1_bruto), _sha(salida2_bruto)))
         total += 1
         fallos += _resultado(
-            'determinismo_opt', opt2 == opt1_bruto,
-            'sha256=%s' % _sha(opt2), _diferencia(opt2, opt1_bruto))
+            'determinismo_opt', opt2_bruto == opt1_bruto,
+            'sha256=%s' % _sha(opt2_bruto), _diferencia(opt2_bruto, opt1_bruto))
         rp = _corre([ORACULO])
         if rp.returncode != 0:
             print('FALLA oraculo Python rc=%d' % rp.returncode)

@@ -124,7 +124,7 @@ def revisa_casos_ef():
         esperado = serializa_efectos(
             paridad_buffy.efectos_de_texto(fuente))
         with open(ruta, 'rb') as f:
-            obtenido = f.read().decode('utf-8')
+            obtenido = f.read().decode('utf-8').replace('\r\n', '\n')
         if obtenido == esperado:
             print('OK    %-28s .ef exacto' % ('ef-serial/' + nombre))
             continue

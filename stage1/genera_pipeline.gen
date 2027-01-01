@@ -56,12 +56,11 @@ fn gp_normaliza(txt: str) -> str {
     let mut i = 0;
     while i < n {
         let c = txt.char_at(i);
-        if c == "\r" {
-            if i + 1 < n && txt.char_at(i + 1) == "\n" { i = i + 1; }
-            out.push_str("\n");
-        } else {
-            out.push_str(c);
+        if c == "\r" && i + 1 < n && txt.char_at(i + 1) == "\n" {
+            i = i + 1;
+            continue;
         }
+        out.push_str(c);
         i = i + 1;
     }
     return out.to_str();

@@ -73,3 +73,7 @@ carencia_str_substr.gen
 carencia_str_trim.gen
 carencia_atomico.gen
 carencia_canal.gen
+split_str.gen
+self_ref.gen
+self_mut_ref.gen
+import_real.gen
