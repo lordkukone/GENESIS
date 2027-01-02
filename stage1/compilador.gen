@@ -8,9 +8,63 @@ use cargador_modulos;
 // tests/programas/<objetivo> -> semantica.gen -> AST -> gen_ir.gen -> IR -> gen_c.gen -> C.
 // El objetivo se elige con argv(1): numero 1-based de linea de tests/programas/_indice.txt.
 // Uso: PYTHONDONTWRITEBYTECODE=1 python src/tools/gen_cli.py run --via c stage1/compilador.gen -- <indice>
+fn cp_slash(s: str) -> str {
+    mut out: String = String::nuevo();
+    let mut i = 0;
+    while i < s.len() {
+        let c = s.char_at(i);
+        if c == "\\" { out.push_str("/"); } else { out.push_str(c); }
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn cp_dir(s: str) -> str {
+    let mut ult = -1;
+    let mut i = 0;
+    while i < s.len() {
+        if s.char_at(i) == "/" { ult = i; }
+        i = i + 1;
+    }
+    if ult < 0 { return ""; }
+    mut out: String = String::nuevo();
+    i = 0;
+    while i <= ult {
+        out.push_str(s.char_at(i));
+        i = i + 1;
+    }
+    return out.to_str();
+}
+
+fn cp_hay(pref: str) -> bool {
+    return leer_fichero(pref + "tests/programas/_indice.txt") != "";
+}
+
+fn cp_raiz() -> str {
+    let mut pref = "";
+    let mut i = 0;
+    while i < 8 {
+        if cp_hay(pref) { return pref; }
+        pref = pref + "../";
+        i = i + 1;
+    }
+    let base = cp_dir(cp_slash(argv_str(0)));
+    if base != "" {
+        let mut cand = base;
+        let mut j = 0;
+        while j < 8 {
+            if cp_hay(cand) { return cand; }
+            cand = cand + "../";
+            j = j + 1;
+        }
+    }
+    return "";
+}
+
 fn main() -> i32 {
     let obj = argv(1);
-    let lineas = leer_fichero("tests/programas/_indice.txt").split("\n");
+    let raiz = cp_raiz();
+    let lineas = leer_fichero(raiz + "tests/programas/_indice.txt").split("\n");
     let mut nombre = "";
     let mut n = 0;
     let mut i = 0;
@@ -23,8 +77,9 @@ fn main() -> i32 {
         i = i + 1;
     }
     if nombre == "" { return 1; }
-    let ruta = "tests/programas/" + nombre;
+    let ruta = raiz + "tests/programas/" + nombre;
     let mut extras: Vec<str> = Vec<str>::nuevo();
+    if raiz != "" { extras.push(raiz); }
     let enl = cm_enlaza_entrada(ruta, extras);
     if enl.fallo || enl.link_fallo {
         if enl.link_fallo {
