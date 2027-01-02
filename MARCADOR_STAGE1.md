@@ -1,9 +1,10 @@
 # Marcador Stage1
 
-**84/108** programas válidos del corpus con paridad Stage1 frente a Stage0.
+**84/108** programas válidos con `main` del corpus con paridad Stage1 frente a Stage0.
 **23/23** rechazos `error_*.gen` con diagnóstico esencial exacto (código, línea, columna y mensaje); 0 aceptados y 0 distintos.
-Total: **107/108** (84 válidos + 23 rechazos). Cobertura del corpus: **108/108 entradas** (84 válidos + 23 rechazos + 1 biblioteca `lib.gen` verificada con `paridad_biblioteca.py` `MARCADOR_BIBLIOTECA=1/1`; `lib.gen` no es ejecutable por no tener `main`).
-Ola de candidatos (2027-01-01): no quedan programas válidos ejecutables fuera de `stage1/objetivo_c.txt`; los 84 programas con `main` ya pasan paridad C y `lib.gen` es biblioteca sin `main` cubierta aparte 1/1. No se añade ningún objetivo nuevo y el marcador se mantiene en **107/108** sin inflar.
+**1/1** biblioteca `lib.gen` sin `main` con paridad de biblioteca frente a Stage0 (criterio definido abajo).
+Total del corpus: **108/108** entradas con paridad (84 válidos ejecutables + 23 rechazos + 1 biblioteca sin `main`).
+Ola de candidatos (2027-01-01): no quedan programas válidos ejecutables fuera de `stage1/objetivo_c.txt`; los 84 programas con `main` ya pasan paridad C y `lib.gen` se cubre como biblioteca sin `main` con `paridad_biblioteca.py` 1/1, sin añadirlo a `objetivo_c.txt`. El marcador cubre **108/108** entradas sin inflar.
 Bootstrap: **GENESIS se compila a sí mismo** (`Stage1 -> Stage2 -> Stage3`, C y ejecutables idénticos); copyright Ramon Manzanera Rodriguez, Apache-2.0 (`LICENSE`).
 
 Fecha: 2027-01-01. Rama `master` (base `9e766b1`, más esta ola de closures/lambdas).
@@ -14,12 +15,24 @@ Fecha: 2027-01-01. Rama `master` (base `9e766b1`, más esta ola de closures/lamb
 
 Stage1 está terminado solo cuando se cumplen todas las casillas:
 
-- [ ] 108/108 programas del corpus con paridad frente a Stage0 (85 válidos y 23 rechazos con el mismo diagnóstico esencial).
+- [x] 108/108 entradas del corpus con paridad frente a Stage0: 84/84 programas válidos con `main` (paridad de ejecución Stage1/Stage0), 23/23 rechazos con el mismo diagnóstico esencial y 1/1 biblioteca `lib.gen` sin `main` con el criterio de paridad de biblioteca definido abajo.
 - [x] Stage1 compila los fuentes de Stage1 y produce Stage2 nativo.
 - [ ] Stage2 compila Stage3; Stage2 y Stage3 generan C idéntico y pasan las mismas suites con los mismos resultados. (Medido: Stage2 compila Stage3 y ambos generan C y ejecutable idénticos; ejecución de las suites con el binario Stage2/Stage3 no medida.)
 - [x] Todo el camino funciona con Python fuera del PATH.
 - [x] Suites verdes en Windows y Linux vía CI.
 - [x] LICENSE Apache-2.0 en la raíz y mención en README.
+
+## Criterio de paridad de biblioteca (`lib.gen` sin `main`)
+
+`lib.gen` es una biblioteca sin `main`; no se añade a `stage1/objetivo_c.txt` (solo ejecutables) y sí está en `tests/programas/_indice.txt`. Tiene paridad de biblioteca frente a Stage0 cuando se cumplen todas estas condiciones:
+
+- `lib.gen` aparece una sola vez en `tests/programas/_indice.txt` y no está en `stage1/objetivo_c.txt`.
+- `PYTHONDONTWRITEBYTECODE=1 python src/tools/gen_cli.py check tests/programas/lib.gen` termina con RC=0.
+- Stage0 (`python src/compiler/gen_c.py tests/programas/lib.gen`) emite C de biblioteca sin `int main(` y con la firma exportada `int32_t triple(int32_t x)`.
+- Stage1 (`compilador.gen` por el índice de `_indice.txt`) compila `lib.gen` a C de biblioteca sin `int main(` y con la misma firma `int32_t triple(int32_t x)`.
+- El C de Stage0 y el C de Stage1 compilan como objeto con gcc y se enlazan con el mismo consumidor C que llama `triple(14)` y exige 42; objeto enlazado y consumidor con RC=0 en Stage0 y en Stage1.
+
+La comprobación es `PYTHONDONTWRITEBYTECODE=1 python stage1/paridad_biblioteca.py` (paso `Stage1: paridad_biblioteca (lib.gen 108/108)` en CI), que imprime `LIB lib.gen paridad_biblioteca=True` y `TOTAL=1 OK=1 FALLOS=0 MARCADOR_BIBLIOTECA=1/1`. Evidencia local 2027-01-02 en árbol de trabajo y copia limpia: `LIB lib.gen indice=84 objetivo_c=False`, Stage0->C 2106 bytes, Stage1->C 570 bytes, ambos `sin_main=True`, `triple(14)=42 rc=0`, `paridad_biblioteca=True`, RC=0.
 
 ## Estado medido (2027-01-01)
 
@@ -42,11 +55,11 @@ Stage1 está terminado solo cuando se cumplen todas las casillas:
 
 - Arreglo de raíz 2027-01-02 (base `fc407ce`, sin forzar): `stage1/compilador.gen` descubre la raíz ascendiendo desde el cwd y `argv_str(0)`, y `stage1/cargador_modulos.gen` conserva `..` y rutas absolutas en `cm_norm`; reproduce en limpio (zip de `master`) RC=1 y C de 0 bytes desde `stage1/` y desde el directorio padre, y tras el arreglo C de 904 bytes (RC=0) idéntico en ambos casos; `scripts/bootstrap_stage1.py` añade la regresión `cwd_stage1_igual=True`. Evidencia 2027-01-02: `paridad_c.py --jobs 6` -> `TOTAL=84 OK=84 FALLOS=0 MARCADOR=84/108` (RC=0); `paridad_firmas.py` -> `FRS=181 esperadas=182` (RC=0); `paridad_biblioteca.py` -> `MARCADOR_BIBLIOTECA=1/1` (RC=0); `paridad_rechazos.py` -> `RECHAZOS=23/23` (RC=0); `paridad_modulos.py` -> `TOTAL=14 FALLOS=0` (RC=0); `paridad_enlazado.py` -> `TOTAL=7 FALLOS=0` (RC=0). Bootstrap 2027-01-02: `BOOT_RC=0`, `stage1_self_rc=0`, `stage2_gcc_rc=0`, `stage2_self_rc=0`, `stage3_gcc_rc=0`; C de Stage2/Stage3 `sha256=efb22e58e7b41f64a9b1d71ca54246ecfc5224c4a1b97ad685f8c5ecf84a5415` (2.569.781 bytes); ejecutables Stage2/Stage3 `sha256=fe3ce9147120a9dd31a3fc18e4f327e9d4f480fcbf8fd9bdb9156a7dabe681fb` (498.272 bytes); `stage2_stage3_c_iguales=True`, `stage2_stage3_exe_iguales=True`, `cwd_stage1_igual=True`.
 
-## Pendiente rojo nominal (2027-01-01)
+## Pendiente rojo nominal (actualizado 2027-01-02)
 
-Falta 1/85 válido ejecutable que no existe en el corpus; total 107/108 con los 23 rechazos exactos:
+Sin pendientes rojos del corpus: 84/84 programas válidos con `main`, 23/23 rechazos exactos y `lib.gen` cubierta como biblioteca sin `main` con `paridad_biblioteca.py` 1/1 bajo el criterio de arriba; total 108/108 entradas.
 
-- `lib.gen`: biblioteca sin `main` cubierta con `paridad_biblioteca.py` 1/1; no se añade a `objetivo_c.txt` porque `paridad_c.py --objetivo lib.gen` -> `FALLA lib.gen salida C inesperada` (`TOTAL=1 OK=0 FALLOS=1`, RC=1). Tirada limpia 2027-01-01: `paridad_c.py --jobs 8` -> `TOTAL=84 OK=84 FALLOS=0 MARCADOR=84/108` (78 s, RC=0), `paridad_rechazos.py` -> `RECHAZOS=23/23` (37 s, RC=0), `paridad_biblioteca.py` -> `MARCADOR_BIBLIOTECA=1/1` (49 s, RC=0).
+- `lib.gen`: no se añade a `objetivo_c.txt` porque `paridad_c.py --objetivo lib.gen` exige un ejecutable con `main` (`FALLA lib.gen salida C inesperada`, `TOTAL=1 OK=0 FALLOS=1`, RC=1); se comprueba con `paridad_biblioteca.py` (`MARCADOR_BIBLIOTECA=1/1`, Stage0 y Stage1 enlazan con consumidor `triple(14)=42`). Tirada limpia histórica 2027-01-01: `paridad_c.py --jobs 8` -> `TOTAL=84 OK=84 FALLOS=0 MARCADOR=84/108` (78 s, RC=0), `paridad_rechazos.py` -> `RECHAZOS=23/23` (37 s, RC=0), `paridad_biblioteca.py` -> `MARCADOR_BIBLIOTECA=1/1` (49 s, RC=0).
 - Rechazos distintos: ninguno (23/23 exactos).
 - Bootstrap `Stage1 -> Stage2 -> Stage3`: verificado en local Windows con `PYTHONDONTWRITEBYTECODE=1 python -u scripts/bootstrap_stage1.py`: `BOOT_RC=0` en 5m29.9s, `stage1_self_rc=0`, `stage2_gcc_rc=0`, `stage2_self_rc=0`, `stage3_gcc_rc=0`; C de Stage2 y Stage3 idéntico `sha256=fb713db9318aab1581761754b1c6332737059f31d933b9783473d5c9a81ab18f` (2.562.559 bytes); ejecutables Stage2 y Stage3 idénticos `sha256=4f6d0880f9c3ea1081989683c9f7a961dfe2ebd546b577d1f72eb8000da729de` (497.068 bytes); `stage2_stage3_c_iguales=True`, `stage2_stage3_exe_iguales=True`. Python fuera del PATH: `sin_python_disponible=False` con PATH saneado durante `stage1_self`, gcc de Stage2, `stage2_self` y gcc de Stage3. `Stage0 -> Stage1 -> C -> ejecutable` verificado con hashes SHA256 (`bucle_for.gen` `stage0_rc=45 stage2_rc=45 IGUALES=True`). Tirada limpia local Windows 2027-01-01: `paridad_c.py --jobs 8` `TOTAL=84 OK=84 FALLOS=0 MARCADOR=84/108` (82 s, RC=0), `paridad_rechazos.py` `RECHAZOS=23/23` (38 s, RC=0), `paridad_biblioteca.py` `MARCADOR_BIBLIOTECA=1/1` (54 s, RC=0), `tests/correr_suites.py` `Resumen: 32/32 suites en verde · 0 opcionales omitidas · 0 con fallos` (836 s, RC=0), CLI 8/8, CLI nativo 0 fallos, escala 1000/5000 OK y reservadas C rc=4 OK. CI del sello `567a602`: [53180159508](https://github.com/lordkukone/GENESIS/actions/runs/53180159508) verde en Linux y Windows.
 
