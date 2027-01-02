@@ -1,5 +1,9 @@
 # GENESIS
 
+<p align="center">
+  <img src="docs/assets/genesis_portada.jpeg" alt="Portada GENESIS" width="100%">
+</p>
+
 Lenguaje de programación self-hosting creado por Ramon Manzanera Rodriguez. Su compilador está escrito en GENESIS: Stage2 y Stage3 son idénticos y Python queda fuera del PATH en el bootstrap sellado. Stage0 en Python es solo el arranque histórico.
 
 Estado medido 2027-01-02 (base `fc407ce`): paridad 84/84, rechazos exactos 23/23, biblioteca 1/1 y CI verde Linux/Windows en la base. C de Stage2/Stage3 `sha256=efb22e58e7b41f64a9b1d71ca54246ecfc5224c4a1b97ad685f8c5ecf84a5415` (2.569.781 bytes); ejecutables Stage2/Stage3 `sha256=fe3ce9147120a9dd31a3fc18e4f327e9d4f480fcbf8fd9bdb9156a7dabe681fb` (498.272 bytes). Bootstrap local 2027-01-02: Stage1 -> Stage2 -> Stage3 idéntico, sin Python en PATH y con `cwd_stage1_igual=True` (el compilador nativo emite C desde `stage1/` y desde el directorio padre).
