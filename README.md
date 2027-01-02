@@ -1,15 +1,41 @@
 # GENESIS
 
-Lenguaje de programacion self-hosting creado por Ramon
-Manzanera Rodriguez. Su compilador esta escrito en GENESIS:
-Stage2 y Stage3 son identicos y Python queda fuera del PATH
-en el bootstrap sellado.
+Lenguaje de programación self-hosting creado por Ramon Manzanera Rodriguez. Su compilador está escrito en GENESIS: Stage2 y Stage3 son idénticos y Python queda fuera del PATH en el bootstrap sellado. Stage0 en Python es solo el arranque histórico.
 
-Estado medido 2027-01-01: paridad 84/84, rechazos exactos
-23/23, biblioteca 1/1, suites 32/32, CI verde Linux y Windows.
-C Stage2/Stage3 sha256 fb713db9318aab1581761754b1c6332737059f31d933b9783473d5c9a81ab18f. Etiqueta
-self-hosting-20270101-567a602. Stage0 en Python es solo el
-arranque historico.
+Estado medido 2027-01-01: paridad 84/84, rechazos exactos 23/23, biblioteca 1/1, suites 32/32 y CI verde Linux/Windows. C de Stage2/Stage3 `sha256=fb713db9318aab1581761754b1c6332737059f31d933b9783473d5c9a81ab18f` (2.562.559 bytes); ejecutables Stage2/Stage3 `sha256=4f6d0880f9c3ea1081989683c9f7a961dfe2ebd546b577d1f72eb8000da729de` (497.068 bytes). Etiqueta `self-hosting-20270101-567a602`.
+
+CI del sello: [run 53183798752](https://github.com/lordkukone/GENESIS/actions/runs/53183798752) verde en `ubuntu-latest` y `windows-latest` (incluye bootstrap Stage1 -> Stage2 -> Stage3 sin Python en PATH).
+
+GENESIS está en desarrollo. Solo se documenta como hecho lo que se ha ejecutado y medido en este estado. La auditoría técnica está en `AUDIT.md`, la arquitectura real en `ARCHITECTURE.md`, el plan priorizado en `ROADMAP.md` y el baseline en `BENCHMARKS_BASELINE.md`.
+
+## Backends y APIs en `.gen` (medido 2027-01-01 en este PC)
+
+Mediciones de esta sesión en Windows con RTX 5070 + RTX 5060 Ti (2 GPUs), ejecutando `python src/tools/gen_cli.py run --via <via> <programa.gen>` salvo donde se indica:
+
+| API / vía | Prueba y resultado medido | Estado |
+|---|---|---|
+| CUDA tensor (`gpu(tensor)`, `--via cuda` o `--via tensor`) | `gpu_tensor.gen`: wmma Tensor Cores 0.03 ms -> 9328 GFLOPS; clásico 0.20 ms -> 1375 GFLOPS; aceleración 6.8x; RC=0 | verde |
+| Tensor Cores / matmul | `tests/correr_matmul.py`: `Matmul GPU: 13 pruebas · 0 fallos`; doblebuffer 4.33 ms -> 31752 GFLOPS (67.7% de cuBLAS), regtile 7.63 ms -> 18021 GFLOPS (38.4%), cuBLAS 2.93 ms -> 46865 GFLOPS | verde |
+| OpenCL | `gpu_vec.gen`: `OpenCL mapa add N=16777216: 0.358 ms, 562.4 GB/s, correcto=1`; RC=0 | verde |
+| Vulkan compute | `gpu_vec.gen`: `Vulkan compute add N=16777216: 24.705 ms, 8.1 GB/s, correcto=1`; RC=0 | verde |
+| Vulkan ventana nativa | `tests/correr_graphics_vulkan.py`: `Vulkan grafico: 25 pruebas · 0 fallos`; RC=0 | verde |
+| DirectX 11 | `gpu_vec.gen`: `DirectX11 compute add N=16777216: 2.651 ms, 75.9 GB/s, correcto=1 (feature level 0xb000)`; RC=0 | verde |
+| DirectX 12 | `gpu_vec.gen`: `D3D12 compute add N=16777216: 11.512 ms, 17.5 GB/s, correcto=1`; RC=0 | verde |
+| WebGL2 | `gpu_vec.gen`: `WEBGL2 transform-feedback add N=16777216: ... correcto=1` en `WebGL 2.0 (OpenGL ES 3.0 Chromium)`; RC=0 | verde |
+| WebGL1 | `gpu_vec.gen`: `WEBGL1 render-add N=16777216: correcto=1` en `WebGL 1.0 (OpenGL ES 2.0 Chromium)`; RC=0 | verde |
+| multi-GPU | `gpu_vec.gen`: `MULTIGPU add N=16777216 en 2 GPUs: correcto=1` (GPU 0: 205 us ok=1; GPU 1: 306 us ok=1); RC=0 | verde |
+| IA y agentes | `tests/correr_ia.py`: `TOTAL=12 OK=12 FALLA=0` (reglas 15 aceptadas/4 rechazadas/12 aplicables, 10 aplicaciones y speedup 18 -> 3 instrucciones con `ret %a`); `tests/correr_agentes.py`: `Agentes e IA verificada: 115 pruebas · 0 fallos`; ambos RC=0 | verde |
+| PhysX CPU | `fisica_demo.gen` con `GENESIS_PHYSX_DIR=G:/descargas/PhysX`: `PhysX CPU (20 hilos): y0=10.00 -> y1=5.01 (cae OK)`; RC=0 | verde |
+| Ejemplos | `gen_cli.py check examples/*.gen`: 6/6 `OK` (`demo_completa`, `fibonacci`, `reparto`, `sangre_sph`, `tetris`, `zelda`); RC=0 | verde |
+| PhysX GPU (CUDA) | `--via physx` con fuente `physx_gpu` y `GENESIS_PHYSX_DIR=G:/descargas/PhysX`: `cudaContextManager=OK valid=1`; `PhysX GPU (CUDA): y0=10.00 -> y1=5.01 (cae OK)`; RC=0 | verde |
+| WebGPU | sin backend ni `--via` en `gen_cli.py`; sonda Chrome headless sin adaptador confirmado | pendiente |
+| OpenGL | sin backend ni `--via`; `glad`/`glfw` existen solo en el build RT no versionado | pendiente |
+| Metal | no disponible en Windows; sin backend | pendiente (no disponible en este PC) |
+| ROCm/HIP | `hipcc` no instalado; sin backend | pendiente (no disponible en este PC) |
+| ray tracing real | `rt { }` baja a host / `gpu_map rt`; no hay `--via` RT ni integración OptiX a `.gen`; el binario OptiX local no es fuente versionada | pendiente |
+| IA completa | bucle IA verificado 12/12 medido; falta prueba de IA completa de extremo a extremo con modelo real | pendiente |
+
+Las APIs no verdes no se presentan como terminadas. Las limitaciones del lenguaje y de la ventana nativa siguen en las secciones de abajo y en `docs/ESTADO_REAL.md`.
 
 ## Qué es hoy
 
@@ -56,9 +82,9 @@ fn main() -> i32 {
 
 ## Estado (lo medido)
 
-Medido el 2027-01-01 en Windows (árbol local, RTX 5070) y validado por CI Linux/Windows. Stage1 sellado en local: `paridad_c.py --jobs 8` -> `TOTAL=84 OK=84 FALLOS=0 MARCADOR=84/108`; `paridad_rechazos.py` -> `TOTAL=23 EXACTOS=23 DISTINTOS=0 ACEPTA=0 SIN_SALIDA=0 RECHAZOS=23/23`; `paridad_biblioteca.py` -> `lib.gen` Stage0 check rc=0, Stage1->C 570 bytes, objeto enlazado con consumidor `triple(14)=42`, `MARCADOR_BIBLIOTECA=1/1` (108/108 entradas del corpus cubiertas: 84 válidos + 23 rechazos + 1 biblioteca no ejecutable); `paridad_pipeline.py` -> `TOTAL=21 FALLOS=0 NEGATIVAS=12/12 RC=0`; `paridad_firmas.py` -> `FRS=181 esperadas=182` con `RC=0`; `tests/correr_cli_nativo.py` -> `CLI NATIVO: 0 fallos`; `tests/correr_reservadas_c.py` -> rc=4 OK; `tests/correr_escala.py` -> 1000 líneas 0.172 s / 32.7 MB (límite 6 s / 96 MB), 5000 líneas 1.062 s / 150.8 MB (límite 12 s / 256 MB). Memoria Stage1 antes/después (límite 1800 MB en antes): 100 líneas 12.97 MB/0.084 s -> 5.45 MB/0.025 s; 250 100.35/0.120 -> 11.25/0.036; 500 417.22/0.371 -> 17.72/0.057; 1000 1670.78/1.314 -> 30.41/0.120; 2000 tope 1800 MB/2.656 s -> 57.74/0.288; 5000 tope 1800 MB/12.591 s -> 146.70/1.053 (Stage0 5000: 6.0 s local; auditoría: 16.7 s). Buffers constructores explícitos `String` en `stage1/semantica.gen`, `stage1/gen_ir.gen` y `stage1/gen_c.gen`; palabras reservadas C renombradas al emitir en `stage1/gen_c.gen` y `src/compiler/gen_c.py`; bootstrap `Stage0 -> Stage1 -> C -> ejecutable` verificado con hashes SHA256 en `scripts/bootstrap_stage1.py` (`bucle_for.gen` rc=45 igual a Stage0); bootstrap `Stage1 -> Stage2 -> Stage3` PENDIENTE: Stage1 rechaza `stage1/compilador.gen:44:5 semantica[SEM007] acceso a campo o metodo de String no soportado`; Python fuera del PATH no verificado. Los detalles históricos de abajo conservan sus fechas de medición.
+Medido el 2027-01-01 en Windows (árbol local, RTX 5070) y validado por CI Linux/Windows. Stage1 sellado en local: `paridad_c.py --jobs 8` -> `TOTAL=84 OK=84 FALLOS=0 MARCADOR=84/108`; `paridad_rechazos.py` -> `TOTAL=23 EXACTOS=23 DISTINTOS=0 ACEPTA=0 SIN_SALIDA=0 RECHAZOS=23/23`; `paridad_biblioteca.py` -> `lib.gen` Stage0 check rc=0, Stage1->C 570 bytes, objeto enlazado con consumidor `triple(14)=42`, `MARCADOR_BIBLIOTECA=1/1` (108/108 entradas del corpus cubiertas: 84 válidos + 23 rechazos + 1 biblioteca no ejecutable); `paridad_pipeline.py` -> `TOTAL=21 FALLOS=0 NEGATIVAS=12/12 RC=0`; `paridad_firmas.py` -> `FRS=181 esperadas=182` con `RC=0`; `tests/correr_cli_nativo.py` -> `CLI NATIVO: 0 fallos`; `tests/correr_reservadas_c.py` -> rc=4 OK; `tests/correr_escala.py` -> 1000 líneas 0.172 s / 32.7 MB (límite 6 s / 96 MB), 5000 líneas 1.062 s / 150.8 MB (límite 12 s / 256 MB). Memoria Stage1 antes/después (límite 1800 MB en antes): 100 líneas 12.97 MB/0.084 s -> 5.45 MB/0.025 s; 250 100.35/0.120 -> 11.25/0.036; 500 417.22/0.371 -> 17.72/0.057; 1000 1670.78/1.314 -> 30.41/0.120; 2000 tope 1800 MB/2.656 s -> 57.74/0.288; 5000 tope 1800 MB/12.591 s -> 146.70/1.053 (Stage0 5000: 6.0 s local; auditoría: 16.7 s). Buffers constructores explícitos `String` en `stage1/semantica.gen`, `stage1/gen_ir.gen` y `stage1/gen_c.gen`; palabras reservadas C renombradas al emitir en `stage1/gen_c.gen` y `src/compiler/gen_c.py`; bootstrap `Stage0 -> Stage1 -> C -> ejecutable` verificado con hashes SHA256 en `scripts/bootstrap_stage1.py` (`bucle_for.gen` rc=45 igual a Stage0); bootstrap `Stage1 -> Stage2 -> Stage3` verificado en local Windows: `PYTHONDONTWRITEBYTECODE=1 python -u scripts/bootstrap_stage1.py` -> `BOOT_RC=0` en 5m29.9s; `stage1_self_rc=0`, `stage2_gcc_rc=0`, `stage2_self_rc=0`, `stage3_gcc_rc=0`; C de Stage2 y Stage3 idéntico `sha256=fb713db9318aab1581761754b1c6332737059f31d933b9783473d5c9a81ab18f` (2.562.559 bytes); ejecutables Stage2 y Stage3 idénticos `sha256=4f6d0880f9c3ea1081989683c9f7a961dfe2ebd546b577d1f72eb8000da729de` (497.068 bytes); `stage2_stage3_c_iguales=True` y `stage2_stage3_exe_iguales=True`. Python fuera del PATH comprobado: `sin_python_disponible=False` con PATH saneado (sin entradas de Python/Python312; `shutil.which('python')` y `python3` ausentes) durante `stage1_self`, gcc de Stage2, `stage2_self` y gcc de Stage3; el paso está en `.github/workflows/ci.yml`. Tirada limpia local Windows 2027-01-01: `paridad_c.py --jobs 8` -> `TOTAL=84 OK=84 FALLOS=0 MARCADOR=84/108` (82 s, RC=0); `paridad_rechazos.py` -> `TOTAL=23 EXACTOS=23 DISTINTOS=0 ACEPTA=0 SIN_SALIDA=0 RECHAZOS=23/23` (38 s, RC=0); `paridad_biblioteca.py` -> `TOTAL=1 OK=1 FALLOS=0 MARCADOR_BIBLIOTECA=1/1` (54 s, RC=0); `tests/correr_suites.py` -> `Resumen: 32/32 suites en verde · 0 opcionales omitidas · 0 con fallos` (836 s, RC=0); `tests/correr_cli.py` 8/8, `correr_cli_nativo.py` 0 fallos, `correr_escala.py` 1000/5000 OK y `correr_reservadas_c.py` rc=4 OK (todos RC=0). Los detalles históricos de abajo conservan sus fechas de medición.
 
-**Trazabilidad de cifras y CI (no mezclar commits):** `9b2d947` = 39/108 válidos + 23/23 rechazos; `dce4c4d` = 66/108 + 23/23; `45cc8f1` y `aa5d14c` = 84/108 + 23/23. Estado actual 2027-01-01 en rama de trabajo `buffy/orden-suprema-2027-01-01` (ver GitHub Actions del commit y el informe de cierre).
+**Trazabilidad de cifras y CI (no mezclar commits):** `9b2d947` = 39/108 válidos + 23/23 rechazos; `dce4c4d` = 66/108 + 23/23; `45cc8f1` y `aa5d14c` = 84/108 + 23/23. Estado actual 2027-01-01 en `master`: bootstrap GENESIS se compila a sí mismo con commits `2f957a3` (bootstrap Stage2/Stage3 + foco Vulkan) y `567a602` (shim POSIX sin Python); CI [53180159508](https://github.com/lordkukone/GENESIS/actions/runs/53180159508) verde en Linux (10m53s) y Windows (28m03s), con el paso de bootstrap sin Python en ambos jobs y `tests/correr_suites.py` 32/32. Copyright 2026-2027 Ramon Manzanera Rodriguez; licencia Apache-2.0 (`LICENSE`).
 
 Criterio de conteo: en `tests/` hay 33 scripts `correr_*.py`: el runner `correr_suites.py` y 32 suites. Las 32 suites están en la lista `SUITES`: 28 suites de CPU/CI y 4 independientes:
 
@@ -230,8 +256,7 @@ Sigue pendiente:
 GENESIS no sustituye hoy a Rust ni a C, y hay que decirlo claro:
 
 - El borrow checker aún no es completo.
-- El compilador está escrito en Python y no se auto-compila.
-- El ecosistema es cero.
+- El compilador self-hosting existe (Stage2/Stage3 idénticos), pero el arranque histórico y las herramientas de desarrollo siguen en Python; el ecosistema y la biblioteca estándar amplia siguen pendientes.
 - 108 programas de prueba no son los millones de líneas que un lenguaje real aguanta.
 
 La comparación justa es otra: Rust tiene décadas de trabajo y GENESIS tiene ideas que Rust no trae en el core, como efectos, GPU y verificación propia. GENESIS va un día a la vez. Cada suite que suma lo acerca un poco más, y eso hay que darlo a conocer sin vender humo.
@@ -262,10 +287,11 @@ benchmarks        bench_compilador.py (compilación) · bench_ejecucion.py (ejec
 
 ## Requisitos
 
-- Python 3.10+ para el compilador (sin dependencias externas).
+- Stage1+ no necesita Python; para el bootstrap histórico Stage0 y las herramientas de desarrollo se usa Python 3.10+ sin dependencias externas.
 - GCC o Clang para el código nativo.
-- NVIDIA CUDA Toolkit para los prototipos GPU (opcional).
-- OptiX SDK para el prototipo RT (opcional).
+- NVIDIA CUDA Toolkit, Vulkan SDK, DirectX/Visual Studio en Windows y Chrome headless para los backends GPU/WebGL ya medidos (opcionales según la vía).
+- PhysX SDK y MSVC para `--via physx` (opcional; `GENESIS_PHYSX_DIR` y `GENESIS_VCVARS`).
+- OptiX SDK para el prototipo RT (opcional; todavía no está enlazado a `.gen`).
 
 ## Uso
 

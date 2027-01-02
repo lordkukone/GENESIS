@@ -1200,10 +1200,14 @@ fn lee_uno(s: &String, n: i32, pos: i32, txt: &mut Vec<str>, hij: &mut Vec<i32>,
     if c == "@" && i + 1 < n && s.char_at(i + 1) == "{" {
         mut j = i + 2;
         mut prof = 1;
+        mut en_str = false;
         while j < n && prof > 0 {
             let ch = s.char_at(j);
-            if ch == "{" { prof = prof + 1; }
-            else if ch == "}" { prof = prof - 1; }
+            if ch == ch_com() { en_str = !en_str; }
+            else if !en_str {
+                if ch == "{" { prof = prof + 1; }
+                else if ch == "}" { prof = prof - 1; }
+            }
             j = j + 1;
         }
         let mut kk: String = String::nuevo();
@@ -2016,6 +2020,24 @@ fn sem_es_generica(t: str) -> bool {
     return p > 0 && t.ends_with(">");
 }
 
+fn sem_es_ref(t: str) -> bool {
+    if t.len() == 0 { return false; }
+    return t.char_at(0) == "&";
+}
+
+fn sem_quita_ref(t: str) -> str {
+    if t.starts_with("&mut ") { return sem_trozo(t, 5, t.len()); }
+    if t.starts_with("&") { return sem_trozo(t, 1, t.len()); }
+    return t;
+}
+
+fn sem_vec_suf(elem: str) -> str {
+    let t = sem_tipo_ir_ast(elem);
+    if t == "str" { return "str"; }
+    if t == "f64" || t == "f32" { return "f64"; }
+    return "i32";
+}
+
 fn sem_base_generica(t: str) -> str {
     if !sem_es_generica(t) { return t; }
     let p = t.index_of("<");
@@ -2141,6 +2163,9 @@ fn sem_sust_largos_idx(t: str, largos: &mut Vec<i32>) -> str {
 
 fn sem_compatible(esperado: str, real: str) -> bool {
     if esperado == real { return true; }
+    if sem_es_ref(esperado) || sem_es_ref(real) {
+        return sem_compatible(sem_quita_ref(esperado), sem_quita_ref(real));
+    }
     if sem_es_tipo_array(esperado) && sem_es_tipo_array(real) {
         if !sem_compatible(sem_array_elem(esperado), sem_array_elem(real)) { return false; }
         let ne = sem_array_len(esperado);
@@ -3120,7 +3145,7 @@ fn sem_st_busca(c: &mut SemCtx, nombre: str) -> i32 {
 }
 
 fn sem_campo_tipo(c: &mut SemCtx, tipo: str, campo: str) -> str {
-    let si = sem_st_busca(c, tipo);
+    let si = sem_st_busca(c, sem_quita_ref(tipo));
     if si < 0 { return ""; }
     let nodo = c.st_nodo[si];
     let nh = sem_nhijos(c, nodo);
@@ -3140,10 +3165,11 @@ fn sem_st_base_busca(c: &mut SemCtx, tipo: str) -> i32 {
 }
 
 fn sem_campo_tipo_ef(c: &mut SemCtx, tipo: str, campo: str) -> str {
-    let base = sem_base_generica(tipo);
+    let tb = sem_quita_ref(tipo);
+    let base = sem_base_generica(tb);
     let raw = sem_campo_tipo(c, base, campo);
     if raw == "" { return ""; }
-    if base == tipo { return raw; }
+    if base == tb { return raw; }
     let si = sem_st_busca(c, base);
     if si < 0 { return raw; }
     let gens = sem_genericos_lista(c.st_gen[si]);
@@ -3281,6 +3307,7 @@ fn sem_declara(c: &mut SemCtx, nombre: str, tipo: str, mutab: bool, nodo: i32) {
     c.v_nom.push(nombre); c.v_tip.push(tipo);
     let mut m = 0;
     if mutab { m = 1; }
+    if tipo.starts_with("&mut ") { m = 1; }
     c.v_mut.push(m); c.v_niv.push(c.prof);
     c.o_nom.push(nombre); c.o_tip.push(tipo); c.o_mut.push(m);
 }
@@ -4343,7 +4370,7 @@ fn sem_tipo_expr_ret(c: &mut SemCtx, e: i32, pn: &Vec<str>, pt: &Vec<str>, tpl: 
     }
     if k == "index" {
         let hb = sem_hijo(c, e, 1);
-        let tb = sem_tipo_expr_ret(c, hb, pn, pt, "");
+        let tb = sem_quita_ref(sem_tipo_expr_ret(c, hb, pn, pt, ""));
         if sem_es_tipo_array(tb) { return sem_array_elem(tb); }
         return "";
     }
@@ -5364,13 +5391,42 @@ fn sem_builtin_metodo(c: &mut SemCtx, calln: i32, tb: str, mnom: str) -> str {
     let base = sem_base_generica(tb);
     let nargs = sem_nhijos(c, calln) - 2;
     if tb == "String" || tb == "str" {
-        if mnom == "len" || mnom == "trim" {
+        if mnom == "len" || mnom == "trim" || mnom == "to_str" {
             if nargs != 0 {
                 sem_falla_n(c, calln, "SEM007", tb + "." + mnom + " espera 0 argumentos, le das " + entero_a_texto(nargs));
                 return "__ERR__";
             }
             if mnom == "len" { return "i32"; }
             return "str";
+        }
+        if mnom == "push" {
+            if nargs != 1 {
+                sem_falla_n(c, calln, "SEM007", tb + ".push espera 1 argumento, le das " + entero_a_texto(nargs));
+                return "__ERR__";
+            }
+            let h = sem_hijo(c, calln, 2);
+            let ta = sem_expr(c, h);
+            if c.fallo { return "__ERR__"; }
+            if ta != "i32" {
+                sem_falla_n(c, calln, "SEM007", tb + ".push esperaba i32, das " + ta);
+                return "__ERR__";
+            }
+            return "void";
+        }
+        if mnom == "starts_with" || mnom == "ends_with" || mnom == "contains" || mnom == "index_of" {
+            if nargs != 1 {
+                sem_falla_n(c, calln, "SEM007", tb + "." + mnom + " espera 1 argumento, le das " + entero_a_texto(nargs));
+                return "__ERR__";
+            }
+            let h = sem_hijo(c, calln, 2);
+            let ta = sem_expr(c, h);
+            if c.fallo { return "__ERR__"; }
+            if ta != "str" {
+                sem_falla_n(c, calln, "SEM007", tb + "." + mnom + " esperaba str, das " + ta);
+                return "__ERR__";
+            }
+            if mnom == "index_of" { return "i32"; }
+            return "bool";
         }
         if mnom == "char_at" || mnom == "split" || mnom == "push_str" {
             if nargs != 1 {
@@ -5440,6 +5496,48 @@ fn sem_builtin_metodo(c: &mut SemCtx, calln: i32, tb: str, mnom: str) -> str {
                 return "__ERR__";
             }
             return "void";
+        }
+        if mnom == "pop" {
+            if nargs != 0 {
+                sem_falla_n(c, calln, "SEM007", tb + ".pop espera 0 argumentos, le das " + entero_a_texto(nargs));
+                return "__ERR__";
+            }
+            return elem;
+        }
+        if mnom == "set" {
+            if nargs != 2 {
+                sem_falla_n(c, calln, "SEM007", tb + ".set espera 2 argumentos, le das " + entero_a_texto(nargs));
+                return "__ERR__";
+            }
+            let h1 = sem_hijo(c, calln, 2);
+            let t1 = sem_expr(c, h1);
+            if c.fallo { return "__ERR__"; }
+            if t1 != "i32" {
+                sem_falla_n(c, calln, "SEM007", tb + ".set esperaba i32 como indice, das " + t1);
+                return "__ERR__";
+            }
+            let h2 = sem_hijo(c, calln, 3);
+            let t2 = sem_expr_esp(c, h2, elem);
+            if c.fallo { return "__ERR__"; }
+            if !sem_compatible(elem, t2) {
+                sem_falla_n(c, calln, "SEM007", tb + ".set esperaba " + elem + ", das " + t2);
+                return "__ERR__";
+            }
+            return "void";
+        }
+        if mnom == "remove" {
+            if nargs != 1 {
+                sem_falla_n(c, calln, "SEM007", tb + ".remove espera 1 argumento, le das " + entero_a_texto(nargs));
+                return "__ERR__";
+            }
+            let h = sem_hijo(c, calln, 2);
+            let ta = sem_expr(c, h);
+            if c.fallo { return "__ERR__"; }
+            if ta != "i32" {
+                sem_falla_n(c, calln, "SEM007", tb + ".remove esperaba i32, das " + ta);
+                return "__ERR__";
+            }
+            return elem;
         }
     }
     if base == "Atomico" {
@@ -5540,8 +5638,9 @@ fn sem_llamada_fn_valor(c: &mut SemCtx, n: i32, ft: str, esp: str) -> str {
 fn sem_llamada_metodo(c: &mut SemCtx, calln: i32, callee: i32, esp: str) -> str {
     let base = sem_hijo(c, callee, 1);
     let mnom = sem_atom_h(c, callee, 2);
-    let tb = sem_expr(c, base);
+    let mut tb = sem_expr(c, base);
     if c.fallo { return ""; }
+    tb = sem_quita_ref(tb);
     let bm = sem_builtin_metodo(c, calln, tb, mnom);
     if bm == "__ERR__" { return ""; }
     if bm != "__NO__" { return bm; }
@@ -6135,7 +6234,8 @@ fn sem_call_expr(c: &mut SemCtx, n: i32, esp: str) -> str {
             let mnom = sem_atom_h(c, callee, 2);
             let tb = sem_expr(c, base);
             if c.fallo { return ""; }
-            if sem_st_busca(c, sem_base_generica(tb)) >= 0 {
+            let tbs = sem_quita_ref(tb);
+            if sem_st_busca(c, sem_base_generica(tbs)) >= 0 {
                 let ft = sem_campo_tipo_ef(c, tb, mnom);
                 if ft != "" && sem_es_tipo_fn(ft) {
                     return sem_llamada_fn_valor(c, n, ft, esp);
@@ -6157,6 +6257,22 @@ fn sem_call_expr(c: &mut SemCtx, n: i32, esp: str) -> str {
             ai0 = ai0 + 1;
         }
         return "void";
+    }
+    if nombre == "leer_fichero" || nombre == "__rt_fs_leer" || nombre == "__rt_fs_existe" {
+        let nargs2 = sem_nhijos(c, n) - 2;
+        if nargs2 != 1 {
+            sem_falla_n(c, n, "SEM007", nombre + " espera 1 argumento, le das " + entero_a_texto(nargs2));
+            return "";
+        }
+        let harg2 = sem_hijo(c, n, 2);
+        let targ2 = sem_expr(c, harg2);
+        if c.fallo { return ""; }
+        if targ2 != "str" {
+            sem_falla_n(c, n, "SEM007", nombre + " esperaba str, das " + targ2);
+            return "";
+        }
+        if nombre == "__rt_fs_existe" { return "bool"; }
+        return "str";
     }
     if nombre == "argv" || nombre == "argv_str" || nombre == "to_str" || nombre == "len" || nombre == "ord" {
         let nargs1 = sem_nhijos(c, n) - 2;
@@ -6410,6 +6526,19 @@ fn sem_expr_calc(c: &mut SemCtx, n: i32) -> str {
     }
     let k = sem_kind(c, n);
     let nh_e = sem_nhijos(c, n);
+    if k == "ref" {
+        let h1r = sem_hijo(c, n, 1);
+        let mut mutab = false;
+        let mut hbr = h1r;
+        if h1r >= 0 && !sem_es_nodo(c, h1r) && c.txt[h1r] == "mut" {
+            mutab = true;
+            hbr = sem_hijo(c, n, 2);
+        }
+        let tbr = sem_expr(c, hbr);
+        if c.fallo { return ""; }
+        if mutab { return "&mut " + tbr; }
+        return "&" + tbr;
+    }
     if nh_e == 2 && (k == "-" || k == "!" || k == "~") {
         let h1 = sem_hijo(c, n, 1);
         let t1 = sem_expr(c, h1);
@@ -6563,8 +6692,9 @@ fn sem_expr_calc(c: &mut SemCtx, n: i32) -> str {
     }
     if k == "index" {
         let hb = sem_hijo(c, n, 1);
-        let tb = sem_expr(c, hb);
+        let mut tb = sem_expr(c, hb);
         if c.fallo { return ""; }
+        tb = sem_quita_ref(tb);
         let hi = sem_hijo(c, n, 2);
         let ti = sem_expr(c, hi);
         if c.fallo { return ""; }
@@ -6594,9 +6724,10 @@ fn sem_expr_calc(c: &mut SemCtx, n: i32) -> str {
         let hb = sem_hijo(c, n, 1);
         let tb = sem_expr(c, hb);
         if c.fallo { return ""; }
+        let tbs = sem_quita_ref(tb);
         let campo = sem_atom_h(c, n, 2);
-        if sem_es_tipo_tupla(tb) {
-            let elems = sem_tupla_elems(tb);
+        if sem_es_tipo_tupla(tbs) {
+            let elems = sem_tupla_elems(tbs);
             let mut idx = -1;
             if campo.len() >= 2 && campo.char_at(0) == "_" {
                 let mut ok = true;
@@ -6614,13 +6745,13 @@ fn sem_expr_calc(c: &mut SemCtx, n: i32) -> str {
             sem_falla_n(c, n, "SEM007", tb + " no tiene el campo " + campo);
             return "";
         }
-        let gfi = sem_metodo_busca(c, tb, campo);
+        let gfi = sem_metodo_busca(c, tbs, campo);
         if gfi >= 0 && c.fn_gen[gfi] != "" {
-            sem_falla_n(c, n, "SEM007", "metodo generico como valor no soportado: " + tb + "." + campo);
+            sem_falla_n(c, n, "SEM007", "metodo generico como valor no soportado: " + tbs + "." + campo);
             return "";
         }
-        if sem_st_busca(c, sem_base_generica(tb)) >= 0 {
-            let ft = sem_campo_tipo_ef(c, tb, campo);
+        if sem_st_busca(c, sem_base_generica(tbs)) >= 0 {
+            let ft = sem_campo_tipo_ef(c, tbs, campo);
             if ft == "" {
                 sem_falla_n(c, n, "SEM007", tb + " no tiene el campo " + campo);
                 return "";
@@ -8192,6 +8323,14 @@ fn sem_ast_op(k: str) -> str {
 }
 
 fn sem_tipo_ir_ast(t: str) -> str {
+    if sem_es_ref(t) {
+        let u = sem_quita_ref(t);
+        let ub = sem_base_generica(u);
+        if u == "String" || u == "str" || ub == "Vec" || ub == "Atomico" || ub == "Canal" {
+            return sem_tipo_ir_ast(u);
+        }
+        return "ptr__" + sem_tipo_ir_ast(u);
+    }
     if t == "String" { return "str"; }
     if sem_es_tipo_array(t) {
         let elem = sem_tipo_ir_ast(sem_array_elem(t));
@@ -8527,7 +8666,7 @@ fn sem_ast_expr_s(c: &mut SemCtx, n: i32) -> str {
         if t == "true" { return "AST|BOOL|1|bool\n"; }
         if t == "false" { return "AST|BOOL|0|bool\n"; }
         if t.len() > 0 && t.char_at(0) == ch_com() {
-            return "AST|STR|" + t + "|str\n";
+            return "AST|STR|" + sem_escapa_pipe(t) + "|str\n";
         }
         if t.len() > 0 && es_digito(t.char_at(0)) {
             let mut nt = "i32";
@@ -8548,7 +8687,7 @@ fn sem_ast_expr_s(c: &mut SemCtx, n: i32) -> str {
                     return "AST|BOOL|" + entero_a_texto(c.co_bval[ci]) + "|bool\n";
                 }
                 if c.co_tip[ci] == "str" {
-                    return "AST|STR|" + c.co_sval[ci] + "|str\n";
+                    return "AST|STR|" + sem_escapa_pipe(c.co_sval[ci]) + "|str\n";
                 }
             }
         }
@@ -8599,7 +8738,7 @@ fn sem_ast_expr_s(c: &mut SemCtx, n: i32) -> str {
             if eb0 == "Vec" {
                 let mut sufv = "i32";
                 let targs0 = sem_tipo_args_de(rawt);
-                if targs0.len() > 0 && sem_tipo_ir_ast(targs0[0]) == "str" { sufv = "str"; }
+                if targs0.len() > 0 { sufv = sem_vec_suf(targs0[0]); }
                 return "AST|CALL|__rt_vec_new_" + sufv + "|" + tipo + "|0\n";
             }
             if eb0 == "Atomico" {
@@ -8695,23 +8834,34 @@ fn sem_ast_expr_s(c: &mut SemCtx, n: i32) -> str {
         if sem_es_nodo(c, callee) && sem_kind(c, callee) == "campo" {
             let base = sem_hijo(c, callee, 1);
             let mnom = sem_atom_h(c, callee, 2);
-            let tb_sem = sem_tipo_nodo(c, base);
+            let tb_sem = sem_quita_ref(sem_tipo_nodo(c, base));
             let tb = sem_tipo_ir_ast(tb_sem);
             let mut nombre = tb + "_" + mnom;
             let eb_m = sem_base_generica(tb_sem);
             if tb_sem == "String" || tb_sem == "str" {
+                if mnom == "to_str" { return sem_ast_expr_s(c, base); }
                 if mnom == "len" { nombre = "__rt_str_len"; }
                 else if mnom == "char_at" { nombre = "__rt_str_char_at"; }
                 else if mnom == "substr" { nombre = "__rt_str_substr"; }
                 else if mnom == "trim" { nombre = "__rt_str_trim"; }
                 else if mnom == "split" { nombre = "__rt_str_split"; }
+                else if mnom == "starts_with" { nombre = "__rt_str_empieza"; }
+                else if mnom == "ends_with" { nombre = "__rt_str_termina"; }
+                else if mnom == "contains" { nombre = "__rt_str_contiene"; }
+                else if mnom == "index_of" { nombre = "__rt_str_indice"; }
             } else if eb_m == "Vec" {
                 if mnom == "len" { nombre = "__rt_vec_len"; }
                 if mnom == "push" {
                     let mut sufv = "i32";
                     let va_m = sem_tipo_args_de(tb_sem);
-                    if va_m.len() > 0 && sem_tipo_ir_ast(va_m[0]) == "str" { sufv = "str"; }
+                    if va_m.len() > 0 { sufv = sem_vec_suf(va_m[0]); }
                     nombre = "__rt_vec_push_" + sufv;
+                }
+                if mnom == "get" || mnom == "set" || mnom == "pop" || mnom == "remove" {
+                    let mut sufv = "i32";
+                    let va_m = sem_tipo_args_de(tb_sem);
+                    if va_m.len() > 0 { sufv = sem_vec_suf(va_m[0]); }
+                    nombre = "__rt_vec_" + mnom + "_" + sufv;
                 }
             } else if eb_m == "Atomico" {
                 if mnom == "sumar" { nombre = "__rt_atomico_add"; }
@@ -8734,6 +8884,7 @@ fn sem_ast_expr_s(c: &mut SemCtx, n: i32) -> str {
             return out;
         }
         let mut nombre = sem_atom(c, callee);
+        if nombre == "leer_fichero" { nombre = "__rt_fs_leer"; }
         if espn != "" { nombre = espn; }
         let nargs = nh - 2;
         let mut out = "AST|CALL|" + nombre + "|" + tp + "|" + entero_a_texto(nargs) + "\n";
@@ -8749,8 +8900,28 @@ fn sem_ast_expr_s(c: &mut SemCtx, n: i32) -> str {
     if k == "campo" {
         let hb = sem_hijo(c, n, 1);
         let campo = sem_atom_h(c, n, 2);
+        let tbb = sem_tipo_nodo(c, hb);
+        let tbu = sem_quita_ref(tbb);
+        let ebb = sem_base_generica(tbu);
+        let esptr = sem_es_ref(tbb) && tbu != "String" && tbu != "str" && ebb != "Vec" && ebb != "Atomico" && ebb != "Canal";
         let sb = sem_ast_expr_s(c, hb);
+        if esptr { return "AST|GETFIELDPTR|" + campo + "|" + tp + "\n" + sb; }
         return "AST|GETFIELD|" + campo + "|" + tp + "\n" + sb;
+    }
+    if k == "ref" {
+        let h1r = sem_hijo(c, n, 1);
+        let mut hbr = h1r;
+        if h1r >= 0 && !sem_es_nodo(c, h1r) && c.txt[h1r] == "mut" {
+            hbr = sem_hijo(c, n, 2);
+        }
+        let tbr = sem_tipo_nodo(c, hbr);
+        let ubr = sem_quita_ref(tbr);
+        let ebr = sem_base_generica(ubr);
+        if ubr == "String" || ubr == "str" || ebr == "Vec" || ebr == "Atomico" || ebr == "Canal" {
+            return sem_ast_expr_s(c, hbr);
+        }
+        let tptr = "ptr__" + sem_ast_tipo_actual(c, ubr);
+        return "AST|ADDR|" + tptr + "\n" + sem_ast_expr_s(c, hbr);
     }
     if k == "tuplelit" {
         let t0 = sem_tipo_nodo(c, n);
@@ -8805,11 +8976,11 @@ fn sem_ast_expr_s(c: &mut SemCtx, n: i32) -> str {
     if k == "index" {
         let hb = sem_hijo(c, n, 1);
         let hi = sem_hijo(c, n, 2);
-        let tb_i = sem_tipo_nodo(c, hb);
+        let tb_i = sem_quita_ref(sem_tipo_nodo(c, hb));
         if sem_es_generica(tb_i) && sem_base_generica(tb_i) == "Vec" {
             let mut sufv = "i32";
             let va_i = sem_tipo_args_de(tb_i);
-            if va_i.len() > 0 && sem_tipo_ir_ast(va_i[0]) == "str" { sufv = "str"; }
+            if va_i.len() > 0 { sufv = sem_vec_suf(va_i[0]); }
             let sb_i = sem_ast_expr_s(c, hb);
             let si_i = sem_ast_expr_s(c, hi);
             return "AST|CALL|__rt_vec_get_" + sufv + "|" + tp + "|2\n" + sb_i + si_i;
@@ -8896,6 +9067,20 @@ fn sem_ruta_campo(c: &mut SemCtx, n: i32) -> str {
     return "";
 }
 
+fn sem_escapa_pipe(t: str) -> str {
+    if t.index_of("|") < 0 && t.index_of("~") < 0 { return t; }
+    let mut z: String = String::nuevo();
+    let mut i = 0;
+    while i < t.len() {
+        let ch = t.char_at(i);
+        if ch == "|" { z.push_str("~P~"); }
+        else if ch == "~" { z.push_str("~~"); }
+        else { z.push_str(ch); }
+        i = i + 1;
+    }
+    return z.to_str();
+}
+
 fn sem_ast_stmt_s(c: &mut SemCtx, s: i32) -> str {
     if s < 0 || !sem_es_nodo(c, s) { return ""; }
     let k = sem_kind(c, s);
@@ -8940,13 +9125,26 @@ fn sem_ast_stmt_s(c: &mut SemCtx, s: i32) -> str {
         }
         if sem_es_nodo(c, tgt) && sem_kind(c, tgt) == "index" {
             let base = sem_hijo(c, tgt, 1);
-            if base >= 0 && !sem_es_nodo(c, base) {
-                let bnom = sem_atom(c, base);
-                let hix = sem_hijo(c, tgt, 2);
-                let et = sem_tipo_ir_ast(sem_tipo_nodo(c, tgt));
-                let six = sem_ast_expr_s(c, hix);
-                let sv = sem_ast_expr_s(c, v);
-                return "AST|SETINDEX|" + bnom + "|" + op + "|" + et + "\n" + six + sv;
+            if base >= 0 {
+                let tb_b = sem_quita_ref(sem_tipo_nodo(c, base));
+                if sem_es_generica(tb_b) && sem_base_generica(tb_b) == "Vec" {
+                    let mut sufv2 = "i32";
+                    let va_b = sem_tipo_args_de(tb_b);
+                    if va_b.len() > 0 { sufv2 = sem_vec_suf(va_b[0]); }
+                    let sb_b = sem_ast_expr_s(c, base);
+                    let hix2 = sem_hijo(c, tgt, 2);
+                    let six2 = sem_ast_expr_s(c, hix2);
+                    let sv2 = sem_ast_expr_s(c, v);
+                    return "AST|EXPRSTMT|void\nAST|CALL|__rt_vec_set_" + sufv2 + "|void|3\n" + sb_b + six2 + sv2;
+                }
+                if !sem_es_nodo(c, base) {
+                    let bnom = sem_atom(c, base);
+                    let hix = sem_hijo(c, tgt, 2);
+                    let et = sem_tipo_ir_ast(sem_tipo_nodo(c, tgt));
+                    let six = sem_ast_expr_s(c, hix);
+                    let sv = sem_ast_expr_s(c, v);
+                    return "AST|SETINDEX|" + bnom + "|" + op + "|" + et + "\n" + six + sv;
+                }
             }
         }
         let tp = sem_tipo_nodo(c, v);
@@ -8964,7 +9162,12 @@ fn sem_ast_stmt_s(c: &mut SemCtx, s: i32) -> str {
             let base = sem_hijo(c, tgt, 1);
             let bnom = sem_ruta_campo(c, base);
             let campo = sem_atom_h(c, tgt, 2);
+            let tbb = sem_tipo_nodo(c, base);
+            let tbu = sem_quita_ref(tbb);
+            let ebb = sem_base_generica(tbu);
+            let esptr = sem_es_ref(tbb) && tbu != "String" && tbu != "str" && ebb != "Vec" && ebb != "Atomico" && ebb != "Canal";
             let sv = sem_ast_expr_s(c, v);
+            if esptr { return "AST|SETFIELDPTR|" + bnom + "|" + campo + "|" + op + "|" + tp + "\n" + sv; }
             return "AST|SETFIELD|" + bnom + "|" + campo + "|" + op + "|" + tp + "\n" + sv;
         }
         let nombre = sem_atom(c, tgt);
@@ -9078,7 +9281,16 @@ fn sem_ast_stmt_s(c: &mut SemCtx, s: i32) -> str {
                     let bnom = sem_atom(c, base_s);
                     let argn = sem_hijo(c, h, 2);
                     let sarg = sem_ast_expr_s(c, argn);
-                    return "AST|ASSIGN|" + bnom + "|=|str\nAST|CALL|__rt_str_concat|str|2\nAST|ID|" + bnom + "|str\n" + sarg;
+                    return "AST|ASSIGN|" + bnom + "|=|str\nAST|CALL|__rt_str_append|str|2\nAST|ID|" + bnom + "|str\n" + sarg;
+                }
+                if m_s == "push" && base_s >= 0 && !sem_es_nodo(c, base_s) {
+                    let btp = sem_tipo_nodo(c, base_s);
+                    if btp == "String" || btp == "str" {
+                        let bnom = sem_atom(c, base_s);
+                        let argn = sem_hijo(c, h, 2);
+                        let sarg = sem_ast_expr_s(c, argn);
+                        return "AST|ASSIGN|" + bnom + "|=|str\nAST|CALL|__rt_str_push_code|str|2\nAST|ID|" + bnom + "|str\n" + sarg;
+                    }
                 }
             }
         }

@@ -3,9 +3,15 @@
 Fecha: 23/12/2026 · Rama: `feat/genesis-arquitectura-10`.
 Estado: **backend gráfico real implementado, probado y medido** con ventana Win32 y
 swapchain Vulkan. No es un motor de renderizado ni está integrado en el lenguaje.
-Actualización 01/01/2027: `tests/correr_graphics_vulkan.py` pasa 24/24; la prueba
-de entrada sintética pierde el foco con una ventana ajena y verifica 0 teclas
-entregadas a esa ventana (`input_foreign_keys=0`).
+Actualización 01/01/2027: `tests/correr_graphics_vulkan.py` pasa 24/24–25/25 (las
+comprobaciones condicionales dependen de capacidades del driver) con 0 fallos; la
+prueba de entrada sintética pierde el foco con una ventana ajena y verifica 0
+tecleas entregadas a esa ventana (`input_foreign_keys=0`). El traspaso de foco
+adjunta los hilos de entrada implicados y usa `SwitchToThisWindow` como respaldo
+para que el foco no dependa de que otro proceso lo ceda en ese instante. Antes
+del arreglo, una ejecución de la suite completa dio 23/25 con 2 fallos
+(`perdido=False enviados=0`, `entregados=0`); después, 3 ejecuciones directas
+dieron 0 fallos y la suite completa quedó en 32/32.
 
 ## 1. Qué se ha implementado
 

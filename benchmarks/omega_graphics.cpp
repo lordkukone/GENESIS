@@ -96,14 +96,35 @@ struct VentanaAjena {
 
     bool enfocar(int timeout_ms = 500) {
         if (!hwnd) return false;
+        typedef void (WINAPI *FnSwitch)(HWND, BOOL);
+        HMODULE user32 = GetModuleHandleW(L"user32.dll");
+        FnSwitch switch_to = user32
+            ? reinterpret_cast<FnSwitch>(reinterpret_cast<void*>(GetProcAddress(user32, "SwitchToThisWindow")))
+            : nullptr;
+        HWND fg = GetForegroundWindow();
+        DWORD fg_tid = fg ? GetWindowThreadProcessId(fg, nullptr) : 0;
+        DWORD cur_tid = GetCurrentThreadId();
+        bool adjunto = fg_tid && fg_tid != cur_tid &&
+                       AttachThreadInput(cur_tid, fg_tid, TRUE);
         ShowWindow(hwnd, SW_SHOW);
+        BringWindowToTop(hwnd);
         SetForegroundWindow(hwnd);
         SetFocus(hwnd);
+        if (GetForegroundWindow() != hwnd && switch_to) {
+            switch_to(hwnd, TRUE);
+            SetFocus(hwnd);
+        }
         const uint64_t limit = GetTickCount64() + (uint64_t)(timeout_ms > 0 ? timeout_ms : 0);
         for (;;) {
             bombear();
-            if (GetForegroundWindow() == hwnd && GetFocus() == hwnd) return true;
-            if (GetTickCount64() >= limit) return false;
+            if (GetForegroundWindow() == hwnd && GetFocus() == hwnd) {
+                if (adjunto) AttachThreadInput(cur_tid, fg_tid, FALSE);
+                return true;
+            }
+            if (GetTickCount64() >= limit) {
+                if (adjunto) AttachThreadInput(cur_tid, fg_tid, FALSE);
+                return false;
+            }
             Sleep(1);
         }
     }
@@ -279,6 +300,8 @@ int main(int argc, char** argv) {
         // La inyeccion de prueba se entrega directamente a la ventana propia
         // (PostMessage); no depende de que el entorno le de foco al proceso.
         backend.enable_input_test_mode();
+    } else if (pedir_perdida_foco && !backend.wait_for_input_focus(1500)) {
+        std::fprintf(stderr, "aviso: ventana sin foco antes de medir entrada\n");
     }
     VentanaAjena ajena;
     bool foco_perdido = false;

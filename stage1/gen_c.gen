@@ -94,6 +94,11 @@ fn gc_id(s: str) -> str {
 }
 
 fn gc_var(s: str) -> str { return gc_id(gc_sin_pct(s)); }
+fn gc_quita_ptr(t: str) -> str {
+    if t.starts_with("ptr__") { return gc_trozo(t, 5, t.len()); }
+    return t;
+}
+
 fn gc_tipo(t: str, st_n: &Vec<str>) -> str {
     if t == "bool" { return "bool"; }
     if t == "void" { return "void"; }
@@ -586,13 +591,25 @@ fn gc_c_de_ir(ir: str) -> str {
                     let val = gc_var(gc_recorta(ps[1]));
                     out.push_str("    " + slot + " = " + val + ";\n");
                 }
+            } else if l.starts_with("refsetfield ") {
+                let ps = l.split(", ");
+                if ps.len() >= 3 {
+                    let base = gc_id(gc_sin_pct(gc_recorta(gc_trozo(ps[0], 12, ps[0].len()))));
+                    let campo = gc_id(gc_recorta(ps[1]));
+                    let val = gc_var(gc_recorta(ps[2]));
+                    out.push_str("    " + base + "->" + campo + " = " + val + ";\n");
+                }
             } else if l.starts_with("setfield ") {
                 let ps = l.split(", ");
                 if ps.len() >= 3 {
-                    let base = gc_id(gc_sin_pct(gc_recorta(gc_trozo(ps[0], 9, ps[0].len()))));
+                    let base_raw = gc_sin_pct(gc_recorta(gc_trozo(ps[0], 9, ps[0].len())));
+                    let base = gc_id(base_raw);
                     let campo = gc_id(gc_recorta(ps[1]));
                     let val = gc_var(gc_recorta(ps[2]));
-                    out.push_str("    " + base + "." + campo + " = " + val + ";\n");
+                    let bt = gc_busca_tipo(&noms, &tipos, base_raw);
+                    let mut sep = ".";
+                    if bt.starts_with("ptr__") { sep = "->"; }
+                    out.push_str("    " + base + sep + campo + " = " + val + ";\n");
                 }
             } else if l.starts_with("setindex ") {
                 let ps = l.split(", ");
@@ -733,6 +750,24 @@ fn gc_c_de_ir(ir: str) -> str {
                             let ret_c = gc_tipo(ret_ir, &st_n);
                             out.push_str("    " + ret_c + " " + dest + " = " + gc_llamada_closure(ft, callee, args_c, &st_n) + ";\n");
                         }
+                    } else if resto.starts_with("addr ") {
+                        let slot_raw = gc_sin_pct(gc_recorta(gc_trozo(resto, 5, resto.len())));
+                        let tbase = gc_busca_tipo(&noms, &tipos, slot_raw);
+                        let tptr = gc_tipo("ptr__" + tbase, &st_n);
+                        out.push_str("    " + tptr + " " + dest + " = &" + gc_id(slot_raw) + ";\n");
+                    } else if resto.starts_with("refgetfield ") {
+                        let ps = resto.split(", ");
+                        if ps.len() >= 2 {
+                            let p0 = gc_recorta(ps[0]).split(" ");
+                            if p0.len() >= 2 {
+                                let base_raw = gc_sin_pct(gc_recorta(p0[1]));
+                                let campo_raw = gc_recorta(ps[1]);
+                                let tipo_base = gc_quita_ptr(gc_busca_tipo(&noms, &tipos, base_raw));
+                                let ft_ir = gc_tipo_campo(&st_n, &st_c, tipo_base, campo_raw);
+                                let ft = gc_tipo(ft_ir, &st_n);
+                                out.push_str("    " + ft + " " + dest + " = " + gc_id(base_raw) + "->" + gc_id(campo_raw) + ";\n");
+                            }
+                        }
                     } else if resto.starts_with("load ") {
                         let slot_raw = gc_sin_pct(gc_recorta(gc_trozo(resto, 5, resto.len())));
                         let tipo = gc_tipo(gc_busca_tipo(&noms, &tipos, slot_raw), &st_n);
@@ -744,10 +779,12 @@ fn gc_c_de_ir(ir: str) -> str {
                             if p0.len() >= 2 {
                                 let base_raw = gc_sin_pct(gc_recorta(p0[1]));
                                 let campo_raw = gc_recorta(ps[1]);
-                                let tipo_base = gc_busca_tipo(&noms, &tipos, base_raw);
+                                let mut tipo_base = gc_busca_tipo(&noms, &tipos, base_raw);
+                                let mut sep = ".";
+                                if tipo_base.starts_with("ptr__") { sep = "->"; tipo_base = gc_quita_ptr(tipo_base); }
                                 let ft_ir = gc_tipo_campo(&st_n, &st_c, tipo_base, campo_raw);
                                 let ft = gc_tipo(ft_ir, &st_n);
-                                out.push_str("    " + ft + " " + dest + " = " + gc_id(base_raw) + "." + gc_id(campo_raw) + ";\n");
+                                out.push_str("    " + ft + " " + dest + " = " + gc_id(base_raw) + sep + gc_id(campo_raw) + ";\n");
                             }
                         }
                     } else if resto.starts_with("getindex ") {
