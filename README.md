@@ -32,12 +32,12 @@ Mediciones de esta sesión en Windows con RTX 5070 + RTX 5060 Ti (2 GPUs), ejecu
 | PhysX CPU | `fisica_demo.gen` con `GENESIS_PHYSX_DIR=G:/descargas/PhysX`: `PhysX CPU (20 hilos): y0=10.00 -> y1=5.01 (cae OK)`; RC=0 | verde |
 | Ejemplos | `gen_cli.py check examples/*.gen`: 6/6 `OK` (`demo_completa`, `fibonacci`, `reparto`, `sangre_sph`, `tetris`, `zelda`); RC=0 | verde |
 | PhysX GPU (CUDA) | `--via physx` con fuente `physx_gpu` y `GENESIS_PHYSX_DIR=G:/descargas/PhysX`: `cudaContextManager=OK valid=1`; `PhysX GPU (CUDA): y0=10.00 -> y1=5.01 (cae OK)`; RC=0 | verde |
-| WebGPU | sin backend ni `--via` en `gen_cli.py`; sonda Chrome headless sin adaptador confirmado | pendiente |
-| OpenGL | sin backend ni `--via`; `glad`/`glfw` existen solo en el build RT no versionado | pendiente |
-| Metal | no disponible en Windows; sin backend | pendiente (no disponible en este PC) |
-| ROCm/HIP | `hipcc` no instalado; sin backend | pendiente (no disponible en este PC) |
-| ray tracing real | `rt { }` baja a host / `gpu_map rt`; no hay `--via` RT ni integración OptiX a `.gen`; el binario OptiX local no es fuente versionada | pendiente |
 | IA completa | bucle IA verificado 12/12 medido; falta prueba de IA completa de extremo a extremo con modelo real | pendiente |
+| Metal | no disponible en Windows; sin backend | pendiente (no disponible en este PC) |
+| OpenGL | sin backend ni `--via`; `glad`/`glfw` existen solo en el build RT no versionado | pendiente |
+| ray tracing real | `rt { }` baja a host / `gpu_map rt`; no hay `--via` RT ni integración OptiX a `.gen`; el binario OptiX local no es fuente versionada | pendiente |
+| ROCm/HIP | `hipcc` no instalado; sin backend | pendiente (no disponible en este PC) |
+| WebGPU | sin backend ni `--via` en `gen_cli.py`; sonda Chrome headless sin adaptador confirmado | pendiente |
 
 Las APIs no verdes no se presentan como terminadas. Las limitaciones del lenguaje y de la ventana nativa siguen en las secciones de abajo y en `docs/ESTADO_REAL.md`.
 
