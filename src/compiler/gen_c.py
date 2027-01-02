@@ -117,6 +117,30 @@ def c_de_ir(ir_texto):
     if usa_rt:
         for n_rt, (r_rt, ps_rt) in RT_FIRMAS_TODAS.items():
             firmas_c[n_rt] = (tc(r_rt), [tc(pt) for pt in ps_rt])
+    # gfx/api externas (nombres sin __rt_)
+    _gfx_firmas = {
+        'ventana_abrir': ('i32', ['i32','i32','str']),
+        'frame_limpiar': ('void', ['i32','i32','i32']),
+        'dibujar_rectangulo': ('void', ['i32','i32','i32','i32','i32','i32','i32']),
+        'dibujar_circulo': ('void', ['i32','i32','i32','i32','i32','i32']),
+        'presentar': ('i32', []),
+        'tiempo_ms': ('i32', []),
+        'tecla_pulsada': ('i32', ['i32']),
+        'raton_x': ('i32', []),
+        'raton_y': ('i32', []),
+        'raton_boton': ('i32', ['i32']),
+        'buffer_crear': ('i32', ['i32','i32']),
+        'buffer_escribir': ('void', ['i32','i32','i32','i32','i32','i32']),
+        'instancias_dibujar': ('void', ['i32','i32']),
+        'compute_lanzar': ('void', ['i32','i32','i32','i32']),
+        'indirect_dibujar': ('void', ['i32','i32']),
+        'gfx_fps': ('f32', []),
+        'gpu_vram_mb': ('i32', []),
+        'gpu_uso_pct': ('i32', []),
+    }
+    for n_rt, (r_rt, ps_rt) in _gfx_firmas.items():
+        if n_rt in ir_texto:
+            firmas_c[n_rt] = (tc(r_rt), [tc(pt) for pt in ps_rt])
     firmas_fn = {}
     actual = None
     for linea in lineas:
@@ -146,10 +170,14 @@ def c_de_ir(ir_texto):
     def firma_local(nombre):
         return firmas_fn.get((fn_actual, nombre))
 
+    gfx_names = ('ventana_abrir','frame_limpiar','dibujar_rectangulo','dibujar_circulo','presentar','tiempo_ms','tecla_pulsada','raton_x','raton_y','raton_boton','buffer_crear','buffer_escribir','instancias_dibujar','compute_lanzar','indirect_dibujar','gfx_fps','gpu_vram_mb','gpu_uso_pct')
+    usa_gfx = any(n in ir_texto for n in gfx_names)
     out = ['#include <stdint.h>', '#include <stdbool.h>', '#include <stdio.h>',
            '#include <stdlib.h>', '']
     if usa_rt or 'streq' in ir_texto:
         out.insert(4, '#include <string.h>')
+    if usa_gfx:
+        out.append('#include "genesis_gfx_bridge.h"')
     if usa_mem:
         out.extend(mem_c_code().strip('\n').splitlines())
         out.append('')
@@ -895,7 +923,22 @@ if __name__ == '__main__':
         open(src, 'w', encoding='utf-8').write(c)
         gcc = gcc_path()
         env = entorno_con(gcc)
-        r = subprocess.run([gcc, src, '-O3', '-march=native', '-o', exe] + flags_libm(), capture_output=True, text=True, env=env)
+        gfx_names = ('ventana_abrir','frame_limpiar','dibujar_rectangulo','dibujar_circulo','presentar','tiempo_ms','tecla_pulsada','raton_x','raton_y','raton_boton','buffer_crear','buffer_escribir','instancias_dibujar','compute_lanzar','indirect_dibujar','gfx_fps','gpu_vram_mb','gpu_uso_pct')
+        usa_gfx = any(n in c for n in gfx_names)
+        extra = []
+        if usa_gfx:
+            rt_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'runtime')
+            gfx_backend = os.environ.get('GENESIS_GFX', 'software')
+            if '--gfx-vulkan' in sys.argv:
+                gfx_backend = 'vulkan'
+            if gfx_backend == 'vulkan':
+                gfx_c = os.path.join(rt_dir, 'genesis_gfx_api_vulkan.c')
+                vk_sdk = os.environ.get('VULKAN_SDK', 'C:/VulkanSDK/1.4.363.0')
+                extra = ['-I' + rt_dir, gfx_c, '-I' + vk_sdk + '/Include', '-L' + vk_sdk + '/Lib', '-lvulkan-1', '-lgdi32', '-luser32']
+            else:
+                gfx_c = os.path.join(rt_dir, 'genesis_gfx_api.c')
+                extra = ['-I' + rt_dir, gfx_c, '-lgdi32', '-luser32']
+        r = subprocess.run([gcc, src, '-O3', '-march=native', '-o', exe] + extra + flags_libm(), capture_output=True, text=True, env=env)
         if r.returncode != 0:
             print('GCC FALLO:', r.stderr[:800])
             raise SystemExit(1)

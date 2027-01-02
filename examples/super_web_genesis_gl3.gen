@@ -1,0 +1,55 @@
+fn main() -> i32 {
+    ventana_abrir(1280, 720, "SUPER WEB GENESIS GL 3");
+    let mut objetos = 30000;
+    let max_objetos = 1000000;
+    let buf = buffer_crear(max_objetos, 16);
+    let mut frame = 0;
+    let mut t0 = tiempo_ms();
+    let mut ultimo = tiempo_ms();
+    let mut frames_nivel = 0;
+    let mut fps_reportado = 0;
+
+    while objetos <= max_objetos {
+        let mut i = 0;
+        while i < objetos {
+            let x = (i * 13 + frame * 7) % 1280;
+            let y = (i * 7 + frame * 3) % 720;
+            let c = (i * 5) % 255;
+            buffer_escribir(buf, i, x, y, c, 255 - c);
+            i = i + 1;
+        }
+
+        frame_limpiar(5, 5, 16);
+        instancias_dibujar(buf, objetos);
+        presentar();
+        frame = frame + 1;
+        frames_nivel = frames_nivel + 1;
+
+        let ahora = tiempo_ms();
+        let dt = ahora - ultimo;
+        if dt >= 1000 {
+            fps_reportado = (frames_nivel * 1000) / dt;
+            println("nivel_objetos: {}", objetos);
+            println("fps: {}", fps_reportado);
+            println("ms_nivel: {}", dt);
+            println("frames_total: {}", frame);
+            ultimo = ahora;
+            frames_nivel = 0;
+            objetos = objetos * 2;
+        }
+
+        if tecla_pulsada(27) == 1 {
+            println("SALIDA_ESC");
+            println("objetos: {}", objetos);
+            println("frames: {}", frame);
+            return 0;
+        }
+    }
+
+    let t1 = tiempo_ms();
+    println("DONE");
+    println("frames: {}", frame);
+    println("objetos_max: {}", objetos);
+    println("ms_total: {}", t1 - t0);
+    return 0;
+}

@@ -3949,6 +3949,17 @@ def _comprueba_expr(n, amb, esperado=None):
             n.attrs.pop('_genericos_plantilla', None)
             n.attrs['tipo_ret'] = ret_final
             return ret_final
+        if nombre in ('ventana_abrir','frame_limpiar','dibujar_rectangulo','dibujar_circulo','presentar','tiempo_ms','tecla_pulsada','raton_x','raton_y','raton_boton','buffer_crear','buffer_escribir','instancias_dibujar','compute_lanzar','indirect_dibujar','gfx_fps','gpu_vram_mb','gpu_uso_pct','gpu_nombre','cuda_init','cuda_malloc','cuda_memcpy','cuda_kernel','cuda_sync','vulkan_init','dx12_init','webgl_init','webgpu_init','opengl_init','metal_init','rocm_init','physx_init','physx_step','rt_init','rt_trace','audio_init','audio_play'): 
+            for a in n.attrs.get('args', []):
+                comprueba_expr(a, amb)
+            if nombre in ('frame_limpiar','dibujar_rectangulo','dibujar_circulo','buffer_escribir','instancias_dibujar','compute_lanzar','indirect_dibujar'):
+                n.attrs['tipo_ret'] = 'void'
+                return 'void'
+            if nombre == 'gfx_fps':
+                n.attrs['tipo_ret'] = 'f32'
+                return 'f32'
+            n.attrs['tipo_ret'] = 'i32'
+            return 'i32'
         if nombre not in FUNCIONES:
             raise ErrorTipos('funcion no declarada: ' + nombre)
         if nombre == 'println':
