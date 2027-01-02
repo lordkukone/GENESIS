@@ -230,6 +230,17 @@ def main():
         if not determinista:
             return 1
 
+        r3 = subprocess.run(
+            [compilador, str(indice)], cwd=os.path.join(RAIZ, 'stage1'),
+            capture_output=True, text=True, encoding='utf-8', errors='replace',
+            env=env, timeout=600)
+        cwd_igual = r3.returncode == 0 and r3.stdout == c_texto
+        print('cwd_stage1_igual=%s' % cwd_igual)
+        if not cwd_igual:
+            print('FALLA Stage1->C desde cwd stage1 rc=%d bytes=%d' % (
+                r3.returncode, len(r3.stdout or '')))
+            return 1
+
         exe = os.path.join(td, 'stage2.exe')
         rc = subprocess.run(
             [cc, '-std=c11', '-O0', '-o', exe, c_path],

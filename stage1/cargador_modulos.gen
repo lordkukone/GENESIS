@@ -187,6 +187,7 @@ fn cm_en_estado(e: &mut CMEstado, campo: i32, s: str) -> bool {
 }
 
 fn cm_norm(ruta: str) -> str {
+    let absoluta = ruta.starts_with("/");
     let partes = ruta.split("/");
     mut pila: Vec<str> = Vec<str>::nuevo();
     let mut i = 0;
@@ -194,7 +195,11 @@ fn cm_norm(ruta: str) -> str {
         let p = partes[i];
         if p != "" && p != "." {
             if p == ".." {
-                if pila.len() > 0 { pila.remove(pila.len() - 1); }
+                if pila.len() > 0 && pila[pila.len() - 1] != ".." {
+                    pila.remove(pila.len() - 1);
+                } else if !absoluta {
+                    pila.push("..");
+                }
             } else {
                 pila.push(p);
             }
@@ -202,6 +207,7 @@ fn cm_norm(ruta: str) -> str {
         i = i + 1;
     }
     mut out: String = String::nuevo();
+    if absoluta { out.push_str("/"); }
     i = 0;
     while i < pila.len() {
         if i > 0 { out.push_str("/"); }

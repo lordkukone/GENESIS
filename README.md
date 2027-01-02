@@ -2,9 +2,9 @@
 
 Lenguaje de programación self-hosting creado por Ramon Manzanera Rodriguez. Su compilador está escrito en GENESIS: Stage2 y Stage3 son idénticos y Python queda fuera del PATH en el bootstrap sellado. Stage0 en Python es solo el arranque histórico.
 
-Estado medido 2027-01-01: paridad 84/84, rechazos exactos 23/23, biblioteca 1/1, suites 32/32 y CI verde Linux/Windows. C de Stage2/Stage3 `sha256=fb713db9318aab1581761754b1c6332737059f31d933b9783473d5c9a81ab18f` (2.562.559 bytes); ejecutables Stage2/Stage3 `sha256=4f6d0880f9c3ea1081989683c9f7a961dfe2ebd546b577d1f72eb8000da729de` (497.068 bytes). Etiqueta `self-hosting-20270101-567a602`.
+Estado medido 2027-01-02 (base `fc407ce`): paridad 84/84, rechazos exactos 23/23, biblioteca 1/1 y CI verde Linux/Windows en la base. C de Stage2/Stage3 `sha256=efb22e58e7b41f64a9b1d71ca54246ecfc5224c4a1b97ad685f8c5ecf84a5415` (2.569.781 bytes); ejecutables Stage2/Stage3 `sha256=fe3ce9147120a9dd31a3fc18e4f327e9d4f480fcbf8fd9bdb9156a7dabe681fb` (498.272 bytes). Bootstrap local 2027-01-02: Stage1 -> Stage2 -> Stage3 idéntico, sin Python en PATH y con `cwd_stage1_igual=True` (el compilador nativo emite C desde `stage1/` y desde el directorio padre).
 
-CI del sello: [run 53183798752](https://github.com/lordkukone/GENESIS/actions/runs/53183798752) verde en `ubuntu-latest` y `windows-latest` (incluye bootstrap Stage1 -> Stage2 -> Stage3 sin Python en PATH).
+CI de la base `fc407ce`: [run 53193067178](https://github.com/lordkukone/GENESIS/actions/runs/53193067178) verde en `ubuntu-latest` y `windows-latest` (incluye bootstrap Stage1 -> Stage2 -> Stage3 sin Python en PATH).
 
 GENESIS está en desarrollo. Solo se documenta como hecho lo que se ha ejecutado y medido en este estado. La auditoría técnica está en `AUDIT.md`, la arquitectura real en `ARCHITECTURE.md`, el plan priorizado en `ROADMAP.md` y el baseline en `BENCHMARKS_BASELINE.md`.
 
