@@ -250,6 +250,25 @@ def _firmas():
         '__rt_fs_existe': ('bool', ('str',)),
         '__rt_fs_borrar': ('i32', ('str',)),
         '__rt_fs_error': ('i32', ()),
+        # GFX (runtime grafico, stub Win32/software)
+        'ventana_abrir': ('i32', ('i32','i32','str')),
+        'frame_limpiar': ('void', ('i32','i32','i32')),
+        'dibujar_rectangulo': ('void', ('i32','i32','i32','i32','i32','i32','i32')),
+        'dibujar_circulo': ('void', ('i32','i32','i32','i32','i32','i32')),
+        'presentar': ('i32', ()),
+        'tiempo_ms': ('i32', ()),
+        'tecla_pulsada': ('i32', ('i32',)),
+        'raton_x': ('i32', ()),
+        'raton_y': ('i32', ()),
+        'raton_boton': ('i32', ('i32',)),
+        'buffer_crear': ('i32', ('i32','i32')),
+        'buffer_escribir': ('void', ('i32','i32','i32','i32','i32','i32')),
+        'instancias_dibujar': ('void', ('i32','i32')),
+        'compute_lanzar': ('void', ('i32','i32','i32','i32')),
+        'indirect_dibujar': ('void', ('i32','i32')),
+        'gfx_fps': ('f32', ()),
+        'gpu_vram_mb': ('i32', ()),
+        'gpu_uso_pct': ('i32', ()),
     }
     for sfx in ELEM_SFX.values():
         f['__rt_vec_push_' + sfx] = ('void', ('str', sfx if sfx != 'str' else 'str'))
